@@ -11,7 +11,16 @@ use std::sync::MutexGuard;
 pub(super) const HISTORY: &str = "bitter://history";
 pub(super) const BOOKMARKS: &str = "bitter://bookmarks";
 /// The discard port refuses connections at once.
-pub(super) const WEB: &str = "http://127.0.0.1:9/page";
+/// A loopback page that cannot load: nothing listens on its port.
+///
+/// The port is one the system just handed out and took back, so a
+/// connection is refused at once. A fixed low port is not safe: on a CI
+/// runner the load to port 9 never failed (found on 2026-11-29).
+pub(super) static WEB: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let port = listener.local_addr().expect("its address").port();
+    format!("http://127.0.0.1:{port}/page")
+});
 pub(super) const WAIT: Duration = Duration::from_secs(20);
 
 pub(super) struct Fixture {
@@ -147,14 +156,19 @@ impl Fixture {
 
     /// Opens the loopback page in the active tab and waits for its failure.
     pub(super) fn open_failing_page(&self) -> Rc<Tab> {
-        self.browser.navigate_active(WEB);
+        self.browser.navigate_active(WEB.as_str());
         let tab = self.active();
         assert!(
             wait_until(WAIT, || tab
                 .view
                 .get()
                 .is_some_and(|view| view.failed.get())),
-            "the loopback page did not fail"
+            "the loopback page did not fail: loading {}, progress {}, address {:?}",
+            tab.view.get().is_some_and(|view| view.web.is_loading()),
+            tab.view
+                .get()
+                .map_or(0.0, |view| view.web.estimated_load_progress()),
+            tab.view.get().and_then(|view| view.web.uri()),
         );
         tab
     }
@@ -541,24 +555,24 @@ fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
     let f = Fixture::new();
     let tab = f.open_failing_page();
     let view = tab.view.get().unwrap();
-    assert_eq!(tab.uri(), WEB);
-    assert_eq!(tab.title(), WEB);
-    assert_eq!(*view.requested.borrow(), WEB);
+    assert_eq!(tab.uri(), WEB.as_str());
+    assert_eq!(tab.title(), WEB.as_str());
+    assert_eq!(*view.requested.borrow(), WEB.as_str());
     assert!(!view.certificate_failed.get());
-    assert_eq!(f.browser.toolbar.omnibar().text(), WEB);
+    assert_eq!(f.browser.toolbar.omnibar().text(), WEB.as_str());
     assert!(f.history_is_empty(), "a failed load is not a visit");
 
     // Reload retries the failed address.
     f.browser.command("reload");
     assert!(wait_until(WAIT, || view.failed.get()));
-    assert_eq!(tab.uri(), WEB);
+    assert_eq!(tab.uri(), WEB.as_str());
 
     assert_eq!(f.star(), Some(false));
     // The star in the address bar runs the same action as Ctrl+D.
     f.entry()
         .emit_by_name::<()>("icon-press", &[&gtk4::EntryIconPosition::Secondary]);
     assert_eq!(f.toasts(), ["Bookmark saved"]);
-    assert!(f.browser.bookmarks.is_bookmarked(WEB).unwrap());
+    assert!(f.browser.bookmarks.is_bookmarked(WEB.as_str()).unwrap());
     assert_eq!(f.star(), Some(true));
 
     // The star follows the selected tab.
@@ -581,8 +595,8 @@ fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
         .unwrap();
     assert_eq!(dialog.heading().as_deref(), Some("Edit Bookmark"));
     let (title, address) = bookmark_fields(&dialog);
-    assert_eq!(title.text(), WEB);
-    assert_eq!(address.text(), WEB);
+    assert_eq!(title.text(), WEB.as_str());
+    assert_eq!(address.text(), WEB.as_str());
     title.set_text("   ");
     assert!(!dialog.is_response_enabled("save"));
     title.set_text("  Loopback  ");
@@ -590,14 +604,14 @@ fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
     respond(&dialog, "save");
     assert_eq!(f.toasts(), ["Bookmark updated"]);
     assert_eq!(
-        f.browser.bookmarks.title(WEB).unwrap().as_deref(),
+        f.browser.bookmarks.title(WEB.as_str()).unwrap().as_deref(),
         Some("Loopback")
     );
     f.close_dialog();
 
     f.browser.command("bookmark_page");
     assert_eq!(f.toasts(), ["Bookmark removed"]);
-    assert!(!f.browser.bookmarks.is_bookmarked(WEB).unwrap());
+    assert!(!f.browser.bookmarks.is_bookmarked(WEB.as_str()).unwrap());
     assert_eq!(f.star(), Some(false));
 }
 
@@ -674,7 +688,7 @@ fn zoom_steps_are_remembered_for_the_site_and_reset_to_the_default() {
     f.browser.command("zoom_in");
     assert!((web.zoom_level() - 1.25).abs() < 1e-6);
     assert_eq!(f.browser.zoom_levels.borrow().get("127.0.0.1"), Some(1.25));
-    assert!((f.browser.saved_zoom(WEB) - 1.25).abs() < 1e-6);
+    assert!((f.browser.saved_zoom(WEB.as_str()) - 1.25).abs() < 1e-6);
     assert!((f.browser.saved_zoom("https://other.example.test/") - 1.0).abs() < 1e-6);
     f.browser.command("zoom_out");
     assert_eq!(f.browser.zoom_levels.borrow().get("127.0.0.1"), Some(1.1));
@@ -1050,7 +1064,7 @@ fn https_only_mode_warns_when_a_site_has_no_secure_version() {
         .unwrap()
         .save(preferences)
         .unwrap();
-    assert!(!f.browser.main_frame_started(&tab, view, WEB));
+    assert!(!f.browser.main_frame_started(&tab, view, WEB.as_str()));
     assert!(!f.browser.main_frame_started(&tab, view, secure));
     f.browser
         .insecure_allowed
@@ -1693,7 +1707,7 @@ fn pages_that_fail_offline_reload_when_the_connection_returns() {
     let tab = f.open_failing_page();
     let view = tab.view.get().unwrap();
     assert!(view.retry_online.get());
-    assert_eq!(tab.uri(), WEB);
+    assert_eq!(tab.uri(), WEB.as_str());
 
     // A second tab fails offline too, then goes to the background.
     f.browser
@@ -2188,11 +2202,11 @@ fn pins_open_or_switch_to_their_site_and_can_be_reordered_and_removed() {
     f.open_failing_page();
     f.browser.command("pin_tab");
     assert_eq!(f.toasts(), ["Pinned to quick access"]);
-    assert_eq!(pins(), [WEB]);
+    assert_eq!(pins(), [WEB.as_str()]);
     assert!(f.browser.sidebar.pins().widget().is_visible());
     assert_eq!(
         f.browser.sidebar.pins().tooltips(),
-        [format!("{WEB}\n{WEB}")]
+        [format!("{0}\n{0}", WEB.as_str())]
     );
     // The same command removes the pin of the page in view.
     f.browser.command("pin_tab");
