@@ -1,12 +1,14 @@
 use crate::command_palette::CommandPalette;
+use crate::commands;
 use crate::content_blocking::ContentBlocker;
 use crate::downloads::Downloads;
 use crate::find_bar::FindBar;
 use crate::https_only;
 use crate::internal_pages::{self, ListKind, Look};
 use crate::preferences::{self, PreferenceState};
+use crate::profile_session::{ProfileData, ProfileHost};
 use crate::session_writer::SessionWriter;
-use crate::sidebar::Sidebar;
+use crate::sidebar::{Sidebar, tab_item::TabEvent, tab_list::Row};
 use crate::suggestion_worker::SuggestionWorker;
 use crate::toolbar::{Toolbar, omnibar::Security};
 use crate::webview::context_menu::{self, MenuActions};
@@ -15,9 +17,10 @@ use crate::webview::tab::{Engine, Tab, TabView};
 use bitter_core::config::Preferences;
 use bitter_core::records::{Permission, SiteSettings, ZoomLevels, site_origin};
 use bitter_core::session::{
-    self, HOME_URI, MAX_TABS, SavedTab, SavedWorkspace, Session, WorkspaceId,
+    self, HOME_URI, MAX_FOLDERS, MAX_PINS, MAX_TABS, SavedFolder, SavedPin, SavedTab,
+    SavedWorkspace, Session, WorkspaceId,
 };
-use bitter_core::{bookmarks::Bookmarks, config::SearchEngine, history::History, paths::Profile};
+use bitter_core::{bookmarks::Bookmarks, config::SearchEngine, history::History};
 use gtk4::{gio, glib, prelude::*};
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -28,6 +31,8 @@ use std::time::Duration;
 use webkit6::prelude::*;
 
 mod hooks;
+mod organize;
+use organize::{display_order, sidebar_rows};
 mod site_info;
 mod suggestions;
 mod web;
@@ -37,12 +42,28 @@ const MAX_CLOSED_TABS: usize = 20;
 
 pub struct BitterWindow {
     window: adw::ApplicationWindow,
+    browser: Rc<Browser>,
 }
 
 #[derive(Default)]
 struct WorkspaceTabs {
     tabs: Vec<Rc<Tab>>,
     selected: usize,
+    /// The sidebar folders, in display order. Their tabs come first in
+    /// `tabs`, folder by folder, and the tabs outside folders after them.
+    folders: Vec<SavedFolder>,
+}
+
+/// A tab to open.
+struct NewTab<'a> {
+    uri: &'a str,
+    title: &'a str,
+    /// Where in the workspace; the end when `None`.
+    index: Option<usize>,
+    foreground: bool,
+    private: bool,
+    /// The sidebar folder it opens in.
+    folder: Option<String>,
 }
 
 struct ClosedTab {
@@ -70,6 +91,8 @@ struct Browser {
     bookmarks: Bookmarks,
     preferences: PreferenceState,
     network: webkit6::NetworkSession,
+    /// The engine session of private tabs, while any is open.
+    private_network: RefCell<Option<webkit6::NetworkSession>>,
     web_settings: webkit6::Settings,
     blocker: Rc<ContentBlocker>,
     sites: RefCell<SiteSettings>,
@@ -77,6 +100,10 @@ struct Browser {
     insecure_allowed: Rc<RefCell<HashSet<String>>>,
     menu_actions: OnceCell<MenuActions>,
     workspaces: RefCell<[WorkspaceTabs; 2]>,
+    /// Quick-access pins, shared by both workspaces of the profile.
+    pins: RefCell<Vec<SavedPin>>,
+    /// Lists and switches profiles; absent in tests of a single window.
+    host: Option<Rc<dyn ProfileHost>>,
     workspace: Cell<WorkspaceId>,
     selecting: Cell<bool>,
     closed: RefCell<VecDeque<ClosedTab>>,
@@ -84,15 +111,21 @@ struct Browser {
     suggestions: Option<SuggestionWorker>,
     history_failed: Cell<bool>,
     session_failed: Cell<bool>,
+    /// Whether the system reports a network connection.
+    online: Cell<bool>,
+    /// Messages shown as toasts, so tests can read them.
+    #[cfg(test)]
+    toasts: RefCell<Vec<String>>,
 }
 
 impl BitterWindow {
     pub fn new(
         app: &adw::Application,
-        profile: &Profile,
+        profile: &ProfileData,
         history: History,
         bookmarks: Bookmarks,
         config: PreferenceState,
+        host: Option<Rc<dyn ProfileHost>>,
     ) -> Self {
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -148,11 +181,11 @@ impl BitterWindow {
         let mut writer = None;
         let mut restored = Session::default();
         if preferences::current(&config).restore_session {
-            let path = profile.data_dir().join("session.json");
-            match session::load(&path) {
+            let store = profile.store("session.json");
+            match session::load_from(&store) {
                 Ok(snapshot) => {
                     restored = snapshot;
-                    writer = SessionWriter::new(path)
+                    writer = SessionWriter::new(store)
                         .map_err(|error| {
                             tracing::warn!("Could not start session writer: {error}");
                             feedback
@@ -171,14 +204,12 @@ impl BitterWindow {
                 }
             }
         }
-        let (zoom_levels, zoom_error) = ZoomLevels::open(profile.data_dir().join("zoom.json"));
+        let (zoom_levels, zoom_error) = ZoomLevels::open(profile.store("zoom.json"));
         if let Some(error) = zoom_error {
             tracing::warn!("Could not read saved zoom levels: {error}");
         }
-        let network = webkit6::NetworkSession::new(
-            Some(profile.web_data_dir()),
-            Some(profile.web_cache_dir()),
-        );
+        let network =
+            webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir));
         if let Some(data) = network.website_data_manager() {
             data.set_favicons_enabled(true);
         }
@@ -188,20 +219,22 @@ impl BitterWindow {
         web_settings.set_enable_media_stream(true);
         web_settings.set_enable_back_forward_navigation_gestures(true);
         web_settings.set_enable_developer_extras(initial.developer_tools);
-        let (sites, sites_error) =
-            SiteSettings::open(profile.data_dir().join("site-settings.json"));
+        let (sites, sites_error) = SiteSettings::open(profile.store("site-settings.json"));
         if let Some(error) = sites_error {
             tracing::warn!("Could not read site permissions: {error}");
         }
+        // Grants that were not used for 90 days are forgotten.
+        let mut sites = sites;
+        match sites.prune_expired(glib::real_time() / 1_000_000) {
+            Ok(0) => {}
+            Ok(expired) => tracing::info!("Forgot {expired} unused site permissions"),
+            Err(error) => tracing::warn!("Could not forget expired site permissions: {error}"),
+        }
         let blocker = ContentBlocker::new(
-            &std::path::Path::new(profile.web_cache_dir()).join("content-filters"),
-            profile.data_dir().join("filter-lists"),
+            &std::path::Path::new(&profile.web_cache_dir).join("content-filters"),
+            profile.filter_lists.clone(),
         );
-        let downloads = Downloads::new(
-            &feedback,
-            config.clone(),
-            profile.data_dir().join("downloads.json"),
-        );
+        let downloads = Downloads::new(&feedback, config.clone(), profile.store("downloads.json"));
         downloads.attach(&network);
         toolbar.pack_end(downloads.widget());
         let browser = Rc::new(Browser {
@@ -223,30 +256,45 @@ impl BitterWindow {
             bookmarks,
             preferences: config,
             network,
+            private_network: RefCell::new(None),
             web_settings,
             blocker,
             sites: RefCell::new(sites),
             insecure_allowed: Default::default(),
             menu_actions: OnceCell::new(),
             workspaces: Default::default(),
+            pins: RefCell::new(std::mem::take(&mut restored.pins)),
+            host,
             workspace: Cell::new(restored.workspace),
             selecting: Cell::new(false),
             closed: Default::default(),
             writer: RefCell::new(writer),
-            suggestions: SuggestionWorker::new(profile.data_dir().to_owned())
-                .map_err(|error| tracing::warn!("Could not start address suggestions: {error}"))
-                .ok(),
+            suggestions: SuggestionWorker::new(
+                profile.history_db.clone(),
+                profile.bookmarks_db.clone(),
+                Some(profile.key.clone()),
+            )
+            .map_err(|error| tracing::warn!("Could not start address suggestions: {error}"))
+            .ok(),
             history_failed: Cell::new(false),
             session_failed: Cell::new(false),
+            online: Cell::new(gio::NetworkMonitor::default().is_network_available()),
+            #[cfg(test)]
+            toasts: Default::default(),
         });
         browser.connect(app, &window);
         browser.apply_preferences(initial);
+        browser.sidebar.set_profile(&profile.name, profile.color);
         for (workspace, saved) in WorkspaceId::ALL.into_iter().zip(restored.workspaces) {
+            // Folders first: tabs are placed by the folder they name.
+            browser.workspaces.borrow_mut()[workspace.index()].folders = saved.folders;
             for tab in saved.tabs {
                 browser.insert(workspace, Rc::new(Tab::new(tab)), None);
             }
             browser.workspaces.borrow_mut()[workspace.index()].selected = saved.selected;
+            browser.arrange(workspace);
         }
+        browser.sync_pins();
         browser.show_workspace(restored.workspace);
         {
             let browser = browser.clone();
@@ -261,11 +309,53 @@ impl BitterWindow {
                 glib::Propagation::Proceed
             });
         }
-        Self { window }
+        Self { window, browser }
     }
 
     pub fn present(&self) {
         self.window.present();
+    }
+
+    /// Saves the session and closes the window for good.
+    pub fn close(&self) {
+        self.window.close();
+        self.window.destroy();
+    }
+
+    /// Shows a short message in the window.
+    pub fn notify(&self, message: &str) {
+        self.browser.toast(message);
+    }
+
+    /// The messages shown so far, oldest first.
+    #[cfg(test)]
+    pub fn shown_messages(&self) -> Vec<String> {
+        self.browser.toasts.borrow().clone()
+    }
+
+    #[cfg(test)]
+    pub fn profile_label(&self) -> Option<String> {
+        self.browser.sidebar.profile_label()
+    }
+
+    #[cfg(test)]
+    pub fn add_bookmark(&self, uri: &str) {
+        self.browser.bookmarks.add_bookmark(uri, None).unwrap();
+    }
+
+    #[cfg(test)]
+    pub fn bookmark_count(&self) -> i64 {
+        self.browser.bookmarks.count().unwrap()
+    }
+
+    #[cfg(test)]
+    pub fn is_open(&self) -> bool {
+        self.window.is_visible()
+    }
+
+    /// Shows a new name or color for the window's profile.
+    pub fn set_profile(&self, name: &str, color: u8) {
+        self.browser.sidebar.set_profile(name, color);
     }
 }
 
@@ -297,43 +387,8 @@ impl Browser {
             }
         });
 
-        for (id, accelerators) in [
-            ("new_tab", &["<Control>t"][..]),
-            ("close_tab", &["<Control>w"]),
-            ("reopen_tab", &["<Control><Shift>t"]),
-            ("next_tab", &["<Control>Page_Down", "<Control>Tab"]),
-            ("previous_tab", &["<Control>Page_Up", "<Control><Shift>Tab"]),
-            ("move_left", &["<Alt><Shift>Left"]),
-            ("move_right", &["<Alt><Shift>Right"]),
-            ("focus_omnibar", &["<Control>l"]),
-            ("refresh", &["<Control>r", "F5"]),
-            ("reload", &[]),
-            ("back", &["<Alt>Left"]),
-            ("forward", &["<Alt>Right"]),
-            ("palette", &["<Control>k"]),
-            ("history", &["<Control>h"]),
-            ("bookmarks", &["<Control>b"]),
-            ("bookmark_page", &["<Control>d"]),
-            ("edit_bookmark", &["<Control><Shift>d"]),
-            ("downloads", &["<Control>j"]),
-            ("find", &["<Control>f"]),
-            ("find_next", &["<Control>g"]),
-            ("find_previous", &["<Control><Shift>g"]),
-            (
-                "zoom_in",
-                &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
-            ),
-            ("zoom_out", &["<Control>minus", "<Control>KP_Subtract"]),
-            ("zoom_reset", &["<Control>0", "<Control>KP_0"]),
-            // F11 is handled by the capture-phase key controller below.
-            ("fullscreen", &[]),
-            ("toggle_sidebar", &["F9"]),
-            ("preferences", &["<Control>comma"]),
-            ("print", &["<Control>p"]),
-            ("devtools", &["F12", "<Control><Shift>i"]),
-            ("clear_data", &["<Control><Shift>Delete"]),
-            ("site_permissions", &[]),
-        ] {
+        for command in commands::COMMANDS {
+            let id = command.id;
             let action = gio::SimpleAction::new(id, None);
             let weak = Rc::downgrade(self);
             action.connect_activate(move |_, _| {
@@ -342,8 +397,92 @@ impl Browser {
                 }
             });
             window.add_action(&action);
-            app.set_accels_for_action(&format!("win.{id}"), accelerators);
+            app.set_accels_for_action(&format!("win.{id}"), command.accelerators);
         }
+        // Ctrl+1 to Ctrl+8 pick a tab by position; Ctrl+9 picks the last one.
+        let select_tab = gio::SimpleAction::new("select_tab", Some(glib::VariantTy::INT32));
+        let weak = Rc::downgrade(self);
+        select_tab.connect_activate(move |_, parameter| {
+            if let Some(browser) = weak.upgrade()
+                && let Some(position) = parameter.and_then(|value| value.get::<i32>())
+            {
+                browser.select_position(position);
+            }
+        });
+        window.add_action(&select_tab);
+        for position in 1..=9 {
+            app.set_accels_for_action(
+                &format!("win.select_tab({position})"),
+                &[&format!("<Control>{position}")],
+            );
+        }
+        for verb in TAB_VERBS {
+            let action = gio::SimpleAction::new(verb, Some(glib::VariantTy::STRING));
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, parameter| {
+                if let Some(browser) = weak.upgrade()
+                    && let Some(id) = parameter.and_then(|value| value.str())
+                {
+                    browser.tab_command(verb, id);
+                }
+            });
+            window.add_action(&action);
+        }
+        // A tab menu's folder items name the tab and the folder.
+        let to_folder = gio::SimpleAction::new("tab_to_folder", Some(glib::VariantTy::STRING));
+        let weak = Rc::downgrade(self);
+        to_folder.connect_activate(move |_, parameter| {
+            if let Some(browser) = weak.upgrade()
+                && let Some((tab, folder)) = parameter
+                    .and_then(|value| value.str())
+                    .and_then(|target| target.split_once('\n'))
+            {
+                browser.move_tab_to_folder(tab, Some(folder));
+            }
+        });
+        window.add_action(&to_folder);
+        for verb in organize::FOLDER_VERBS {
+            let action = gio::SimpleAction::new(verb, Some(glib::VariantTy::STRING));
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, parameter| {
+                if let Some(browser) = weak.upgrade()
+                    && let Some(id) = parameter.and_then(|value| value.str())
+                {
+                    browser.folder_command(verb, id);
+                }
+            });
+            window.add_action(&action);
+        }
+        for verb in organize::PIN_VERBS {
+            let action = gio::SimpleAction::new(verb, Some(glib::VariantTy::INT32));
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, parameter| {
+                if let Some(browser) = weak.upgrade()
+                    && let Some(index) = parameter
+                        .and_then(|value| value.get::<i32>())
+                        .and_then(|index| usize::try_from(index).ok())
+                {
+                    browser.pin_command(verb, index);
+                }
+            });
+            window.add_action(&action);
+        }
+        let weak = Rc::downgrade(self);
+        self.sidebar
+            .tab_list()
+            .connect_folder_activated(move |workspace, folder| {
+                if let Some(browser) = weak.upgrade() {
+                    browser.toggle_folder(workspace, folder);
+                }
+            });
+        let weak = Rc::downgrade(self);
+        self.sidebar
+            .pins()
+            .connect_activated(move |index, new_tab| {
+                if let Some(browser) = weak.upgrade() {
+                    browser.open_pin(index, new_tab);
+                }
+            });
         let open_uri = gio::SimpleAction::new("open_uri", Some(glib::VariantTy::STRING));
         let weak = Rc::downgrade(self);
         open_uri.connect_activate(move |_, parameter| {
@@ -417,6 +556,12 @@ impl Browser {
         });
         suggestions::connect(self);
         site_info::connect(self);
+        let weak = Rc::downgrade(self);
+        gio::NetworkMonitor::default().connect_network_changed(move |_, available| {
+            if let Some(browser) = weak.upgrade() {
+                browser.network_changed(available);
+            }
+        });
 
         let weak = Rc::downgrade(self);
         self.blocker.connect_changed(move || {
@@ -428,7 +573,9 @@ impl Browser {
             let weak = Rc::downgrade(self);
             move |uri: String, foreground: bool| {
                 if let Some(browser) = weak.upgrade() {
-                    browser.new_tab(browser.workspace.get(), &uri, foreground);
+                    // A link opened from a private tab stays private.
+                    let private = browser.active().is_some_and(|tab| tab.private);
+                    browser.new_tab_in(browser.workspace.get(), &uri, foreground, private);
                 }
             }
         };
@@ -486,7 +633,52 @@ impl Browser {
                     self.close(&tab.id);
                 }
             }
+            "new_private_tab" => {
+                if self.new_tab_in(self.workspace.get(), HOME_URI, true, true) {
+                    self.focus_address();
+                }
+            }
+            "close_private_tabs" => self.close_private_tabs(),
+            "new_folder" => self.new_folder_dialog(None),
+            "pin_tab" => {
+                if let Some(tab) = self.active() {
+                    self.toggle_pin(&tab);
+                }
+            }
+            "profiles" => self.show_profiles(),
             "reopen_tab" => self.reopen(),
+            "close_other_tabs" => {
+                if let Some(tab) = self.active() {
+                    self.close_others(&tab.id);
+                }
+            }
+            "duplicate_tab" => {
+                if let Some(tab) = self.active() {
+                    self.duplicate(&tab.id);
+                }
+            }
+            "move_to_other_workspace" => {
+                if let Some(tab) = self.active() {
+                    self.move_to_other_workspace(&tab.id);
+                }
+            }
+            "workspace_main" => self.show_workspace(WorkspaceId::Main),
+            "workspace_second" => self.show_workspace(WorkspaceId::Second),
+            "toggle_mute" => {
+                if let Some(tab) = self.active() {
+                    self.toggle_mute(&tab);
+                }
+            }
+            "hard_reload" => self.with_view(|tab, view| {
+                if view.failed.get() || tab.uri().starts_with("bitter://") {
+                    self.retry(tab, view);
+                } else {
+                    view.web.reload_bypass_cache();
+                }
+            }),
+            "home" => self.navigate_active(HOME_URI),
+            "shortcuts" => self.present_dialog(&crate::dialogs::shortcuts()),
+            "about" => self.present_dialog(&crate::dialogs::about()),
             "next_tab" => self.cycle(1),
             "previous_tab" => self.cycle(-1),
             "move_left" => self.reorder(-1),
@@ -506,7 +698,11 @@ impl Browser {
             "history" => self.navigate_active("bitter://history"),
             "bookmarks" => self.navigate_active("bitter://bookmarks"),
             "bookmark_page" => self.toggle_bookmark(),
-            "edit_bookmark" => self.edit_bookmark(),
+            "edit_bookmark" => {
+                if let Some(tab) = self.active() {
+                    self.edit_bookmark(&tab.uri());
+                }
+            }
             "settings" | "preferences" => self.show_preferences_page(preferences::GENERAL),
             "downloads" => self.downloads.show(),
             "find" => {
@@ -574,12 +770,17 @@ impl Browser {
             }
             "site_permissions" => self.show_preferences_page(preferences::PERMISSIONS),
             "copy_url" => {
-                if let (Some(display), Some(tab)) = (gtk4::gdk::Display::default(), self.active()) {
-                    display.clipboard().set_text(&tab.uri());
+                if let Some(tab) = self.active() {
+                    self.copy_address(&tab);
                 }
             }
             _ => {}
         }
+    }
+
+    #[cfg(test)]
+    fn palette_is_open(&self) -> bool {
+        self.palette.is_open()
     }
 
     fn active(&self) -> Option<Rc<Tab>> {
@@ -605,25 +806,95 @@ impl Browser {
         tab: Rc<Tab>,
         index: Option<usize>,
     ) -> usize {
-        let index = {
+        {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
             let index = index.unwrap_or(group.tabs.len()).min(group.tabs.len());
+            // The selection follows its tab, not its position.
+            if index <= group.selected && !group.tabs.is_empty() {
+                group.selected += 1;
+            }
             group.tabs.insert(index, tab.clone());
-            index
-        };
+        }
         let weak = Rc::downgrade(self);
-        self.sidebar
-            .tab_list()
-            .insert(&tab.id, &tab.title(), workspace, index, move |id| {
+        self.sidebar.tab_list().insert(
+            &tab.id,
+            &tab.title(),
+            workspace,
+            tab.private,
+            move |id, event| {
                 if let Some(browser) = weak.upgrade() {
-                    browser.close(id);
+                    match event {
+                        TabEvent::Close => browser.close(id),
+                        TabEvent::ToggleMute => browser.tab_command("tab_toggle_mute", id),
+                    }
                 }
-            });
+            },
+        );
+        self.arrange(workspace);
         if tab.view.get().is_none() {
             self.load_saved_favicon(&tab);
         }
-        index
+        // Folders may have moved the tab from where it was inserted.
+        self.tab_position(&tab.id)
+            .map_or(0, |(_, position)| position)
+    }
+
+    /// Puts a workspace's tabs in display order (folders first, each with
+    /// its tabs, then the tabs outside folders) and shows that order in the
+    /// sidebar. The selected tab stays selected.
+    fn arrange(&self, workspace: WorkspaceId) {
+        let rows = {
+            let mut all = self.workspaces.borrow_mut();
+            let group = &mut all[workspace.index()];
+            let selected = group.tabs.get(group.selected).map(|tab| tab.id.clone());
+            // A tab whose folder is gone is outside folders.
+            for tab in &group.tabs {
+                if let Some(folder) = tab.folder()
+                    && !group.folders.iter().any(|known| known.id == folder)
+                {
+                    tab.set_folder(None);
+                }
+            }
+            let folders: Vec<Option<String>> = group.tabs.iter().map(|tab| tab.folder()).collect();
+            let order = display_order(&group.folders, &folders);
+            group.tabs = order
+                .iter()
+                .map(|index| group.tabs[*index].clone())
+                .collect();
+            if let Some(selected) = selected {
+                group.selected = group
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.id == selected)
+                    .unwrap_or(0);
+            }
+            let tabs: Vec<(String, Option<String>)> = group
+                .tabs
+                .iter()
+                .map(|tab| (tab.id.clone(), tab.folder()))
+                .collect();
+            sidebar_rows(&group.folders, &tabs, group.selected)
+        };
+        let selecting = self.selecting.replace(true);
+        self.sidebar.tab_list().arrange(workspace, &rows);
+        self.selecting.set(selecting);
+    }
+
+    /// Whether the tab at `index` is hidden by a collapsed folder.
+    fn in_collapsed_folder(&self, workspace: WorkspaceId, index: usize) -> bool {
+        let all = self.workspaces.borrow();
+        let group = &all[workspace.index()];
+        group
+            .tabs
+            .get(index)
+            .and_then(|tab| tab.folder())
+            .is_some_and(|folder| {
+                group
+                    .folders
+                    .iter()
+                    .any(|known| known.id == folder && known.collapsed)
+            })
     }
 
     /// Shows the stored icon of a tab whose page has not been loaded yet.
@@ -655,22 +926,232 @@ impl Browser {
     }
 
     fn new_tab(self: &Rc<Self>, workspace: WorkspaceId, uri: &str, foreground: bool) -> bool {
+        self.new_tab_in(workspace, uri, foreground, false)
+    }
+
+    /// Opens a tab at the end of `workspace`, private or not.
+    fn new_tab_in(
+        self: &Rc<Self>,
+        workspace: WorkspaceId,
+        uri: &str,
+        foreground: bool,
+        private: bool,
+    ) -> bool {
         if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
             self.toast("This workspace has reached its 100-tab limit.");
             return false;
         }
-        let title = if uri == HOME_URI { "New Tab" } else { uri };
-        let tab = Rc::new(Tab::new(SavedTab {
-            uri: uri.to_string(),
-            title: title.to_string(),
-        }));
-        let index = self.insert(workspace, tab, None);
-        if foreground {
+        let title = if uri == HOME_URI {
+            home_title(private)
+        } else {
+            uri
+        };
+        self.open_tab(
+            workspace,
+            NewTab {
+                uri,
+                title,
+                index: None,
+                foreground,
+                private,
+                folder: None,
+            },
+        );
+        true
+    }
+
+    fn open_tab(self: &Rc<Self>, workspace: WorkspaceId, new: NewTab) {
+        let tab = Rc::new(Tab::with_privacy(
+            SavedTab {
+                uri: new.uri.to_string(),
+                title: new.title.to_string(),
+                folder: new.folder,
+            },
+            new.private,
+        ));
+        let index = self.insert(workspace, tab, new.index);
+        if new.foreground {
             self.select(workspace, index);
         } else {
             self.save_snapshot();
         }
-        true
+    }
+
+    /// Selects a tab of the current workspace by its 1-based position;
+    /// position 9 always means the last tab.
+    fn select_position(self: &Rc<Self>, position: i32) {
+        let workspace = self.workspace.get();
+        let count = self.workspaces.borrow()[workspace.index()].tabs.len();
+        if let Some(index) = position_index(position, count) {
+            self.select(workspace, index);
+        }
+    }
+
+    /// Runs a tab menu action on the tab with this id.
+    fn tab_command(self: &Rc<Self>, verb: &str, id: &str) {
+        let Some((workspace, index)) = self.tab_position(id) else {
+            return;
+        };
+        let tab = self.workspaces.borrow()[workspace.index()].tabs[index].clone();
+        match verb {
+            "tab_close" => self.close(id),
+            "tab_close_others" => self.close_others(id),
+            "tab_duplicate" => self.duplicate(id),
+            "tab_move_workspace" => self.move_to_other_workspace(id),
+            "tab_reload" => {
+                if let Some(view) = tab.view.get() {
+                    self.retry(&tab, view);
+                }
+            }
+            "tab_copy_address" => self.copy_address(&tab),
+            "tab_toggle_mute" => self.toggle_mute(&tab),
+            "tab_pin" => self.toggle_pin(&tab),
+            "tab_new_folder" => self.new_folder_dialog(Some(id.to_owned())),
+            "tab_leave_folder" => self.move_tab_to_folder(id, None),
+            _ => {}
+        }
+    }
+
+    fn copy_address(&self, tab: &Tab) {
+        let uri = tab.uri();
+        if address_text(&uri).is_empty() {
+            self.toast("This page has no address to copy.");
+        } else if let Some(display) = gtk4::gdk::Display::default() {
+            display.clipboard().set_text(&uri);
+            self.toast("Address copied");
+        }
+    }
+
+    fn toggle_mute(self: &Rc<Self>, tab: &Rc<Tab>) {
+        let Some(view) = tab.view.get() else {
+            self.toast("Open this tab before muting it.");
+            return;
+        };
+        view.web.set_is_muted(!view.web.is_muted());
+        self.refresh_audio(tab, view);
+    }
+
+    fn refresh_audio(&self, tab: &Tab, view: &TabView) {
+        self.sidebar.tab_list().set_audio(
+            &tab.id,
+            view.web.is_playing_audio(),
+            view.web.is_muted(),
+        );
+    }
+
+    /// Opens a copy of a tab right after it and selects the copy.
+    fn duplicate(self: &Rc<Self>, id: &str) {
+        let Some((workspace, index)) = self.tab_position(id) else {
+            return;
+        };
+        if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
+            self.toast("This workspace has reached its 100-tab limit.");
+            return;
+        }
+        let original = self.workspaces.borrow()[workspace.index()].tabs[index].clone();
+        let saved = original.saved();
+        // The copy opens next to the original, in the same folder.
+        self.open_tab(
+            workspace,
+            NewTab {
+                uri: &saved.uri,
+                title: &saved.title,
+                index: Some(index + 1),
+                foreground: true,
+                private: original.private,
+                folder: original.folder(),
+            },
+        );
+    }
+
+    /// Closes every other tab of the workspace that holds this tab.
+    fn close_others(self: &Rc<Self>, id: &str) {
+        let Some((workspace, _)) = self.tab_position(id) else {
+            return;
+        };
+        let others: Vec<String> = self.workspaces.borrow()[workspace.index()]
+            .tabs
+            .iter()
+            .filter(|tab| tab.id != id)
+            .map(|tab| tab.id.clone())
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        // Select the kept tab first so closing does not walk the selection.
+        if self.workspace.get() == workspace {
+            self.select_id(id);
+        }
+        let count = others.len();
+        for other in others {
+            self.close(&other);
+        }
+        self.toast(&match count {
+            1 => "Closed 1 other tab".to_owned(),
+            count => format!("Closed {count} other tabs"),
+        });
+    }
+
+    /// Moves a tab, with its loaded page, to the end of the other workspace
+    /// and follows it there.
+    fn move_to_other_workspace(self: &Rc<Self>, id: &str) {
+        let Some((workspace, index)) = self.tab_position(id) else {
+            return;
+        };
+        let target = other_workspace(workspace);
+        if self.workspaces.borrow()[target.index()].tabs.len() >= MAX_TABS {
+            self.toast("The other workspace has reached its 100-tab limit.");
+            return;
+        }
+        let tab = {
+            let mut all = self.workspaces.borrow_mut();
+            let group = &mut all[workspace.index()];
+            let tab = group.tabs.remove(index);
+            group.selected = selection_after_close(group.selected, index, group.tabs.len());
+            tab
+        };
+        // Folders belong to a workspace; the tab arrives outside them.
+        tab.set_folder(None);
+        self.selecting.set(true);
+        self.sidebar.tab_list().remove(workspace, id);
+        self.selecting.set(false);
+        self.arrange(workspace);
+        let index = self.insert(target, tab.clone(), None);
+        if let Some(view) = tab.view.get() {
+            self.sidebar
+                .tab_list()
+                .set_favicon(&tab.id, view.web.favicon().as_ref());
+            self.refresh_audio(&tab, view);
+        }
+        self.select(target, index);
+        self.toast(match target {
+            WorkspaceId::Main => "Tab moved to Main",
+            WorkspaceId::Second => "Tab moved to Second",
+        });
+    }
+
+    /// Follows the system's connection state. When the connection returns,
+    /// the page in view is reloaded if it failed while offline; background
+    /// tabs wait until they are selected.
+    fn network_changed(&self, available: bool) {
+        if self.online.replace(available) == available || !available {
+            return;
+        }
+        self.with_view(|tab, view| {
+            if view.retry_online.replace(false) {
+                self.toast("Back online. Reloading the page.");
+                self.retry(tab, view);
+            }
+        });
+    }
+
+    fn present_dialog(&self, dialog: &impl IsA<adw::Dialog>) {
+        if let Some(window) = self.window.upgrade()
+            && window.visible_dialog().is_none()
+        {
+            self.with_view(|_, view| view.show_link(None));
+            dialog.present(Some(&window));
+        }
     }
 
     fn show_workspace(self: &Rc<Self>, workspace: WorkspaceId) {
@@ -693,15 +1174,21 @@ impl Browser {
     }
 
     fn select(self: &Rc<Self>, workspace: WorkspaceId, index: usize) {
-        let tab = {
+        let (tab, previous) = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
             let Some(tab) = group.tabs.get(index).cloned() else {
                 return;
             };
-            group.selected = index;
-            tab
+            let previous = std::mem::replace(&mut group.selected, index);
+            (tab, previous)
         };
+        // A collapsed folder shows only its selected tab.
+        if self.in_collapsed_folder(workspace, index)
+            || self.in_collapsed_folder(workspace, previous)
+        {
+            self.arrange(workspace);
+        }
         self.find.close();
         self.workspace.set(workspace);
         self.selecting.set(true);
@@ -710,6 +1197,10 @@ impl Browser {
         self.selecting.set(false);
         let view = self.materialize(&tab);
         self.stack.set_visible_child(&view.root);
+        // A page that failed offline is tried again once it is looked at.
+        if self.online.get() && view.retry_online.replace(false) {
+            self.retry(&tab, view);
+        }
         self.display_address(&tab);
         self.refresh_view(&tab, view);
         view.web.grab_focus();
@@ -736,7 +1227,9 @@ impl Browser {
         self.selecting.set(true);
         self.sidebar.tab_list().remove(workspace, id);
         self.selecting.set(false);
-        if tab.uri() != HOME_URI {
+        self.arrange(workspace);
+        // A private tab cannot be reopened: nothing about it is kept.
+        if tab.uri() != HOME_URI && !tab.private {
             let mut closed = self.closed.borrow_mut();
             // Closed tabs retain metadata only; their WebKit page can be released.
             closed.push_front(ClosedTab {
@@ -745,6 +1238,11 @@ impl Browser {
                 tab: Rc::new(Tab::new(tab.saved())),
             });
             closed.truncate(MAX_CLOSED_TABS);
+        }
+        let private = tab.private;
+        drop(tab);
+        if private {
+            self.end_private_session_if_unused();
         }
         if was_active {
             if empty {
@@ -755,6 +1253,58 @@ impl Browser {
         } else {
             self.save_snapshot();
         }
+    }
+
+    fn private_tab_ids(&self) -> Vec<String> {
+        self.workspaces
+            .borrow()
+            .iter()
+            .flat_map(|group| group.tabs.iter())
+            .filter(|tab| tab.private)
+            .map(|tab| tab.id.clone())
+            .collect()
+    }
+
+    /// Discards the private engine session with the last private tab: its
+    /// cookies, storage and cache exist only in that session.
+    fn end_private_session_if_unused(&self) {
+        if self.private_tab_ids().is_empty() {
+            self.private_network.replace(None);
+        }
+    }
+
+    fn close_private_tabs(self: &Rc<Self>) {
+        let ids = self.private_tab_ids();
+        if ids.is_empty() {
+            self.toast("No private tabs are open.");
+            return;
+        }
+        for id in &ids {
+            self.close(id);
+        }
+        self.toast(&match ids.len() {
+            1 => "Closed 1 private tab".to_owned(),
+            count => format!("Closed {count} private tabs"),
+        });
+    }
+
+    /// The engine session a tab loads in. The private one is created with
+    /// the first private tab and follows the same network preferences.
+    fn session_for(self: &Rc<Self>, tab: &Tab) -> webkit6::NetworkSession {
+        if !tab.private {
+            return self.network.clone();
+        }
+        if let Some(session) = self.private_network.borrow().as_ref() {
+            return session.clone();
+        }
+        let session = webkit6::NetworkSession::new_ephemeral();
+        if let Some(data) = session.website_data_manager() {
+            data.set_favicons_enabled(true);
+        }
+        self.downloads.attach_private(&session);
+        self.private_network.replace(Some(session.clone()));
+        self.apply_network_preferences(&session, preferences::current(&self.preferences));
+        session
     }
 
     fn reopen(self: &Rc<Self>) {
@@ -776,20 +1326,30 @@ impl Browser {
 
     fn cycle(self: &Rc<Self>, offset: isize) {
         let workspace = self.workspace.get();
-        let index = {
+        let (selected, count) = {
             let all = self.workspaces.borrow();
             let group = &all[workspace.index()];
-            if group.tabs.is_empty() {
-                return;
-            }
-            (group.selected as isize + offset).rem_euclid(group.tabs.len() as isize) as usize
+            (group.selected, group.tabs.len())
         };
+        if count == 0 {
+            return;
+        }
+        // Step over the tabs a collapsed folder hides.
+        let mut index = selected;
+        for _ in 0..count {
+            index = (index as isize + offset).rem_euclid(count as isize) as usize;
+            if !self.in_collapsed_folder(workspace, index) {
+                break;
+            }
+        }
         self.select(workspace, index);
     }
 
+    /// Moves the selected tab one place within its folder, or among the
+    /// tabs outside folders.
     fn reorder(self: &Rc<Self>, offset: isize) {
         let workspace = self.workspace.get();
-        let (index, tab) = {
+        let index = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
             if group.tabs.is_empty() {
@@ -797,16 +1357,14 @@ impl Browser {
             }
             let current = group.selected;
             let next = (current as isize + offset).clamp(0, group.tabs.len() as isize - 1) as usize;
-            if next == current {
+            if next == current || group.tabs[next].folder() != group.tabs[current].folder() {
                 return;
             }
             group.tabs.swap(current, next);
             group.selected = next;
-            (next, group.tabs[next].clone())
+            next
         };
-        self.selecting.set(true);
-        self.sidebar.tab_list().move_to(workspace, &tab.id, index);
-        self.selecting.set(false);
+        self.arrange(workspace);
         self.select(workspace, index);
     }
 
@@ -820,23 +1378,31 @@ impl Browser {
             workspace: self.workspace.get(),
             workspaces: WorkspaceId::ALL.map(|workspace| {
                 let group = &all[workspace.index()];
+                // Private tabs are never written to the session file.
+                let privacy: Vec<bool> = group.tabs.iter().map(|tab| tab.private).collect();
                 SavedWorkspace {
-                    selected: group.selected,
+                    selected: saved_selection(&privacy, group.selected),
                     tabs: group
                         .tabs
                         .iter()
+                        .filter(|tab| !tab.private)
                         .map(|tab| {
                             let saved = tab.saved();
                             SavedTab::new(&saved.uri, &saved.title)
+                                .in_folder(saved.folder.as_deref())
                         })
                         .collect(),
+                    folders: group.folders.clone(),
                 }
             }),
+            pins: self.pins.borrow().clone(),
         };
         writer.queue(snapshot);
     }
 
     fn toast(&self, message: &str) {
+        #[cfg(test)]
+        self.toasts.borrow_mut().push(message.to_owned());
         self.feedback.add_toast(adw::Toast::new(message));
     }
 
@@ -877,7 +1443,8 @@ impl Browser {
             };
             view.web.set_zoom_level(level);
             let host = zoom_host(&tab.uri());
-            if let Some(host) = &host {
+            // A remembered zoom level would name a site visited privately.
+            if let Some(host) = host.as_ref().filter(|_| !tab.private) {
                 let mut levels = self.zoom_levels.borrow_mut();
                 // Resetting returns the site to the default zoom.
                 let result = match zoom_in {
@@ -963,6 +1530,7 @@ impl Browser {
 
     fn navigate(&self, tab: &Tab, view: &TabView, uri: &str) {
         let html = match uri {
+            HOME_URI if tab.private => Some(internal_pages::private_tab(&Look::current())),
             HOME_URI => Some(internal_pages::new_tab(
                 &Look::current(),
                 &self.frequent_sites(),
@@ -982,13 +1550,14 @@ impl Browser {
             _ => None,
         };
         let title = match uri {
-            HOME_URI => "New Tab",
+            HOME_URI => home_title(tab.private),
             "bitter://history" => "History",
             "bitter://bookmarks" => "Bookmarks",
             _ => uri,
         };
         *view.requested.borrow_mut() = uri.to_owned();
-        if tab.uri() != uri {
+        // Internal pages have fixed titles, also when restored or reopened.
+        if tab.uri() != uri || html.is_some() {
             tab.update(uri, title);
         }
         if let Some(html) = html {
@@ -1013,18 +1582,15 @@ impl Browser {
         }
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
+        let session = self.session_for(tab);
         let view = tab.view.get_or_init(|| {
-            TabView::new(
-                Engine::Session(&self.network),
-                &self.web_settings,
-                move || {
-                    if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                        && let Some(view) = tab.view.get()
-                    {
-                        browser.retry(&tab, view);
-                    }
-                },
-            )
+            TabView::new(Engine::Session(&session), &self.web_settings, move || {
+                if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
+                    && let Some(view) = tab.view.get()
+                {
+                    browser.retry(&tab, view);
+                }
+            })
         });
         self.connect_view(tab, view);
         self.stack.add_child(&view.root);
@@ -1073,7 +1639,9 @@ impl Browser {
                         browser.display_active_address(&tab);
                         if !view.cancelled.get() {
                             view.visited.set(true);
-                            browser.record_history(&uri, title.as_deref());
+                            if !tab.private {
+                                browser.record_history(&uri, title.as_deref());
+                            }
                         }
                         browser.save_snapshot();
                     }
@@ -1102,11 +1670,20 @@ impl Browser {
             if !view.failed.get() {
                 *view.requested.borrow_mut() = uri.to_owned();
                 tab.update(uri, uri);
-                view.show_problem(
-                    "Could not load this page",
-                    "Check your connection and try again.",
-                    "network-error-symbolic",
-                );
+                if browser.online.get() {
+                    view.show_problem(
+                        "Could not load this page",
+                        "Check your connection and try again.",
+                        "network-error-symbolic",
+                    );
+                } else {
+                    view.show_problem(
+                        "You are offline",
+                        "This page loads again when the connection returns.",
+                        "network-offline-symbolic",
+                    );
+                    view.retry_online.set(true);
+                }
                 browser.display_active_address(&tab);
                 browser.refresh_view(&tab, view);
                 browser.save_snapshot();
@@ -1200,7 +1777,7 @@ impl Browser {
                     .sidebar
                     .tab_list()
                     .update(&tab.id, &title, web.is_loading());
-                if view.visited.get() && is_recordable_uri(&uri) {
+                if view.visited.get() && is_recordable_uri(&uri) && !tab.private {
                     let result = browser.history.update_title(&uri, &title);
                     browser.report_history_write(result);
                     browser.save_snapshot();
@@ -1239,6 +1816,23 @@ impl Browser {
             }
         });
 
+        for muted in [false, true] {
+            let weak = Rc::downgrade(self);
+            let weak_tab = Rc::downgrade(tab);
+            let update = move |_: &webkit6::WebView| {
+                if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
+                    && let Some(view) = tab.view.get()
+                {
+                    browser.refresh_audio(&tab, view);
+                }
+            };
+            if muted {
+                view.web.connect_is_muted_notify(update);
+            } else {
+                view.web.connect_is_playing_audio_notify(update);
+            }
+        }
+
         let weak = Rc::downgrade(self);
         view.web.connect_enter_fullscreen(move |_| {
             if let Some(browser) = weak.upgrade() {
@@ -1258,7 +1852,7 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
-        view.web.connect_decide_policy(move |_, decision, kind| {
+        view.web.connect_decide_policy(move |web, decision, kind| {
             use webkit6::PolicyDecisionType::*;
             if kind == Response {
                 return decide_response(decision);
@@ -1278,6 +1872,15 @@ impl Browser {
             let request_uri = action.request().and_then(|request| request.uri());
             if action.is_user_gesture()
                 && let Some(uri) = request_uri.as_deref()
+                && tab.uri() == InternalList::Bookmarks.page()
+                && let Some(bookmark) = internal_edit_target(uri)
+            {
+                browser.edit_bookmark(&bookmark);
+                decision.ignore();
+                return true;
+            }
+            if action.is_user_gesture()
+                && let Some(uri) = request_uri.as_deref()
                 && let Some(changed) = browser.handle_internal_action(&tab.uri(), uri)
             {
                 if changed && let Some(view) = tab.view.get() {
@@ -1285,6 +1888,38 @@ impl Browser {
                 }
                 decision.ignore();
                 return true;
+            }
+            // What the page asks for must pass the navigation policy. Loads
+            // the browser itself started, and moves through the tab's own
+            // history, were decided when they were first made.
+            if let Some(target) = request_uri.as_deref()
+                && let Some(view) = tab.view.get()
+                && *view.requested.borrow() != target
+                && !matches!(
+                    action.navigation_type(),
+                    webkit6::NavigationType::BackForward | webkit6::NavigationType::Reload
+                )
+            {
+                let source = web.uri().map(|uri| uri.to_string()).unwrap_or_default();
+                let gesture = action.is_user_gesture();
+                match crate::navigation::decide(&source, target, gesture) {
+                    crate::navigation::Decision::Allow => {}
+                    crate::navigation::Decision::Refuse(refusal) => {
+                        tracing::warn!("Refused a page navigation: {refusal:?}");
+                        // Only the user's own click is answered; a script
+                        // must not be able to fill the window with notices.
+                        if gesture {
+                            browser.toast(refusal.message());
+                        }
+                        decision.ignore();
+                        return true;
+                    }
+                    crate::navigation::Decision::External => {
+                        browser.confirm_external(&source, target);
+                        decision.ignore();
+                        return true;
+                    }
+                }
             }
             let Some((workspace, _)) = browser.tab_position(&tab.id) else {
                 return false;
@@ -1303,9 +1938,10 @@ impl Browser {
                 let foreground =
                     !background || modifiers.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
                 let weak = Rc::downgrade(&browser);
+                let private = tab.private;
                 glib::idle_add_local_once(move || {
                     if let Some(browser) = weak.upgrade() {
-                        browser.new_tab(workspace, &uri, foreground);
+                        browser.new_tab_in(workspace, &uri, foreground, private);
                     }
                 });
                 decision.ignore();
@@ -1316,6 +1952,45 @@ impl Browser {
             false
         });
         self.connect_web_features(tab, view);
+    }
+
+    /// Asks before handing an address such as `mailto:` to another
+    /// application. One question at a time: a page cannot stack dialogs.
+    fn confirm_external(self: &Rc<Self>, source: &str, target: &str) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        if window.visible_dialog().is_some() {
+            return;
+        }
+        let kind = crate::navigation::scheme(target).unwrap_or_default();
+        let site = url::Url::parse(source)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| "This page".to_owned());
+        let alert = adw::AlertDialog::builder()
+            .heading("Open in another application?")
+            .body(format!(
+                "{site} wants to open a “{kind}” link:\n{}",
+                crate::navigation::shortened(target, 200)
+            ))
+            .build();
+        alert.add_response("cancel", "Cancel");
+        alert.add_response("open", "Open Link");
+        alert.set_close_response("cancel");
+        alert.set_default_response(Some("cancel"));
+        let weak = window.downgrade();
+        let target = target.to_owned();
+        alert.connect_response(Some("open"), move |_, _| {
+            let launcher = gtk4::UriLauncher::new(&target);
+            launcher.launch(weak.upgrade().as_ref(), gio::Cancellable::NONE, |result| {
+                if let Err(error) = result {
+                    tracing::warn!("No application opened the link: {error}");
+                }
+            });
+        });
+        self.with_view(|_, view| view.show_link(None));
+        alert.present(Some(&window));
     }
 
     fn is_active(&self, tab: &Tab) -> bool {
@@ -1336,6 +2011,16 @@ impl Browser {
             Security::for_address(&uri, certificate_failed)
         };
         omnibar.set_security(security);
+        omnibar.set_private(tab.private);
+        self.refresh_bookmark(&uri);
+    }
+
+    /// Shows the address bar star for web pages, filled when `uri` is a
+    /// saved bookmark.
+    fn refresh_bookmark(&self, uri: &str) {
+        let bookmarked =
+            is_recordable_uri(uri).then(|| self.bookmarks.is_bookmarked(uri).unwrap_or(false));
+        self.toolbar.omnibar().set_bookmark(bookmarked);
     }
 
     fn display_active_address(&self, tab: &Tab) {
@@ -1381,6 +2066,7 @@ impl Browser {
                 .map(|()| "Bookmark saved"),
             Err(error) => Err(error),
         };
+        self.refresh_bookmark(&uri);
         match result {
             Ok(message) => self.toast(message),
             Err(error) => {
@@ -1390,18 +2076,19 @@ impl Browser {
         }
     }
 
-    fn edit_bookmark(self: &Rc<Self>) {
-        let (Some(tab), Some(window)) = (self.active(), self.window.upgrade()) else {
+    /// Opens the dialog that edits the title and address of the bookmark
+    /// saved for `uri`.
+    fn edit_bookmark(self: &Rc<Self>, uri: &str) {
+        let Some(window) = self.window.upgrade() else {
             return;
         };
         if window.visible_dialog().is_some() {
             return;
         }
-        let uri = tab.uri();
-        let title = match self.bookmarks.title(&uri) {
+        let title = match self.bookmarks.title(uri) {
             Ok(Some(title)) => title,
             Ok(None) => {
-                self.toast("Bookmark this page before editing its title.");
+                self.toast("Bookmark this page before editing it.");
                 return;
             }
             Err(error) => {
@@ -1410,46 +2097,93 @@ impl Browser {
                 return;
             }
         };
-        let entry = gtk4::Entry::builder()
+        let fields = adw::PreferencesGroup::new();
+        let title_row = adw::EntryRow::builder()
+            .name("bookmark-title")
+            .title("Title")
             .text(&title)
             .activates_default(true)
             .build();
-        entry.update_property(&[gtk4::accessible::Property::Label("Bookmark title")]);
+        let address_row = adw::EntryRow::builder()
+            .name("bookmark-address")
+            .title("Address")
+            .text(uri)
+            .input_purpose(gtk4::InputPurpose::Url)
+            .activates_default(true)
+            .build();
+        fields.add(&title_row);
+        fields.add(&address_row);
         let alert = adw::AlertDialog::builder()
             .heading("Edit Bookmark")
-            .extra_child(&entry)
+            .extra_child(&fields)
             .build();
         alert.add_response("cancel", "Cancel");
         alert.add_response("save", "Save");
         alert.set_close_response("cancel");
         alert.set_default_response(Some("save"));
         alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-        alert.set_response_enabled("save", !title.trim().is_empty());
-        let dialog = alert.downgrade();
-        entry.connect_changed(move |entry| {
-            if let Some(dialog) = dialog.upgrade() {
-                dialog.set_response_enabled("save", !entry.text().trim().is_empty());
+        // Save needs a title and a web address without credentials.
+        let validate = {
+            let dialog = alert.downgrade();
+            let (title_row, address_row) = (title_row.downgrade(), address_row.downgrade());
+            move || {
+                let (Some(dialog), Some(title_row), Some(address_row)) =
+                    (dialog.upgrade(), title_row.upgrade(), address_row.upgrade())
+                else {
+                    return;
+                };
+                let address_ok = is_recordable_uri(address_row.text().trim());
+                if address_ok {
+                    address_row.remove_css_class("error");
+                } else {
+                    address_row.add_css_class("error");
+                }
+                dialog.set_response_enabled(
+                    "save",
+                    address_ok && !title_row.text().trim().is_empty(),
+                );
             }
-        });
-        alert.set_focus(Some(&entry));
+        };
+        validate();
+        for row in [&title_row, &address_row] {
+            let validate = validate.clone();
+            row.connect_changed(move |_| validate());
+        }
+        alert.set_focus(Some(&title_row));
         let browser = Rc::downgrade(self);
+        let uri = uri.to_owned();
         alert.connect_response(Some("save"), move |_, _| {
             let Some(browser) = browser.upgrade() else {
                 return;
             };
-            let text = entry.text();
-            let title = text.trim();
-            if title.is_empty() {
+            let (title, address) = (title_row.text(), address_row.text());
+            let (title, address) = (title.trim(), address.trim());
+            if title.is_empty() || !is_recordable_uri(address) {
                 return;
             }
-            match browser.bookmarks.rename(&uri, title) {
-                Ok(true) => browser.toast("Bookmark updated"),
-                Ok(false) => browser.toast("This bookmark was removed."),
+            use bitter_core::bookmarks::BookmarkUpdate;
+            match browser.bookmarks.update(&uri, address, title) {
+                Ok(BookmarkUpdate::Updated) => browser.toast("Bookmark updated"),
+                Ok(BookmarkUpdate::Missing) => browser.toast("This bookmark was removed."),
+                Ok(BookmarkUpdate::AddressTaken) => {
+                    browser.toast("Another bookmark already has this address.")
+                }
                 Err(error) => {
                     tracing::warn!("Could not update bookmark: {error}");
                     browser.toast(
                         "Could not update bookmark. Check disk space and profile permissions.",
                     );
+                }
+            }
+            // The star and an open Bookmarks page follow the change.
+            if let Some(tab) = browser.active() {
+                browser.refresh_bookmark(&tab.uri());
+            }
+            for tab in browser.loaded_tabs() {
+                if tab.uri() == "bitter://bookmarks"
+                    && let Some(view) = tab.view.get()
+                {
+                    browser.reload_internal_page(&tab, view);
                 }
             }
         });
@@ -1474,22 +2208,34 @@ impl Browser {
         }
     }
 
-    /// Runs an action link from an internal page. Only the history page
-    /// itself may trigger these: a web page linking to the same address must
-    /// not be able to delete the user's history.
+    /// Runs an action link from an internal page. Only the history and
+    /// bookmarks pages may trigger these, each for its own list: a web page
+    /// linking to the same address must not be able to delete the user's
+    /// history or bookmarks.
     fn handle_internal_action(&self, source: &str, uri: &str) -> Option<bool> {
-        if !is_internal_action_source(source) {
+        let (list, target) = internal_delete_target(uri)?;
+        if !is_internal_action_source(source, list) {
             return None;
         }
-        let target = internal_history_delete_target(uri)?;
-        match self.history.remove(&target) {
-            Ok(true) => Some(true),
-            Ok(false) => Some(false),
+        let result = match list {
+            InternalList::History => self.history.remove(&target),
+            InternalList::Bookmarks => self
+                .bookmarks
+                .is_bookmarked(&target)
+                .and_then(|saved| self.bookmarks.remove_bookmark(&target).map(|()| saved)),
+        };
+        match result {
+            Ok(changed) => Some(changed),
             Err(error) => {
-                tracing::warn!("Could not remove a history entry: {error}");
-                self.toast(
-                    "Could not remove history entry. Check disk space and profile permissions.",
-                );
+                tracing::warn!("Could not remove an entry from {list:?}: {error}");
+                self.toast(match list {
+                    InternalList::History => {
+                        "Could not remove history entry. Check disk space and profile permissions."
+                    }
+                    InternalList::Bookmarks => {
+                        "Could not remove bookmark. Check disk space and profile permissions."
+                    }
+                });
                 Some(false)
             }
         }
@@ -1505,6 +2251,26 @@ impl Browser {
 
 fn upgrade(browser: &Weak<Browser>, tab: &Weak<Tab>) -> Option<(Rc<Browser>, Rc<Tab>)> {
     Some((browser.upgrade()?, tab.upgrade()?))
+}
+
+fn home_title(private: bool) -> &'static str {
+    if private { "Private Tab" } else { "New Tab" }
+}
+
+/// The selected index to save when private tabs are left out of a
+/// workspace: the same tab when it is saved, otherwise the saved tab before
+/// it, or the first one.
+fn saved_selection(private: &[bool], selected: usize) -> usize {
+    let before = private
+        .iter()
+        .take(selected.min(private.len()))
+        .filter(|private| !**private)
+        .count();
+    if private.get(selected).copied().unwrap_or(true) {
+        before.saturating_sub(1)
+    } else {
+        before
+    }
 }
 
 fn selection_after_close(selected: usize, removed: usize, remaining: usize) -> usize {
@@ -1657,22 +2423,92 @@ fn navigation_target(input: &str, engine: SearchEngine) -> Result<Option<Target>
     Ok(Some(Target::Search(engine.search_url(input))))
 }
 
-fn is_internal_action_source(source: &str) -> bool {
-    source == "bitter://history"
+/// The lists whose internal page can delete its own entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InternalList {
+    History,
+    Bookmarks,
 }
 
-fn internal_history_delete_target(uri: &str) -> Option<String> {
+impl InternalList {
+    fn page(self) -> &'static str {
+        match self {
+            Self::History => "bitter://history",
+            Self::Bookmarks => "bitter://bookmarks",
+        }
+    }
+}
+
+fn is_internal_action_source(source: &str, list: InternalList) -> bool {
+    source == list.page()
+}
+
+/// Parses `bitter://history/delete?url=…` and its bookmarks counterpart.
+fn internal_delete_target(uri: &str) -> Option<(InternalList, String)> {
     let parsed = url::Url::parse(uri).ok()?;
-    if parsed.scheme() != "bitter"
-        || parsed.host_str() != Some("history")
-        || parsed.path() != "/delete"
-    {
+    if parsed.scheme() != "bitter" || parsed.path() != "/delete" {
         return None;
     }
+    let list = match parsed.host_str()? {
+        "history" => InternalList::History,
+        "bookmarks" => InternalList::Bookmarks,
+        _ => return None,
+    };
     parsed
         .query_pairs()
         .find_map(|(name, value)| (name == "url").then(|| value.into_owned()))
+        .map(|target| (list, target))
 }
+
+/// Parses `bitter://bookmarks/edit?url=…`, the Bookmarks page's edit link.
+fn internal_edit_target(uri: &str) -> Option<String> {
+    let parsed = url::Url::parse(uri).ok()?;
+    (parsed.scheme() == "bitter"
+        && parsed.host_str() == Some("bookmarks")
+        && parsed.path() == "/edit")
+        .then(|| {
+            parsed
+                .query_pairs()
+                .find_map(|(name, value)| (name == "url").then(|| value.into_owned()))
+        })
+        .flatten()
+}
+
+/// Tab menu actions; each takes the tab id as its parameter.
+const TAB_VERBS: [&str; 10] = [
+    "tab_pin",
+    "tab_new_folder",
+    "tab_leave_folder",
+    "tab_close",
+    "tab_close_others",
+    "tab_duplicate",
+    "tab_move_workspace",
+    "tab_reload",
+    "tab_copy_address",
+    "tab_toggle_mute",
+];
+
+fn other_workspace(workspace: WorkspaceId) -> WorkspaceId {
+    match workspace {
+        WorkspaceId::Main => WorkspaceId::Second,
+        WorkspaceId::Second => WorkspaceId::Main,
+    }
+}
+
+/// Maps Ctrl+1 … Ctrl+9 to a tab index: 9 is the last tab, and positions
+/// past the end select nothing.
+fn position_index(position: i32, count: usize) -> Option<usize> {
+    match usize::try_from(position).ok()? {
+        0 => None,
+        _ if count == 0 => None,
+        9 => Some(count - 1),
+        position if position <= count => Some(position - 1),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod browser_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1690,41 +2526,101 @@ mod tests {
     }
 
     #[test]
-    fn only_the_history_page_may_run_internal_actions() {
-        assert!(is_internal_action_source("bitter://history"));
-        assert!(!is_internal_action_source("bitter://bookmarks"));
-        assert!(!is_internal_action_source("bitter://newtab"));
-        assert!(!is_internal_action_source("https://evil.test/"));
-        assert!(!is_internal_action_source(
-            "https://evil.test/bitter://history"
-        ));
+    fn only_a_list_page_may_run_its_own_internal_actions() {
+        use InternalList::*;
+        assert!(is_internal_action_source("bitter://history", History));
+        assert!(is_internal_action_source("bitter://bookmarks", Bookmarks));
+        assert!(!is_internal_action_source("bitter://bookmarks", History));
+        assert!(!is_internal_action_source("bitter://history", Bookmarks));
+        for list in [History, Bookmarks] {
+            assert!(!is_internal_action_source("bitter://newtab", list));
+            assert!(!is_internal_action_source("https://evil.test/", list));
+            assert!(!is_internal_action_source(
+                "https://evil.test/bitter://history",
+                list
+            ));
+        }
     }
 
     #[test]
-    fn internal_history_delete_target_accepts_only_history_delete_actions() {
+    fn tab_positions_map_to_indexes_and_nine_is_last() {
+        assert_eq!(position_index(1, 3), Some(0));
+        assert_eq!(position_index(3, 3), Some(2));
+        assert_eq!(position_index(4, 3), None);
+        assert_eq!(position_index(9, 3), Some(2));
+        assert_eq!(position_index(9, 12), Some(11));
+        assert_eq!(position_index(8, 12), Some(7));
+        assert_eq!(position_index(0, 3), None);
+        assert_eq!(position_index(-1, 3), None);
+        assert_eq!(position_index(1, 0), None);
+        assert_eq!(position_index(9, 0), None);
+    }
+
+    #[test]
+    fn only_bookmark_edit_links_name_a_bookmark_to_edit() {
         let encoded: String =
             url::form_urlencoded::byte_serialize(b"https://example.test/?q=a b").collect();
-        let uri = format!("bitter://history/delete?url={encoded}");
         assert_eq!(
-            internal_history_delete_target(&uri).as_deref(),
+            internal_edit_target(&format!("bitter://bookmarks/edit?url={encoded}")).as_deref(),
             Some("https://example.test/?q=a b")
         );
+        for rejected in [
+            "bitter://bookmarks/edit",
+            "bitter://bookmarks/edit?other=x",
+            "bitter://history/edit?url=x",
+            "bitter://bookmarks/delete?url=x",
+            "https://bookmarks/edit?url=x",
+            "nonsense",
+        ] {
+            assert_eq!(internal_edit_target(rejected), None, "{rejected}");
+        }
+    }
+
+    #[test]
+    fn saved_selection_skips_private_tabs() {
+        let (o, p) = (false, true);
+        assert_eq!(saved_selection(&[o, o, o], 2), 2);
+        assert_eq!(saved_selection(&[o, p, o], 2), 1);
+        // A selected private tab saves the tab before it.
+        assert_eq!(saved_selection(&[o, o, p], 2), 1);
+        assert_eq!(saved_selection(&[o, p, p, o], 2), 0);
+        assert_eq!(saved_selection(&[p, o, o], 0), 0);
+        assert_eq!(saved_selection(&[p, p], 1), 0);
+        assert_eq!(saved_selection(&[], 0), 0);
+        assert_eq!(saved_selection(&[o], 5), 0);
+        assert_eq!(home_title(true), "Private Tab");
+        assert_eq!(home_title(false), "New Tab");
+    }
+
+    #[test]
+    fn workspaces_alternate() {
+        assert_eq!(other_workspace(WorkspaceId::Main), WorkspaceId::Second);
+        assert_eq!(other_workspace(WorkspaceId::Second), WorkspaceId::Main);
+    }
+
+    #[test]
+    fn internal_delete_target_accepts_only_list_delete_actions() {
+        let encoded: String =
+            url::form_urlencoded::byte_serialize(b"https://example.test/?q=a b").collect();
+        let target = Some("https://example.test/?q=a b".to_owned());
         assert_eq!(
-            internal_history_delete_target("bitter://history/delete"),
-            None
+            internal_delete_target(&format!("bitter://history/delete?url={encoded}")),
+            target.clone().map(|target| (InternalList::History, target))
         );
         assert_eq!(
-            internal_history_delete_target("bitter://history/delete?other=x"),
-            None
+            internal_delete_target(&format!("bitter://bookmarks/delete?url={encoded}")),
+            target.map(|target| (InternalList::Bookmarks, target))
         );
-        assert_eq!(
-            internal_history_delete_target("bitter://bookmarks/delete?url=x"),
-            None
-        );
-        assert_eq!(
-            internal_history_delete_target("https://history/delete?url=x"),
-            None
-        );
+        for rejected in [
+            "bitter://history/delete",
+            "bitter://history/delete?other=x",
+            "bitter://history/remove?url=x",
+            "bitter://newtab/delete?url=x",
+            "https://history/delete?url=x",
+            "not an address",
+        ] {
+            assert_eq!(internal_delete_target(rejected), None, "{rejected}");
+        }
     }
 
     #[test]

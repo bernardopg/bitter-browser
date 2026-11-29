@@ -1,0 +1,297 @@
+//! Quick-access pins: a grid of site icons at the top of the sidebar.
+
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Activated = Rc<RefCell<Option<Box<dyn Fn(usize, bool)>>>>;
+
+pub struct Pins {
+    grid: gtk4::FlowBox,
+    icons: RefCell<Vec<gtk4::Stack>>,
+    activated: Activated,
+}
+
+/// The letter shown for a pin until its site icon is known.
+pub fn initial(uri: &str, title: &str) -> String {
+    let host = url::Url::parse(uri)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    host.chars()
+        .chain(title.chars())
+        .find(|ch| ch.is_alphanumeric())
+        .map(|ch| ch.to_uppercase().collect())
+        .unwrap_or_else(|| "•".to_owned())
+}
+
+fn pin_menu(index: usize) -> gtk4::gio::Menu {
+    use gtk4::gio::{Menu, MenuItem};
+    let menu = Menu::new();
+    for (label, action) in [
+        ("Open in New Tab", "pin_open_new_tab"),
+        ("Move Earlier", "pin_move_earlier"),
+        ("Move Later", "pin_move_later"),
+        ("Remove Pin", "pin_remove"),
+    ] {
+        let item = MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(
+            Some(&format!("win.{action}")),
+            Some(&(index as i32).to_variant()),
+        );
+        menu.append_item(&item);
+    }
+    menu
+}
+
+fn show_pin_menu(button: &gtk4::Button, index: usize) {
+    let popover = gtk4::PopoverMenu::from_model(Some(&pin_menu(index)));
+    popover.set_parent(button);
+    popover.set_has_arrow(false);
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        gtk4::glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
+}
+
+impl Pins {
+    pub fn new() -> Self {
+        let grid = gtk4::FlowBox::builder()
+            .selection_mode(gtk4::SelectionMode::None)
+            .homogeneous(true)
+            .min_children_per_line(4)
+            .max_children_per_line(4)
+            .row_spacing(4)
+            .column_spacing(4)
+            .margin_start(10)
+            .margin_end(10)
+            .margin_bottom(6)
+            .visible(false)
+            .css_classes(["pins"])
+            .build();
+        grid.update_property(&[gtk4::accessible::Property::Label("Quick access")]);
+        Self {
+            grid,
+            icons: RefCell::default(),
+            activated: Rc::default(),
+        }
+    }
+
+    pub fn widget(&self) -> &gtk4::Widget {
+        self.grid.upcast_ref()
+    }
+
+    /// Reports a pin's position and whether a new tab was asked for
+    /// (middle click or Ctrl+click).
+    pub fn connect_activated(&self, f: impl Fn(usize, bool) + 'static) {
+        self.activated.replace(Some(Box::new(f)));
+    }
+
+    /// Shows these pins, as `(address, title)`. The grid hides when empty.
+    pub fn set(&self, pins: &[(String, String)]) {
+        while let Some(child) = self.grid.first_child() {
+            self.grid.remove(&child);
+        }
+        let mut icons = Vec::new();
+        for (index, (uri, title)) in pins.iter().enumerate() {
+            let icon = gtk4::Stack::new();
+            icon.add_named(
+                &gtk4::Label::builder()
+                    .label(initial(uri, title))
+                    .css_classes(["pin-initial"])
+                    .build(),
+                Some("initial"),
+            );
+            icon.add_named(&gtk4::Image::builder().pixel_size(18).build(), Some("icon"));
+            let button = gtk4::Button::builder()
+                .child(&icon)
+                .tooltip_text(format!("{title}\n{uri}"))
+                .css_classes(["flat", "pin"])
+                .build();
+            button.update_property(&[gtk4::accessible::Property::Label(&format!("Pin: {title}"))]);
+            let activated = self.activated.clone();
+            button.connect_clicked(move |button| {
+                // Ctrl+click asks for a new tab, like a link.
+                let control = button
+                    .display()
+                    .default_seat()
+                    .and_then(|seat| seat.keyboard())
+                    .is_some_and(|keyboard| {
+                        keyboard
+                            .modifier_state()
+                            .contains(gtk4::gdk::ModifierType::CONTROL_MASK)
+                    });
+                if let Some(activated) = activated.borrow().as_ref() {
+                    activated(index, control);
+                }
+            });
+            let middle = gtk4::GestureClick::builder()
+                .button(gtk4::gdk::BUTTON_MIDDLE)
+                .build();
+            let activated = self.activated.clone();
+            middle.connect_released(move |gesture, _, _, _| {
+                gesture.set_state(gtk4::EventSequenceState::Claimed);
+                if let Some(activated) = activated.borrow().as_ref() {
+                    activated(index, true);
+                }
+            });
+            button.add_controller(middle);
+            let secondary = gtk4::GestureClick::builder()
+                .button(gtk4::gdk::BUTTON_SECONDARY)
+                .build();
+            let weak = button.downgrade();
+            secondary.connect_pressed(move |gesture, _, _, _| {
+                if let Some(button) = weak.upgrade() {
+                    gesture.set_state(gtk4::EventSequenceState::Claimed);
+                    show_pin_menu(&button, index);
+                }
+            });
+            button.add_controller(secondary);
+            let keys = gtk4::EventControllerKey::new();
+            let weak = button.downgrade();
+            keys.connect_key_pressed(move |_, key, _, modifiers| {
+                let menu_key = key == gtk4::gdk::Key::Menu
+                    || (key == gtk4::gdk::Key::F10
+                        && modifiers.contains(gtk4::gdk::ModifierType::SHIFT_MASK));
+                if menu_key && let Some(button) = weak.upgrade() {
+                    show_pin_menu(&button, index);
+                    return gtk4::glib::Propagation::Stop;
+                }
+                gtk4::glib::Propagation::Proceed
+            });
+            button.add_controller(keys);
+            self.grid.insert(&button, -1);
+            icons.push(icon);
+        }
+        self.icons.replace(icons);
+        self.grid.set_visible(!pins.is_empty());
+    }
+
+    /// Shows a site icon on the pin at `index`.
+    pub fn set_icon(&self, index: usize, texture: &gtk4::gdk::Texture) {
+        if let Some(stack) = self.icons.borrow().get(index)
+            && let Some(image) = stack
+                .child_by_name("icon")
+                .and_then(|child| child.downcast::<gtk4::Image>().ok())
+        {
+            image.set_paintable(Some(texture));
+            stack.set_visible_child_name("icon");
+        }
+    }
+
+    #[cfg(test)]
+    pub fn tooltips(&self) -> Vec<String> {
+        let mut tooltips = Vec::new();
+        let mut child = self.grid.first_child();
+        while let Some(widget) = child {
+            if let Some(button) = widget.first_child() {
+                tooltips.push(button.tooltip_text().unwrap_or_default().to_string());
+            }
+            child = widget.next_sibling();
+        }
+        tooltips
+    }
+
+    #[cfg(test)]
+    pub fn click(&self, index: usize) {
+        let mut child = self.grid.first_child();
+        for _ in 0..index {
+            child = child.and_then(|widget| widget.next_sibling());
+        }
+        child
+            .and_then(|widget| widget.first_child())
+            .and_then(|button| button.downcast::<gtk4::Button>().ok())
+            .expect("a pin at this position")
+            .emit_clicked();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initials_come_from_the_site_name() {
+        assert_eq!(initial("https://www.example.org/", "Example"), "E");
+        assert_eq!(initial("https://mail.example.org/", ""), "M");
+        assert_eq!(initial("https://ônibus.example/", ""), "X");
+        assert_eq!(initial("not an address", "título"), "T");
+        assert_eq!(initial("https://127.0.0.1:8080/", ""), "1");
+        assert_eq!(initial("", ""), "•");
+    }
+
+    #[gtk4::test]
+    fn the_grid_lists_pins_reports_clicks_and_hides_when_empty() {
+        let _guard = crate::test_support::gtk_lock();
+        let pins = Pins::new();
+        assert!(!pins.widget().is_visible());
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let seen = clicks.clone();
+        pins.connect_activated(move |index, new_tab| seen.borrow_mut().push((index, new_tab)));
+
+        pins.set(&[
+            ("https://mail.example.test/".into(), "Mail".into()),
+            ("https://chat.example.test/".into(), "Chat".into()),
+        ]);
+        assert!(pins.widget().is_visible());
+        assert_eq!(
+            pins.tooltips(),
+            [
+                "Mail\nhttps://mail.example.test/",
+                "Chat\nhttps://chat.example.test/"
+            ]
+        );
+        pins.click(1);
+        pins.click(0);
+        assert_eq!(*clicks.borrow(), [(1, false), (0, false)]);
+
+        // An icon replaces the letter; a position without a pin is ignored.
+        let texture = gtk4::gdk::MemoryTexture::new(
+            1,
+            1,
+            gtk4::gdk::MemoryFormat::R8g8b8a8,
+            &gtk4::glib::Bytes::from_static(&[0, 0, 0, 255]),
+            4,
+        );
+        pins.set_icon(0, texture.upcast_ref());
+        pins.set_icon(9, texture.upcast_ref());
+        assert_eq!(
+            pins.icons.borrow()[0].visible_child_name().as_deref(),
+            Some("icon")
+        );
+        assert_eq!(
+            pins.icons.borrow()[1].visible_child_name().as_deref(),
+            Some("initial")
+        );
+
+        pins.set(&[]);
+        assert!(!pins.widget().is_visible());
+        assert!(pins.tooltips().is_empty());
+
+        use gtk4::gio::prelude::*;
+        let menu = pin_menu(3);
+        let actions: Vec<String> = (0..menu.n_items())
+            .map(|index| {
+                assert_eq!(
+                    menu.item_attribute_value(index, "target", None)
+                        .and_then(|value| value.get::<i32>()),
+                    Some(3)
+                );
+                menu.item_attribute_value(index, "action", None)
+                    .and_then(|value| value.str().map(str::to_owned))
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                "win.pin_open_new_tab",
+                "win.pin_move_earlier",
+                "win.pin_move_later",
+                "win.pin_remove"
+            ]
+        );
+    }
+}

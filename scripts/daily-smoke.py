@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import socket
-import sqlite3
 import ssl
 import subprocess
 import tempfile
@@ -299,6 +298,9 @@ class Browser:
             "GSETTINGS_SCHEMA_DIR": str(directory / "schemas"),
             # Block with the built-in list only; never fetch EasyList in tests.
             "BITTER_OFFLINE_FILTER_LISTS": "1",
+            # No keyring runs in the test session: keep the profile key in a
+            # file, so no password is asked and `inspect` can read the data.
+            "BITTER_BROWSER_KEY_STORAGE": "file",
         }
         (directory / "schemas").mkdir()
         subprocess.run(["glib-compile-schemas", "--targetdir", self.env["GSETTINGS_SCHEMA_DIR"],
@@ -405,13 +407,31 @@ class Browser:
         self.xdotool("type", "--clearmodifiers", "--delay", "0", uri)
         self.key("Return")
 
-    def matching_history(self, uri, title):
-        path = self.profile / "history.sqlite"
+    def inspect(self, what):
+        """One part of the encrypted profile as text, or None while it cannot be read.
+
+        The profile's files are encrypted, so the harness asks the browser
+        binary to print them (`--inspect-profile`). This works while the
+        browser runs."""
         try:
-            with sqlite3.connect(path, timeout=0.1) as db:
-                return db.execute("SELECT title FROM history WHERE url = ?", (uri,)).fetchone() == (title,)
-        except sqlite3.OperationalError:
-            return False
+            result = subprocess.run([self.binary, "--inspect-profile", what], env=self.env,
+                                    capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            return None
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def document(self, what):
+        """The same, parsed; None when there is nothing yet."""
+        text = self.inspect(what)
+        return json.loads(text) if text and text != "null" else None
+
+    def has_row(self, what, uri, title=None):
+        """Whether history or bookmarks hold `uri`, with `title` when one is given."""
+        return any(row["url"] == uri and (title is None or row["title"] == title)
+                   for row in self.document(what) or [])
+
+    def matching_history(self, uri, title):
+        return self.has_row("history", uri, title)
 
     def frame(self, name):
         if self.screenshots:
@@ -422,10 +442,18 @@ class Browser:
                             str(self.screenshots / f"{name}.png")], check=True)
 
     def current(self):
-        try:
-            return json.loads(self.session.read_text())["session"]
-        except FileNotFoundError:
-            return None
+        """The saved session, or None when none was saved yet.
+
+        A read can fail for a moment while the browser writes the session
+        (found on a CI runner on 2026-11-29), so a failed read is tried
+        again before it counts as "no session"."""
+        for _ in range(40):
+            text = self.inspect("session")
+            if text is not None:
+                break
+            time.sleep(0.05)
+        saved = json.loads(text) if text and text != "null" else None
+        return saved["session"] if saved else None
 
     def stop(self, crash=False):
         if self.process is None:
@@ -450,12 +478,10 @@ class Browser:
 
 def edit_bookmark_title(browser, uri, original):
     def saved_title():
-        try:
-            with sqlite3.connect(browser.profile / "bookmarks.sqlite", timeout=0.1) as db:
-                row = db.execute("SELECT title FROM bookmarks WHERE url = ?", (uri,)).fetchone()
-                return row[0] if row else None
-        except sqlite3.OperationalError:
-            return None
+        for row in browser.document("bookmarks") or []:
+            if row["url"] == uri:
+                return row["title"]
+        return None
 
     browser.key("ctrl+d")
     eventually(lambda: saved_title() == original, "Bookmark was not saved")
@@ -471,6 +497,120 @@ def edit_bookmark_title(browser, uri, original):
     browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Discard this draft")
     browser.key("Escape")
     assert saved_title() == "My saved title", "Cancelling the edit changed the bookmark"
+
+
+def stored_answers(browser):
+    """The remembered permission answers, after checking each has its time."""
+    answers = (browser.document("site-settings") or {}).get("permissions", [])
+    now = time.time()
+    for answer in answers:
+        decided = answer.pop("decided")
+        assert now - 3600 < decided <= now + 5, f"Answer has no plausible time: {decided}"
+    return answers
+
+
+def private_browsing(binary, directory, base, screenshots):
+    """A private tab leaves no history, no session entry and is not restored."""
+    browser = Browser(binary, directory, screenshots)
+    ordinary, secret = f"{base}/ordinary-visit", f"{base}/private-visit"
+
+    def in_history(uri):
+        return browser.has_row("history", uri)
+
+    try:
+        browser.start()
+        browser.enter(ordinary)
+        eventually(lambda: in_history(ordinary), "The ordinary visit was not recorded")
+        browser.key("ctrl+shift+n")
+        time.sleep(0.8)
+        browser.frame("private-tab")
+        loads = Fixture.count("/private-visit")
+        browser.enter(secret)
+        eventually(lambda: Fixture.count("/private-visit") > loads, "The private page did not load")
+        time.sleep(1.2)
+        browser.frame("private-page")
+        assert not in_history(secret), "A private visit was written to the history"
+        eventually(lambda: browser.current() is not None, "No session was saved")
+        assert "private-visit" not in browser.inspect("session"), browser.inspect("session")
+        assert tab_paths(browser.current(), 0)[-1] == ordinary, browser.current()
+
+        # A bookmark is an explicit choice and is kept.
+        browser.key("ctrl+d")
+
+        def bookmarked():
+            return browser.has_row("bookmarks", secret)
+
+        eventually(bookmarked, "A bookmark saved in a private tab was not kept")
+
+        browser.stop()
+        loads = Fixture.count("/private-visit")
+        browser.start()
+        time.sleep(1.0)
+        assert "private-visit" not in browser.inspect("session"), browser.inspect("session")
+        assert Fixture.count("/private-visit") == loads, "The private page was restored"
+        # Nothing of the profile is readable on disk: the plain files of
+        # earlier versions are gone and the databases are encrypted.
+        databases = directory / "config" / "bitter-browser" / "profiles" / "default"
+        assert not (browser.profile / "history.sqlite").exists()
+        assert not browser.session.exists()
+        for name in ("vault.db", "history.db", "bookmarks.db"):
+            content = (databases / name).read_bytes()
+            assert not content.startswith(b"SQLite format 3"), f"{name} is not encrypted"
+            assert b"ordinary-visit" not in content, f"{name} holds a readable address"
+        assert not in_history(secret)
+        assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+    finally:
+        browser.stop()
+    return {"private_visit_not_in_history": True, "private_tab_not_saved_or_restored": True,
+            "private_bookmark_kept": True}
+
+
+def sidebar_organization(binary, directory, base, screenshots):
+    """A pin and a folder made in the real browser come back after a restart."""
+    browser = Browser(binary, directory, screenshots)
+    site = f"{base}/pinned-site"
+
+    def organized():
+        saved = browser.current()
+        if not saved:
+            return False
+        pins = [pin["uri"] for pin in browser.document("session")["session"].get("pins", [])]
+        folders = [folder["name"] for folder in saved["workspaces"][0].get("folders", [])]
+        return pins == [site] and folders == ["Work"]
+
+    try:
+        browser.start()
+        browser.enter(site)
+        eventually(lambda: browser.matching_history(site, "Pinned-Site"), "The page to pin did not load")
+        browser.key("ctrl+shift+b")
+        eventually(lambda: [pin["uri"] for pin in (browser.current() or {}).get("pins", [])] == [site],
+                   "The page was not pinned")
+        # A folder, made from the command palette and named in its dialog.
+        browser.key("ctrl+k")
+        time.sleep(0.5)
+        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "New Folder")
+        time.sleep(0.4)
+        browser.key("Return")
+        time.sleep(0.8)
+        browser.key("ctrl+a")
+        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Work")
+        browser.key("Return")
+        eventually(organized, "The folder was not saved")
+        time.sleep(0.5)
+        browser.frame("sidebar-organized")
+
+        browser.stop()
+        browser.start()
+        time.sleep(1.0)
+        assert organized(), browser.inspect("session")
+        browser.frame("sidebar-restored")
+        # The profile in use is listed, with its key kept in a file here.
+        profiles = browser.document("profiles")
+        assert [(entry["name"], entry["protection"]) for entry in profiles] == [("Default", "key_file")], profiles
+        assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+    finally:
+        browser.stop()
+    return {"pin_saved_and_restored": True, "folder_saved_and_restored": True}
 
 
 def tab_paths(session, workspace):
@@ -776,7 +916,6 @@ def dialogs_and_persistence(binary, directory, base, screenshots):
     (config / "config.toml").write_text("version = 1\n\n[downloads]\nask_location = true\n")
     chosen = directory / "chosen" / "picked name.txt"
     chosen.parent.mkdir()
-    records = browser.profile / "downloads.json"
     try:
         browser.start()
         time.sleep(1)
@@ -788,7 +927,7 @@ def dialogs_and_persistence(binary, directory, base, screenshots):
         eventually(lambda: chosen.exists() and chosen.read_bytes() == DOWNLOAD_BODY,
                    "The chosen destination was not used")
         assert not list(browser.downloads.glob("*")), "Ask mode also saved to the download directory"
-        eventually(lambda: records.exists() and str(chosen) in records.read_text(),
+        eventually(lambda: str(chosen) in (browser.inspect("downloads") or ""),
                    "The download list was not saved")
 
         browser.enter(f"{base}/upload")
@@ -816,7 +955,7 @@ def dialogs_and_persistence(binary, directory, base, screenshots):
         eventually(lambda: Fixture.report(lambda r: r[1] < width, since), "Zoom in failed")
         time.sleep(0.3)
         browser.stop()
-        zoom = json.loads((browser.profile / "zoom.json").read_text())
+        zoom = browser.document("zoom")
         assert zoom["sites"] == [["127.0.0.1", 1.1]], zoom
 
         since = Fixture.mark()
@@ -848,7 +987,6 @@ def web_platform(binary, directory, base, screenshots):
     """Pop-ups, permission prompts, the context menu, developer tools,
     content blocking and the site and privacy panels."""
     browser = Browser(binary, directory, screenshots)
-    settings = browser.profile / "site-settings.json"
     page = f"{base}/platform"
     # Page coordinates to window coordinates: sidebar and toolbar.
     left, top = 226, 59
@@ -897,9 +1035,9 @@ def web_platform(binary, directory, base, screenshots):
         width, _ = browser.size()
         browser.click(width - 52, top + 25)
         event("requested", since, "granted", "Allowing notifications did not reach the page")
-        eventually(lambda: settings.exists() and '"notifications"' in settings.read_text(),
+        eventually(lambda: '"notifications"' in (browser.inspect("site-settings") or ""),
                    "The notification answer was not remembered")
-        saved = json.loads(settings.read_text())["permissions"]
+        saved = stored_answers(browser)
         assert saved == [{"origin": base, "permission": "notifications", "allowed": True}], saved
 
         since = Fixture.event_mark()
@@ -927,7 +1065,7 @@ def web_platform(binary, directory, base, screenshots):
                     {"origin": second_origin, "permission": "notifications", "allowed": False},
                 ]
                 eventually(
-                    lambda: sorted(json.loads(settings.read_text())["permissions"], key=lambda item: item["origin"])
+                    lambda: sorted(stored_answers(browser), key=lambda item: item["origin"])
                     == sorted(expected, key=lambda item: item["origin"]),
                     "The two origin decisions were not stored independently",
                 )
@@ -1010,7 +1148,6 @@ def network_blocking(binary, directory, base, screenshots):
     lists = browser.profile / "filter-lists"
     lists.mkdir()
     (lists / "easylist.txt").write_text("[Adblock Plus 2.0]\n/filter-probe.png$image\n")
-    settings = browser.profile / "site-settings.json"
     page = f"{base}/blocking-probe"
     other_page = f"{base.replace('127.0.0.1', 'localhost')}/blocking-probe"
 
@@ -1033,7 +1170,7 @@ def network_blocking(binary, directory, base, screenshots):
         browser.frame(name)
         browser.click(632, 165)
         eventually(
-            lambda: settings.exists() and json.loads(settings.read_text())["unblocked"] == exceptions,
+            lambda: (browser.document("site-settings") or {}).get("unblocked") == exceptions,
             f"Site exception did not change to {exceptions}",
         )
         browser.key("Escape")
@@ -1199,6 +1336,10 @@ def main():
                                           args.screenshots)), flush=True)
             print(json.dumps(network_blocking(args.binary, directory / "blocking", base,
                                               args.screenshots)), flush=True)
+            print(json.dumps(private_browsing(args.binary, directory / "private", base,
+                                              args.screenshots)), flush=True)
+            print(json.dumps(sidebar_organization(args.binary, directory / "organize", base,
+                                                  args.screenshots)), flush=True)
             if args.benchmark_samples:
                 print(json.dumps(benchmark(args.binary, directory, base, args.benchmark_samples), indent=2))
             assert "panicked" not in browser.log.read_text(), browser.log.read_text()

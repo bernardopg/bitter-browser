@@ -4,6 +4,16 @@ pub struct History {
     conn: Connection,
 }
 
+/// A visited page with its counters, for backups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryRecord {
+    pub url: String,
+    pub title: String,
+    pub visits: i64,
+    /// Unix seconds.
+    pub last_visit: i64,
+}
+
 const MIGRATION_1: &str = "
     CREATE TABLE IF NOT EXISTS history (
         id INTEGER PRIMARY KEY,
@@ -34,9 +44,19 @@ const MIGRATION_1: &str = "
 ";
 
 impl History {
+    /// Opens the plain database of earlier versions in `data_dir`.
     pub fn open(data_dir: &std::path::Path) -> Result<Self, crate::DatabaseError> {
+        Self::open_at(&data_dir.join("history.sqlite"), None)
+    }
+
+    /// Opens the database at `path`, encrypted with `key` when one is given.
+    pub fn open_at(
+        path: &std::path::Path,
+        key: Option<&crate::vault::Key>,
+    ) -> Result<Self, crate::DatabaseError> {
         let conn = crate::storage::open(
-            &data_dir.join("history.sqlite"),
+            path,
+            key,
             MIGRATION_1,
             &[
                 "SELECT id, url, title, visit_count, last_visit_time FROM history LIMIT 0",
@@ -47,8 +67,27 @@ impl History {
     }
 
     pub fn open_for_search(data_dir: &std::path::Path) -> Result<Self> {
-        let conn = crate::storage::open_read_only(&data_dir.join("history.sqlite"))?;
+        Self::open_for_search_at(&data_dir.join("history.sqlite"), None)
+    }
+
+    /// A read-only connection for searches on another thread.
+    pub fn open_for_search_at(
+        path: &std::path::Path,
+        key: Option<&crate::vault::Key>,
+    ) -> Result<Self> {
+        let conn = crate::storage::open_read_only(path, key)?;
         Ok(Self { conn })
+    }
+
+    /// Re-encrypts the database with another key.
+    pub fn rekey(&self, key: &crate::vault::Key) -> Result<()> {
+        key.rekey(&self.conn)
+    }
+
+    /// How many rows the database holds, to check a migration.
+    pub fn count(&self) -> Result<i64> {
+        self.conn
+            .query_row("SELECT count(*) FROM history", [], |row| row.get(0))
     }
 
     pub fn add_visit(&self, url: &str, title: Option<&str>) -> Result<()> {
@@ -143,6 +182,60 @@ impl History {
             None => self.conn.execute("DELETE FROM history", [])?,
         };
         Ok(removed)
+    }
+
+    /// Every visited page, most recent first, for a backup.
+    pub fn export(&self) -> Result<Vec<HistoryRecord>> {
+        let mut statement = self.conn.prepare(
+            "SELECT url, COALESCE(title, ''), COALESCE(visit_count, 1), last_visit_time
+             FROM history ORDER BY last_visit_time DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(HistoryRecord {
+                url: row.get(0)?,
+                title: row.get(1)?,
+                visits: row.get(2)?,
+                last_visit: row.get(3)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Merges pages from a backup in one transaction. For a page already in
+    /// history the newer visit time and the larger visit count win, and the
+    /// existing title is kept unless it is empty.
+    pub fn import(&self, records: &[HistoryRecord]) -> Result<crate::bookmarks::ImportSummary> {
+        // The connection is not shared: nothing else can open a transaction.
+        let transaction = self.conn.unchecked_transaction()?;
+        let mut summary = crate::bookmarks::ImportSummary::default();
+        {
+            let mut known = transaction.prepare("SELECT COUNT(*) FROM history WHERE url = ?1")?;
+            let mut merge = transaction.prepare(
+                "INSERT INTO history (url, title, visit_count, last_visit_time)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(url) DO UPDATE SET
+                    title = COALESCE(NULLIF(history.title, ''), excluded.title),
+                    visit_count = MAX(history.visit_count, excluded.visit_count),
+                    last_visit_time = MAX(history.last_visit_time, excluded.last_visit_time)",
+            )?;
+            for record in records {
+                let exists: i64 = known.query_row([&record.url], |row| row.get(0))?;
+                let title = (!record.title.is_empty()).then_some(record.title.as_str());
+                merge.execute(rusqlite::params![
+                    record.url,
+                    title,
+                    record.visits.max(1),
+                    record.last_visit
+                ])?;
+                if exists > 0 {
+                    summary.kept += 1;
+                } else {
+                    summary.added += 1;
+                }
+            }
+        }
+        transaction.commit()?;
+        Ok(summary)
     }
 
     /// Removes a single page from history. Returns whether a row was removed.
@@ -455,5 +548,55 @@ mod tests {
         );
         assert!(history.search("Drop").unwrap().is_empty());
         assert_eq!(history.search("Keep").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn import_merges_visits_and_export_lists_them_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(dir.path()).unwrap();
+        history
+            .add_visit("https://known.test/", Some("Known"))
+            .unwrap();
+        history.add_visit("https://blank.test/", None).unwrap();
+        let record = |url: &str, title: &str, visits, last_visit| HistoryRecord {
+            url: url.into(),
+            title: title.into(),
+            visits,
+            last_visit,
+        };
+        let summary = history
+            .import(&[
+                record("https://known.test/", "Other title", 9, 5),
+                record("https://blank.test/", "Now titled", 1, i64::MAX / 2),
+                record("https://old.test/", "Old", 0, 3),
+            ])
+            .unwrap();
+        assert_eq!(
+            summary,
+            crate::bookmarks::ImportSummary { added: 1, kept: 2 }
+        );
+        let exported = history.export().unwrap();
+        let find = |url: &str| exported.iter().find(|row| row.url == url).unwrap().clone();
+        // The newer visit and the larger count win; a set title is kept.
+        let known = find("https://known.test/");
+        assert_eq!((known.title.as_str(), known.visits), ("Known", 9));
+        assert!(known.last_visit > 5);
+        let blank = find("https://blank.test/");
+        assert_eq!(blank.title, "Now titled");
+        assert_eq!(blank.last_visit, i64::MAX / 2);
+        assert_eq!(
+            find("https://old.test/"),
+            record("https://old.test/", "Old", 1, 3)
+        );
+        assert_eq!(exported[0].url, "https://blank.test/");
+        assert_eq!(exported[2].url, "https://old.test/");
+        // Imported pages are searchable like visited ones.
+        assert_eq!(
+            history.search("titled").unwrap(),
+            [("https://blank.test/".to_owned(), "Now titled".to_owned())]
+        );
+        let again = history.import(&exported).unwrap();
+        assert_eq!(again.added, 0);
+        assert_eq!(history.export().unwrap(), exported);
     }
 }

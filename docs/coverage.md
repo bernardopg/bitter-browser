@@ -1,48 +1,95 @@
-# Coverage policy (draft)
+# Coverage policy
 
-This document describes how automated test coverage is measured for Bitter
-Browser and how the numbers should be interpreted. It is a draft policy for
-TEST-04; it does not define a production quality gate by itself.
+This document says how automated test coverage is measured for Bitter
+Browser, which floors a change must keep, and what the numbers do not prove.
+It is the policy for TEST-04.
 
 ## What is measured
 
-- Tool: `cargo llvm-cov`.
-- Scope: workspace Rust tests run by CI (`cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`).
-- Artifact: `lcov.info` uploaded by CI with a 14-day retention.
-- Current measurement: 46.77% line coverage of instrumented automated tests
-  (2026-11-22, v0.4.0), up from the 40.24% baseline of 2026-11-19.
+- Tool: `cargo llvm-cov`, line coverage.
+- Scope: the workspace tests that CI runs, in the headless session
+  (`cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`).
+- Artifact: `lcov.info`, uploaded by CI and kept for 14 days.
+- Current measurement (2026-11-29, 304 tests):
+
+| Crate | Lines | Covered | Floor |
+| --- | ---: | ---: | ---: |
+| `bitter-adblock` | 690 | 99.86% | 99.8% |
+| `bitter-cli` | 223 | 95.52% | 95.5% |
+| `bitter-core` | 4,675 | 99.40% | 99.5% |
+| `bitter-ui` | 11,281 | 85.48% | 85.4% |
+| Workspace | 16,869 | 90.06% | 90.0% |
+
+  The workspace was at 50.63% on `main` that morning and at 40.24% on
+  2026-11-19. `bitter-core` is 0.1 point under its floor, inside the
+  tolerance: the profile work added error branches for failing writes that
+  the tests do not reach yet.
+
+## The ratchet
+
+`scripts/coverage-floors.json` records a floor for the workspace and for
+each crate. CI runs `scripts/check-coverage.py lcov.info` after the tests,
+and the job fails when a measurement is below its floor.
+
+- **Tolerance.** A measurement may be up to 1.0 point below a floor.
+  WebKit's timing differs between machines, and a few lines in asynchronous
+  handlers run on one runner and not on another.
+- **Floors only go up.** After adding tests, run
+  `scripts/check-coverage.py lcov.info --update`: it raises each floor to
+  the new measurement, rounded down to one decimal, and never lowers one.
+- **Lowering a floor** is a hand edit of the JSON file in a pull request
+  that says why, for example when tested code was removed. A drop caused by
+  new, untested code is fixed with tests.
+- **A new crate** must get a floor: the check fails for a crate that is
+  measured but has none.
+- The script tests itself with `--self-test`, which CI also runs.
+
+## Exclusions
+
+Every exclusion is listed with its reason in the `exclude` section of
+`scripts/coverage-floors.json`, where the check reads it:
+
+| File | Reason | Owner |
+| --- | --- | --- |
+| `crates/bitter-ui/src/main.rs` | The process entry point: five lines that start the GTK application. The smoke test runs it; a unit test cannot. | Maintainer |
+| `crates/bitter-ui/src/test_support.rs` | Test helpers, not product code. | Maintainer |
+
+cargo-llvm-cov also leaves test-only files (`*_tests.rs`) and dependencies
+out of the totals. Review the list when a file is added to it and at each
+minor release.
+
+**Branch coverage is not measured.** `cargo llvm-cov --branch` needs a
+nightly toolchain, and the project builds with stable Rust. Until branch
+coverage is available on stable, the floors are line coverage only.
 
 ## What is not measured
 
-- The Xvfb smoke test is not instrumented by the current coverage run.
-- GTK/WebKit display-dependent behavior is partially exercised by smoke and
-  display tests, but many UI paths are difficult to measure meaningfully in
-  headless coverage runs.
-- Coverage does not prove graphical correctness, accessibility, live-website
-  compatibility, security properties, or absence of regressions.
+- The Xvfb smoke test is not instrumented. It drives the installed binary
+  with real pointer and keyboard events, which the coverage run does not.
+- The largest gaps left are in `bitter-ui`: pop-up windows and device
+  permission requests (`window/web.rs`), the page context menu
+  (`webview/context_menu.rs`), filter list downloads
+  (`content_blocking.rs`), file choosers and application startup
+  (`app.rs`). They need a click inside a page, a system dialog or network
+  access.
+- Coverage does not prove graphical correctness, accessibility,
+  compatibility with live websites, security properties or the absence of
+  regressions. No release or quality gate is satisfied by a percentage
+  alone ([release gates](release-gates.md)).
 
-## Exclusions and limitations
+## How the browser is covered
 
-- No blanket source exclusion policy is committed yet. Any future exclusion
-  should be documented with a reason, owner, and review date.
-- Generated files and vendored dependencies should not be counted as project
-  coverage targets.
-- Display-dependent UI code may need separate evidence (smoke tests, manual
-  checks, screenshots, or targeted integration tests) rather than line coverage
-  alone.
-
-## Ratchet policy
-
-- No coverage percentage alone satisfies a release or quality gate.
-- Once a baseline is accepted for a crate or workspace area, PRs should not
-  cause unjustified coverage regressions in that measured scope.
-- Increases should be ratcheted deliberately: update the recorded baseline only
-  when the measurement method is comparable.
-- New behavior should prefer behavior-driven tests; coverage is a supporting
-  signal, not the goal.
+- Browser tests (`crates/bitter-ui/src/window/browser_tests.rs`) drive the
+  real window on a temporary profile. They load internal pages, loopback
+  addresses that refuse the connection, and small loopback servers
+  (`test_support::Server`) for cookies, downloads and the proxy. Nothing
+  leaves the machine.
+- Widget tests sit next to each component.
+- New behavior gets behavior-driven tests; coverage is a supporting signal,
+  not the goal.
 
 ## Updating this policy
 
-When changing measurement commands, scopes, exclusions, or baselines, update
-this document, `docs/ci-release.md`, and the relevant `TASKS.md` status in the
-same change.
+When the measurement command, the scope, the exclusions or the floors
+change, update this document, `docs/ci-release.md` and the `TASKS.md` status
+in the same change.

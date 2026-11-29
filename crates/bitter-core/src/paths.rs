@@ -4,6 +4,18 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 
 const PROFILE_DIR: &str = "bitter-browser";
+/// The id of the profile every installation has.
+pub const DEFAULT_PROFILE: &str = "default";
+
+/// Profile ids are directory names made by the browser: lower-case
+/// letters, digits and hyphens.
+pub fn valid_profile_id(id: &str) -> bool {
+    (1..=40).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !id.starts_with('-')
+}
 // Keep WebKit's previous default directories so existing website data stays available.
 const WEBKIT_DIR: &str = "bitter-ui";
 
@@ -23,8 +35,10 @@ pub enum ProfileError {
 
 #[derive(Debug)]
 pub struct Profile {
+    id: String,
     config: PathBuf,
     data: PathBuf,
+    databases: PathBuf,
     web_data: String,
     web_cache: String,
     // Keep these files open until the application exits. Never unlink a held lock.
@@ -40,29 +54,166 @@ impl Profile {
         )
     }
 
-    fn open_at(config: &Path, data: &Path, cache: &Path) -> Result<Self, ProfileError> {
+    /// Opens the default profile below explicit base directories instead of
+    /// the XDG ones, for tests and tools that must not touch the user's
+    /// profile.
+    pub fn open_at(config: &Path, data: &Path, cache: &Path) -> Result<Self, ProfileError> {
+        Self::open_named_at(config, data, cache, DEFAULT_PROFILE)
+    }
+
+    /// Opens the profile with this id in the XDG directories.
+    pub fn open_named(id: &str) -> Result<Self, ProfileError> {
+        Self::open_named_at(
+            &base(dirs::config_dir(), "configuration")?,
+            &base(dirs::data_dir(), "data")?,
+            &base(dirs::cache_dir(), "cache")?,
+            id,
+        )
+    }
+
+    /// Opens the profile with this id below explicit base directories.
+    ///
+    /// Every profile keeps its encrypted databases in
+    /// `<config>/bitter-browser/profiles/<id>/`. The default profile keeps
+    /// the website data directories of earlier versions; other profiles get
+    /// their own below `bitter-browser/profiles/<id>/web`.
+    pub fn open_named_at(
+        config: &Path,
+        data: &Path,
+        cache: &Path,
+        id: &str,
+    ) -> Result<Self, ProfileError> {
+        if !valid_profile_id(id) {
+            return Err(access(
+                &config.join(PROFILE_DIR).join("profiles").join(id),
+                io::Error::new(io::ErrorKind::InvalidInput, "invalid profile id"),
+            ));
+        }
         let data_dir = data.join(PROFILE_DIR);
         let config = config.join(PROFILE_DIR);
-        let web_data = data.join(WEBKIT_DIR);
-        let web_cache = cache.join(WEBKIT_DIR);
+        let cache_dir = cache.join(PROFILE_DIR);
+        let databases = config.join("profiles").join(id);
+        let mut directories = vec![
+            data_dir.clone(),
+            config.clone(),
+            config.join("profiles"),
+            databases.clone(),
+        ];
+        let (web_data, web_cache) = if id == DEFAULT_PROFILE {
+            (data.join(WEBKIT_DIR), cache.join(WEBKIT_DIR))
+        } else {
+            let data_profile = data_dir.join("profiles").join(id);
+            let cache_profile = cache_dir.join("profiles").join(id);
+            directories.extend([
+                data_dir.join("profiles"),
+                data_profile.clone(),
+                cache_dir.clone(),
+                cache_dir.join("profiles"),
+                cache_profile.clone(),
+            ]);
+            (data_profile.join("web"), cache_profile.join("web"))
+        };
+        directories.extend([web_data.clone(), web_cache.clone()]);
         let web_data_utf8 = webkit_path(&web_data)?;
         let web_cache_utf8 = webkit_path(&web_cache)?;
+        let lockable = [&data_dir, &config, &databases, &web_data, &web_cache];
         let mut locked = std::collections::HashSet::new();
         let mut locks = Vec::new();
-        for path in [&data_dir, &config, &web_data, &web_cache] {
+        for path in &directories {
             let directory = private_directory(path)?;
-            if locked.insert(directory) {
+            if lockable.contains(&path) && locked.insert(directory) {
                 locks.push(lock_directory(path)?);
             }
         }
 
         Ok(Self {
+            id: id.to_owned(),
             config,
             data: data_dir,
+            databases,
             web_data: web_data_utf8,
             web_cache: web_cache_utf8,
             _locks: locks,
         })
+    }
+
+    /// Removes everything a profile other than the default one stored:
+    /// its encrypted databases, website data and cache. The profile must
+    /// not be open.
+    pub fn remove_named_at(
+        config: &Path,
+        data: &Path,
+        cache: &Path,
+        id: &str,
+    ) -> Result<(), ProfileError> {
+        if !valid_profile_id(id) || id == DEFAULT_PROFILE {
+            return Err(access(
+                &config.join(PROFILE_DIR).join("profiles").join(id),
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "this profile cannot be removed",
+                ),
+            ));
+        }
+        for directory in [
+            config.join(PROFILE_DIR).join("profiles").join(id),
+            data.join(PROFILE_DIR).join("profiles").join(id),
+            cache.join(PROFILE_DIR).join("profiles").join(id),
+        ] {
+            match fs::remove_dir_all(&directory) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(access(&directory, error)),
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Profile::remove_named_at`] in the XDG directories.
+    pub fn remove_named(id: &str) -> Result<(), ProfileError> {
+        Self::remove_named_at(
+            &base(dirs::config_dir(), "configuration")?,
+            &base(dirs::data_dir(), "data")?,
+            &base(dirs::cache_dir(), "cache")?,
+            id,
+        )
+    }
+
+    /// The directory that holds the list of profiles:
+    /// `<config>/bitter-browser`.
+    pub fn config_root() -> Result<PathBuf, ProfileError> {
+        Ok(base(dirs::config_dir(), "configuration")?.join(PROFILE_DIR))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The directory of this profile's encrypted databases.
+    pub fn database_dir(&self) -> &Path {
+        &self.databases
+    }
+
+    pub fn history_db(&self) -> PathBuf {
+        self.databases.join("history.db")
+    }
+
+    pub fn bookmarks_db(&self) -> PathBuf {
+        self.databases.join("bookmarks.db")
+    }
+
+    pub fn vault_db(&self) -> PathBuf {
+        self.databases.join("vault.db")
+    }
+
+    /// Where the key is kept for a profile protected by a key file.
+    pub fn key_file(&self) -> PathBuf {
+        self.databases.join("key")
+    }
+
+    /// The directory with the list of profiles.
+    pub fn config_dir(&self) -> &Path {
+        &self.config
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -323,6 +474,23 @@ mod tests {
             profile.config_path(),
             config.join("bitter-browser/config.toml")
         );
+        assert_eq!(profile.id(), DEFAULT_PROFILE);
+        assert_eq!(
+            Profile::config_root().unwrap(),
+            config.join("bitter-browser")
+        );
+        drop(profile);
+        // Named profiles use the same XDG directories.
+        let named = Profile::open_named("p-xdg").unwrap();
+        assert_eq!(
+            named.database_dir(),
+            config.join("bitter-browser/profiles/p-xdg")
+        );
+        drop(named);
+        Profile::remove_named("p-xdg").unwrap();
+        assert!(!config.join("bitter-browser/profiles/p-xdg").exists());
+        assert!(Profile::remove_named(DEFAULT_PROFILE).is_err());
+        let profile = Profile::open().unwrap();
         unsafe {
             match old_config {
                 Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
@@ -350,5 +518,90 @@ mod tests {
         let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
         assert_eq!(rc, 0);
         assert!(Profile::open_at(root.path(), root.path(), root.path()).is_err());
+    }
+
+    #[test]
+    fn named_profiles_get_their_own_private_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, data, cache) = (
+            root.path().join("config"),
+            root.path().join("data"),
+            root.path().join("cache"),
+        );
+        let work = Profile::open_named_at(&config, &data, &cache, "p-work").unwrap();
+        assert_eq!(work.id(), "p-work");
+        let databases = config.join("bitter-browser/profiles/p-work");
+        assert_eq!(work.database_dir(), databases);
+        assert_eq!(work.history_db(), databases.join("history.db"));
+        assert_eq!(work.bookmarks_db(), databases.join("bookmarks.db"));
+        assert_eq!(work.vault_db(), databases.join("vault.db"));
+        assert_eq!(work.key_file(), databases.join("key"));
+        assert_eq!(work.config_dir(), config.join("bitter-browser"));
+        assert_eq!(
+            work.web_data_dir(),
+            data.join("bitter-browser/profiles/p-work/web")
+                .to_str()
+                .unwrap()
+        );
+        assert_eq!(
+            work.web_cache_dir(),
+            cache
+                .join("bitter-browser/profiles/p-work/web")
+                .to_str()
+                .unwrap()
+        );
+        for directory in [
+            databases.clone(),
+            config.join("bitter-browser/profiles"),
+            data.join("bitter-browser/profiles/p-work"),
+            data.join("bitter-browser/profiles/p-work/web"),
+            cache.join("bitter-browser/profiles/p-work/web"),
+        ] {
+            let mode = fs::metadata(&directory).unwrap().mode() & 0o7777;
+            assert_eq!(mode, 0o700, "{}", directory.display());
+        }
+        // The same profile cannot be opened twice.
+        assert!(matches!(
+            Profile::open_named_at(&config, &data, &cache, "p-work"),
+            Err(ProfileError::InUse(_))
+        ));
+        drop(work);
+
+        // The default profile keeps the website data of earlier versions.
+        let default = Profile::open_named_at(&config, &data, &cache, DEFAULT_PROFILE).unwrap();
+        assert_eq!(default.id(), DEFAULT_PROFILE);
+        assert_eq!(
+            default.web_data_dir(),
+            data.join(WEBKIT_DIR).to_str().unwrap()
+        );
+        assert_eq!(
+            default.database_dir(),
+            config.join("bitter-browser/profiles/default")
+        );
+        drop(default);
+
+        for invalid in [
+            "",
+            "../escape",
+            "Upper",
+            "with space",
+            "-leading",
+            &"a".repeat(41),
+        ] {
+            assert!(!valid_profile_id(invalid), "{invalid:?}");
+            assert!(Profile::open_named_at(&config, &data, &cache, invalid).is_err());
+            assert!(Profile::remove_named_at(&config, &data, &cache, invalid).is_err());
+        }
+        assert!(!config.join("escape").exists());
+
+        // Removing a profile deletes its three directories and nothing else.
+        fs::write(databases.join("vault.db"), b"x").unwrap();
+        Profile::remove_named_at(&config, &data, &cache, "p-work").unwrap();
+        assert!(!databases.exists());
+        assert!(!data.join("bitter-browser/profiles/p-work").exists());
+        assert!(!cache.join("bitter-browser/profiles/p-work").exists());
+        assert!(config.join("bitter-browser/profiles/default").exists());
+        Profile::remove_named_at(&config, &data, &cache, "p-work").unwrap();
+        assert!(Profile::remove_named_at(&config, &data, &cache, DEFAULT_PROFILE).is_err());
     }
 }

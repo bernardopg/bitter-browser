@@ -16,6 +16,7 @@ bitter-core = { path = "../bitter-core" }
 bitter-adblock = { path = "../bitter-adblock" }
 uuid = { version = "1.8", features = ["v4"] }
 futures-channel = "0.3"
+serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"

@@ -21,13 +21,42 @@ cargo audit                      # needs cargo-audit installed
 scripts/headless-session.sh -- cargo test --workspace --locked
 ```
 
+- Coverage has floors per crate in `scripts/coverage-floors.json`, checked in
+  CI by `scripts/check-coverage.py lcov.info`. Measure locally with
+  `scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`
+  (with `GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo`). After adding
+  tests, raise the floors with `--update`; never lower one without saying
+  why in the pull request. See [docs/coverage.md](docs/coverage.md).
+
 - WebKit tests need a display and a session bus. Run them through
   `scripts/headless-session.sh`, as CI does, never through a bare
   `xvfb-run -a dbus-run-session`. See
   [Display tests](#display-tests-headless-session).
-- Tests that create WebKit objects or use the global GLib main context must
-  hold the test lock in their module (see `content_blocking.rs`). Parallel
-  test threads otherwise panic or abort the test binary.
+- Tests that create GTK or WebKit objects or use the global GLib main context
+  are `#[gtk4::test]` functions that hold `test_support::gtk_lock()`. They
+  all run on one thread, which is also WebKit's main thread; a plain
+  `#[test]` that touches WebKit panics or aborts the test binary.
+- Test windows belong to `test_support::app()`: one process registers a
+  single application. Give every WebKit view an explicit network session
+  (`NetworkSession::new_ephemeral()` or the browser's own). WebKit frees its
+  default session at exit on the wrong thread, and the test binary aborts
+  with `SIGABRT` after printing `test result: ok`.
+- Browser tests in `window/browser_tests.rs` drive the real window on a
+  temporary profile. They load internal pages and loopback addresses only;
+  never an external address, including through a search.
+- A profile's data is encrypted. Harnesses read it with
+  `bitter-ui --inspect-profile WHAT` (see `Browser.inspect` in
+  `scripts/daily-smoke.py`), never from the files, and seed data by writing
+  the plain files of earlier versions before the first start, which the
+  default profile takes over.
+- Never let a test reach a real keyring. `scripts/headless-session.sh` sets
+  `BITTER_BROWSER_KEY_STORAGE=file`; unit tests use
+  `profile_session::testing::MemoryKeys` or the fake Secret Service in
+  `keyring::fake`, under their own bus name. A desktop's keyring daemon is
+  D-Bus activatable in the headless session too and opens the developer's
+  real keyring files (found on 2026-11-29).
+- One profile is open at a time: opening a second one in the same
+  directories fails with `InUse`. Drop the first, also in tests.
 - Browser behavior changes also need the smoke test:
   `cargo build -p bitter-ui --locked && scripts/headless-session.sh --screen 1440x1000x24 -- timeout 180s python3 scripts/daily-smoke.py target/debug/bitter-ui`.
 - After changing `Cargo.lock`, run `scripts/update-flatpak-sources.sh` and
@@ -39,14 +68,14 @@ scripts/headless-session.sh -- cargo test --workspace --locked
 ## Display tests (headless session)
 
 Run every command that needs a display or a session bus (`cargo test`,
-`cargo llvm-cov`, the ignored preferences test, `scripts/daily-smoke.py`)
+`cargo llvm-cov`, the preferences test, `scripts/daily-smoke.py`)
 through `scripts/headless-session.sh`:
 
 ```sh
 scripts/headless-session.sh -- cargo test --workspace --locked
 GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
   scripts/headless-session.sh -- \
-  cargo test -p bitter-ui --locked settings_widgets_save_restore_and_report_errors -- --ignored
+  cargo test -p bitter-ui --locked settings_widgets_save_restore_and_report_errors
 cargo build -p bitter-ui --locked
 scripts/headless-session.sh --screen 1440x1000x24 -- \
   timeout 180s python3 scripts/daily-smoke.py target/debug/bitter-ui

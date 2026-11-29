@@ -184,6 +184,134 @@ const APP_CSS: &str = r#"
   background-color: alpha(currentColor, 0.1);
 }
 
+.tab-item .tab-audio {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  opacity: 0.75;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.tab-item .tab-audio:hover {
+  opacity: 1;
+  background-color: alpha(currentColor, 0.1);
+}
+
+/* Folders in the tab list. */
+.tab-folder {
+  min-height: 32px;
+  border-radius: 10px;
+  margin: 3px 8px 1px 8px;
+  transition: background-color 160ms ease;
+}
+
+.tab-folder:hover {
+  background-color: alpha(currentColor, 0.055);
+}
+
+.tab-folder image {
+  opacity: 0.6;
+}
+
+.tab-folder .tab-folder-name {
+  font-weight: 600;
+  font-size: 0.92em;
+  opacity: 0.8;
+}
+
+.tab-item.nested {
+  margin-left: 22px;
+}
+
+/* Quick-access pins: a grid of site icons above the tabs. */
+.pins button.pin {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 11px;
+  background-color: alpha(currentColor, 0.065);
+  transition: background-color 150ms ease;
+}
+
+.pins button.pin:hover {
+  background-color: alpha(currentColor, 0.13);
+}
+
+.pins .pin-initial {
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.pins flowboxchild {
+  padding: 0;
+}
+
+/* The profile in use, at the foot of the sidebar. */
+.sidebar .profile-button {
+  min-height: 34px;
+  border-radius: 10px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.sidebar .profile-button:hover {
+  opacity: 1;
+}
+
+/* Private tabs and the address bar while one is shown. */
+.tab-item.private-tab {
+  background-image: linear-gradient(to right, alpha(#7c4ddb, 0.13), transparent 70%);
+}
+
+.tab-item.private-tab:selected,
+.tab-item.private-tab:selected:hover {
+  background-color: alpha(#7c4ddb, 0.2);
+  box-shadow: inset 0 0 0 1px alpha(#7c4ddb, 0.4);
+}
+
+.omnibar.private {
+  background-color: alpha(#7c4ddb, 0.16);
+}
+
+.omnibar.private:focus-within {
+  box-shadow: inset 0 0 0 2px alpha(#7c4ddb, 0.8), 0 0 0 4px alpha(#7c4ddb, 0.16);
+}
+
+/* Keyboard focus is always visible on tab rows, also when selected. */
+.tab-item:focus-visible {
+  outline: 2px solid alpha(@accent_color, 0.8);
+  outline-offset: -2px;
+}
+
+/* Bookmark star at the end of the address bar: tinted when saved. */
+.omnibar image.right {
+  margin-right: 0;
+  margin-left: 4px;
+}
+
+.omnibar image.right:hover {
+  opacity: 1;
+}
+
+.omnibar.bookmarked image.right {
+  color: @accent_color;
+  opacity: 1;
+}
+
+/* Keys in the keyboard shortcuts dialog. */
+.shortcut-keys {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 0.9em;
+  font-feature-settings: "tnum";
+  background-color: alpha(currentColor, 0.08);
+  box-shadow: inset 0 -1px 0 alpha(currentColor, 0.12);
+}
+
+.command-palette-empty {
+  padding: 28px 0;
+}
+
 /* Find bar. */
 .find-bar > revealer > box {
   background-color: @window_bg_color;
@@ -327,4 +455,26 @@ pub fn load() {
         &provider,
         gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk4::test]
+    fn application_css_parses_without_errors() {
+        let _guard = crate::test_support::gtk_lock();
+        let provider = gtk4::CssProvider::new();
+        let errors = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = errors.clone();
+        provider.connect_parsing_error(move |_, section, error| {
+            seen.borrow_mut()
+                .push(format!("{}: {error}", section.to_str()));
+        });
+        provider.load_from_string(APP_CSS);
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+        // Loading twice for the display is harmless.
+        load();
+        load();
+    }
 }

@@ -16,10 +16,22 @@ enum SchemaError {
     Sqlite(#[from] rusqlite::Error),
     #[error("schema version {0} is unsupported by this version of Bitter Browser")]
     Version(i64),
+    #[error("the profile's key or password does not open it")]
+    WrongKey,
 }
 
+impl DatabaseError {
+    /// Whether the database is encrypted with another key or password.
+    pub fn is_wrong_key(&self) -> bool {
+        matches!(self.source, SchemaError::WrongKey)
+    }
+}
+
+/// Opens or creates a database. With a `key` it is a SQLCipher database
+/// encrypted with that key; without one it is a plain SQLite file.
 pub(crate) fn open(
     path: &Path,
+    key: Option<&crate::vault::Key>,
     migration: &str,
     probes: &[&str],
 ) -> Result<Connection, DatabaseError> {
@@ -31,6 +43,16 @@ pub(crate) fn open(
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        if let Some(key) = key {
+            key.apply(&conn)?;
+            // The key is checked by the first read of the file.
+            match conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())) {
+                Err(error) if crate::vault::is_wrong_key(&error) => {
+                    return Err(SchemaError::WrongKey);
+                }
+                other => other?,
+            }
+        }
         if conn.is_readonly("main")? {
             return Err(rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
@@ -72,13 +94,19 @@ pub(crate) fn unix_seconds() -> i64 {
         .as_secs() as i64
 }
 
-pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open_read_only(
+    path: &Path,
+    key: Option<&crate::vault::Key>,
+) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    if let Some(key) = key {
+        key.apply(&conn)?;
+    }
     conn.busy_timeout(std::time::Duration::from_millis(100))?;
     Ok(conn)
 }
@@ -94,7 +122,7 @@ mod tests {
         let corrupt = profile.path().join("corrupt.sqlite");
         let content = b"not a SQLite database".repeat(100);
         fs::write(&corrupt, &content).unwrap();
-        assert!(open(&corrupt, "", &[]).is_err());
+        assert!(open(&corrupt, None, "", &[]).is_err());
         assert_eq!(fs::read(corrupt).unwrap(), content);
 
         let future = profile.path().join("future.sqlite");
@@ -103,7 +131,7 @@ mod tests {
         drop(conn);
         let before = fs::read(&future).unwrap();
         assert!(matches!(
-            open(&future, "", &[]),
+            open(&future, None, "", &[]),
             Err(DatabaseError {
                 source: SchemaError::Version(2),
                 ..
@@ -136,7 +164,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         perms.set_mode(0o444);
         fs::set_permissions(&path, perms.clone()).unwrap();
-        let result = open(&path, "CREATE TABLE example (id INTEGER);", &[]);
+        let result = open(&path, None, "CREATE TABLE example (id INTEGER);", &[]);
         perms.set_mode(0o644);
         fs::set_permissions(&path, perms).unwrap();
         assert!(result.is_err());
@@ -180,7 +208,7 @@ mod tests {
             .unwrap();
         drop(conn);
         let migration = "CREATE TABLE new_table (value TEXT);";
-        assert!(open(&path, migration, &["SELECT missing FROM new_table"]).is_err());
+        assert!(open(&path, None, migration, &["SELECT missing FROM new_table"]).is_err());
         let conn = Connection::open(&path).unwrap();
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -199,7 +227,7 @@ mod tests {
             .unwrap();
         assert_eq!(value, "kept");
         drop(conn);
-        drop(open(&path, migration, &["SELECT value FROM new_table"]).unwrap());
+        drop(open(&path, None, migration, &["SELECT value FROM new_table"]).unwrap());
         let conn = Connection::open(&path).unwrap();
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -236,7 +264,7 @@ mod tests {
         conn.execute_batch("PRAGMA user_version = 1;").unwrap();
         drop(conn);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
-        let result = open(&path, "", &[]);
+        let result = open(&path, None, "", &[]);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(result.is_err());
     }

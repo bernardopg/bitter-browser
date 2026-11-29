@@ -21,6 +21,9 @@ pub struct Tab {
     pub id: String,
     saved: RefCell<SavedTab>,
     pub view: std::cell::OnceCell<TabView>,
+    /// A private tab loads in a separate engine session that is discarded
+    /// with the last private tab, and leaves nothing in the profile.
+    pub private: bool,
 }
 
 pub struct TabView {
@@ -45,15 +48,23 @@ pub struct TabView {
     pub cancelled: Cell<bool>,
     pub certificate_failed: Cell<bool>,
     pub visited: Cell<bool>,
+    /// The load failed while the computer was offline; it is tried again
+    /// when the connection returns.
+    pub retry_online: Cell<bool>,
     pub requested: RefCell<String>,
 }
 
 impl Tab {
     pub fn new(saved: SavedTab) -> Self {
+        Self::with_privacy(saved, false)
+    }
+
+    pub fn with_privacy(saved: SavedTab, private: bool) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             saved: RefCell::new(saved),
             view: Default::default(),
+            private,
         }
     }
 
@@ -63,10 +74,18 @@ impl Tab {
 
     pub fn update(&self, uri: &str, title: &str) {
         // The current tab may display a file even though snapshots exclude it.
-        *self.saved.borrow_mut() = SavedTab {
-            uri: uri.to_owned(),
-            title: title.to_owned(),
-        };
+        let mut saved = self.saved.borrow_mut();
+        saved.uri = uri.to_owned();
+        saved.title = title.to_owned();
+    }
+
+    /// The id of the sidebar folder that holds the tab.
+    pub fn folder(&self) -> Option<String> {
+        self.saved.borrow().folder.clone()
+    }
+
+    pub fn set_folder(&self, folder: Option<String>) {
+        self.saved.borrow_mut().folder = folder;
     }
 
     pub fn uri(&self) -> String {
@@ -166,6 +185,7 @@ impl TabView {
             cancelled: Cell::new(false),
             certificate_failed: Cell::new(false),
             visited: Cell::new(false),
+            retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
         }
     }
@@ -194,6 +214,7 @@ impl TabView {
         self.cancelled.set(false);
         self.certificate_failed.set(false);
         self.visited.set(false);
+        self.retry_online.set(false);
         self.clear_alternative();
         self.show_link(None);
         self.pages.set_visible_child_name("website");
@@ -226,6 +247,7 @@ mod tests {
         let tab = Tab::new(SavedTab {
             uri: "https://example.test/".into(),
             title: "Example".into(),
+            folder: None,
         });
         assert_eq!(tab.uri(), "https://example.test/");
         assert_eq!(tab.title(), "Example");
@@ -237,9 +259,76 @@ mod tests {
             SavedTab {
                 uri: "https://example.test/other".into(),
                 title: "Other title".into(),
+                folder: None,
             }
         );
         // Every tab has a unique id.
         assert_ne!(tab.id, Tab::new(SavedTab::new("https://a.test/", "A")).id);
+    }
+
+    #[gtk4::test]
+    fn problem_pages_replace_the_site_until_the_next_load() {
+        use super::*;
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let session = NetworkSession::new_ephemeral();
+        let retries = Rc::new(Cell::new(0));
+        let counted = retries.clone();
+        let view = TabView::new(
+            Engine::Session(&session),
+            &webkit6::Settings::new(),
+            move || counted.set(counted.get() + 1),
+        );
+        assert_eq!(view.pages.visible_child_name().as_deref(), Some("website"));
+        assert!(!view.failed.get());
+
+        view.show_link(Some("https://example.test/next"));
+        assert!(view.link_status.is_visible());
+        assert_eq!(view.link_status.label(), "https://example.test/next");
+        view.show_link(Some(""));
+        assert!(!view.link_status.is_visible());
+        view.show_link(Some("https://example.test/next"));
+
+        view.show_problem(
+            "Could not load",
+            "Check <your> connection",
+            "network-error-symbolic",
+        );
+        assert!(view.failed.get());
+        assert!(!view.link_status.is_visible(), "the link preview is stale");
+        assert_eq!(view.pages.visible_child_name().as_deref(), Some("problem"));
+        assert_eq!(view.problem.title(), "Could not load");
+        assert_eq!(
+            view.problem.description().as_deref(),
+            Some("Check &lt;your&gt; connection")
+        );
+        assert!(!view.problem_action.is_visible());
+
+        let chosen = Rc::new(Cell::new(0));
+        let counted = chosen.clone();
+        view.set_alternative("Continue", move || counted.set(counted.get() + 1));
+        assert!(view.problem_action.is_visible());
+        assert_eq!(view.problem_action.label().as_deref(), Some("Continue"));
+        view.problem_action.emit_clicked();
+        view.problem_action.emit_clicked();
+        assert_eq!(chosen.get(), 1, "the alternative runs once");
+
+        view.certificate_failed.set(true);
+        view.cancelled.set(true);
+        view.visited.set(true);
+        view.set_alternative("Continue", || {});
+        view.loading_started();
+        assert!(!view.failed.get());
+        assert!(!view.certificate_failed.get());
+        assert!(!view.cancelled.get());
+        assert!(!view.visited.get());
+        assert!(!view.problem_action.is_visible());
+        assert_eq!(view.pages.visible_child_name().as_deref(), Some("website"));
+        assert_eq!(retries.get(), 0);
+
+        // A pop-up shares its opener's engine.
+        let popup = TabView::new(Engine::Related(&view.web), &webkit6::Settings::new(), || {});
+        assert!(popup.opener.borrow().is_none());
+        assert!(popup.root.child().is_some());
     }
 }

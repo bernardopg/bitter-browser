@@ -56,3 +56,46 @@ fn button(icon: &str, title: &str, action: &str) -> gtk4::Button {
     button.update_property(&[gtk4::accessible::Property::Label(title)]);
     button
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::gtk_lock;
+
+    #[gtk4::test]
+    fn reload_becomes_stop_while_loading() {
+        let _guard = gtk_lock();
+        let actions = Actions::new();
+        assert_eq!(actions.back.action_name().as_deref(), Some("win.back"));
+        assert_eq!(
+            actions.forward.action_name().as_deref(),
+            Some("win.forward")
+        );
+        assert_eq!(actions.reload.action_name().as_deref(), Some("win.reload"));
+
+        actions.refresh(false, true, true);
+        assert!(!actions.back.is_sensitive());
+        assert!(actions.forward.is_sensitive());
+        assert_eq!(
+            actions.reload.icon_name().as_deref(),
+            Some("process-stop-symbolic")
+        );
+        assert_eq!(
+            actions.reload.tooltip_text().as_deref(),
+            Some("Stop loading (Escape)")
+        );
+
+        actions.refresh(true, false, false);
+        assert!(actions.back.is_sensitive());
+        assert!(!actions.forward.is_sensitive());
+        assert_eq!(
+            actions.reload.icon_name().as_deref(),
+            Some("view-refresh-symbolic")
+        );
+        assert_eq!(
+            actions.reload.tooltip_text().as_deref(),
+            Some("Reload (Ctrl+R)")
+        );
+        assert_eq!(actions.widget().observe_children().n_items(), 3);
+    }
+}

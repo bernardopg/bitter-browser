@@ -22,6 +22,10 @@ impl Workspace {
                 .label(label)
                 .hexpand(true)
                 .build();
+            button.set_tooltip_text(Some(match label {
+                "Main" => "Main workspace (Alt+1)",
+                _ => "Second workspace (Alt+2)",
+            }));
             container.append(&button);
             button
         });
@@ -48,5 +52,33 @@ impl Workspace {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[gtk4::test]
+    fn switcher_reports_the_chosen_workspace_once() {
+        let _guard = crate::test_support::gtk_lock();
+        let workspace = Workspace::new();
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        let seen = chosen.clone();
+        workspace.connect_selected(move |id| seen.borrow_mut().push(id));
+        assert!(workspace.buttons[0].is_active());
+
+        workspace.show(WorkspaceId::Second);
+        assert!(workspace.buttons[1].is_active());
+        assert!(!workspace.buttons[0].is_active());
+        workspace.show(WorkspaceId::Second);
+        workspace.buttons[0].set_active(true);
+        assert_eq!(*chosen.borrow(), [WorkspaceId::Second, WorkspaceId::Main]);
+        assert_eq!(
+            workspace.buttons[1].tooltip_text().as_deref(),
+            Some("Second workspace (Alt+2)")
+        );
+        assert_eq!(workspace.widget().observe_children().n_items(), 2);
     }
 }

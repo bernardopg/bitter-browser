@@ -5,6 +5,7 @@
 use crate::preferences::{self, PreferenceState};
 use bitter_core::downloads::{safe_file_name, unique_destination};
 use bitter_core::records::{DownloadList, DownloadOutcome, DownloadRecord};
+use bitter_core::vault::Store;
 use gtk4::{gio, glib, prelude::*};
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
@@ -40,6 +41,8 @@ struct Row {
     source: RefCell<String>,
     failed: Cell<bool>,
     finished: Cell<bool>,
+    /// Whether the download is written to the saved list.
+    remember: Cell<bool>,
 }
 
 /// The user's download directory: the XDG setting when present, otherwise
@@ -54,7 +57,17 @@ impl Downloads {
     pub fn new(
         feedback: &adw::ToastOverlay,
         preferences: PreferenceState,
-        list_path: PathBuf,
+        saved: impl Into<Store>,
+    ) -> Rc<Self> {
+        Self::in_directory(feedback, preferences, saved.into(), download_directory())
+    }
+
+    /// Saves files to `directory` instead of the user's download directory.
+    fn in_directory(
+        feedback: &adw::ToastOverlay,
+        preferences: PreferenceState,
+        saved: Store,
+        directory: PathBuf,
     ) -> Rc<Self> {
         let list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
@@ -118,7 +131,7 @@ impl Downloads {
             .build();
         button.update_property(&[gtk4::accessible::Property::Label("Downloads")]);
 
-        let (history, error) = DownloadList::open(list_path);
+        let (history, error) = DownloadList::open(saved);
         if let Some(error) = error {
             tracing::warn!("Could not read the download list: {error}");
         }
@@ -127,7 +140,7 @@ impl Downloads {
             popover,
             list,
             clear,
-            directory: download_directory(),
+            directory,
             preferences,
             history: RefCell::new(history),
             reserved: Default::default(),
@@ -180,10 +193,20 @@ impl Downloads {
     }
 
     pub fn attach(self: &Rc<Self>, session: &NetworkSession) {
+        self.attach_session(session, true);
+    }
+
+    /// Tracks the downloads of a private session. The files are kept, but
+    /// the list saved in the profile does not name them or their source.
+    pub fn attach_private(self: &Rc<Self>, session: &NetworkSession) {
+        self.attach_session(session, false);
+    }
+
+    fn attach_session(self: &Rc<Self>, session: &NetworkSession, remember: bool) {
         let weak = Rc::downgrade(self);
         session.connect_download_started(move |_, download| {
             if let Some(downloads) = weak.upgrade() {
-                downloads.track(download);
+                downloads.track(download, remember);
             }
         });
     }
@@ -248,8 +271,9 @@ impl Downloads {
         }
     }
 
-    fn track(self: &Rc<Self>, download: &Download) {
+    fn track(self: &Rc<Self>, download: &Download, remember: bool) {
         let row = self.add_row();
+        row.remember.set(remember);
         if let Some(uri) = download.request().and_then(|request| request.uri()) {
             *row.source.borrow_mut() = uri.to_string();
         }
@@ -387,6 +411,9 @@ impl Downloads {
     }
 
     fn remember(&self, row: &Row, download: &Download, outcome: DownloadOutcome) {
+        if !row.remember.get() {
+            return;
+        }
         let Some(path) = row.path.borrow().clone() else {
             return;
         };
@@ -542,6 +569,7 @@ impl Row {
             source: Default::default(),
             failed: Cell::new(false),
             finished: Cell::new(false),
+            remember: Cell::new(true),
         }
     }
 
@@ -611,8 +639,6 @@ mod tests {
     use super::*;
     use bitter_core::config::ConfigStore;
 
-    static GTK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     #[test]
     fn download_directory_is_absolute() {
         let directory = download_directory();
@@ -621,9 +647,7 @@ mod tests {
 
     #[gtk4::test]
     fn restores_outcomes_and_clears_only_finished_rows() {
-        let _guard = GTK_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = crate::test_support::gtk_lock();
         adw::init().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let list_path = dir.path().join("downloads.json");
@@ -695,5 +719,159 @@ mod tests {
         downloads.active.set(0);
         downloads.refresh_button();
         assert!(!downloads.button.has_css_class("downloads-active"));
+    }
+
+    /// Answers every request on a loopback port with `response`. A stalled
+    /// server then keeps the connection open without sending the rest.
+    fn serve(response: Vec<u8>, stall: bool) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let response = response.clone();
+                // One thread per connection: the engine may open several.
+                std::thread::spawn(move || {
+                    let mut request = [0u8; 2048];
+                    if !matches!(stream.read(&mut request), Ok(read) if read > 0) {
+                        return;
+                    }
+                    let _ = stream.write_all(&response);
+                    if stall {
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                    }
+                });
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[gtk4::test]
+    fn files_are_saved_with_safe_unique_names_and_failures_are_listed() {
+        use crate::test_support::wait_until;
+        use std::time::Duration;
+
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let wait = Duration::from_secs(20);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("saved");
+        let list_path = dir.path().join("downloads.json");
+        let preferences = Rc::new(RefCell::new(ConfigStore::open(
+            dir.path().join("config.toml"),
+        )));
+        let downloads = Downloads::in_directory(
+            &adw::ToastOverlay::new(),
+            preferences,
+            list_path.clone().into(),
+            target.clone(),
+        );
+        assert!(!downloads.button.is_visible());
+        assert!(!downloads.clear.is_sensitive());
+        let session = NetworkSession::new_ephemeral();
+        downloads.attach(&session);
+
+        let server = serve(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+              Content-Disposition: attachment; filename=\"../../.report.txt\"\r\n\
+              Content-Length: 5\r\nConnection: close\r\n\r\nhello"
+                .to_vec(),
+            false,
+        );
+        for expected in ["report.txt", "report (1).txt"] {
+            let finished = downloads.rows.borrow().len();
+            let _download = session.download_uri(&format!("{server}/file"));
+            assert!(
+                wait_until(wait, || {
+                    let rows = downloads.rows.borrow();
+                    rows.len() == finished + 1 && rows[finished].finished.get()
+                }),
+                "{expected} did not finish"
+            );
+            let rows = downloads.rows.borrow();
+            let row = &rows[finished];
+            assert!(!row.failed.get(), "{}", row.status.label());
+            assert_eq!(row.name.label(), expected);
+            assert_eq!(
+                row.path.borrow().as_deref(),
+                Some(target.join(expected).as_path())
+            );
+            assert!(
+                row.status.label().starts_with("Completed"),
+                "{}",
+                row.status.label()
+            );
+            assert!(row.openable());
+            assert_eq!(std::fs::read(target.join(expected)).unwrap(), b"hello");
+        }
+        assert!(downloads.button.is_visible());
+        assert!(downloads.clear.is_sensitive());
+        assert_eq!(downloads.active.get(), 0);
+        assert!(downloads.reserved.borrow().is_empty());
+        assert!(!downloads.button.has_css_class("downloads-active"));
+
+        // A download that stalls can be cancelled from its row.
+        let mut partial = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+              Content-Disposition: attachment; filename=\"cut.bin\"\r\n\
+              Content-Length: 4000000\r\n\r\n"
+            .to_vec();
+        partial.resize(partial.len() + 256 * 1024, b'x');
+        let stalled = serve(partial, true);
+        let _download = session.download_uri(&format!("{stalled}/cut"));
+        assert!(wait_until(wait, || {
+            let rows = downloads.rows.borrow();
+            rows.len() == 3 && rows[2].path.borrow().is_some()
+        }));
+        assert_eq!(downloads.active.get(), 1);
+        assert!(downloads.button.has_css_class("downloads-active"));
+        let cancel = downloads.rows.borrow()[2].cancel.clone();
+        cancel.emit_clicked();
+        assert!(wait_until(wait, || downloads.rows.borrow()[2]
+            .finished
+            .get()));
+        {
+            let rows = downloads.rows.borrow();
+            assert!(rows[2].failed.get());
+            assert_eq!(rows[2].status.label(), "Cancelled");
+            assert!(!rows[2].openable());
+        }
+        assert_eq!(downloads.active.get(), 0);
+
+        let (stored, error) = DownloadList::open(list_path);
+        assert!(error.is_none());
+        let outcomes: Vec<_> = stored
+            .records()
+            .iter()
+            .map(|record| {
+                (
+                    record
+                        .path
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .to_owned(),
+                    record.outcome,
+                    record.size,
+                )
+            })
+            .collect();
+        // The list is stored newest first.
+        assert_eq!(outcomes[0].0, "cut.bin");
+        assert_eq!(outcomes[0].1, DownloadOutcome::Cancelled);
+        assert_eq!(
+            outcomes[1..],
+            [
+                ("report (1).txt".to_owned(), DownloadOutcome::Completed, 5),
+                ("report.txt".to_owned(), DownloadOutcome::Completed, 5),
+            ]
+        );
+
+        downloads.clear_finished();
+        assert!(downloads.rows.borrow().is_empty());
+        assert!(!downloads.clear.is_sensitive());
+        // Clearing the list keeps the files.
+        assert!(target.join("report.txt").exists());
     }
 }

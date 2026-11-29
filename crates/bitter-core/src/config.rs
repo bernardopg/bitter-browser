@@ -1,6 +1,5 @@
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use crate::vault::{Durability, Store};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 use toml_edit::{DocumentMut, Table, TableLike, value};
@@ -30,6 +29,9 @@ pub struct Preferences {
     pub prevent_tracking: bool,
     /// Web Inspector and the Inspect Element menu item.
     pub developer_tools: bool,
+    /// Where connections go: the system's proxy settings, straight to the
+    /// site, or the proxy in [`ConfigStore::manual_proxy`].
+    pub proxy: ProxyMode,
 }
 
 /// The zoom presets, in percent, that the browser steps through.
@@ -49,7 +51,113 @@ impl Default for Preferences {
             block_third_party_cookies: true,
             prevent_tracking: true,
             developer_tools: true,
+            proxy: ProxyMode::System,
         }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyMode {
+    /// The desktop's proxy settings and environment.
+    #[default]
+    System,
+    /// No proxy, whatever the system says.
+    Direct,
+    /// The proxy typed into Preferences.
+    Manual,
+}
+
+impl ProxyMode {
+    pub const ALL: [Self; 3] = [Self::System, Self::Direct, Self::Manual];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System settings",
+            Self::Direct => "No proxy",
+            Self::Manual => "Manual",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Direct => "direct",
+            Self::Manual => "manual",
+        }
+    }
+}
+
+/// The most hosts a manual proxy can be told to bypass.
+pub const MAX_PROXY_EXCEPTIONS: usize = 64;
+
+/// A proxy address and the hosts reached without it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ManualProxy {
+    /// `scheme://host:port` with an `http`, `https`, `socks`, `socks4`,
+    /// `socks4a` or `socks5` scheme; empty when none was entered.
+    pub url: String,
+    /// Host names, domain suffixes (`.example.org`, `*.example.org`) and
+    /// addresses that connect directly.
+    pub ignore: Vec<String>,
+}
+
+impl ManualProxy {
+    /// Validates what the user typed: a proxy address and a list of hosts
+    /// separated by commas or spaces.
+    pub fn parse(url: &str, ignore: &str) -> Result<Self, &'static str> {
+        let url = url.trim();
+        if url.is_empty() {
+            return Err("Enter the proxy address, such as http://proxy.example:8080.");
+        }
+        if url.len() > 2048 || url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+            return Err("The proxy address is not valid.");
+        }
+        let parsed = url::Url::parse(url).map_err(|_| "The proxy address is not valid.")?;
+        if !matches!(
+            parsed.scheme(),
+            "http" | "https" | "socks" | "socks4" | "socks4a" | "socks5"
+        ) {
+            return Err("Use an http, https or socks proxy address.");
+        }
+        if parsed.host_str().is_none_or(str::is_empty) {
+            return Err("The proxy address needs a host name.");
+        }
+        // The configuration is a plain text file: it must not hold a password.
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err("A proxy address with a user name or password is not supported.");
+        }
+        if parsed.path().len() > 1 || parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err("The proxy address must not have a path.");
+        }
+        let mut hosts: Vec<String> = Vec::new();
+        for host in ignore.split([',', ' ', ';', '\n', '\t']) {
+            let host = host.trim().to_ascii_lowercase();
+            if host.is_empty() {
+                continue;
+            }
+            let valid = host.len() <= 253
+                && host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".-*:[]/".contains(&byte));
+            if !valid {
+                return Err("The list of hosts without proxy has an invalid entry.");
+            }
+            if !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
+        if hosts.len() > MAX_PROXY_EXCEPTIONS {
+            return Err("The list of hosts without proxy is too long.");
+        }
+        Ok(Self {
+            url: url.trim_end_matches('/').to_owned(),
+            ignore: hosts,
+        })
+    }
+
+    /// The exceptions as the user edits them.
+    pub fn ignore_text(&self) -> String {
+        self.ignore.join(", ")
     }
 }
 
@@ -139,10 +247,11 @@ enum ConfigFailure {
 }
 
 pub struct ConfigStore {
-    path: PathBuf,
+    store: Store,
     original: Option<Vec<u8>>,
     document: DocumentMut,
     current: Preferences,
+    manual_proxy: ManualProxy,
 }
 
 #[derive(Debug)]
@@ -153,36 +262,66 @@ pub enum SaveOutcome {
 }
 
 impl ConfigStore {
-    pub fn open(path: PathBuf) -> Result<Self, ConfigError> {
+    /// Opens the configuration in a file or in a profile's vault.
+    pub fn open(store: impl Into<Store>) -> Result<Self, ConfigError> {
+        let store = store.into();
         let result = (|| {
-            let original = read_config(&path)?;
+            let original = read_config(&store)?;
             let document = match original.as_deref() {
                 Some(bytes) => parse(bytes)?,
                 None => DocumentMut::new(),
             };
-            let current = validate(&document)?;
+            let (current, manual_proxy) = validate(&document)?;
             Ok(Self {
-                path: path.clone(),
+                store: store.clone(),
                 document,
                 current,
+                manual_proxy,
                 original,
             })
         })();
-        result.map_err(|source| ConfigError { path, source })
+        result.map_err(|source| ConfigError {
+            path: PathBuf::from(store.describe()),
+            source,
+        })
     }
 
     pub fn current(&self) -> Preferences {
         self.current
     }
 
-    pub fn save(&mut self, preferences: Preferences) -> Result<SaveOutcome, ConfigError> {
-        self.save_inner(preferences).map_err(|source| ConfigError {
-            path: self.path.clone(),
-            source,
-        })
+    /// The proxy used in [`ProxyMode::Manual`]. It is kept while another
+    /// mode is selected, so switching back does not lose it.
+    pub fn manual_proxy(&self) -> &ManualProxy {
+        &self.manual_proxy
     }
 
-    fn save_inner(&mut self, preferences: Preferences) -> Result<SaveOutcome, ConfigFailure> {
+    pub fn save(&mut self, preferences: Preferences) -> Result<SaveOutcome, ConfigError> {
+        let manual = self.manual_proxy.clone();
+        self.save_with_proxy(preferences, manual)
+    }
+
+    /// Saves the preferences together with a new manual proxy.
+    pub fn save_with_proxy(
+        &mut self,
+        preferences: Preferences,
+        manual: ManualProxy,
+    ) -> Result<SaveOutcome, ConfigError> {
+        self.save_inner(preferences, manual)
+            .map_err(|source| ConfigError {
+                path: PathBuf::from(self.store.describe()),
+                source,
+            })
+    }
+
+    fn save_inner(
+        &mut self,
+        preferences: Preferences,
+        manual: ManualProxy,
+    ) -> Result<SaveOutcome, ConfigFailure> {
+        if preferences.proxy == ProxyMode::Manual && manual.url.is_empty() {
+            return Err(ConfigFailure::InvalidValue("network", "proxy_url"));
+        }
         let mut document = self.document.clone();
         document["version"] = value(VERSION);
         let search = ensure_table(&mut document, "general")?;
@@ -207,50 +346,47 @@ impl ConfigStore {
         );
         let advanced = ensure_table(&mut document, "advanced")?;
         advanced.insert("developer_tools", value(preferences.developer_tools));
+        let network = ensure_table(&mut document, "network")?;
+        network.insert("proxy", value(preferences.proxy.key()));
+        network.insert("proxy_url", value(manual.url.as_str()));
+        network.insert(
+            "proxy_ignore",
+            value(toml_edit::Array::from_iter(
+                manual.ignore.iter().map(String::as_str),
+            )),
+        );
 
         let bytes = document.to_string().into_bytes();
         if bytes.len() > MAX_BYTES {
             return Err(ConfigFailure::TooLarge);
         }
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| io::Error::other("missing parent directory"))?;
-        let directory = File::open(parent)?;
-        let temp = stage(parent, ".config-", &bytes)?;
-        if read_config(&self.path)? != self.original {
+        // Another program may have edited the file since it was read.
+        if read_config(&self.store)? != self.original {
             return Err(ConfigFailure::Changed);
         }
-        temp.persist(&self.path).map_err(|err| err.error)?;
+        let durability = self.store.write(&bytes)?;
         self.current = preferences;
+        self.manual_proxy = manual;
         self.document = document;
         self.original = Some(bytes);
-        Ok(match directory.sync_all() {
-            Ok(()) => SaveOutcome::Durable,
-            Err(error) => SaveOutcome::DirectorySyncFailed(error),
+        Ok(match durability {
+            Durability::Durable => SaveOutcome::Durable,
+            Durability::DirectorySyncFailed(error) => SaveOutcome::DirectorySyncFailed(error),
         })
     }
 }
 
-fn read_config(path: &Path) -> Result<Option<Vec<u8>>, ConfigFailure> {
-    let file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("expected a regular configuration file").into());
+fn read_config(store: &Store) -> Result<Option<Vec<u8>>, ConfigFailure> {
+    match store.read(MAX_BYTES) {
+        Ok(bytes) => Ok(bytes),
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidData
+                && error.to_string().contains("too large") =>
+        {
+            Err(ConfigFailure::TooLarge)
+        }
+        Err(error) => Err(error.into()),
     }
-    let mut bytes = Vec::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(ConfigFailure::TooLarge);
-    }
-    Ok(Some(bytes))
 }
 
 fn parse(bytes: &[u8]) -> Result<DocumentMut, ConfigFailure> {
@@ -269,7 +405,7 @@ fn parse(bytes: &[u8]) -> Result<DocumentMut, ConfigFailure> {
     })
 }
 
-fn validate(document: &DocumentMut) -> Result<Preferences, ConfigFailure> {
+fn validate(document: &DocumentMut) -> Result<(Preferences, ManualProxy), ConfigFailure> {
     if let Some(item) = document.get("version")
         && !matches!(item.as_integer(), Some(0 | VERSION))
     {
@@ -301,7 +437,41 @@ fn validate(document: &DocumentMut) -> Result<Preferences, ConfigFailure> {
             .filter(|percent| ZOOM_PERCENTS.contains(percent))
             .ok_or(ConfigFailure::InvalidValue("appearance", "default_zoom"))?,
     };
-    Ok(Preferences {
+    let proxy = read_setting(document, "network", "proxy", |key| {
+        ProxyMode::ALL.into_iter().find(|mode| mode.key() == key)
+    })?;
+    let network = document
+        .get("network")
+        .and_then(toml_edit::Item::as_table_like);
+    let proxy_url = match network.and_then(|table| table.get("proxy_url")) {
+        None => "",
+        Some(item) => item
+            .as_str()
+            .ok_or(ConfigFailure::InvalidValue("network", "proxy_url"))?,
+    };
+    let proxy_ignore = match network.and_then(|table| table.get("proxy_ignore")) {
+        None => String::new(),
+        Some(item) => item
+            .as_array()
+            .and_then(|hosts| {
+                hosts
+                    .iter()
+                    .map(toml_edit::Value::as_str)
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or(ConfigFailure::InvalidValue("network", "proxy_ignore"))?
+            .join(","),
+    };
+    let manual_proxy = if proxy_url.trim().is_empty() {
+        if proxy == ProxyMode::Manual {
+            return Err(ConfigFailure::InvalidValue("network", "proxy_url"));
+        }
+        ManualProxy::default()
+    } else {
+        ManualProxy::parse(proxy_url, &proxy_ignore)
+            .map_err(|_| ConfigFailure::InvalidValue("network", "proxy_url"))?
+    };
+    let preferences = Preferences {
         search,
         theme,
         restore_session,
@@ -321,7 +491,9 @@ fn validate(document: &DocumentMut) -> Result<Preferences, ConfigFailure> {
             defaults.prevent_tracking,
         )?,
         developer_tools: flag("advanced", "developer_tools", defaults.developer_tools)?,
-    })
+        proxy,
+    };
+    Ok((preferences, manual_proxy))
 }
 
 fn read_bool(
@@ -473,10 +645,11 @@ mod tests {
         ));
 
         let mut root_store = ConfigStore {
-            path: PathBuf::from("/"),
+            store: Store::from(PathBuf::from("/")),
             original: None,
             document: DocumentMut::new(),
             current: Preferences::default(),
+            manual_proxy: ManualProxy::default(),
         };
         assert!(root_store.save(Preferences::default()).is_err());
     }
@@ -654,5 +827,156 @@ mod tests {
         let mut store = ConfigStore::open(path.clone()).unwrap();
         let err = store.save(Preferences::default()).unwrap_err();
         assert!(matches!(err.source, ConfigFailure::TooLarge));
+    }
+
+    #[test]
+    fn manual_proxy_addresses_are_validated_before_they_are_stored() {
+        let proxy = ManualProxy::parse(
+            "  http://Proxy.Example.test:8080/ ",
+            "localhost, 127.0.0.1;*.Intranet.test .lan\n10.0.0.0/8 localhost",
+        )
+        .unwrap();
+        assert_eq!(proxy.url, "http://Proxy.Example.test:8080");
+        assert_eq!(
+            proxy.ignore,
+            [
+                "localhost",
+                "127.0.0.1",
+                "*.intranet.test",
+                ".lan",
+                "10.0.0.0/8"
+            ]
+        );
+        assert_eq!(
+            proxy.ignore_text(),
+            "localhost, 127.0.0.1, *.intranet.test, .lan, 10.0.0.0/8"
+        );
+        for scheme in ["https", "socks", "socks4", "socks4a", "socks5"] {
+            let url = format!("{scheme}://127.0.0.1:1080");
+            assert_eq!(ManualProxy::parse(&url, "").unwrap().url, url);
+        }
+        for (url, ignore, reason) in [
+            ("", "", "Enter the proxy address"),
+            ("proxy.example.test:8080", "", "Use an http, https or socks"),
+            (
+                "ftp://proxy.example.test",
+                "",
+                "Use an http, https or socks",
+            ),
+            ("http://", "", "not valid"),
+            ("http://proxy example.test", "", "not valid"),
+            (
+                "http://user:secret@proxy.example.test",
+                "",
+                "user name or password",
+            ),
+            (
+                "http://user@proxy.example.test",
+                "",
+                "user name or password",
+            ),
+            ("http://proxy.example.test/path", "", "must not have a path"),
+            ("http://proxy.example.test/?q=1", "", "must not have a path"),
+            ("http://proxy.example.test", "bad host!", "invalid entry"),
+        ] {
+            let error = ManualProxy::parse(url, ignore).unwrap_err();
+            assert!(error.contains(reason), "{url:?}: {error}");
+        }
+        let many: Vec<String> = (0..=MAX_PROXY_EXCEPTIONS)
+            .map(|index| format!("host{index}.test"))
+            .collect();
+        assert!(
+            ManualProxy::parse("http://p.test", &many.join(","))
+                .unwrap_err()
+                .contains("too long")
+        );
+        assert_eq!(
+            ProxyMode::ALL.map(ProxyMode::label),
+            ["System settings", "No proxy", "Manual"]
+        );
+    }
+
+    #[test]
+    fn proxy_settings_persist_and_survive_a_change_of_mode() {
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("config.toml");
+        let mut store = ConfigStore::open(path.clone()).unwrap();
+        assert_eq!(store.current().proxy, ProxyMode::System);
+        assert_eq!(store.manual_proxy(), &ManualProxy::default());
+
+        // Manual mode needs an address.
+        let manual = Preferences {
+            proxy: ProxyMode::Manual,
+            ..Preferences::default()
+        };
+        assert!(store.save(manual).is_err());
+        assert_eq!(store.current().proxy, ProxyMode::System);
+
+        let proxy = ManualProxy::parse("socks5://127.0.0.1:1080", "localhost,.lan").unwrap();
+        store.save_with_proxy(manual, proxy.clone()).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("proxy = \"manual\""), "{text}");
+        assert!(
+            text.contains("proxy_url = \"socks5://127.0.0.1:1080\""),
+            "{text}"
+        );
+        assert!(
+            text.contains("proxy_ignore = [\"localhost\", \".lan\"]"),
+            "{text}"
+        );
+
+        // Another mode keeps the address for later.
+        let mut store = ConfigStore::open(path.clone()).unwrap();
+        assert_eq!(store.current().proxy, ProxyMode::Manual);
+        assert_eq!(store.manual_proxy(), &proxy);
+        store
+            .save(Preferences {
+                proxy: ProxyMode::Direct,
+                ..Preferences::default()
+            })
+            .unwrap();
+        let store = ConfigStore::open(path).unwrap();
+        assert_eq!(store.current().proxy, ProxyMode::Direct);
+        assert_eq!(store.manual_proxy(), &proxy);
+    }
+
+    #[test]
+    fn invalid_proxy_configuration_is_rejected_when_read() {
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("config.toml");
+        for (contents, field) in [
+            ("[network]\nproxy = \"tor\"\n", "network.proxy "),
+            ("[network]\nproxy = \"manual\"\n", "network.proxy_url"),
+            (
+                "[network]\nproxy = \"manual\"\nproxy_url = \"  \"\n",
+                "network.proxy_url",
+            ),
+            ("[network]\nproxy_url = 8080\n", "network.proxy_url"),
+            (
+                "[network]\nproxy_url = \"http://u:p@proxy.test\"\n",
+                "network.proxy_url",
+            ),
+            (
+                "[network]\nproxy_url = \"http://proxy.test\"\nproxy_ignore = \"localhost\"\n",
+                "network.proxy_ignore",
+            ),
+            (
+                "[network]\nproxy_url = \"http://proxy.test\"\nproxy_ignore = [1]\n",
+                "network.proxy_ignore",
+            ),
+            ("network = 5\n", "network must be a table"),
+        ] {
+            fs::write(&path, contents).unwrap();
+            let error = ConfigStore::open(path.clone())
+                .err()
+                .expect(contents)
+                .to_string();
+            assert!(error.contains(field), "{contents:?}: {error}");
+        }
+        // A stored address without the manual mode is fine.
+        fs::write(&path, "[network]\nproxy_url = \"http://proxy.test:3128\"\n").unwrap();
+        let store = ConfigStore::open(path).unwrap();
+        assert_eq!(store.current().proxy, ProxyMode::System);
+        assert_eq!(store.manual_proxy().url, "http://proxy.test:3128");
     }
 }

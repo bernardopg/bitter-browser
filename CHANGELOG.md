@@ -7,6 +7,126 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
+### Added
+
+- **Profiles.** Each profile has its own settings, history, bookmarks,
+  tabs, folders, pins, permissions, sign-ins and site data. **Profiles** in
+  the main menu, the command palette or the button at the foot of the
+  sidebar switches, creates, renames and removes them;
+  `bitter-ui --profile NAME` starts with one.
+- **Encrypted local data.** History, bookmarks, settings, session, zoom
+  levels, site permissions and the download list are in SQLCipher databases
+  (AES-256) below `~/.config/bitter-browser/profiles/`, one key per profile.
+  The key is kept in the system keyring; a profile can be protected by a
+  password instead, asked each time it is opened. Without a keyring the
+  browser asks for a password, or a key file on request.
+- **Sidebar folders** group the tabs of a workspace, can be closed, renamed
+  and deleted, and come back after a restart, also when empty.
+- **Quick-access pins**: a grid of site icons at the top of the sidebar
+  (Ctrl+Shift+B). A click goes to the site's open tab or opens it.
+- `bitter-ui --inspect-profile WHAT` prints part of a profile as JSON, for
+  diagnostics and test harnesses.
+- A main menu at the end of the toolbar (F10) with the browser's actions,
+  their shortcuts, zoom buttons, **Keyboard Shortcuts** (Ctrl+?) and
+  **About Bitter Browser**.
+- A bookmark star in the address bar of web pages: hollow when the page is
+  not saved, filled when it is. Pressing it saves or removes the bookmark.
+- Bookmarks can be removed from the Bookmarks page with × on each row.
+- A menu on each sidebar tab (secondary button, Menu key or Shift+F10):
+  reload, duplicate, mute, copy address, move to the other workspace, close
+  and close other tabs. Middle-click closes a tab.
+- A speaker button on tabs that play sound, and Ctrl+M, mute a tab.
+- New shortcuts: Ctrl+1 to Ctrl+9 select a tab, Alt+1 and Alt+2 show a
+  workspace, Ctrl+Shift+R reloads without the cache, Alt+Home opens the New
+  Tab page, Alt+D and F6 focus the address bar, Ctrl+Shift+O opens
+  bookmarks.
+- New commands in the palette: duplicate tab, close other tabs, move tab to
+  the other workspace, show a workspace, mute tab, reload without cache,
+  keyboard shortcuts and about.
+- **Private tabs** (Ctrl+Shift+N). They load in a separate engine session
+  that is discarded with the last private tab, and keep no history, session
+  entry, zoom level, permission answer or saved download record. Links,
+  copies and windows opened from a private tab are private too.
+- **Backup, export and import** in Preferences → Advanced: bookmarks as an
+  HTML file other browsers read, and a JSON backup of bookmarks and
+  history. Imports are validated, ask first, keep existing bookmarks and
+  merge history. See `docs/backup.md`.
+- **Edit Bookmark** changes the address as well as the title, from the page
+  or with ✎ on the Bookmarks page.
+- **Proxy** settings in Preferences → Advanced: system settings, no proxy,
+  or a manual `http`, `https` or `socks` proxy with exceptions.
+- **Permission expiry**: an unused "Allow" for location, camera, microphone
+  or the clipboard is forgotten after 90 days. Preferences shows the days
+  left.
+- **Offline recovery**: a page that fails while the computer is offline
+  says so and reloads when the connection returns.
+- A written **navigation policy** (`docs/navigation-policy.md`). A web page
+  can no longer navigate to `file:` or `bitter:` addresses, and a link for
+  another application (`mailto:`, `tel:`) asks before it is opened.
+- A **coverage ratchet**: `scripts/check-coverage.py` fails CI when a
+  crate's line coverage falls below its floor in
+  `scripts/coverage-floors.json`.
+
+### Changed
+
+- **Data from earlier versions moves into the Default profile on the first
+  start**: each plain file is copied into the encrypted databases, checked,
+  and then deleted. Website data stays where it was. See
+  `docs/profile.md#moving-from-an-earlier-version`.
+- Website data kept by the engine (cookies, site storage, cache) is separate
+  for each profile, and is still not encrypted.
+- SQLite is now SQLCipher, built with its own static OpenSSL: building needs
+  `perl` and `make`, and no new library at run time.
+- The Flatpak may talk to `org.freedesktop.secrets`, to keep profile keys in
+  the keyring.
+- A keyring key belongs to one configuration directory: its item carries a
+  `store` attribute, read from `keyring-id` next to the list of profiles.
+  The Flatpak and a system package on the same account each keep the key
+  of their own Default profile.
+- A wrong password no longer makes SQLCipher print errors on the terminal.
+- `scripts/headless-session.sh` sets `BITTER_BROWSER_KEY_STORAGE=file`, so
+  test sessions never start or use a keyring.
+- The command palette, the window actions, the accelerators and the
+  keyboard shortcuts dialog read one command table, so they cannot disagree.
+- The command palette shows "No commands match" for a search without
+  results, and its list ends at its last row.
+- Copying the page address confirms with a toast.
+- Keyboard focus is visible on sidebar tabs, including the selected one.
+- The toolbar's Preferences button moved into the main menu.
+- Internal pages forbid `<base>` and form targets in their Content Security
+  Policy, in addition to network access.
+- Remembered permission answers record when they were given. Answers from
+  earlier versions count from the first start of this version.
+- The product scope now includes private tabs (`docs/support.md`).
+
+### Fixed
+
+- A restored or reopened History or Bookmarks tab showed its address as the
+  tab title until the page was opened again.
+
+### Tests
+
+- Browser tests drive the real window on a temporary profile: tabs,
+  workspaces, session restore, bookmarks, zoom, full screen, find in page,
+  address suggestions, permission questions, downloads from a loopback
+  server and clearing data. The preferences test is no longer ignored.
+- New browser tests: private tab isolation, a hostile page against the
+  navigation policy, hostile stored titles, the third-party cookie policy
+  with two loopback sites, a loopback proxy, a crashed page, offline retry,
+  a profile that cannot be written, and the export and import round trip.
+- Profile tests: encrypted databases that hold no readable address and
+  reject other keys, the move from earlier versions (also interrupted or
+  with damaged files), the keyring client against a fake Secret Service,
+  the first start, switching, passwords, removal and starts without a
+  keyring, and folders and pins that survive reopening the window.
+- The smoke test reads the encrypted profile through `--inspect-profile`,
+  checks that nothing readable is left on disk, and makes a pin and a
+  folder in the real browser and finds them after a restart.
+- The smoke test opens a private tab in the real browser and checks that it
+  leaves no history or session entry and is not restored.
+
 ## [0.6.2] - 2026-11-25
 
 This release contains the changes listed under 0.6.1. The 0.6.1 tag exists,
@@ -259,6 +379,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.7.0]: https://github.com/bernardopg/bitter-browser/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/bernardopg/bitter-browser/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/bernardopg/bitter-browser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/bernardopg/bitter-browser/compare/v0.5.0...v0.6.0

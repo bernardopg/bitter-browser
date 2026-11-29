@@ -15,6 +15,7 @@ organize tabs and share the same site data and permission decisions.
 | Web origin → device and notification requests | A site tries to capture location, camera, mic or screen data, or inherit another origin's consent. | The browser mediates supported requests, remembers supported decisions by origin and never remembers screen-sharing consent. Verify denial, revocation and origin separation (SEC-05). |
 | Website → download destination or upload chooser | An untrusted filename collides with local files, or a page tries to select a file the user did not authorize. | The browser sanitizes proposed download names and avoids overwriting existing files. GTK handles file selection. Verify the Flatpak portal path and its grants (UI-03). |
 | Remote filter list → local conversion and WebKit compilation | Broken or oversized list content disables blocking or consumes resources. | The browser caps downloaded files before conversion and keeps compiled filters. Verify network rules and site exceptions with controlled fixtures (NET-02). |
+| Disk, backup or another person at the computer → profile | Someone copies the profile's files, or opens the browser as another profile. | History, bookmarks, settings, session, permissions and the download list are in SQLCipher databases, one key per profile, kept in the Secret Service, derived from a password, or (by explicit choice) in a key file. A keyring key does not protect from programs running as the user; a password does until the profile is unlocked. Website data kept by WebKit is separate per profile and not encrypted. Tests check that the files hold no readable address and reject other keys. |
 | Local process or interrupted write → profile | A separate OS account reads private browsing data, or an interrupted operation corrupts it. | Owner-only profile directories, profile locking, SQLite migrations and atomic settings/session writes address these risks. Inspect filesystem and recovery guarantees in [Profiles and local data](profile.md). |
 
 The trusted computing base includes the OS, GTK, WebKitGTK, the package runtime,
@@ -27,8 +28,13 @@ manifest grants network access and the download directory, among other runtime
 permissions. Native Arch builds run with the desktop account's permissions.
 Review effective access during SEC-01.
 
-Private browsing, browser extensions, a password manager and account sync are
-outside scope. The browser provides no product telemetry. Diagnostic handling
+Private tabs use a second, ephemeral WebKit network session that is discarded
+with the last private tab; they write no history, session entry, zoom level
+or permission answer, and the saved download list does not name their
+downloads. They do not hide activity from websites, the network or another
+process running as the same user while the tabs are open. Navigations that
+pages start are limited by the [navigation policy](navigation-policy.md).
+Browser extensions, a password manager and account sync are outside scope. The browser provides no product telemetry. Diagnostic handling
 and reporting are described in [Security logging](security-logging.md) and the
 [security policy](../SECURITY.md).
 

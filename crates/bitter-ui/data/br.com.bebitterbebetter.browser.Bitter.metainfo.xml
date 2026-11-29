@@ -92,6 +92,20 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.7.0" date="2026-11-29">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.7.0</url>
+      <description>
+        <p>Profiles with encrypted data, folders and pins in the sidebar, private tabs and a main menu.</p>
+        <ul>
+          <li>Profiles keep settings, history, bookmarks, tabs and sign-ins apart, in encrypted databases unlocked by the system keyring or by a password</li>
+          <li>Group tabs in folders and pin sites for quick access; both come back when the browser is opened again</li>
+          <li>Private tabs that leave no history, cookies or site data</li>
+          <li>A main menu, a bookmark button in the address bar and a menu on each tab</li>
+          <li>Export and import of bookmarks, history and settings</li>
+          <li>Proxy settings, and site permissions that expire after 90 days</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-11-25">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.6.2</url>
       <description>

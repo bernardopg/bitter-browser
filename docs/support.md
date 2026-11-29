@@ -22,7 +22,10 @@ Browser-specific fixes target the latest release, as described in the
 
 Source builds, other distributions using native packages, non-x86-64 systems,
 Windows, macOS and mobile are outside this matrix. The product scope excludes
-browser extensions, account sync, a password manager and private browsing.
+browser extensions, account sync and a password manager. Profiles with
+encrypted local data and private tabs are included; private windows are
+not. Website data kept by the engine (cookies, site storage, cache) is
+separate for each profile and is not encrypted by the browser.
 English is the initial browser UI language. Web pages use the languages they
 provide.
 

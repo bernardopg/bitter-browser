@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.6.2
+Version:        0.7.0
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -17,6 +17,9 @@ ExclusiveArch:  x86_64 aarch64
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gcc
+# The database encryption (SQLCipher) builds its own static OpenSSL.
+BuildRequires:  make
+BuildRequires:  perl
 BuildRequires:  meson
 BuildRequires:  pkgconfig(gtk4) >= 4.14
 BuildRequires:  pkgconfig(libadwaita-1) >= 1.6
@@ -66,6 +69,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %{_datadir}/xfce4/helpers/bitter-browser.desktop
 
 %changelog
+* Sun Nov 29 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.7.0-1
+- Encrypted profiles, folders and pins in the sidebar, private tabs and a main menu
+
 * Wed Nov 25 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.6.2-1
 - Republishes 0.6.1, whose release workflow could not start
 

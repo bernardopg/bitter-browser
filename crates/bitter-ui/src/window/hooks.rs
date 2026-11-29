@@ -1,8 +1,10 @@
 //! What the preferences dialog reads from and changes in the browser.
 
 use super::*;
-use crate::preferences::{ClearRequest, Hooks};
+use crate::preferences::{BackupPreview, ClearRequest, ExportKind, Hooks};
+use bitter_core::backup;
 use bitter_core::records::SitePermission;
+use std::path::Path;
 use webkit6::WebsiteDataTypes;
 
 struct BrowserHooks(Weak<Browser>);
@@ -88,6 +90,67 @@ impl Browser {
         );
     }
 
+    /// Writes bookmarks, or bookmarks and history, to a file.
+    fn export(&self, kind: ExportKind, path: &Path) -> Result<String, String> {
+        let bookmarks = self.bookmarks.export().map_err(|error| error.to_string())?;
+        let (bytes, message) = match kind {
+            ExportKind::Bookmarks => (
+                backup::bookmarks_to_html(&bookmarks).into_bytes(),
+                format!("Exported {}", count(bookmarks.len(), "bookmark")),
+            ),
+            ExportKind::Backup => {
+                let history = self.history.export().map_err(|error| error.to_string())?;
+                (
+                    backup::to_json(&bookmarks, &history, glib::real_time() / 1_000_000),
+                    format!(
+                        "Exported {} and {}",
+                        count(bookmarks.len(), "bookmark"),
+                        count_entries(history.len())
+                    ),
+                )
+            }
+        };
+        backup::write(path, &bytes).map_err(|error| error.to_string())?;
+        Ok(message)
+    }
+
+    /// Adds the bookmarks and history of a backup file to the profile.
+    fn import_backup(&self, path: &Path) -> Result<String, String> {
+        let backup = backup::read(path).map_err(|error| error.to_string())?;
+        let bookmarks = self
+            .bookmarks
+            .import(&backup.bookmarks)
+            .map_err(|error| error.to_string())?;
+        let history = self
+            .history
+            .import(&backup.history)
+            .map_err(|error| error.to_string())?;
+        self.refresh_internal_pages();
+        if let Some(tab) = self.active() {
+            self.refresh_bookmark(&tab.uri());
+        }
+        let mut message = format!("Imported {}", count(bookmarks.added, "bookmark"));
+        if !backup.history.is_empty() {
+            message.push_str(&format!(" and {}", count_entries(history.added)));
+        }
+        let kept = bookmarks.kept + history.kept;
+        if kept > 0 {
+            message.push_str(&format!("; {kept} already here"));
+        }
+        Ok(message)
+    }
+
+    /// Reloads open internal pages after their lists changed.
+    fn refresh_internal_pages(&self) {
+        for group in self.workspaces.borrow().iter() {
+            for tab in &group.tabs {
+                if let Some(view) = tab.view.get() {
+                    self.reload_internal_page(tab, view);
+                }
+            }
+        }
+    }
+
     /// Reloads open New Tab pages so their frequent sites stay current.
     fn refresh_new_tab_pages(&self) {
         for group in self.workspaces.borrow().iter() {
@@ -154,11 +217,50 @@ impl Hooks for BrowserHooks {
         }
     }
 
+    fn export(&self, kind: ExportKind, path: &Path) -> Result<String, String> {
+        match self.0.upgrade() {
+            Some(browser) => browser.export(kind, path),
+            None => Err(CLOSED.into()),
+        }
+    }
+
+    fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String> {
+        let backup = backup::read(path).map_err(|error| error.to_string())?;
+        Ok(BackupPreview {
+            bookmarks: backup.bookmarks.len(),
+            history: backup.history.len(),
+            skipped: backup.skipped,
+        })
+    }
+
+    fn import_backup(&self, path: &Path) -> Result<String, String> {
+        match self.0.upgrade() {
+            Some(browser) => browser.import_backup(path),
+            None => Err(CLOSED.into()),
+        }
+    }
+
     fn clear_data(&self, request: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>) {
         match self.0.upgrade() {
             Some(browser) => browser.clear_data(request, done),
-            None => done(Err("The browser window closed".into())),
+            None => done(Err(CLOSED.into())),
         }
+    }
+}
+
+const CLOSED: &str = "The browser window closed";
+
+fn count(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        count => format!("{count} {noun}s"),
+    }
+}
+
+fn count_entries(entries: usize) -> String {
+    match entries {
+        1 => "1 history entry".to_owned(),
+        entries => format!("{entries} history entries"),
     }
 }
 

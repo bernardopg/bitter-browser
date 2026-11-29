@@ -80,17 +80,17 @@ SHA-256 checksum before installing. Or choose a channel:
 | --- | --- |
 | Arch Linux (AUR) | `yay -S bitter-browser` (source) or `yay -S bitter-browser-bin` (prebuilt) |
 | Arch Linux (pacman) | [add the signed repository](docs/distribution.md#arch-linux-pacman-repository), then `sudo pacman -S bitter-browser` |
-| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_0.6.2-1_amd64.deb` |
-| Fedora 43+ | `sudo dnf install ./bitter-browser-0.6.2-1.fc44.x86_64.rpm` |
-| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.6.2-x86_64.flatpak` |
-| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.6.2-linux-x86_64.tar.xz`, then `./install.sh` |
+| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_0.7.0-1_amd64.deb` |
+| Fedora 43+ | `sudo dnf install ./bitter-browser-0.7.0-1.fc44.x86_64.rpm` |
+| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.7.0-x86_64.flatpak` |
+| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.7.0-linux-x86_64.tar.xz`, then `./install.sh` |
 
 Packages are on every [release](https://github.com/bernardopg/bitter-browser/releases/latest),
 with a checksum file, an SPDX SBOM and GitHub build provenance attestations:
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.6.2-sha256.txt
-gh attestation verify bitter-browser-0.6.2-x86_64.flatpak --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.7.0-sha256.txt
+gh attestation verify bitter-browser-0.7.0-x86_64.flatpak --repo bernardopg/bitter-browser
 ```
 
 To make Bitter Browser your default browser, open **Preferences > General >
@@ -120,8 +120,18 @@ See [daily browsing](docs/daily-browsing.md) for the full list.
 ## Build from source
 
 **Requirements:** stable Rust with rustfmt and Clippy, GTK ≥ 4.14,
-libadwaita ≥ 1.6, WebKitGTK 6 ≥ 2.44 and their development headers. Meson and
-Ninja are needed to install.
+libadwaita ≥ 1.6, WebKitGTK 6 ≥ 2.44 and their development headers, and a C
+compiler, `make` and `perl` (the encrypted database builds its own static
+OpenSSL). Meson and Ninja are needed to install.
+
+A build you run uses your real profile, like the installed browser: on its
+first start it [moves your data into the encrypted Default profile](docs/profile.md#moving-from-an-earlier-version).
+To try a build without touching your profile, give it its own directories:
+
+```sh
+env XDG_CONFIG_HOME=/tmp/bitter/config XDG_DATA_HOME=/tmp/bitter/data \
+    XDG_CACHE_HOME=/tmp/bitter/cache cargo run --locked -p bitter-ui
+```
 
 ```sh
 cargo run --locked -p bitter-ui             # run the browser
@@ -148,7 +158,7 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | Guide | Covers |
 | --- | --- |
 | [Daily browsing](docs/daily-browsing.md) | Shortcuts, workspaces, suggestions, smoke test and startup baseline |
-| [Profiles and local data](docs/profile.md) | File locations, migrations, session restore and recovery |
+| [Profiles and local data](docs/profile.md) | Profiles, encrypted databases, key protection, file locations, migration and recovery |
 | [Architecture](docs/architecture.md) | Crate layout and current scope |
 | [Component inventory](docs/components.md) | Ownership, runtime dependencies, local state and entry points |
 | [Release and support contract](docs/support.md) | Target platforms, runtime policy, defaults and production criteria |
@@ -156,6 +166,8 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | [Distribution and desktop integration](docs/distribution.md) | Install channels, supported distributions and desktops, default browser, packaging pipeline and secrets |
 | [CI and releases](docs/ci-release.md) | Checks, coverage, branch cleanup and the release process |
 | [Agent instructions](AGENTS.md) | Checks, tokensave, Headroom memory, branch cleanup and release check records |
+| [Navigation policy](docs/navigation-policy.md) | Which addresses load, and who may ask for them |
+| [Backup, export and import](docs/backup.md) | Moving bookmarks and history between browsers and computers |
 | [Roadmap](TASKS.md) | Production readiness plan |
 
 ## Contributing

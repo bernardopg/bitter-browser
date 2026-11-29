@@ -60,8 +60,12 @@ impl Browser {
         });
 
         let weak = Rc::downgrade(self);
+        let private = tab.private;
         view.permissions.connect_answered(move |prompt, allowed| {
-            if let Some(browser) = weak.upgrade()
+            // An answer given in a private tab holds for that request only:
+            // remembering it would record the site.
+            if !private
+                && let Some(browser) = weak.upgrade()
                 && let Request::Ask(remembered) = &prompt.kind
             {
                 for permission in remembered {
@@ -118,10 +122,18 @@ impl Browser {
             .map(|uri| uri.to_string())
             .filter(|uri| !uri.is_empty())
             .unwrap_or_else(|| "about:blank".to_owned());
-        let tab = Rc::new(Tab::new(SavedTab {
-            uri: uri.clone(),
-            title: uri.clone(),
-        }));
+        // A window opened by a private page shares its session and stays
+        // private.
+        let tab = Rc::new(Tab::with_privacy(
+            SavedTab {
+                uri: uri.clone(),
+                title: uri.clone(),
+                folder: None,
+            },
+            opener.private,
+        ));
+        // The new tab opens next to its opener, in the same folder.
+        tab.set_folder(opener.folder());
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(&tab);
         let view = tab.view.get_or_init(|| {
@@ -210,6 +222,14 @@ impl Browser {
                     return request.deny();
                 }
                 if answers.iter().all(|answer| *answer == Some(true)) {
+                    drop(sites);
+                    // A grant in regular use does not expire.
+                    let mut sites = self.sites.borrow_mut();
+                    for permission in wanted {
+                        if let Err(error) = sites.touch(&origin, *permission) {
+                            tracing::warn!("Could not refresh a site permission: {error}");
+                        }
+                    }
                     return request.allow();
                 }
             }
@@ -379,7 +399,7 @@ impl Browser {
     }
 
     /// Tabs whose page has been created, in every workspace.
-    fn loaded_tabs(&self) -> Vec<Rc<Tab>> {
+    pub(super) fn loaded_tabs(&self) -> Vec<Rc<Tab>> {
         self.workspaces
             .borrow()
             .iter()
@@ -403,14 +423,11 @@ impl Browser {
     pub(super) fn apply_preferences(&self, preferences: Preferences) {
         self.web_settings
             .set_enable_developer_extras(preferences.developer_tools);
-        if let Some(cookies) = self.network.cookie_manager() {
-            cookies.set_accept_policy(if preferences.block_third_party_cookies {
-                webkit6::CookieAcceptPolicy::NoThirdParty
-            } else {
-                webkit6::CookieAcceptPolicy::Always
-            });
+        self.apply_network_preferences(&self.network, preferences);
+        let private = self.private_network.borrow().clone();
+        if let Some(private) = private {
+            self.apply_network_preferences(&private, preferences);
         }
-        self.network.set_itp_enabled(preferences.prevent_tracking);
         if let Some(context) = webkit6::WebContext::default() {
             if preferences.spell_check {
                 let names = glib::language_names();
@@ -427,6 +444,29 @@ impl Browser {
                 view.web.set_zoom_level(self.saved_zoom(&tab.uri()));
             }
         }
+    }
+
+    /// Gives an engine session the cookie, tracking and proxy preferences.
+    pub(super) fn apply_network_preferences(
+        &self,
+        session: &webkit6::NetworkSession,
+        preferences: Preferences,
+    ) {
+        if let Some(cookies) = session.cookie_manager() {
+            cookies.set_accept_policy(if preferences.block_third_party_cookies {
+                webkit6::CookieAcceptPolicy::NoThirdParty
+            } else {
+                webkit6::CookieAcceptPolicy::Always
+            });
+        }
+        session.set_itp_enabled(preferences.prevent_tracking);
+        let manual = self
+            .preferences
+            .borrow()
+            .as_ref()
+            .map(|store| store.manual_proxy().clone())
+            .unwrap_or_default();
+        apply_proxy(session, preferences.proxy, &manual);
     }
 
     /// Searches the active page's selected text in a new tab.
@@ -450,9 +490,38 @@ impl Browser {
                 }
                 let query: String = text.chars().take(500).collect();
                 let engine = preferences::current(&browser.preferences).search;
-                browser.new_tab(browser.workspace.get(), &engine.search_url(&query), true);
+                let private = browser.active().is_some_and(|tab| tab.private);
+                browser.new_tab_in(
+                    browser.workspace.get(),
+                    &engine.search_url(&query),
+                    true,
+                    private,
+                );
             },
         );
+    }
+}
+
+/// Routes a session through the system's proxy settings, no proxy, or the
+/// manual one. A manual mode without an address falls back to the system.
+fn apply_proxy(
+    session: &webkit6::NetworkSession,
+    mode: bitter_core::config::ProxyMode,
+    manual: &bitter_core::config::ManualProxy,
+) {
+    use bitter_core::config::ProxyMode;
+    match mode {
+        ProxyMode::Manual if !manual.url.is_empty() => {
+            let ignore: Vec<&str> = manual.ignore.iter().map(String::as_str).collect();
+            let settings = webkit6::NetworkProxySettings::new(Some(&manual.url), &ignore);
+            session.set_proxy_settings(webkit6::NetworkProxyMode::Custom, Some(&settings));
+        }
+        ProxyMode::Direct => {
+            session.set_proxy_settings(webkit6::NetworkProxyMode::NoProxy, None);
+        }
+        ProxyMode::System | ProxyMode::Manual => {
+            session.set_proxy_settings(webkit6::NetworkProxyMode::Default, None);
+        }
     }
 }
 
