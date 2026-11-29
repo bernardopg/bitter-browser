@@ -442,7 +442,17 @@ class Browser:
                             str(self.screenshots / f"{name}.png")], check=True)
 
     def current(self):
-        saved = self.document("session")
+        """The saved session, or None when none was saved yet.
+
+        A read can fail for a moment while the browser writes the session
+        (found on a CI runner on 2026-11-29), so a failed read is tried
+        again before it counts as "no session"."""
+        for _ in range(40):
+            text = self.inspect("session")
+            if text is not None:
+                break
+            time.sleep(0.05)
+        saved = json.loads(text) if text and text != "null" else None
         return saved["session"] if saved else None
 
     def stop(self, crash=False):

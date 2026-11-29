@@ -204,6 +204,9 @@ impl Vault {
     /// is created or migrated.
     pub fn open_read_only(path: &Path, key: &Key) -> rusqlite::Result<Self> {
         let conn = crate::storage::open_read_only(path, Some(key))?;
+        // The browser may be saving the session right now. A diagnostic
+        // read waits for that write instead of failing as "busy".
+        conn.busy_timeout(std::time::Duration::from_secs(3))?;
         conn.query_row("SELECT count(*) FROM documents", [], |_| Ok(()))?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
