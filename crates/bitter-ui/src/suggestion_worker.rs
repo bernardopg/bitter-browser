@@ -16,13 +16,19 @@ pub struct SuggestionWorker {
 }
 
 impl SuggestionWorker {
-    pub fn new(path: PathBuf) -> io::Result<Self> {
+    /// Starts the search thread with its own read-only connections to the
+    /// history and bookmark databases.
+    pub fn new(
+        history_db: PathBuf,
+        bookmarks_db: PathBuf,
+        key: Option<bitter_core::vault::Key>,
+    ) -> io::Result<Self> {
         let (requests, incoming) = mpsc::channel::<(String, oneshot::Sender<ResultSet>)>();
         std::thread::Builder::new()
             .name("bitter-suggestions".into())
             .spawn(move || {
-                let bookmarks = Bookmarks::open_for_search(&path).ok();
-                let history = History::open_for_search(&path).ok();
+                let bookmarks = Bookmarks::open_for_search_at(&bookmarks_db, key.as_ref()).ok();
+                let history = History::open_for_search_at(&history_db, key.as_ref()).ok();
                 while let Ok(first) = incoming.recv() {
                     let (query, outgoing) = incoming.try_iter().last().unwrap_or(first);
                     if outgoing.is_canceled() {
@@ -80,7 +86,12 @@ mod tests {
         drop(bookmarks);
         drop(history);
 
-        let worker = SuggestionWorker::new(dir.path().to_owned()).unwrap();
+        let worker = SuggestionWorker::new(
+            dir.path().join("history.sqlite"),
+            dir.path().join("bookmarks.sqlite"),
+            None,
+        )
+        .unwrap();
         drop(worker.submit("cancelled".into()));
         let result = wait_for(worker.submit("example".into()));
         assert_eq!(

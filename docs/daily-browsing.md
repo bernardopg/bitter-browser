@@ -3,11 +3,19 @@
 | Action | Shortcut |
 | --- | --- |
 | Open or close a tab | Ctrl+T or Ctrl+W |
+| Open a private tab | Ctrl+Shift+N (also Ctrl+Shift+P) |
 | Reopen a recently closed tab | Ctrl+Shift+T |
 | Move between tabs in the current workspace | Ctrl+Page Up or Ctrl+Page Down |
+| Switch to a tab by position, or to the last tab | Ctrl+1 to Ctrl+8, or Ctrl+9 |
 | Move the current tab earlier or later | Alt+Shift+Left or Alt+Shift+Right |
-| Focus the address bar or command palette | Ctrl+L or Ctrl+K |
+| Show the Main or the Second workspace | Alt+1 or Alt+2 |
+| Mute or unmute the current tab | Ctrl+M |
+| Pin the page to quick access, or remove its pin | Ctrl+Shift+B |
+| Focus the address bar or command palette | Ctrl+L (also Alt+D, F6) or Ctrl+K |
 | Back, forward or reload | Alt+Left, Alt+Right or Ctrl+R |
+| Reload without the cache | Ctrl+Shift+R or Ctrl+F5 |
+| Open the New Tab page in the current tab | Alt+Home |
+| Bookmark the page, or remove its bookmark | Ctrl+D |
 | Discard an address draft or stop a page load | Escape |
 | Find in the page, next or previous match | Ctrl+F, Ctrl+G or Ctrl+Shift+G |
 | Zoom in, zoom out or reset zoom | Ctrl+Plus, Ctrl+Minus or Ctrl+0 |
@@ -17,7 +25,77 @@
 | Open or close the Web Inspector | F12 or Ctrl+Shift+I |
 | Clear browsing data | Ctrl+Shift+Delete |
 | Show or hide the sidebar | F9 |
+| Main menu | F10 |
+| Keyboard shortcuts | Ctrl+? |
 | Preferences | Ctrl+, |
+
+The main menu at the end of the toolbar lists the same actions with their
+shortcuts, zoom buttons, **Keyboard Shortcuts** and **About Bitter
+Browser**. The command palette (Ctrl+K) finds every command by name.
+
+## Profiles
+
+The button at the foot of the sidebar shows the profile in use and opens
+**Profiles** (also in the main menu and the command palette). There you
+switch to another profile, make a new one, rename one, protect the one in
+use with a password, and remove one with all its data. Each profile has its
+own settings, history, bookmarks, tabs, folders, pins, sign-ins and site
+data, in its own encrypted databases. `bitter-ui --profile NAME` starts
+with a given profile. How the data is stored and protected is in
+[Profiles and local data](profile.md).
+
+## Quick access
+
+Pins are sites kept one click away, as a grid of icons at the top of the
+sidebar. They belong to the profile and show in both workspaces.
+
+- **Pin**: Ctrl+Shift+B on a web page, **Pin to Quick Access** in a tab's
+  menu, or the command palette. The same command removes the pin of the
+  page in view.
+- **Open**: a click goes to the tab of the current workspace that is already
+  on that site, or opens the pin in a new tab. Middle-click or Ctrl+click
+  always opens a new tab.
+- **Arrange**: the secondary mouse button, the Menu key or Shift+F10 on a
+  pin offers **Open in New Tab**, **Move Earlier**, **Move Later** and
+  **Remove Pin**.
+
+A profile keeps up to 24 pins. A pin shows the site's icon once the site
+was visited, and its first letter until then.
+
+## Folders
+
+Folders group the tabs of a workspace in the sidebar. They come first in
+the list, each with its tabs indented below, and the tabs outside folders
+follow.
+
+- **Make one**: **New Folder** in the command palette, or **Move to Folder
+  → New Folder…** in a tab's menu, which also puts that tab in it.
+- **Fill it**: **Move to Folder** in a tab's menu lists the folders of the
+  workspace. **Remove from Folder** takes the tab out. A copy of a tab, a
+  window it opens and **New Tab in Folder** open inside the same folder.
+- **Open and close**: a click or Enter on the folder's header. A closed
+  folder hides its tabs, except the one in view. Ctrl+Page Up and Ctrl+Page
+  Down step over hidden tabs.
+- **Rename or delete**: the secondary mouse button, the Menu key or
+  Shift+F10 on the header. Deleting a folder keeps its tabs open.
+- Alt+Shift+Left and Alt+Shift+Right move a tab within its folder, or among
+  the tabs outside folders.
+
+Folders, their names, which ones are closed, the tabs in them and the pins
+are saved with the session and come back when the browser starts again,
+also a folder with no tabs. A workspace keeps up to 50 folders. A tab moved
+to the other workspace leaves its folder. Private tabs are never saved, in
+a folder or not.
+
+## Tabs in the sidebar
+
+Middle-click a tab to close it. The secondary mouse button, the Menu key or
+Shift+F10 on a tab opens its menu: **Reload**, **Duplicate**, **Mute or
+Unmute**, **Copy Address**, **Pin to Quick Access**, **Move to Other
+Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
+moved to the other workspace keeps its loaded page and the browser follows
+it there. A tab that plays sound shows a speaker button; press it to mute
+the tab, and again to unmute it.
 
 Main and Second keep their own order and selected tab. Closing the last tab
 in the active workspace creates a fresh New Tab there. Ctrl+Shift+T reopens a
@@ -42,11 +120,18 @@ the address bar restores the active tab's address and dismisses suggestions,
 including when no suggestions are shown. Escape outside an address edit
 can stop a pending load.
 Links opened from other applications open in a new tab of the running
-window. Only `http`, `https` and `file` addresses are accepted.
+window. Only `http`, `https` and `file` addresses are accepted. A web page
+cannot open files on your computer or the browser's own pages, and a link
+for another application, such as `mailto:`, asks first. The
+[navigation policy](navigation-policy.md) lists every rule.
 
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
 retry. HTTP error responses still display the page sent by the server.
+When the computer is offline the page says so, and it loads again by itself
+when the connection returns: at once for the tab in view, and when you
+select them for the others. A tab whose page crashed shows a recovery page;
+Reload brings it back.
 
 ## Pages, zoom and full screen
 
@@ -70,6 +155,39 @@ Screen sharing is asked every time. Leaving the page withdraws unanswered
 questions. A site that asks from a background tab shows a notice. Change or
 forget answers from the address bar icon, or in Preferences → Permissions.
 Pages can read the remembered answer through `navigator.permissions`.
+
+An **Allow** answer for location, camera, microphone or the clipboard is
+forgotten after 90 days without use; the site then asks again. Each use
+starts the 90 days anew. A **Block** answer and notification answers are
+kept until you change them. Preferences → Permissions shows how many days
+each answer has left. An answer given in a private tab holds for that
+request only.
+
+## Private tabs
+
+Ctrl+Shift+N, **New Private Tab** in the main menu or the command palette
+opens a private tab. It has a mask icon and a tinted row in the sidebar, and
+the address bar is tinted while it is shown.
+
+| Not kept | Kept |
+| --- | --- |
+| History and address suggestions | Files you download (the saved download list does not name them) |
+| Cookies, sign-ins, site data and cache, once the last private tab closes | Bookmarks you save |
+| Zoom levels and permission answers | |
+| The tab itself: it is not saved, restored or reopened with Ctrl+Shift+T | |
+
+- All private tabs share one separate engine session, so a sign-in made in
+  one private tab works in another. Ordinary tabs do not see it, and
+  private tabs do not see the cookies of ordinary tabs.
+- The session ends when the last private tab closes. **Close All Private
+  Tabs** in the command palette ends it at once.
+- A link opened from a private tab, a copy of it and a window it opens are
+  private too.
+- Content blocking, HTTPS-only mode, the cookie and tracking preferences and
+  the proxy apply as in ordinary tabs.
+- Websites, your network and your internet provider can still see what you
+  visit. A private tab does not hide your address or encrypt anything that
+  an ordinary tab would not.
 
 ## Privacy
 
@@ -123,12 +241,48 @@ The Downloads button appears after the first download. It lists progress
 and lets you cancel, open the file or show it in its folder. Finished downloads
 stay listed after a restart until you clear them.
 
-## Editing bookmark titles
+## Bookmarks
 
-Open a bookmarked page and press Ctrl+Shift+D, or choose **Edit Bookmark Title**
-from the command palette. Save changes the title shown in bookmarks and search
-while keeping the address and original sort order. Escape closes the dialog and
+On a web page, a star at the end of the address bar shows whether the page
+is a bookmark: hollow when it is not, filled when it is. Press the star or
+Ctrl+D to save the page or to remove its bookmark. To remove a bookmark
+from the list, open Bookmarks (Ctrl+B) and press × on its row. Only the
+Bookmarks page itself can remove bookmarks, and only the History page can
+remove history entries; a link on a web page cannot.
+
+### Editing bookmarks
+
+Open a bookmarked page and press Ctrl+Shift+D, choose **Edit Bookmark Title**
+in the command palette, or press ✎ on a row of the Bookmarks page. The dialog
+edits the title and the address. Save keeps the bookmark's place in the list.
+The address must be a web address without a user name or password, and it
+cannot be the address of another bookmark. Escape closes the dialog and
 discards the draft.
+
+### Backup and other browsers
+
+Preferences → Advanced → **Backup** exports bookmarks as an HTML file that
+other browsers import, exports bookmarks and history as a backup file, and
+imports either kind. See [Backup, export and import](backup.md).
+
+## Proxy
+
+Preferences → Advanced → **Network** chooses how the browser reaches the
+internet:
+
+- **System settings** (the default) follows your desktop's proxy settings
+  and environment.
+- **No proxy** connects directly, whatever the system says.
+- **Manual** uses the address you enter, such as
+  `http://proxy.example:8080` or `socks5://127.0.0.1:1080`, except for the
+  hosts listed under "No proxy for" (`localhost, .example.org, 10.0.0.0/8`).
+  Press Enter in a field to apply it.
+
+A manual proxy is used only once its address is valid; until then the
+previous setting stays in effect. An address with a user name or password is
+refused, because the configuration file is plain text. The address is kept
+when you switch to another mode. Private tabs use the same proxy. Filter
+list downloads follow the system settings.
 
 ## Command line and default browser
 

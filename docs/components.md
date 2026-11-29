@@ -17,8 +17,8 @@ The [support contract](support.md) defines the release targets.
 GTK 4 owns native widgets and file selection. Libadwaita supplies the window,
 dialogs and preferences. WebKitGTK owns page rendering, network transport, web
 storage and web-process isolation. WebKit's network session uses the
-platform proxy and resolver defaults. Bitter Browser has no separate proxy or
-DNS setting. The browser applies cookie preferences and HTTPS-only navigation
+platform proxy and resolver defaults unless Preferences selects no proxy or a
+manual one. Bitter Browser has no DNS setting. The browser applies cookie preferences and HTTPS-only navigation
 through WebKit. Web Inspector is the supported developer tool. Its runtime follows the package policy in the
 support contract. Meson installs the binaries, desktop registration, GSettings
 schema and icons. Flatpak and Arch packaging own the distribution boundary.
@@ -43,6 +43,9 @@ Desktop launches and the CLI enter the same GTK application. The address bar,
 keyboard shortcuts, sidebar, toolbar and command palette dispatch browsing
 actions. Preferences control effective runtime policies. History and bookmarks
 read the local databases. Web-origin permissions, downloads and uploads pass
-through native handlers. Product decisions on extensions, account sync, stored
-credentials and private browsing follow the support contract and their roadmap
-tasks.
+through native handlers. Each profile has its own WebKit network session and its own SQLCipher
+databases for history, bookmarks and the profile's documents; the key comes
+from the Secret Service, a password or a key file. Private tabs load in a
+separate, ephemeral WebKit network session. Product
+decisions on extensions, account sync and stored credentials follow the
+support contract and their roadmap tasks.

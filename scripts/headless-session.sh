@@ -42,6 +42,12 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 export XDG_RUNTIME_DIR="$runtime"
+# Keep profile keys out of any keyring. A desktop's keyring daemon is
+# activatable on the new bus too, and it would open the developer's real
+# keyring files and ask for their password. `file` keeps each test
+# profile's key next to its databases instead; set `password` to test the
+# password windows.
+export BITTER_BROWSER_KEY_STORAGE="${BITTER_BROWSER_KEY_STORAGE:-file}"
 # Nothing from the desktop session may leak into the test session.
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS HYPRLAND_INSTANCE_SIGNATURE \
     SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE \

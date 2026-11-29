@@ -1,0 +1,591 @@
+//! The browser's commands: one table for the window actions, their
+//! accelerators, the command palette and the keyboard shortcuts dialog.
+
+/// Where a command is listed in the keyboard shortcuts dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Tabs,
+    Navigation,
+    Page,
+    Library,
+    Browser,
+}
+
+impl Group {
+    pub const ALL: [Self; 5] = [
+        Self::Tabs,
+        Self::Navigation,
+        Self::Page,
+        Self::Library,
+        Self::Browser,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Tabs => "Tabs and workspaces",
+            Self::Navigation => "Navigation",
+            Self::Page => "Page",
+            Self::Library => "History, bookmarks and downloads",
+            Self::Browser => "Browser",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Command {
+    /// The window action name, without the `win.` prefix.
+    pub id: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    /// GTK accelerators; the first one is shown to the user.
+    pub accelerators: &'static [&'static str],
+    pub keywords: &'static [&'static str],
+    pub group: Group,
+    /// Listed in the command palette.
+    pub palette: bool,
+}
+
+const fn command(
+    id: &'static str,
+    title: &'static str,
+    icon: &'static str,
+    accelerators: &'static [&'static str],
+    keywords: &'static [&'static str],
+    group: Group,
+) -> Command {
+    Command {
+        id,
+        title,
+        icon,
+        accelerators,
+        keywords,
+        group,
+        palette: true,
+    }
+}
+
+const fn hidden(mut command: Command) -> Command {
+    command.palette = false;
+    command
+}
+
+pub const COMMANDS: &[Command] = &[
+    command(
+        "new_tab",
+        "New Tab",
+        "tab-new-symbolic",
+        &["<Control>t"],
+        &["open", "create", "tab"],
+        Group::Tabs,
+    ),
+    command(
+        "new_private_tab",
+        "New Private Tab",
+        "view-conceal-symbolic",
+        &["<Control><Shift>n", "<Control><Shift>p"],
+        &["incognito", "private", "anonymous", "tab"],
+        Group::Tabs,
+    ),
+    command(
+        "close_private_tabs",
+        "Close All Private Tabs",
+        "view-conceal-symbolic",
+        &[],
+        &["incognito", "private", "end", "session"],
+        Group::Tabs,
+    ),
+    command(
+        "close_tab",
+        "Close Tab",
+        "window-close-symbolic",
+        &["<Control>w"],
+        &["remove", "tab"],
+        Group::Tabs,
+    ),
+    command(
+        "close_other_tabs",
+        "Close Other Tabs",
+        "edit-clear-all-symbolic",
+        &[],
+        &["remove", "others", "workspace"],
+        Group::Tabs,
+    ),
+    command(
+        "reopen_tab",
+        "Reopen Closed Tab",
+        "edit-undo-symbolic",
+        &["<Control><Shift>t"],
+        &["restore", "closed", "undo"],
+        Group::Tabs,
+    ),
+    command(
+        "duplicate_tab",
+        "Duplicate Tab",
+        "edit-copy-symbolic",
+        &[],
+        &["clone", "copy", "tab"],
+        Group::Tabs,
+    ),
+    command(
+        "next_tab",
+        "Next Tab",
+        "go-down-symbolic",
+        &["<Control>Page_Down", "<Control>Tab"],
+        &["switch", "cycle"],
+        Group::Tabs,
+    ),
+    command(
+        "previous_tab",
+        "Previous Tab",
+        "go-up-symbolic",
+        &["<Control>Page_Up", "<Control><Shift>Tab"],
+        &["switch", "cycle"],
+        Group::Tabs,
+    ),
+    command(
+        "move_left",
+        "Move Tab Earlier",
+        "go-up-symbolic",
+        &["<Alt><Shift>Left"],
+        &["reorder", "left", "previous"],
+        Group::Tabs,
+    ),
+    command(
+        "move_right",
+        "Move Tab Later",
+        "go-down-symbolic",
+        &["<Alt><Shift>Right"],
+        &["reorder", "right", "next"],
+        Group::Tabs,
+    ),
+    command(
+        "move_to_other_workspace",
+        "Move Tab to Other Workspace",
+        "send-to-symbolic",
+        &[],
+        &["workspace", "main", "second", "send"],
+        Group::Tabs,
+    ),
+    command(
+        "new_folder",
+        "New Folder",
+        "folder-new-symbolic",
+        &[],
+        &["group", "organize", "tabs", "sidebar"],
+        Group::Tabs,
+    ),
+    command(
+        "pin_tab",
+        "Pin or Unpin Page in Quick Access",
+        "view-pin-symbolic",
+        &["<Control><Shift>b"],
+        &["favorite", "shortcut", "speed dial", "sidebar"],
+        Group::Tabs,
+    ),
+    command(
+        "workspace_main",
+        "Show Main Workspace",
+        "view-paged-symbolic",
+        &["<Alt>1"],
+        &["workspace", "switch", "first"],
+        Group::Tabs,
+    ),
+    command(
+        "workspace_second",
+        "Show Second Workspace",
+        "view-paged-symbolic",
+        &["<Alt>2"],
+        &["workspace", "switch"],
+        Group::Tabs,
+    ),
+    command(
+        "toggle_mute",
+        "Mute or Unmute Tab",
+        "audio-volume-muted-symbolic",
+        &["<Control>m"],
+        &["sound", "audio", "silence"],
+        Group::Tabs,
+    ),
+    command(
+        "focus_omnibar",
+        "Focus Address Bar",
+        "edit-find-symbolic",
+        &["<Control>l", "<Alt>d", "F6"],
+        &["url", "address", "search", "omnibar"],
+        Group::Navigation,
+    ),
+    command(
+        "reload",
+        "Reload Page",
+        "view-refresh-symbolic",
+        &[],
+        &["refresh", "page", "stop"],
+        Group::Navigation,
+    ),
+    hidden(command(
+        "refresh",
+        "Reload Page",
+        "view-refresh-symbolic",
+        &["<Control>r", "F5"],
+        &[],
+        Group::Navigation,
+    )),
+    command(
+        "hard_reload",
+        "Reload Without Cache",
+        "view-refresh-symbolic",
+        &["<Control><Shift>r", "<Control>F5"],
+        &["refresh", "force", "cache"],
+        Group::Navigation,
+    ),
+    command(
+        "back",
+        "Go Back",
+        "go-previous-symbolic",
+        &["<Alt>Left"],
+        &["previous", "history"],
+        Group::Navigation,
+    ),
+    command(
+        "forward",
+        "Go Forward",
+        "go-next-symbolic",
+        &["<Alt>Right"],
+        &["next", "history"],
+        Group::Navigation,
+    ),
+    command(
+        "home",
+        "Open New Tab Page Here",
+        "go-home-symbolic",
+        &["<Alt>Home"],
+        &["home", "start"],
+        Group::Navigation,
+    ),
+    command(
+        "copy_url",
+        "Copy Page Address",
+        "edit-copy-symbolic",
+        &[],
+        &["url", "link", "clipboard"],
+        Group::Navigation,
+    ),
+    command(
+        "find",
+        "Find in Page",
+        "edit-find-symbolic",
+        &["<Control>f"],
+        &["search", "text"],
+        Group::Page,
+    ),
+    hidden(command(
+        "find_next",
+        "Next Match",
+        "go-down-symbolic",
+        &["<Control>g"],
+        &[],
+        Group::Page,
+    )),
+    hidden(command(
+        "find_previous",
+        "Previous Match",
+        "go-up-symbolic",
+        &["<Control><Shift>g"],
+        &[],
+        Group::Page,
+    )),
+    command(
+        "zoom_in",
+        "Zoom In",
+        "zoom-in-symbolic",
+        &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+        &["bigger", "larger"],
+        Group::Page,
+    ),
+    command(
+        "zoom_out",
+        "Zoom Out",
+        "zoom-out-symbolic",
+        &["<Control>minus", "<Control>KP_Subtract"],
+        &["smaller"],
+        Group::Page,
+    ),
+    command(
+        "zoom_reset",
+        "Reset Zoom",
+        "zoom-original-symbolic",
+        &["<Control>0", "<Control>KP_0"],
+        &["default", "actual size"],
+        Group::Page,
+    ),
+    // F11 is handled by a capture-phase key controller, before the page.
+    command(
+        "fullscreen",
+        "Toggle Full Screen",
+        "view-fullscreen-symbolic",
+        &[],
+        &["fullscreen", "immersive"],
+        Group::Page,
+    ),
+    command(
+        "print",
+        "Print Page",
+        "printer-symbolic",
+        &["<Control>p"],
+        &["paper", "pdf"],
+        Group::Page,
+    ),
+    command(
+        "devtools",
+        "Developer Tools",
+        "applications-engineering-symbolic",
+        &["F12", "<Control><Shift>i"],
+        &["inspector", "debug", "console"],
+        Group::Page,
+    ),
+    command(
+        "history",
+        "Open History",
+        "document-open-recent-symbolic",
+        &["<Control>h"],
+        &["visited", "recent"],
+        Group::Library,
+    ),
+    command(
+        "bookmarks",
+        "Open Bookmarks",
+        "user-bookmarks-symbolic",
+        &["<Control>b", "<Control><Shift>o"],
+        &["saved", "favorites"],
+        Group::Library,
+    ),
+    command(
+        "bookmark_page",
+        "Bookmark or Unbookmark Page",
+        "starred-symbolic",
+        &["<Control>d"],
+        &["save", "favorite", "star"],
+        Group::Library,
+    ),
+    command(
+        "edit_bookmark",
+        "Edit Bookmark Title",
+        "document-edit-symbolic",
+        &["<Control><Shift>d"],
+        &["rename", "bookmark"],
+        Group::Library,
+    ),
+    command(
+        "downloads",
+        "Show Downloads",
+        "folder-download-symbolic",
+        &["<Control>j"],
+        &["files", "saved"],
+        Group::Library,
+    ),
+    command(
+        "clear_data",
+        "Clear Browsing Data",
+        "user-trash-symbolic",
+        &["<Control><Shift>Delete"],
+        &["privacy", "cookies", "cache", "delete"],
+        Group::Library,
+    ),
+    hidden(command(
+        "palette",
+        "Command Palette",
+        "system-run-symbolic",
+        &["<Control>k"],
+        &[],
+        Group::Browser,
+    )),
+    command(
+        "toggle_sidebar",
+        "Show or Hide Sidebar",
+        "sidebar-show-symbolic",
+        &["F9"],
+        &["tabs", "panel"],
+        Group::Browser,
+    ),
+    command(
+        "site_permissions",
+        "Site Permissions",
+        "preferences-system-privacy-symbolic",
+        &[],
+        &["camera", "microphone", "location", "notifications"],
+        Group::Browser,
+    ),
+    command(
+        "profiles",
+        "Profiles",
+        "avatar-default-symbolic",
+        &[],
+        &["user", "account", "switch", "password", "people"],
+        Group::Browser,
+    ),
+    command(
+        "preferences",
+        "Open Preferences",
+        "emblem-system-symbolic",
+        &["<Control>comma"],
+        &["settings", "options", "configure"],
+        Group::Browser,
+    ),
+    command(
+        "shortcuts",
+        "Keyboard Shortcuts",
+        "preferences-desktop-keyboard-shortcuts-symbolic",
+        &["<Control>question"],
+        &["keys", "help", "hotkeys"],
+        Group::Browser,
+    ),
+    command(
+        "about",
+        "About Bitter Browser",
+        "help-about-symbolic",
+        &[],
+        &["version", "license", "credits"],
+        Group::Browser,
+    ),
+];
+
+impl Command {
+    /// The first accelerator as people read it, such as `Ctrl+Shift+T`.
+    pub fn shortcut(&self) -> String {
+        match self.id {
+            "fullscreen" => "F11".into(),
+            _ => self
+                .accelerators
+                .first()
+                .map(|accelerator| shortcut_label(accelerator))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether the title or a keyword contains `query` (lower case).
+    pub fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || self.title.to_lowercase().contains(query)
+            || self
+                .keywords
+                .iter()
+                .any(|keyword| keyword.to_lowercase().contains(query))
+    }
+}
+
+/// The commands the palette lists that match `query`, in table order.
+pub fn search(query: &str) -> Vec<&'static Command> {
+    let query = query.trim().to_lowercase();
+    COMMANDS
+        .iter()
+        .filter(|command| command.palette && command.matches(&query))
+        .collect()
+}
+
+#[cfg(test)]
+pub fn find(id: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|command| command.id == id)
+}
+
+/// Turns a GTK accelerator such as `<Control><Shift>t` into `Ctrl+Shift+T`.
+pub fn shortcut_label(accelerator: &str) -> String {
+    let mut parts = Vec::new();
+    let mut rest = accelerator;
+    while let Some(stripped) = rest.strip_prefix('<') {
+        let Some((modifier, after)) = stripped.split_once('>') else {
+            break;
+        };
+        parts.push(match modifier {
+            "Control" | "Primary" => "Ctrl".to_owned(),
+            other => other.to_owned(),
+        });
+        rest = after;
+    }
+    parts.push(match rest {
+        "plus" | "KP_Add" => "+".to_owned(),
+        "minus" | "KP_Subtract" => "−".to_owned(),
+        "equal" => "=".to_owned(),
+        "comma" => ",".to_owned(),
+        "question" => "?".to_owned(),
+        "slash" => "/".to_owned(),
+        "Page_Down" => "Page Down".to_owned(),
+        "Page_Up" => "Page Up".to_owned(),
+        "KP_0" => "0".to_owned(),
+        key if key.chars().count() == 1 => key.to_uppercase(),
+        key => key.to_owned(),
+    });
+    parts.join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn command_ids_are_unique_and_titled() {
+        let mut ids = HashSet::new();
+        for command in COMMANDS {
+            assert!(ids.insert(command.id), "duplicate id {}", command.id);
+            assert!(!command.title.is_empty());
+            assert!(!command.icon.is_empty());
+        }
+    }
+
+    #[test]
+    fn no_accelerator_is_bound_twice() {
+        let mut bound: HashMap<&str, &str> = HashMap::new();
+        for command in COMMANDS {
+            for accelerator in command.accelerators {
+                if let Some(other) = bound.insert(accelerator, command.id) {
+                    panic!("{accelerator} is bound to {other} and {}", command.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn accelerators_become_readable_shortcuts() {
+        assert_eq!(shortcut_label("<Control>t"), "Ctrl+T");
+        assert_eq!(
+            shortcut_label("<Control><Shift>Delete"),
+            "Ctrl+Shift+Delete"
+        );
+        assert_eq!(shortcut_label("<Alt><Shift>Left"), "Alt+Shift+Left");
+        assert_eq!(shortcut_label("<Control>Page_Down"), "Ctrl+Page Down");
+        assert_eq!(shortcut_label("<Control>plus"), "Ctrl++");
+        assert_eq!(shortcut_label("<Control>minus"), "Ctrl+−");
+        assert_eq!(shortcut_label("<Control>comma"), "Ctrl+,");
+        assert_eq!(shortcut_label("<Primary>KP_0"), "Ctrl+0");
+        assert_eq!(shortcut_label("F9"), "F9");
+        assert_eq!(shortcut_label("<Broken"), "<Broken");
+    }
+
+    #[test]
+    fn shortcuts_show_the_first_accelerator_and_f11_for_full_screen() {
+        assert_eq!(find("new_tab").unwrap().shortcut(), "Ctrl+T");
+        assert_eq!(find("fullscreen").unwrap().shortcut(), "F11");
+        assert_eq!(find("about").unwrap().shortcut(), "");
+        assert!(find("missing").is_none());
+    }
+
+    #[test]
+    fn search_matches_titles_and_keywords_without_case() {
+        let ids = |query| search(query).into_iter().map(|c| c.id).collect::<Vec<_>>();
+        assert!(ids("").len() > 30);
+        assert!(ids("  ZOOM ").starts_with(&["zoom_in", "zoom_out", "zoom_reset"]));
+        assert_eq!(ids("cookies"), ["clear_data"]);
+        assert!(ids("no such command").is_empty());
+        // Duplicates kept for their accelerators stay out of the palette.
+        assert!(!ids("").contains(&"refresh"));
+        assert!(!ids("").contains(&"palette"));
+    }
+
+    #[test]
+    fn every_group_has_a_title_and_commands() {
+        for group in Group::ALL {
+            assert!(!group.title().is_empty());
+            assert!(COMMANDS.iter().any(|command| command.group == group));
+        }
+    }
+}

@@ -1,6 +1,6 @@
 use bitter_core::session::{self, Session};
+use bitter_core::vault::Store;
 use std::io;
-use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -14,7 +14,8 @@ pub struct SessionWriter {
 }
 
 impl SessionWriter {
-    pub fn new(path: PathBuf) -> io::Result<Self> {
+    /// Starts the thread that writes snapshots to `store`.
+    pub fn new(store: Store) -> io::Result<Self> {
         let (requests, pending) = mpsc::channel::<Session>();
         let (status, errors) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -31,7 +32,7 @@ impl SessionWriter {
                     }
                     // Save the newest snapshot even when the application is shutting down.
                     if previous.as_ref() != Some(&latest) {
-                        let outcome = session::save(&path, latest.clone());
+                        let outcome = session::save_to(&store, latest.clone());
                         if outcome.is_ok() {
                             previous = Some(latest);
                         }
@@ -84,7 +85,7 @@ mod tests {
     fn shutdown_flushes_the_latest_order_and_selection() {
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("session.json");
-        let writer = SessionWriter::new(path.clone()).unwrap();
+        let writer = SessionWriter::new(path.clone().into()).unwrap();
         let mut snapshot = Session::default();
         writer.queue(snapshot.clone());
         snapshot.workspace = WorkspaceId::Second;
@@ -100,7 +101,7 @@ mod tests {
     fn finish_flushes_queued_snapshots_and_stays_idle() {
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("session.json");
-        let mut writer = SessionWriter::new(path.clone()).unwrap();
+        let mut writer = SessionWriter::new(path.clone().into()).unwrap();
         writer.queue(Session::default());
         writer.finish();
         // Queuing after the worker is gone is a no-op; the file keeps the
@@ -113,7 +114,7 @@ mod tests {
     fn newest_result_is_empty_before_any_save_completes() {
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("session.json");
-        let writer = SessionWriter::new(path).unwrap();
+        let writer = SessionWriter::new(path.into()).unwrap();
         assert!(writer.newest_result().is_none());
         drop(writer);
     }

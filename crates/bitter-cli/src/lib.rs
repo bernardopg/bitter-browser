@@ -45,6 +45,19 @@ where
                 passthrough.extend(args);
                 break;
             }
+            // Options of bitter-ui that take a value go through with it.
+            "-p" | "--profile" | "--inspect-profile" => {
+                let Some(value) = args.next() else {
+                    return Err(ParseError {
+                        message: format!("{text} needs a value"),
+                    });
+                };
+                passthrough.push(arg.clone());
+                passthrough.push(value);
+            }
+            value if value.starts_with("--profile=") || value.starts_with("--inspect-profile=") => {
+                passthrough.push(arg.clone());
+            }
             value if value.starts_with('-') && value != "-" => {
                 return Err(ParseError {
                     message: format!("unknown option: {value}"),
@@ -68,10 +81,12 @@ pub fn help_text(program: &str) -> String {
         "Usage: {program} [OPTION] [URL...]\n\n\
 Open web addresses in Bitter Browser.\n\n\
 Options:\n\
-  -h, --help     Show this help and exit\n\
-  -v, --version  Show the version and exit\n\n\
-Profile selection is not implemented; bitter-cli uses the same profile as\n\
-bitter-ui.\n"
+  -h, --help                Show this help and exit\n\
+  -v, --version             Show the version and exit\n\
+  -p, --profile NAME        Start with this profile instead of the last one\n\
+                            used (when no window is open yet)\n\
+      --inspect-profile WHAT  Print part of a profile as JSON and exit\n\n\
+bitter-cli passes these to bitter-ui, which keeps the profiles.\n"
     )
 }
 
@@ -188,7 +203,8 @@ mod tests {
         assert!(help.contains("Usage: bitter-cli [OPTION] [URL...]"));
         assert!(help.contains("--help"));
         assert!(help.contains("--version"));
-        assert!(help.contains("Profile selection is not implemented"));
+        assert!(help.contains("--profile NAME"));
+        assert!(help.contains("--inspect-profile WHAT"));
         assert_eq!(version_text(), format!("Bitter Browser {VERSION}"));
     }
 
@@ -300,5 +316,44 @@ mod tests {
                 None => std::env::remove_var("BITTER_BROWSER_BIN"),
             }
         }
+    }
+
+    #[test]
+    fn profile_options_pass_through_with_their_values() {
+        let run = |args: &[&str]| parse_args(args.iter().copied());
+        assert_eq!(
+            run(&["bitter-cli", "--profile", "Work", "https://example.test/"]).unwrap(),
+            Action::Run {
+                args: vec![
+                    "--profile".into(),
+                    "Work".into(),
+                    "https://example.test/".into()
+                ]
+            }
+        );
+        assert_eq!(
+            run(&["bitter-cli", "-p", "Work"]).unwrap(),
+            Action::Run {
+                args: vec!["-p".into(), "Work".into()]
+            }
+        );
+        assert_eq!(
+            run(&["bitter-cli", "--profile=Work", "--inspect-profile=session"]).unwrap(),
+            Action::Run {
+                args: vec!["--profile=Work".into(), "--inspect-profile=session".into()]
+            }
+        );
+        // A value that looks like an option is still the value.
+        assert_eq!(
+            run(&["bitter-cli", "--inspect-profile", "--help"]).unwrap(),
+            Action::Run {
+                args: vec!["--inspect-profile".into(), "--help".into()]
+            }
+        );
+        for option in ["--profile", "-p", "--inspect-profile"] {
+            let error = run(&["bitter-cli", option]).unwrap_err();
+            assert_eq!(error.to_string(), format!("{option} needs a value"));
+        }
+        assert!(run(&["bitter-cli", "--profiles"]).is_err());
     }
 }

@@ -1,27 +1,144 @@
 # Profiles and local data
 
-Bitter Browser opens one default Linux profile per XDG directory set. It uses
-the effective XDG directories provided to the process, including Flatpak's
-application-specific directories. Standard XDG home-relative defaults apply
-when the respective variable is unset.
+A **profile** is one person's browser: settings, history, bookmarks, open
+tabs, sidebar folders, quick-access pins, site permissions, sign-ins and
+site data. Every installation has the profile **Default**; more are made in
+**Profiles** (main menu, the command palette, or the button at the foot of
+the sidebar). One profile is open at a time, and switching replaces the
+window.
 
-| Location | Contents |
-| --- | --- |
-| `$XDG_CONFIG_HOME/bitter-browser/` | `config.toml` |
-| `$XDG_DATA_HOME/bitter-browser/` | `history.sqlite`, `bookmarks.sqlite`, `session.json`, `zoom.json`, `downloads.json`, `site-settings.json` (permissions and sites with blocking off) and `filter-lists/` (downloaded EasyList and EasyPrivacy) |
-| `$XDG_DATA_HOME/bitter-ui/` | Persistent WebKit website data |
-| `$XDG_CACHE_HOME/bitter-ui/` | WebKit cache and `content-filters/` (compiled content blockers, rebuilt when missing) |
-| GSettings `br.com.bebitterbebetter.browser.Bitter` | Window size and maximized state |
-| XDG download directory | Downloaded files |
+Everything the browser itself stores for a profile is in encrypted
+databases below `~/.config`. Website data that the engine stores is kept
+apart per profile but cannot be encrypted by the browser; see
+[What is not encrypted](#what-is-not-encrypted).
 
-The WebKit directory names match earlier releases, keeping existing website
-data available. The browser restricts these directories to their owner
-(`0700`) and locks the directories for the lifetime of the application. A
-second launch on the same D-Bus session activates the existing window. A
-separate session sharing any of these directories receives a profile-in-use
-error. Lock files are reusable and should stay in place. For development with
-an isolated profile, set separate absolute paths for all three XDG directories
-and launch in a separate D-Bus session.
+## Where things are
+
+The browser uses the XDG directories given to the process, including
+Flatpak's application-specific ones. `<id>` is `default` or a generated id
+such as `p-3fa81c02d9e4`.
+
+| Location | Contents | Encrypted |
+| --- | --- | --- |
+| `$XDG_CONFIG_HOME/bitter-browser/profiles.json` | The list of profiles: id, name, color, how each key is protected, and the profile used last | No |
+| `$XDG_CONFIG_HOME/bitter-browser/keyring-id` | A random identifier that tells this configuration directory's keys apart in the system keyring. It is not a secret, but the keyring keys are found through it: keep it with the databases | No |
+| `$XDG_CONFIG_HOME/bitter-browser/profiles/<id>/vault.db` | Settings, session (tabs, folders, pins), zoom levels, site permissions and blocking exceptions, download list | Yes |
+| `$XDG_CONFIG_HOME/bitter-browser/profiles/<id>/history.db` | History and its search index | Yes |
+| `$XDG_CONFIG_HOME/bitter-browser/profiles/<id>/bookmarks.db` | Bookmarks | Yes |
+| `$XDG_CONFIG_HOME/bitter-browser/profiles/<id>/key` | The key, only for a profile protected by a key file | No (it is the key) |
+| `$XDG_DATA_HOME/bitter-ui/` and `$XDG_CACHE_HOME/bitter-ui/` | Website data and cache of the **Default** profile (the directories of earlier versions) | No |
+| `$XDG_DATA_HOME/bitter-browser/profiles/<id>/web/` and `$XDG_CACHE_HOME/bitter-browser/profiles/<id>/web/` | Website data and cache of every other profile | No |
+| `$XDG_DATA_HOME/bitter-browser/filter-lists/` | Downloaded EasyList and EasyPrivacy, shared by all profiles | No (public data) |
+| GSettings `br.com.bebitterbebetter.browser.Bitter` | Window size and maximized state | No |
+| XDG download directory | Downloaded files | No |
+
+Every directory is restricted to its owner (`0700`) and locked while the
+browser runs. A second launch on the same D-Bus session activates the
+existing window; a separate session on the same directories gets a
+profile-in-use error. Lock files are reusable and should stay in place. For
+development with an isolated installation, set separate absolute paths for
+all three XDG directories and launch in a separate D-Bus session.
+
+## Encryption
+
+The three databases of a profile are [SQLCipher](https://www.zetetic.net/sqlcipher/)
+databases: SQLite with every page encrypted with AES-256 and authenticated
+with HMAC-SHA512. Without the key a file shows no schema, no addresses and
+no titles; it does not even start with SQLite's file header. The code is in
+`crates/bitter-core/src/vault.rs`.
+
+Each profile has its own key. The key is protected in one of three ways,
+shown next to each profile in **Profiles**:
+
+| Protection | The key | Asked at start | Protects against |
+| --- | --- | --- | --- |
+| **System keyring** (default) | 256 random bits, stored in the Secret Service (GNOME Keyring, KWallet, KeePassXC) as the item "Bitter Browser profile “name”" | Nothing, once the keyring is unlocked by your login | Someone with the disk, a backup or another user account. Not another program running as you while the keyring is unlocked. |
+| **Password** | Derived from your password by SQLCipher (PBKDF2-HMAC-SHA512, 256,000 rounds, a random salt per database). Nothing is stored. | The password, each time the profile is opened | All of the above, and other people or programs using your account without the password |
+| **Key file** | 256 random bits in `profiles/<id>/key`, readable only by you | Nothing | Nothing beyond file permissions. An explicit choice for systems without a keyring. |
+
+- A new profile gets a keyring key when a keyring is available. When none
+  is, the browser asks for a password before the profile is created, and
+  offers the key file as the stated, unprotected alternative.
+- **Profiles → Password** sets, changes or removes the password of the
+  profile in use. The browser closes the window, re-encrypts the three
+  databases with the new key, and opens the profile again. If one database
+  cannot be re-encrypted, the ones already changed are changed back and the
+  profile keeps its old protection. Removing a password needs a keyring.
+- One keyring serves every copy of the browser you run: the system
+  package, the Flatpak (which has its own configuration directory) and a
+  directory chosen with `XDG_CONFIG_HOME`, each with a profile called
+  Default. A keyring item therefore carries three attributes:
+  `application` (`br.com.bebitterbebetter.browser.Bitter`), `store` (the
+  contents of `keyring-id`) and `profile` (the profile id). One copy never
+  reads or replaces the key of another. List the items, without their
+  secrets, with
+  `secret-tool search --all application br.com.bebitterbebetter.browser.Bitter 2>&1 | grep -v '^secret'`.
+- A password must have at least 8 characters. **It cannot be recovered.**
+  A forgotten password, or a keyring key that was deleted, leaves the
+  profile's history, bookmarks, settings and tabs unreadable for good. The
+  browser then says so and never creates a new key over existing data.
+  Keep an export ([Backup, export and import](backup.md)) if that matters.
+- Keys and passwords are never written to logs, and the browser overwrites
+  its own copies of them in memory when they are released.
+
+### What is not encrypted
+
+- **Website data**: cookies, sign-ins, local storage, IndexedDB and the
+  cache. WebKit owns these files. They are separate for each profile, so
+  profiles do not share sign-ins, but anyone who can read your files can
+  read them. Use full-disk encryption if the disk itself must be protected.
+- **The list of profiles**: names and the kind of protection, needed before
+  any profile is unlocked.
+- **Downloaded files**, and files you export.
+- Data in memory while the browser runs, and swap.
+
+## Moving from an earlier version
+
+Versions before profiles kept `history.sqlite`, `bookmarks.sqlite`,
+`session.json`, `zoom.json`, `downloads.json` and `site-settings.json` in
+`$XDG_DATA_HOME/bitter-browser/`, and `config.toml` in
+`$XDG_CONFIG_HOME/bitter-browser/`, all unencrypted. The first start with
+profiles moves them into the **Default** profile:
+
+1. Each file is copied into the encrypted databases.
+2. The copy is checked: every history entry and bookmark must be there, and
+   each document must read back identical.
+3. Only then is the plain file deleted, with its SQLite journals.
+
+An interrupted move is finished by the next start, without duplicates. A
+file that cannot be moved (damaged, or not a regular file) is left where it
+was and reported in the window; the rest still moves. Website data stays in
+`bitter-ui/`, where the Default profile keeps using it. Deleting a file
+does not wipe its old contents from the disk.
+
+## Inspecting a profile
+
+Scripts cannot read an encrypted profile from its files. The browser prints
+parts of one as JSON:
+
+```sh
+bitter-ui --inspect-profile session            # the profile used last
+bitter-ui --profile Work --inspect-profile history
+bitter-ui --inspect-profile profiles           # the list, no key needed
+```
+
+`WHAT` is one of `session`, `history`, `bookmarks`, `zoom`, `downloads`,
+`site-settings`, `config` or `profiles`. The command uses the profile's own
+key from the keyring or the key file, reads only, and works while the
+browser runs. A profile protected by a password is refused: its key exists
+only while you type it.
+
+`--profile NAME` also starts the browser with that profile instead of the
+last one used, when no window is open yet.
+
+## Test harnesses and `BITTER_BROWSER_KEY_STORAGE`
+
+`BITTER_BROWSER_KEY_STORAGE=file` keeps the key of each new profile in a key
+file; `password` asks for a password instead of using a keyring.
+`scripts/headless-session.sh` sets `file` by default. A desktop's keyring
+daemon is D-Bus activatable inside the test session too, and without the
+variable the browser under test would start it on the developer's real
+keyring files and wait for their password.
 
 ## SQLite migrations and recovery
 
@@ -40,8 +157,9 @@ backup. The browser preserves the files and reports the affected path.
 
 ## Preferences
 
-The toolbar gear, **Ctrl+,**, the command palette and `bitter://settings` open
-the same native dialog. Search providers are DuckDuckGo, Brave Search and
+Preferences belong to the profile in use and are stored in its vault as the
+document `config.toml`. The main menu, **Ctrl+,**, the command palette and
+`bitter://settings` open the same native dialog. Search providers are DuckDuckGo, Brave Search and
 Google. The color scheme defaults to System, with Light and Dark overrides for
 the browser controls and dialogs. The dialog identifies ad and tracker
 blocking and HTTPS-only mode as unavailable.
@@ -49,15 +167,13 @@ blocking and HTTPS-only mode as unavailable.
 TOML version 1 accepts missing settings and supplies their defaults. When
 saving an older version, the browser retains unknown keys and unrelated
 comments. Legacy privacy and session keys stay in the file for compatibility.
-A save writes and synchronizes a private temporary file in the same directory
-as the original, atomically renames it, then synchronizes the directory.
+A save is one transaction in the profile's vault.
 
-With unreadable, malformed or unsupported configuration, the browser starts
-with defaults and disables editing in Preferences. The dialog shows the file
-path and the reason. Correct the file or move it to a backup while the browser
-is closed, then restart. If a save fails before the rename, the last effective
-settings stay active. If the rename succeeds and directory synchronization
-fails, the dialog reports the durability problem.
+With malformed or unsupported configuration, the browser starts with
+defaults and disables editing in Preferences. The dialog shows where the
+configuration is and the reason. This can happen after moving a damaged
+`config.toml` from an earlier version. If a save fails, the last effective
+settings stay active.
 
 ## Verification
 
@@ -65,7 +181,7 @@ fails, the dialog reports the durability problem.
 cargo test --workspace --locked
 GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
   scripts/headless-session.sh -- \
-  cargo test -p bitter-ui --locked settings_widgets_save_restore_and_report_errors -- --ignored
+  cargo test -p bitter-ui --locked settings_widgets_save_restore_and_report_errors
 ```
 
 The tests use fresh directories and file-backed SQLite databases. They cover

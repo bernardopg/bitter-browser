@@ -218,4 +218,71 @@ mod tests {
         assert_eq!(match_label(MAX_MATCHES), "1000+ matches");
         assert_eq!(match_label(MAX_MATCHES + 5), "1000+ matches");
     }
+
+    #[gtk4::test]
+    fn counts_matches_in_a_page_and_clears_when_closed() {
+        use super::FindBar;
+        use crate::test_support::{gtk_lock, wait_until};
+        use std::time::Duration;
+        use webkit6::prelude::*;
+
+        let _guard = gtk_lock();
+        let wait = Duration::from_secs(20);
+        // WebKit frees its default network session at exit, on the process's
+        // main thread instead of this one, and aborts. Use a session that
+        // this test owns.
+        let session = webkit6::NetworkSession::new_ephemeral();
+        let web = webkit6::WebView::builder()
+            .network_session(&session)
+            .build();
+        let window = gtk4::Window::builder().child(&web).build();
+        window.present();
+        web.load_html("<p>alpha beta Alpha gamma</p>", None);
+        assert!(wait_until(wait, || {
+            !web.is_loading() && web.estimated_load_progress() >= 1.0
+        }));
+
+        let find = FindBar::new();
+        assert!(!find.is_open());
+        // Stepping without a page or text does nothing.
+        find.step(true);
+        find.search();
+        let controller = web.find_controller().unwrap();
+        find.open(controller.clone());
+        assert!(find.is_open());
+        find.step(false);
+
+        find.entry.set_text("alpha");
+        find.search();
+        assert!(
+            wait_until(wait, || find.matches.label() == match_label(2)),
+            "{:?}",
+            find.matches.label()
+        );
+        assert!(!find.entry.has_css_class("error"));
+        find.step(true);
+        find.step(false);
+
+        find.entry.set_text("omega");
+        find.search();
+        assert!(wait_until(wait, || find.matches.label() == match_label(0)));
+        assert!(find.entry.has_css_class("error"));
+
+        find.entry.set_text("");
+        find.search();
+        assert_eq!(find.matches.label(), "");
+        assert!(!find.entry.has_css_class("error"));
+
+        // Reopening for the same page keeps the connection; closing drops it.
+        find.entry.set_text("beta");
+        find.open(controller);
+        assert_eq!(find.handlers.borrow().len(), 2);
+        find.close();
+        assert!(!find.is_open());
+        assert!(find.controller.borrow().is_none());
+        assert!(find.handlers.borrow().is_empty());
+        assert_eq!(find.matches.label(), "");
+        assert!(find.widget().is::<gtk4::SearchBar>());
+        window.destroy();
+    }
 }

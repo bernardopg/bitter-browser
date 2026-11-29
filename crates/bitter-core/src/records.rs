@@ -2,11 +2,10 @@
 //! list. Files are read without following symlinks, size-capped and written
 //! atomically, like the session snapshot.
 
+use crate::vault::Store;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 
 const MAX_BYTES: usize = 1024 * 1024;
 pub const MAX_ZOOM_SITES: usize = 500;
@@ -25,24 +24,10 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
 }
 
-fn load<T: DeserializeOwned + Default>(path: &Path, version: u32) -> io::Result<T> {
-    let file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(error) => return Err(error),
+fn load<T: DeserializeOwned + Default>(store: &Store, version: u32) -> io::Result<T> {
+    let Some(bytes) = store.read(MAX_BYTES)? else {
+        return Ok(T::default());
     };
-    if !file.metadata()?.is_file() {
-        return Err(invalid("expected a regular file"));
-    }
-    let mut bytes = Vec::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(invalid("file is too large"));
-    }
     let envelope: Envelope<T> = serde_json::from_slice(&bytes)?;
     if envelope.version != version {
         return Err(invalid("unsupported file version"));
@@ -50,25 +35,18 @@ fn load<T: DeserializeOwned + Default>(path: &Path, version: u32) -> io::Result<
     Ok(envelope.data)
 }
 
-fn save<T: Serialize>(path: &Path, version: u32, data: &T) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::other("missing parent directory"))?;
-    let directory = File::open(parent)?;
+fn save<T: Serialize>(store: &Store, version: u32, data: &T) -> io::Result<()> {
     let bytes = serde_json::to_vec(&Envelope { version, data })?;
     if bytes.len() > MAX_BYTES {
         return Err(invalid("file is too large"));
     }
-    crate::config::stage(parent, ".record-", &bytes)?
-        .persist(path)
-        .map_err(|error| error.error)?;
-    directory.sync_all()
+    store.write_durably(&bytes)
 }
 
 /// Zoom levels by host, most recently changed first.
 #[derive(Debug, Default)]
 pub struct ZoomLevels {
-    path: PathBuf,
+    store: Store,
     sites: Vec<(String, f64)>,
 }
 
@@ -80,8 +58,9 @@ struct ZoomData {
 impl ZoomLevels {
     /// Opens the file; an unreadable file is reported and replaced on the
     /// next change rather than blocking the browser.
-    pub fn open(path: PathBuf) -> (Self, Option<io::Error>) {
-        let (sites, error) = match load::<ZoomData>(&path, ZOOM_VERSION) {
+    pub fn open(store: impl Into<Store>) -> (Self, Option<io::Error>) {
+        let store = store.into();
+        let (sites, error) = match load::<ZoomData>(&store, ZOOM_VERSION) {
             Ok(data) => (data.sites, None),
             Err(error) => (Vec::new(), Some(error)),
         };
@@ -90,7 +69,7 @@ impl ZoomLevels {
             .filter(|(host, level)| valid_host(host) && valid_zoom(*level))
             .take(MAX_ZOOM_SITES)
             .collect();
-        (Self { path, sites }, error)
+        (Self { store, sites }, error)
     }
 
     pub fn get(&self, host: &str) -> Option<f64> {
@@ -126,7 +105,7 @@ impl ZoomLevels {
 
     fn write(&self) -> io::Result<()> {
         save(
-            &self.path,
+            &self.store,
             ZOOM_VERSION,
             &ZoomData {
                 sites: self.sites.clone(),
@@ -164,7 +143,7 @@ pub struct DownloadRecord {
 /// Finished downloads, newest first.
 #[derive(Debug, Default)]
 pub struct DownloadList {
-    path: PathBuf,
+    store: Store,
     records: Vec<DownloadRecord>,
 }
 
@@ -174,8 +153,9 @@ struct DownloadData {
 }
 
 impl DownloadList {
-    pub fn open(path: PathBuf) -> (Self, Option<io::Error>) {
-        let (records, error) = match load::<DownloadData>(&path, DOWNLOADS_VERSION) {
+    pub fn open(store: impl Into<Store>) -> (Self, Option<io::Error>) {
+        let store = store.into();
+        let (records, error) = match load::<DownloadData>(&store, DOWNLOADS_VERSION) {
             Ok(data) => (data.downloads, None),
             Err(error) => (Vec::new(), Some(error)),
         };
@@ -184,7 +164,7 @@ impl DownloadList {
             .filter(|record| record.path.is_absolute())
             .take(MAX_DOWNLOADS)
             .collect();
-        (Self { path, records }, error)
+        (Self { store, records }, error)
     }
 
     pub fn records(&self) -> &[DownloadRecord] {
@@ -207,7 +187,7 @@ impl DownloadList {
 
     fn write(&self) -> io::Result<()> {
         save(
-            &self.path,
+            &self.store,
             DOWNLOADS_VERSION,
             &DownloadData {
                 downloads: self.records.clone(),
@@ -245,7 +225,21 @@ impl Permission {
             Self::Clipboard => "Read clipboard",
         }
     }
+
+    /// Whether an "Allow" answer for this capability is forgotten after
+    /// [`PERMISSION_LIFETIME`] without use. Sensors and the clipboard give
+    /// a page private data at once, so an old grant must not outlive the
+    /// reason it was given. Notifications are expected to keep arriving,
+    /// and a "Block" answer is always safe to keep.
+    pub fn grant_expires(self) -> bool {
+        !matches!(self, Self::Notifications)
+    }
 }
+
+/// How long an unused "Allow" answer is kept: 90 days, in seconds.
+pub const PERMISSION_LIFETIME: i64 = 90 * 24 * 60 * 60;
+/// A used grant is stamped again at most once per day, to limit writes.
+const PERMISSION_REFRESH: i64 = 24 * 60 * 60;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct SitePermission {
@@ -253,6 +247,29 @@ pub struct SitePermission {
     pub origin: String,
     pub permission: Permission,
     pub allowed: bool,
+    /// When the answer was given or the grant last used (Unix seconds).
+    /// Files written before expiry existed have none; those answers count
+    /// from the first time the newer browser reads them.
+    #[serde(default)]
+    pub decided: i64,
+}
+
+impl SitePermission {
+    /// When this answer is forgotten (Unix seconds), if it ever is.
+    pub fn expires_at(&self) -> Option<i64> {
+        (self.allowed && self.permission.grant_expires())
+            .then(|| self.decided.saturating_add(PERMISSION_LIFETIME))
+    }
+
+    fn expired(&self, now: i64) -> bool {
+        self.expires_at().is_some_and(|expiry| expiry <= now)
+    }
+
+    /// Whole days left before the answer is forgotten, rounded up.
+    pub fn days_left(&self, now: i64) -> Option<i64> {
+        self.expires_at()
+            .map(|expiry| ((expiry - now).max(0) + 86_399) / 86_400)
+    }
 }
 
 pub const MAX_SITE_PERMISSIONS: usize = 1000;
@@ -261,7 +278,7 @@ const SITE_SETTINGS_VERSION: u32 = 1;
 /// Remembered permission answers and the sites where content blocking is off.
 #[derive(Debug, Default)]
 pub struct SiteSettings {
-    path: PathBuf,
+    store: Store,
     permissions: Vec<SitePermission>,
     unblocked: Vec<String>,
 }
@@ -286,13 +303,27 @@ pub fn site_origin(uri: &str) -> Option<String> {
 }
 
 impl SiteSettings {
-    pub fn open(path: PathBuf) -> (Self, Option<io::Error>) {
-        let (data, error) = match load::<SiteData>(&path, SITE_SETTINGS_VERSION) {
+    pub fn open(store: impl Into<Store>) -> (Self, Option<io::Error>) {
+        Self::open_at(store, crate::storage::unix_seconds())
+    }
+
+    /// Opens the file as of `now` (Unix seconds): expired grants are left
+    /// out, and answers without a time start counting from `now`.
+    pub fn open_at(store: impl Into<Store>, now: i64) -> (Self, Option<io::Error>) {
+        let store = store.into();
+        let (data, error) = match load::<SiteData>(&store, SITE_SETTINGS_VERSION) {
             Ok(data) => (data, None),
             Err(error) => (SiteData::default(), Some(error)),
         };
         let mut permissions: Vec<SitePermission> = Vec::new();
-        for entry in data.permissions {
+        for mut entry in data.permissions {
+            // A time in the future would never expire; clamp it.
+            if entry.decided <= 0 || entry.decided > now {
+                entry.decided = now;
+            }
+            if entry.expired(now) {
+                continue;
+            }
             let normalized = site_origin(&entry.origin);
             if normalized.as_deref() == Some(entry.origin.as_str())
                 && !permissions.iter().any(|known| {
@@ -312,7 +343,7 @@ impl SiteSettings {
         }
         unblocked.truncate(MAX_SITE_PERMISSIONS);
         let settings = Self {
-            path,
+            store,
             permissions,
             unblocked,
         };
@@ -324,13 +355,59 @@ impl SiteSettings {
     }
 
     pub fn decision(&self, origin: &str, permission: Permission) -> Option<bool> {
+        self.decision_at(origin, permission, crate::storage::unix_seconds())
+    }
+
+    /// The remembered answer as of `now`; an expired grant counts as none.
+    pub fn decision_at(&self, origin: &str, permission: Permission, now: i64) -> Option<bool> {
         self.permissions
             .iter()
             .find(|entry| entry.origin == origin && entry.permission == permission)
+            .filter(|entry| !entry.expired(now))
             .map(|entry| entry.allowed)
     }
 
+    /// Records that a site used a grant, so that a capability in regular
+    /// use does not expire. Writes at most once per day and grant.
+    pub fn touch(&mut self, origin: &str, permission: Permission) -> io::Result<()> {
+        self.touch_at(origin, permission, crate::storage::unix_seconds())
+    }
+
+    pub fn touch_at(&mut self, origin: &str, permission: Permission, now: i64) -> io::Result<()> {
+        let Some(entry) = self.permissions.iter_mut().find(|entry| {
+            entry.origin == origin && entry.permission == permission && entry.allowed
+        }) else {
+            return Ok(());
+        };
+        if entry.expired(now) || now - entry.decided < PERMISSION_REFRESH {
+            return Ok(());
+        }
+        entry.decided = now;
+        self.write()
+    }
+
+    /// Forgets grants that expired by `now`. Returns how many were removed.
+    pub fn prune_expired(&mut self, now: i64) -> io::Result<usize> {
+        let before = self.permissions.len();
+        self.permissions.retain(|entry| !entry.expired(now));
+        let removed = before - self.permissions.len();
+        if removed > 0 {
+            self.write()?;
+        }
+        Ok(removed)
+    }
+
     pub fn set(&mut self, origin: &str, permission: Permission, allowed: bool) -> io::Result<()> {
+        self.set_at(origin, permission, allowed, crate::storage::unix_seconds())
+    }
+
+    pub fn set_at(
+        &mut self,
+        origin: &str,
+        permission: Permission,
+        allowed: bool,
+        now: i64,
+    ) -> io::Result<()> {
         if site_origin(origin).as_deref() != Some(origin) {
             return Err(invalid("invalid site origin"));
         }
@@ -342,6 +419,7 @@ impl SiteSettings {
                 origin: origin.to_owned(),
                 permission,
                 allowed,
+                decided: now,
             },
         );
         self.permissions.truncate(MAX_SITE_PERMISSIONS);
@@ -385,7 +463,7 @@ impl SiteSettings {
 
     fn write(&self) -> io::Result<()> {
         save(
-            &self.path,
+            &self.store,
             SITE_SETTINGS_VERSION,
             &SiteData {
                 permissions: self.permissions.clone(),
@@ -588,7 +666,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("zoom.json");
         let (mut zoom, _) = ZoomLevels::open(path);
-        assert!(save(Path::new("/"), ZOOM_VERSION, &ZoomData::default()).is_err());
+        assert!(
+            save(
+                &Store::from(std::path::Path::new("/")),
+                ZOOM_VERSION,
+                &ZoomData::default()
+            )
+            .is_err()
+        );
         zoom.sites = (0..60_000)
             .map(|index| (format!("site-{index}-{}.example.test", "x".repeat(20)), 1.0))
             .collect();
@@ -716,5 +801,137 @@ mod tests {
         std::fs::write(&big_path, vec![b' '; MAX_BYTES + 1]).unwrap();
         let (_, err) = DownloadList::open(big_path);
         assert!(err.is_some());
+    }
+
+    #[test]
+    fn unused_grants_expire_but_blocks_and_notifications_do_not() {
+        const DAY: i64 = 86_400;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("site-settings.json");
+        let start = 1_800_000_000;
+        let origin = "https://meet.example.test";
+        let (mut sites, _) = SiteSettings::open_at(path.clone(), start);
+        sites
+            .set_at(origin, Permission::Camera, true, start)
+            .unwrap();
+        sites
+            .set_at(origin, Permission::Location, false, start)
+            .unwrap();
+        sites
+            .set_at(origin, Permission::Notifications, true, start)
+            .unwrap();
+        sites
+            .set_at(origin, Permission::Microphone, true, start)
+            .unwrap();
+
+        // The newest answer is first.
+        let camera = sites.permissions()[3].clone();
+        assert_eq!(camera.permission, Permission::Camera);
+        assert_eq!(camera.expires_at(), Some(start + PERMISSION_LIFETIME));
+        assert_eq!(camera.days_left(start), Some(90));
+        assert_eq!(camera.days_left(start + 89 * DAY + 1), Some(1));
+        assert_eq!(camera.days_left(start + 200 * DAY), Some(0));
+        assert_eq!(sites.permissions()[2].expires_at(), None, "a block is kept");
+        assert_eq!(sites.permissions()[2].days_left(start), None);
+        assert_eq!(sites.permissions()[1].expires_at(), None);
+        assert!(Permission::Camera.grant_expires());
+        assert!(!Permission::Notifications.grant_expires());
+
+        // The microphone is used on day 60: only it is still granted later.
+        let day_60 = start + 60 * DAY;
+        sites
+            .touch_at(origin, Permission::Microphone, day_60)
+            .unwrap();
+        // A second use the same day, a block and an unknown site write nothing.
+        let written = std::fs::read(&path).unwrap();
+        sites
+            .touch_at(origin, Permission::Microphone, day_60 + 60)
+            .unwrap();
+        sites
+            .touch_at(origin, Permission::Location, day_60 + 2 * DAY)
+            .unwrap();
+        sites
+            .touch_at("https://other.test", Permission::Camera, day_60)
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+
+        let day_91 = start + 91 * DAY;
+        assert_eq!(
+            sites.decision_at(origin, Permission::Camera, day_91 - 2 * DAY),
+            Some(true)
+        );
+        assert_eq!(sites.decision_at(origin, Permission::Camera, day_91), None);
+        assert_eq!(
+            sites.decision_at(origin, Permission::Microphone, day_91),
+            Some(true)
+        );
+        assert_eq!(
+            sites.decision_at(origin, Permission::Location, day_91),
+            Some(false)
+        );
+        assert_eq!(
+            sites.decision_at(origin, Permission::Notifications, day_91),
+            Some(true)
+        );
+        // An expired grant cannot be revived by a late use.
+        sites.touch_at(origin, Permission::Camera, day_91).unwrap();
+        assert_eq!(sites.decision_at(origin, Permission::Camera, day_91), None);
+
+        assert_eq!(sites.prune_expired(day_91).unwrap(), 1);
+        assert_eq!(sites.prune_expired(day_91).unwrap(), 0);
+        assert_eq!(sites.permissions().len(), 3);
+
+        // Reading the file later leaves out what expired in the meantime.
+        let (sites, error) = SiteSettings::open_at(path, start + 400 * DAY);
+        assert!(error.is_none());
+        let kept: Vec<_> = sites
+            .permissions()
+            .iter()
+            .map(|entry| (entry.permission, entry.allowed))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (Permission::Notifications, true),
+                (Permission::Location, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn answers_without_a_time_count_from_the_first_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("site-settings.json");
+        std::fs::write(
+            &path,
+            br#"{"version":1,"permissions":[
+                {"origin":"https://a.test","permission":"camera","allowed":true},
+                {"origin":"https://b.test","permission":"location","allowed":true,"decided":99999999999}]}"#,
+        )
+        .unwrap();
+        let now = 1_800_000_000;
+        let (sites, error) = SiteSettings::open_at(path.clone(), now);
+        assert!(error.is_none());
+        assert_eq!(sites.permissions().len(), 2);
+        assert!(sites.permissions().iter().all(|entry| entry.decided == now));
+        assert_eq!(
+            sites.decision_at("https://a.test", Permission::Camera, now),
+            Some(true)
+        );
+        // With the clock's own time, a fresh grant is found and kept.
+        let (mut current, _) = SiteSettings::open(path.clone());
+        current
+            .set("https://c.test", Permission::Microphone, true)
+            .unwrap();
+        current
+            .touch("https://c.test", Permission::Microphone)
+            .unwrap();
+        assert_eq!(
+            current.decision("https://c.test", Permission::Microphone),
+            Some(true)
+        );
+        current
+            .forget("https://c.test", Permission::Microphone)
+            .unwrap();
     }
 }

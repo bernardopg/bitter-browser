@@ -1,14 +1,561 @@
+use crate::profile_gate::{self, Choice};
+use crate::profile_session::{
+    self, KeyPlan, KeySources, OpenError, ProfileHost, SystemKeys, unlock, write_key_file,
+};
 use crate::{preferences, window::BitterWindow};
-use bitter_core::{bookmarks::Bookmarks, config::ConfigStore, history::History, paths::Profile};
+use bitter_core::paths::{DEFAULT_PROFILE, Profile};
+use bitter_core::profiles::{ProfileEntry, Protection, Registry};
+use bitter_core::vault::Key;
 use gtk4::{gio, glib, prelude::*};
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use std::cell::{Cell, OnceCell, RefCell};
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
 
 pub struct BitterApp {
     app: adw::Application,
     startup_failed: Rc<Cell<bool>>,
+}
+
+/// The directories profiles live in: the XDG ones, or a test's.
+#[derive(Clone)]
+pub struct Roots {
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub cache: PathBuf,
+}
+
+impl Roots {
+    /// The user's XDG directories.
+    pub fn system() -> Result<Self, String> {
+        let directory = |path: Option<PathBuf>, label: &str| {
+            path.filter(|path| path.is_absolute()).ok_or_else(|| {
+                format!("Could not find an absolute {label} directory. Check HOME and your XDG settings.")
+            })
+        };
+        Ok(Self {
+            config: directory(dirs_config(), "configuration")?,
+            data: directory(dirs_data(), "data")?,
+            cache: directory(dirs_cache(), "cache")?,
+        })
+    }
+
+    fn open(&self, id: &str) -> Result<Profile, bitter_core::paths::ProfileError> {
+        Profile::open_named_at(&self.config, &self.data, &self.cache, id)
+    }
+
+    fn config_root(&self) -> PathBuf {
+        self.config.join("bitter-browser")
+    }
+}
+
+fn xdg(variable: &str, fallback: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| Some(glib::home_dir().join(fallback)))
+}
+
+fn dirs_config() -> Option<PathBuf> {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
+
+fn dirs_data() -> Option<PathBuf> {
+    xdg("XDG_DATA_HOME", ".local/share")
+}
+
+fn dirs_cache() -> Option<PathBuf> {
+    xdg("XDG_CACHE_HOME", ".cache")
+}
+
+/// The profile whose window is open.
+struct Current {
+    entry: ProfileEntry,
+    key: Key,
+    window: BitterWindow,
+    /// Holds the profile's locks until the window is gone.
+    paths: Profile,
+}
+
+/// The running browser: the list of profiles and the open one.
+pub struct Session {
+    app: adw::Application,
+    roots: Roots,
+    keys: Box<dyn KeySources>,
+    /// Where the keys of new profiles go.
+    storage: profile_session::KeyStorage,
+    registry: RefCell<Option<Registry>>,
+    current: RefCell<Option<Current>>,
+    /// The profile asked for with `--profile`, for the first window.
+    requested: RefCell<Option<String>>,
+    failed: Rc<Cell<bool>>,
+    /// The window that asks for a password or a protection, for tests.
+    #[cfg(test)]
+    gate: RefCell<Option<profile_gate::Gate>>,
+    /// What a start-up failure said, for tests.
+    #[cfg(test)]
+    failures: RefCell<Vec<(String, String)>>,
+}
+
+impl Session {
+    pub fn new(
+        app: &adw::Application,
+        roots: Roots,
+        keys: Box<dyn KeySources>,
+        storage: profile_session::KeyStorage,
+        failed: Rc<Cell<bool>>,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            app: app.clone(),
+            roots,
+            keys,
+            storage,
+            registry: RefCell::new(None),
+            current: RefCell::new(None),
+            requested: RefCell::new(None),
+            failed,
+            #[cfg(test)]
+            gate: RefCell::new(None),
+            #[cfg(test)]
+            failures: RefCell::default(),
+        })
+    }
+
+    fn fail(&self, heading: &str, detail: &str) {
+        self.failed.set(true);
+        tracing::error!("{heading}: {detail}");
+        #[cfg(test)]
+        self.failures
+            .borrow_mut()
+            .push((heading.to_owned(), detail.to_owned()));
+        startup_error(&self.app, heading, detail);
+    }
+
+    /// Opens the first window: the profile asked for, or the last one used.
+    pub fn start(self: &Rc<Self>) {
+        if self.registry.borrow().is_none() {
+            match Registry::open(&self.roots.config_root()) {
+                Ok(registry) => {
+                    self.registry.replace(Some(registry));
+                }
+                Err(error) => {
+                    return self.fail(
+                        "The list of profiles could not be read",
+                        &format!(
+                            "{error}\n\nCorrect or move {}, then start Bitter Browser again.",
+                            self.roots.config_root().join("profiles.json").display()
+                        ),
+                    );
+                }
+            }
+        }
+        let requested = self.requested.borrow_mut().take();
+        let id = {
+            let registry = self.registry.borrow();
+            let registry = registry.as_ref().expect("the list was read");
+            match requested {
+                Some(name) => match registry.find_by_name(&name).or_else(|| registry.get(&name)) {
+                    Some(entry) => entry.id.clone(),
+                    None => {
+                        let known: Vec<&str> = registry
+                            .profiles()
+                            .iter()
+                            .map(|entry| entry.name.as_str())
+                            .collect();
+                        return self.fail(
+                            "No such profile",
+                            &format!(
+                                "There is no profile named “{name}”. The profiles are: {}.",
+                                known.join(", ")
+                            ),
+                        );
+                    }
+                },
+                None => registry.last_used().id.clone(),
+            }
+        };
+        self.open(&id, None);
+    }
+
+    fn entry(&self, id: &str) -> Option<ProfileEntry> {
+        self.registry
+            .borrow()
+            .as_ref()
+            .and_then(|registry| registry.get(id).cloned())
+    }
+
+    /// Closes the open window and releases its profile.
+    fn close_current(&self) -> Option<(ProfileEntry, Key)> {
+        let current = self.current.borrow_mut().take()?;
+        current.window.close();
+        drop(current.paths);
+        Some((current.entry, current.key))
+    }
+
+    /// Opens the profile `id` in a new window, asking for what its key
+    /// needs. `fallback` is the profile to return to when that is
+    /// cancelled or fails; without one the browser has no window left.
+    pub fn open(self: &Rc<Self>, id: &str, fallback: Option<String>) {
+        self.close_current();
+        let Some(entry) = self.entry(id) else {
+            return self.fail("No such profile", "This profile does not exist.");
+        };
+        let paths = match self.roots.open(id) {
+            Ok(paths) => paths,
+            Err(error) => return self.fail("Browser profile unavailable", &error.to_string()),
+        };
+        match profile_session::plan_key_with(&entry, &paths, self.keys.as_ref(), self.storage) {
+            KeyPlan::Ready(key, protection) => {
+                if let Err(error) = self.show(paths, &entry, key, protection) {
+                    self.fail("This profile could not be opened", &error.to_string());
+                }
+            }
+            KeyPlan::Failed(reason) => {
+                drop(paths);
+                self.fail(&format!("“{}” cannot be opened", entry.name), &reason);
+                // The profile before stays usable from the error window's
+                // close: reopen it so the user is not left without one.
+                if let Some(fallback) = fallback.filter(|fallback| fallback != id) {
+                    self.open(&fallback, None);
+                }
+            }
+            KeyPlan::AskPassword => {
+                let paths = Rc::new(RefCell::new(Some(paths)));
+                let (session, pending, asked) = (Rc::downgrade(self), paths.clone(), entry.clone());
+                let cancel = self.cancel_with(paths, fallback);
+                let _gate = profile_gate::ask_password(
+                    &self.app,
+                    &entry.name,
+                    move |text| {
+                        let session = session.upgrade().ok_or("The browser is closing.")?;
+                        session.show_pending(
+                            &pending,
+                            &asked,
+                            Key::typed_password(text),
+                            Protection::Password,
+                        )
+                    },
+                    cancel,
+                );
+                #[cfg(test)]
+                self.gate.replace(Some(_gate));
+            }
+            KeyPlan::ChooseProtection => {
+                let paths = Rc::new(RefCell::new(Some(paths)));
+                let (session, pending, asked) = (Rc::downgrade(self), paths.clone(), entry.clone());
+                let cancel = self.cancel_with(paths, fallback);
+                let _gate = profile_gate::choose_protection(
+                    &self.app,
+                    &entry.name,
+                    move |choice| {
+                        let session = session.upgrade().ok_or("The browser is closing.")?;
+                        let (key, protection) = match choice {
+                            Choice::Password(text) => (
+                                Key::password(&text).map_err(str::to_owned)?,
+                                Protection::Password,
+                            ),
+                            Choice::KeyFile => {
+                                let key = Key::generate().map_err(|error| error.to_string())?;
+                                let file = pending
+                                    .borrow()
+                                    .as_ref()
+                                    .map(Profile::key_file)
+                                    .ok_or("The profile is no longer open.")?;
+                                write_key_file(&file, &key).map_err(|error| {
+                                    format!("The key file could not be written: {error}")
+                                })?;
+                                (key, Protection::KeyFile)
+                            }
+                        };
+                        session.show_pending(&pending, &asked, key, protection)
+                    },
+                    cancel,
+                );
+                #[cfg(test)]
+                self.gate.replace(Some(_gate));
+            }
+        }
+    }
+
+    /// What a gate window does when it is closed without an answer:
+    /// release the profile and go back to the one before.
+    fn cancel_with(
+        self: &Rc<Self>,
+        paths: Rc<RefCell<Option<Profile>>>,
+        fallback: Option<String>,
+    ) -> impl Fn() + 'static {
+        let session = Rc::downgrade(self);
+        move || {
+            paths.borrow_mut().take();
+            if let (Some(session), Some(fallback)) = (session.upgrade(), fallback.clone()) {
+                // The gate window is still closing.
+                glib::idle_add_local_once(move || session.open(&fallback, None));
+            }
+        }
+    }
+
+    /// Opens a profile held by a gate window. On failure the profile stays
+    /// with the gate, for another try.
+    fn show_pending(
+        self: &Rc<Self>,
+        pending: &Rc<RefCell<Option<Profile>>>,
+        entry: &ProfileEntry,
+        key: Key,
+        protection: Protection,
+    ) -> Result<(), String> {
+        let paths = pending
+            .borrow_mut()
+            .take()
+            .ok_or("The profile is no longer open.")?;
+        // Check the key before the paths move into the window.
+        if let Err(error) = unlock(&paths, entry, key.clone()) {
+            pending.replace(Some(paths));
+            return Err(error.to_string());
+        }
+        self.show(paths, entry, key, protection)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Unlocks the profile and presents its window.
+    fn show(
+        self: &Rc<Self>,
+        paths: Profile,
+        entry: &ProfileEntry,
+        key: Key,
+        protection: Protection,
+    ) -> Result<(), OpenError> {
+        let unlocked = unlock(&paths, entry, key.clone())?;
+        if let Some(registry) = self.registry.borrow_mut().as_mut() {
+            for result in [
+                registry.set_protection(&entry.id, protection),
+                registry.set_last_used(&entry.id),
+            ] {
+                if let Err(error) = result {
+                    tracing::warn!("Could not update the list of profiles: {error}");
+                }
+            }
+        }
+        preferences::apply_theme(preferences::current(&unlocked.config).theme);
+        let host: Rc<dyn ProfileHost> = Rc::new(Host(Rc::downgrade(self)));
+        let window = BitterWindow::new(
+            &self.app,
+            &unlocked.data,
+            unlocked.history,
+            unlocked.bookmarks,
+            unlocked.config,
+            Some(host),
+        );
+        window.present();
+        let report = &unlocked.migration;
+        if report.moved_anything() {
+            window.notify("Your data from the earlier version is now encrypted in this profile.");
+        }
+        if !report.problems.is_empty() {
+            window.notify(
+                "Some files of the earlier version could not be moved. They were left in place.",
+            );
+        }
+        let entry = self.entry(&entry.id).unwrap_or_else(|| entry.clone());
+        self.current.replace(Some(Current {
+            entry,
+            key,
+            window,
+            paths,
+        }));
+        Ok(())
+    }
+
+    fn notify(&self, message: &str) {
+        if let Some(current) = self.current.borrow().as_ref() {
+            current.window.notify(message);
+        }
+    }
+
+    /// Re-encrypts the open profile with `new` and reopens it. The window
+    /// is closed first: its connections hold the old key.
+    fn change_key(self: &Rc<Self>, new: Key, protection: Protection) {
+        let Some((entry, old)) = self.close_current() else {
+            return;
+        };
+        let paths = match self.roots.open(&entry.id) {
+            Ok(paths) => paths,
+            Err(error) => return self.fail("Browser profile unavailable", &error.to_string()),
+        };
+        let was = entry.protection;
+        let (key, protection, message) = match profile_session::rekey_profile(&paths, &old, &new) {
+            Ok(()) => {
+                // The old key must not open anything any more.
+                if was == Some(Protection::Keyring)
+                    && protection != Protection::Keyring
+                    && let Err(error) = self.keys.keyring_delete(&entry.id)
+                {
+                    tracing::warn!("Could not remove the old key from the keyring: {error}");
+                }
+                if was == Some(Protection::KeyFile) && protection != Protection::KeyFile {
+                    let _ = std::fs::remove_file(paths.key_file());
+                }
+                let message = match protection {
+                    Protection::Password => "The profile is now protected by the password.",
+                    _ => "The password was removed. The key is in the system keyring.",
+                };
+                (new, protection, message.to_owned())
+            }
+            Err(error) => {
+                tracing::error!("Could not change the profile key: {error}");
+                if protection == Protection::Keyring {
+                    // The new key was stored for nothing.
+                    let _ = self.keys.keyring_delete(&entry.id);
+                }
+                (
+                    old,
+                    was.unwrap_or(protection),
+                    "The profile's protection could not be changed. Nothing was changed."
+                        .to_owned(),
+                )
+            }
+        };
+        match self.show(paths, &entry, key, protection) {
+            Ok(()) => self.notify(&message),
+            Err(error) => self.fail("This profile could not be opened", &error.to_string()),
+        }
+    }
+}
+
+/// What the profiles dialog of a window may do.
+struct Host(Weak<Session>);
+
+const CLOSING: &str = "The browser is closing.";
+
+impl ProfileHost for Host {
+    fn profiles(&self) -> Vec<ProfileEntry> {
+        self.0
+            .upgrade()
+            .and_then(|session| {
+                session
+                    .registry
+                    .borrow()
+                    .as_ref()
+                    .map(|registry| registry.profiles().to_vec())
+            })
+            .unwrap_or_default()
+    }
+
+    fn current(&self) -> String {
+        self.0
+            .upgrade()
+            .and_then(|session| {
+                session
+                    .current
+                    .borrow()
+                    .as_ref()
+                    .map(|current| current.entry.id.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    fn keyring_available(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|session| session.keys.keyring_available())
+    }
+
+    fn switch_to(&self, id: &str) {
+        let (Some(session), id) = (self.0.upgrade(), id.to_owned()) else {
+            return;
+        };
+        let previous = self.current();
+        if previous == id {
+            return;
+        }
+        // The dialog that asked is inside the window about to close.
+        glib::idle_add_local_once(move || session.open(&id, Some(previous)));
+    }
+
+    fn create(&self, name: &str) -> Result<ProfileEntry, String> {
+        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let mut registry = session.registry.borrow_mut();
+        registry
+            .as_mut()
+            .ok_or(CLOSING)?
+            .create(name)
+            .map_err(|error| error.to_string())
+    }
+
+    fn rename(&self, id: &str, name: &str) -> Result<(), String> {
+        let session = self.0.upgrade().ok_or(CLOSING)?;
+        session
+            .registry
+            .borrow_mut()
+            .as_mut()
+            .ok_or(CLOSING)?
+            .rename(id, name)
+            .map_err(|error| error.to_string())?;
+        let renamed = session.entry(id);
+        if let (Some(current), Some(renamed)) = (session.current.borrow_mut().as_mut(), renamed)
+            && current.entry.id == id
+        {
+            current.window.set_profile(&renamed.name, renamed.color);
+            current.entry = renamed;
+        }
+        Ok(())
+    }
+
+    fn remove(&self, id: &str) -> Result<(), String> {
+        let session = self.0.upgrade().ok_or(CLOSING)?;
+        if self.current() == id {
+            return Err("Switch to another profile before removing this one.".to_owned());
+        }
+        if id == DEFAULT_PROFILE {
+            return Err("The default profile cannot be removed.".to_owned());
+        }
+        // The data goes first: a listed profile without data is harmless,
+        // data without a list entry would stay on disk unseen.
+        Profile::remove_named_at(
+            &session.roots.config,
+            &session.roots.data,
+            &session.roots.cache,
+            id,
+        )
+        .map_err(|error| error.to_string())?;
+        if let Err(error) = session.keys.keyring_delete(id) {
+            tracing::warn!("Could not remove the profile's key from the keyring: {error}");
+        }
+        session
+            .registry
+            .borrow_mut()
+            .as_mut()
+            .ok_or(CLOSING)?
+            .remove(id)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_password(&self, password: Option<&str>) -> Result<(), String> {
+        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let (id, name) = {
+            let current = session.current.borrow();
+            let current = current.as_ref().ok_or(CLOSING)?;
+            (current.entry.id.clone(), current.entry.name.clone())
+        };
+        let (key, protection) = match password {
+            Some(text) => (
+                Key::password(text).map_err(str::to_owned)?,
+                Protection::Password,
+            ),
+            None => {
+                let key = Key::generate().map_err(|error| error.to_string())?;
+                // Store the key before anything is re-encrypted with it.
+                session
+                    .keys
+                    .keyring_store(&id, &name, &key)
+                    .map_err(|error| format!("The password was kept: {error}."))?;
+                (key, Protection::Keyring)
+            }
+        };
+        glib::idle_add_local_once(move || session.change_key(key, protection));
+        Ok(())
+    }
 }
 
 impl BitterApp {
@@ -26,14 +573,56 @@ impl BitterApp {
             "Show the version and exit",
             None,
         );
+        app.add_main_option(
+            "profile",
+            glib::Char::from(b'p'),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "Start with this profile instead of the last one used",
+            Some("NAME"),
+        );
+        app.add_main_option(
+            "inspect-profile",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "Print part of a profile as JSON and exit (session, history, bookmarks, zoom, downloads, site-settings, config, profiles)",
+            Some("WHAT"),
+        );
         app.set_option_context_parameter_string(Some("[URL…]"));
         app.set_option_context_summary(Some(
             "Open web addresses in Bitter Browser. Addresses go to the running window when there is one.",
         ));
-        app.connect_handle_local_options(|_, options| {
+        let requested = Rc::new(RefCell::new(None::<String>));
+        let wanted = requested.clone();
+        app.connect_handle_local_options(move |_, options| {
             if options.contains("version") {
                 println!("Bitter Browser {}", env!("CARGO_PKG_VERSION"));
                 return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            let profile = options.lookup::<String>("profile").ok().flatten();
+            if let Ok(Some(what)) = options.lookup::<String>("inspect-profile") {
+                let printed = Roots::system().and_then(|roots| {
+                    crate::inspect::inspect(
+                        &roots.config_root(),
+                        profile.as_deref(),
+                        &what,
+                        &SystemKeys::new(&roots.config_root()),
+                    )
+                });
+                return std::ops::ControlFlow::Break(match printed {
+                    Ok(text) => {
+                        println!("{text}");
+                        glib::ExitCode::SUCCESS
+                    }
+                    Err(reason) => {
+                        eprintln!("bitter-ui: {reason}");
+                        glib::ExitCode::from(2)
+                    }
+                });
+            }
+            if let Some(profile) = profile {
+                wanted.replace(Some(profile));
             }
             std::ops::ControlFlow::Continue(())
         });
@@ -54,29 +643,38 @@ impl BitterApp {
         app.add_action(&quit);
 
         let failure = startup_failed.clone();
-        let profile = OnceCell::new();
+        let session: RefCell<Option<Rc<Session>>> = RefCell::new(None);
         app.connect_activate(move |app| {
             if let Some(window) = app.active_window() {
                 window.present();
                 return;
             }
-            let launch = (|| {
-                let profile = profile.get_or_init(Profile::open);
-                let profile = profile
-                    .as_ref()
-                    .map_err(|error| ("Browser profile unavailable", error.to_string()))?;
-                let history = History::open(profile.data_dir()).map_err(database_issue)?;
-                let bookmarks = Bookmarks::open(profile.data_dir()).map_err(database_issue)?;
-                let config = Rc::new(RefCell::new(ConfigStore::open(profile.config_path())));
-                preferences::apply_theme(preferences::current(&config).theme);
-                BitterWindow::new(app, profile, history, bookmarks, config).present();
-                Ok::<(), (&str, String)>(())
-            })();
-            if let Err((heading, detail)) = launch {
-                failure.set(true);
-                tracing::error!("{heading}: {detail}");
-                startup_error(app, heading, &detail);
-            }
+            let existing = session.borrow().clone();
+            let running = match existing {
+                Some(running) => running,
+                None => {
+                    let roots = match Roots::system() {
+                        Ok(roots) => roots,
+                        Err(detail) => {
+                            failure.set(true);
+                            tracing::error!("Browser profile unavailable: {detail}");
+                            return startup_error(app, "Browser profile unavailable", &detail);
+                        }
+                    };
+                    let keys = Box::new(SystemKeys::new(&roots.config_root()));
+                    let running = Session::new(
+                        app,
+                        roots,
+                        keys,
+                        profile_session::KeyStorage::from_environment(),
+                        failure.clone(),
+                    );
+                    running.requested.replace(requested.borrow_mut().take());
+                    session.replace(Some(running.clone()));
+                    running
+                }
+            };
+            running.start();
         });
 
         app.connect_open(|app, files, _| {
@@ -111,15 +709,6 @@ impl BitterApp {
     }
 }
 
-fn database_issue(error: bitter_core::DatabaseError) -> (&'static str, String) {
-    (
-        "Browser data could not be opened",
-        format!(
-            "{error}\n\nCheck permissions and available disk space. If the file is damaged, back up the profile before trying to recover it."
-        ),
-    )
-}
-
 fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -132,7 +721,7 @@ fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
     let page = adw::StatusPage::builder()
         .icon_name("dialog-warning-symbolic")
         .css_classes(["compact"])
-        .title(heading)
+        .title(glib::markup_escape_text(heading))
         .description(glib::markup_escape_text(detail))
         .build();
     let close = gtk4::Button::builder()
@@ -154,4 +743,540 @@ fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
     toolbar.set_content(Some(&scroll));
     window.set_content(Some(&toolbar));
     window.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile_session::testing::{MemoryKeys, Roots as TestRoots};
+    use crate::test_support::{gtk_lock, settle};
+    use bitter_core::bookmarks::Bookmarks;
+    use bitter_core::history::History;
+
+    struct Setup {
+        roots: TestRoots,
+        keys: Rc<MemoryKeys>,
+        failed: Rc<Cell<bool>>,
+    }
+
+    impl Setup {
+        fn new(keys: MemoryKeys) -> Self {
+            Self {
+                roots: TestRoots::new(),
+                keys: Rc::new(keys),
+                failed: Rc::new(Cell::new(false)),
+            }
+        }
+
+        /// A browser on these directories, as a new process would be.
+        fn session(&self) -> Rc<Session> {
+            Session::new(
+                &crate::test_support::app(),
+                Roots {
+                    config: self.roots.config(),
+                    data: self.roots.data(),
+                    cache: self.roots.cache(),
+                },
+                Box::new(self.keys.clone()),
+                // Whatever the environment says, these tests use their keyring.
+                profile_session::KeyStorage::Keyring,
+                self.failed.clone(),
+            )
+        }
+
+        fn registry(&self) -> Registry {
+            Registry::open(&self.roots.config().join("bitter-browser")).unwrap()
+        }
+    }
+
+    fn current_id(session: &Session) -> Option<String> {
+        session
+            .current
+            .borrow()
+            .as_ref()
+            .map(|current| current.entry.id.clone())
+    }
+
+    fn host(session: &Rc<Session>) -> Host {
+        Host(Rc::downgrade(session))
+    }
+
+    /// Ends a session the way quitting does, releasing the profile.
+    fn quit(session: Rc<Session>) {
+        session.close_current();
+        if let Some(gate) = session.gate.borrow_mut().take() {
+            gate.window.destroy();
+        }
+        settle();
+    }
+
+    #[gtk4::test]
+    fn the_first_start_encrypts_the_default_profile_with_a_keyring_key() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        // Data left by a version without profiles.
+        let legacy = setup.roots.data().join("bitter-browser");
+        std::fs::create_dir_all(&legacy).unwrap();
+        History::open(&legacy)
+            .unwrap()
+            .add_visit("https://old.example.test/", Some("Old"))
+            .unwrap();
+        Bookmarks::open(&legacy)
+            .unwrap()
+            .add_bookmark("https://old.example.test/", Some("Old"))
+            .unwrap();
+
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(!setup.failed.get(), "{:?}", session.failures.borrow());
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        {
+            let current = session.current.borrow();
+            let current = current.as_ref().unwrap();
+            assert!(current.window.is_open());
+            assert_eq!(current.window.profile_label().as_deref(), Some("Default"));
+            assert_eq!(
+                current.window.bookmark_count(),
+                1,
+                "the old bookmark moved in"
+            );
+            assert_eq!(
+                current.window.shown_messages(),
+                ["Your data from the earlier version is now encrypted in this profile."]
+            );
+            assert_eq!(current.entry.protection, Some(Protection::Keyring));
+        }
+        // The key is in the keyring and nowhere on disk.
+        let key = setup
+            .keys
+            .keys
+            .borrow()
+            .get(DEFAULT_PROFILE)
+            .cloned()
+            .unwrap();
+        let profile_dir = setup.roots.config().join("bitter-browser/profiles/default");
+        assert!(!profile_dir.join("key").exists());
+        let hex = key.to_hex().unwrap();
+        for file in ["vault.db", "history.db", "bookmarks.db"] {
+            let bytes = std::fs::read(profile_dir.join(file)).unwrap();
+            assert!(!bytes.starts_with(b"SQLite format 3"), "{file}");
+            assert!(
+                !bytes.windows(11).any(|window| window == b"old.example"),
+                "{file}"
+            );
+        }
+        let list =
+            std::fs::read_to_string(setup.roots.config().join("bitter-browser/profiles.json"))
+                .unwrap();
+        assert!(
+            list.contains("\"keyring\"") && !list.contains(&hex),
+            "{list}"
+        );
+        // The plain files of the earlier version are gone.
+        assert!(!legacy.join("history.sqlite").exists());
+        assert!(!legacy.join("bookmarks.sqlite").exists());
+        quit(session);
+
+        // The next start finds the same key and the same data.
+        let session = setup.session();
+        session.start();
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        let current = session.current.borrow();
+        assert_eq!(current.as_ref().unwrap().window.bookmark_count(), 1);
+        assert!(current.as_ref().unwrap().window.shown_messages().is_empty());
+        drop(current);
+        quit(session);
+    }
+
+    #[gtk4::test]
+    fn profiles_are_separate_and_can_be_created_switched_renamed_and_removed() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let session = setup.session();
+        session.start();
+        settle();
+        let host = host(&session);
+        assert!(host.keyring_available());
+        assert_eq!(host.current(), DEFAULT_PROFILE);
+        session
+            .current
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .window
+            .add_bookmark("https://default.example.test/");
+
+        let work = host.create("Work").unwrap();
+        assert!(
+            host.create("work")
+                .unwrap_err()
+                .contains("already has this name")
+        );
+        assert_eq!(host.profiles().len(), 2);
+        assert!(host.remove(DEFAULT_PROFILE).is_err());
+        assert!(
+            host.remove(&host.current())
+                .unwrap_err()
+                .contains("Switch to another profile")
+        );
+
+        host.switch_to(&work.id);
+        host.switch_to(&work.id);
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(work.id.as_str()));
+        {
+            let current = session.current.borrow();
+            let window = &current.as_ref().unwrap().window;
+            assert_eq!(window.profile_label().as_deref(), Some("Work"));
+            assert_eq!(window.bookmark_count(), 0, "another profile's bookmarks");
+            window.add_bookmark("https://work.example.test/");
+        }
+        // Each profile has its own key and its own directories.
+        let keys = setup.keys.keys.borrow();
+        assert_ne!(keys.get(DEFAULT_PROFILE), keys.get(&work.id));
+        drop(keys);
+        let work_dir = setup
+            .roots
+            .config()
+            .join("bitter-browser/profiles")
+            .join(&work.id);
+        assert!(work_dir.join("vault.db").exists());
+        assert!(
+            setup
+                .roots
+                .data()
+                .join("bitter-browser/profiles")
+                .join(&work.id)
+                .join("web")
+                .exists()
+        );
+        assert_eq!(setup.registry().last_used().id, work.id);
+
+        // Renaming the open profile shows at once.
+        host.rename(&work.id, "Office").unwrap();
+        assert!(host.rename(&work.id, "Default").is_err());
+        assert_eq!(
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .window
+                .profile_label()
+                .as_deref(),
+            Some("Office")
+        );
+
+        // Back to the default profile; its data is as it was left.
+        host.switch_to(DEFAULT_PROFILE);
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        assert_eq!(
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .window
+                .bookmark_count(),
+            1
+        );
+
+        // Removing a profile deletes its data, its key and its entry.
+        host.remove(&work.id).unwrap();
+        assert!(!work_dir.exists());
+        assert!(
+            !setup
+                .roots
+                .data()
+                .join("bitter-browser/profiles")
+                .join(&work.id)
+                .exists()
+        );
+        assert!(!setup.keys.keys.borrow().contains_key(&work.id));
+        assert_eq!(host.profiles().len(), 1);
+        assert!(host.remove(&work.id).is_err());
+        quit(session);
+
+        // Asking for a profile by name starts with it; an unknown name
+        // names the ones that exist.
+        let session = setup.session();
+        host_create_for_next(&setup, "Family");
+        session.requested.replace(Some("family".to_owned()));
+        session.start();
+        settle();
+        assert_eq!(
+            session.current.borrow().as_ref().unwrap().entry.name,
+            "Family"
+        );
+        quit(session);
+        let session = setup.session();
+        session.requested.replace(Some("Nobody".to_owned()));
+        session.start();
+        assert!(setup.failed.get());
+        let failures = session.failures.borrow();
+        assert_eq!(failures[0].0, "No such profile");
+        assert!(
+            failures[0].1.contains("Default, Family"),
+            "{}",
+            failures[0].1
+        );
+        drop(failures);
+        for window in crate::test_support::app().windows() {
+            window.destroy();
+        }
+        settle();
+    }
+
+    /// Adds a profile to the list on disk, as an earlier session did.
+    fn host_create_for_next(setup: &Setup, name: &str) {
+        setup.registry().create(name).unwrap();
+    }
+
+    #[gtk4::test]
+    fn a_password_replaces_the_keyring_key_and_is_asked_at_the_next_start() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let session = setup.session();
+        session.start();
+        settle();
+        let host = host(&session);
+        session
+            .current
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .window
+            .add_bookmark("https://kept.example.test/");
+
+        // A weak password is refused before anything changes.
+        assert_eq!(
+            host.set_password(Some("short")).unwrap_err(),
+            "Use at least 8 characters."
+        );
+        assert!(setup.keys.keys.borrow().contains_key(DEFAULT_PROFILE));
+
+        host.set_password(Some("correct horse battery")).unwrap();
+        settle();
+        {
+            let current = session.current.borrow();
+            let current = current.as_ref().unwrap();
+            assert_eq!(current.entry.protection, Some(Protection::Password));
+            assert_eq!(current.window.bookmark_count(), 1);
+            assert_eq!(
+                current.window.shown_messages(),
+                ["The profile is now protected by the password."]
+            );
+        }
+        // The old key left the keyring: it opens nothing now.
+        assert!(setup.keys.keys.borrow().is_empty());
+        assert_eq!(
+            setup.registry().last_used().protection,
+            Some(Protection::Password)
+        );
+        quit(session);
+
+        // The next start asks for the password and takes only the right one.
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(session.current.borrow().is_none());
+        {
+            let gate = session.gate.borrow();
+            let gate = gate.as_ref().expect("a password window");
+            gate.password.set_text("wrong password");
+            gate.submit.emit_clicked();
+            assert_eq!(
+                gate.error.label(),
+                "That password does not open this profile."
+            );
+            assert!(gate.window.is_visible());
+            gate.password.set_text("correct horse battery");
+            gate.submit.emit_clicked();
+        }
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        assert_eq!(
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .window
+                .bookmark_count(),
+            1
+        );
+        assert!(!session.gate.borrow().as_ref().unwrap().window.is_visible());
+
+        // Removing the password puts a new random key in the keyring.
+        let host = self::host(&session);
+        host.set_password(None).unwrap();
+        settle();
+        assert_eq!(
+            session.current.borrow().as_ref().unwrap().entry.protection,
+            Some(Protection::Keyring)
+        );
+        assert!(setup.keys.keys.borrow().contains_key(DEFAULT_PROFILE));
+        assert_eq!(
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .window
+                .bookmark_count(),
+            1
+        );
+        quit(session);
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(
+            session.gate.borrow().is_none(),
+            "no password is asked any more"
+        );
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        quit(session);
+    }
+
+    #[gtk4::test]
+    fn without_a_keyring_a_password_or_a_key_file_is_chosen_once() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::default());
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(session.current.borrow().is_none());
+        {
+            let gate = session.gate.borrow();
+            let gate = gate.as_ref().expect("a protection window");
+            let repeat = gate.repeat.clone().unwrap();
+            gate.password.set_text("short");
+            repeat.set_text("short");
+            gate.submit.emit_clicked();
+            assert_eq!(gate.error.label(), "Use at least 8 characters.");
+            gate.password.set_text("a password for tests");
+            repeat.set_text("a password for tests");
+            gate.submit.emit_clicked();
+        }
+        settle();
+        assert_eq!(
+            session.current.borrow().as_ref().unwrap().entry.protection,
+            Some(Protection::Password)
+        );
+        // Without a keyring the password cannot be removed.
+        let host = host(&session);
+        assert!(!host.keyring_available());
+        let error = host.set_password(None).unwrap_err();
+        assert!(error.starts_with("The password was kept:"), "{error}");
+        settle();
+        assert_eq!(
+            session.current.borrow().as_ref().unwrap().entry.protection,
+            Some(Protection::Password)
+        );
+
+        // A second profile takes the key file instead.
+        let other = host.create("Guest").unwrap();
+        host.switch_to(&other.id);
+        settle();
+        assert!(session.current.borrow().is_none());
+        session
+            .gate
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .key_file
+            .clone()
+            .unwrap()
+            .emit_clicked();
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(other.id.as_str()));
+        assert_eq!(
+            session.current.borrow().as_ref().unwrap().entry.protection,
+            Some(Protection::KeyFile)
+        );
+        let key_file = setup
+            .roots
+            .config()
+            .join("bitter-browser/profiles")
+            .join(&other.id)
+            .join("key");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&key_file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        // Closing the password window of the first profile returns here.
+        host.switch_to(DEFAULT_PROFILE);
+        settle();
+        assert!(session.current.borrow().is_none());
+        session.gate.borrow().as_ref().unwrap().window.close();
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(other.id.as_str()));
+        quit(session);
+    }
+
+    #[gtk4::test]
+    fn a_missing_key_or_a_broken_profile_list_is_explained_not_replaced() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let session = setup.session();
+        session.start();
+        settle();
+        quit(session);
+
+        // The keyring lost the key: no new key is made over the data.
+        setup.keys.keys.borrow_mut().clear();
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(setup.failed.get());
+        assert!(session.current.borrow().is_none());
+        {
+            let failures = session.failures.borrow();
+            assert_eq!(failures[0].0, "“Default” cannot be opened");
+            assert!(failures[0].1.contains("no longer in the system keyring"));
+        }
+        assert!(setup.keys.keys.borrow().is_empty());
+        quit(session);
+
+        // A damaged list is reported with its path and left as it is.
+        let list = setup.roots.config().join("bitter-browser/profiles.json");
+        std::fs::write(&list, b"{ damaged").unwrap();
+        let session = setup.session();
+        session.start();
+        {
+            let failures = session.failures.borrow();
+            assert_eq!(failures[0].0, "The list of profiles could not be read");
+            assert!(failures[0].1.contains("profiles.json"));
+        }
+        assert_eq!(std::fs::read(&list).unwrap(), b"{ damaged");
+        for window in crate::test_support::app().windows() {
+            window.destroy();
+        }
+        settle();
+    }
+
+    #[gtk4::test]
+    fn the_application_declares_its_identity_and_options() {
+        let _guard = gtk_lock();
+        let browser = BitterApp::new();
+        assert_eq!(
+            browser.app.application_id().as_deref(),
+            Some("br.com.bebitterbebetter.browser.Bitter")
+        );
+        assert!(
+            browser
+                .app
+                .flags()
+                .contains(gio::ApplicationFlags::HANDLES_OPEN)
+        );
+        assert!(browser.app.lookup_action("quit").is_some());
+        assert_eq!(browser.app.accels_for_action("app.quit"), ["<Control>q"]);
+        assert!(!browser.startup_failed.get());
+        assert!(Roots::system().is_ok());
+    }
 }

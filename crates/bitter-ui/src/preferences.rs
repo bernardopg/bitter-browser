@@ -1,5 +1,6 @@
 use bitter_core::config::{
-    ConfigError, ConfigStore, Preferences, SaveOutcome, SearchEngine, Theme, ZOOM_PERCENTS,
+    ConfigError, ConfigStore, ManualProxy, Preferences, ProxyMode, SaveOutcome, SearchEngine,
+    Theme, ZOOM_PERCENTS,
 };
 use bitter_core::records::{Permission, SitePermission};
 use gtk4::glib;
@@ -7,6 +8,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -32,6 +34,72 @@ pub struct ClearRequest {
     pub downloads: bool,
 }
 
+/// A file the user can export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    /// Bookmarks in the HTML format every browser imports.
+    Bookmarks,
+    /// Bookmarks and history in Bitter Browser's JSON backup format.
+    Backup,
+}
+
+impl ExportKind {
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Bookmarks => "bitter-browser-bookmarks.html",
+            Self::Backup => "bitter-browser-backup.json",
+        }
+    }
+}
+
+/// What a backup file holds, shown before anything is imported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BackupPreview {
+    pub bookmarks: usize,
+    pub history: usize,
+    /// Entries left out: not web addresses, duplicates or over a limit.
+    pub skipped: usize,
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    match count {
+        1 => format!("1 {one}"),
+        count => format!("{count} {many}"),
+    }
+}
+
+/// The question asked before an import, or `None` when the file has
+/// nothing that can be imported.
+pub fn import_question(preview: BackupPreview) -> Option<String> {
+    let mut parts = Vec::new();
+    if preview.bookmarks > 0 {
+        parts.push(counted(preview.bookmarks, "bookmark", "bookmarks"));
+    }
+    if preview.history > 0 {
+        parts.push(counted(preview.history, "history entry", "history entries"));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut question = format!(
+        "The file holds {}. Bookmarks and history you already have are kept as they are.",
+        parts.join(" and ")
+    );
+    if preview.skipped > 0 {
+        question.push_str(&format!(
+            " {} left out because {} not a web address or {} repeated.",
+            counted(preview.skipped, "entry is", "entries are"),
+            if preview.skipped == 1 {
+                "it is"
+            } else {
+                "they are"
+            },
+            if preview.skipped == 1 { "is" } else { "are" },
+        ));
+    }
+    Some(question)
+}
+
 /// The browser state the settings show and change, besides the config file.
 pub trait Hooks {
     /// Called after preferences were saved, to apply them.
@@ -45,6 +113,12 @@ pub trait Hooks {
     fn blocking_status(&self) -> String;
     fn update_filter_lists(&self);
     fn clear_data(&self, request: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>);
+    /// Writes an export to `path`. Returns what to tell the user.
+    fn export(&self, kind: ExportKind, path: &Path) -> Result<String, String>;
+    /// Reads a backup or bookmark file without importing it.
+    fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String>;
+    /// Imports a backup or bookmark file. Returns what to tell the user.
+    fn import_backup(&self, path: &Path) -> Result<String, String>;
 }
 
 pub fn current(state: &PreferenceState) -> Preferences {
@@ -99,9 +173,45 @@ struct Context {
     hooks: Rc<dyn Hooks>,
     feedback: Feedback,
     editable: bool,
+    /// Messages shown as toasts or error dialogs, so tests can read them.
+    #[cfg(test)]
+    notices: RefCell<Vec<String>>,
+}
+
+impl Context {
+    /// Confirms something that worked with a toast in the dialog.
+    fn notify(&self, message: &str) {
+        #[cfg(test)]
+        self.notices.borrow_mut().push(message.to_owned());
+        if let Some(dialog) = self.dialog.upgrade() {
+            dialog.add_toast(adw::Toast::new(message));
+        }
+    }
+
+    /// Reports a failure the user has to read.
+    fn report(&self, heading: &str, detail: &str) {
+        #[cfg(test)]
+        self.notices
+            .borrow_mut()
+            .push(format!("{heading}: {detail}"));
+        if let Some(dialog) = self.dialog.upgrade() {
+            let alert = adw::AlertDialog::builder()
+                .heading(heading)
+                .body(detail)
+                .build();
+            alert.add_response("close", "Close");
+            alert.set_close_response("close");
+            alert.set_default_response(Some("close"));
+            alert.present(Some(&dialog));
+        }
+    }
 }
 
 fn build_dialog(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> adw::PreferencesDialog {
+    build(state, hooks).0
+}
+
+fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDialog, Rc<Context>) {
     let dialog = adw::PreferencesDialog::builder()
         .title("Bitter Browser Preferences")
         .search_enabled(true)
@@ -154,6 +264,8 @@ fn build_dialog(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> adw::Preferenc
         hooks,
         feedback: Feedback(Rc::new(banners)),
         editable: load_issue.is_none(),
+        #[cfg(test)]
+        notices: RefCell::default(),
     });
     let [general, privacy, permissions, advanced] = &pages;
     general_page(&context, general);
@@ -161,10 +273,11 @@ fn build_dialog(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> adw::Preferenc
     permissions_page(&context, permissions);
     advanced_page(&context, advanced);
     // Rows hold the context weakly; the dialog keeps it for its lifetime.
+    let kept = context.clone();
     dialog.connect_closed(move |_| {
-        let _ = &context;
+        let _ = &kept;
     });
-    dialog
+    (dialog, context)
 }
 
 fn group(
@@ -590,6 +703,9 @@ fn permission_row(
         .model(&gtk4::StringList::new(&["Allow", "Block"]))
         .selected(if entry.allowed { 0 } else { 1 })
         .build();
+    if let Some(days) = entry.days_left(glib::real_time() / 1_000_000) {
+        row.set_subtitle(&expiry_note(days));
+    }
     let forget = gtk4::Button::builder()
         .icon_name("edit-delete-symbolic")
         .tooltip_text("Forget, so the site asks again")
@@ -620,6 +736,14 @@ fn permission_row(
     row
 }
 
+/// When an unused grant is forgotten, in words.
+fn expiry_note(days: i64) -> String {
+    match days {
+        ..=1 => "Forgotten tomorrow unless the site uses it".to_owned(),
+        days => format!("Forgotten in {days} days unless the site uses it"),
+    }
+}
+
 fn display_origin(origin: &str) -> String {
     url::Url::parse(origin)
         .ok()
@@ -637,6 +761,8 @@ fn advanced_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         |prefs| prefs.developer_tools,
         |prefs, value| prefs.developer_tools = value,
     );
+    network_group(context, page);
+    backup_group(context, page);
     page.add(
         &adw::PreferencesGroup::builder()
             .title("About")
@@ -651,13 +777,324 @@ fn advanced_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
     );
 }
 
+/// The proxy mode, and the address and exceptions of a manual proxy.
+fn network_group(context: &Rc<Context>, page: &adw::PreferencesPage) {
+    let network = group(
+        page,
+        "Network",
+        Some("How Bitter Browser reaches the internet. Private tabs use the same proxy."),
+    );
+    let stored = context
+        .state
+        .borrow()
+        .as_ref()
+        .map(|store| store.manual_proxy().clone())
+        .unwrap_or_default();
+    let labels = ProxyMode::ALL.map(ProxyMode::label);
+    let mode = adw::ComboRow::builder()
+        .title("Proxy")
+        .subtitle("System settings follow your desktop and environment")
+        .model(&gtk4::StringList::new(&labels))
+        .selected(proxy_index(current(&context.state).proxy))
+        .sensitive(context.editable)
+        .build();
+    let address = adw::EntryRow::builder()
+        .title("Proxy address, such as http://proxy.example:8080")
+        .text(&stored.url)
+        .show_apply_button(true)
+        .input_purpose(gtk4::InputPurpose::Url)
+        .sensitive(context.editable)
+        .build();
+    let exceptions = adw::EntryRow::builder()
+        .title("No proxy for (hosts separated by commas)")
+        .text(stored.ignore_text())
+        .show_apply_button(true)
+        .sensitive(context.editable)
+        .build();
+    network.add(&mode);
+    network.add(&address);
+    network.add(&exceptions);
+    let manual = current(&context.state).proxy == ProxyMode::Manual;
+    address.set_visible(manual);
+    exceptions.set_visible(manual);
+    if !context.editable {
+        return;
+    }
+    let apply = {
+        let weak = Rc::downgrade(context);
+        let (mode, address, exceptions) = (
+            mode.downgrade(),
+            address.downgrade(),
+            exceptions.downgrade(),
+        );
+        Rc::new(move || {
+            if let (Some(context), Some(mode), Some(address), Some(exceptions)) = (
+                weak.upgrade(),
+                mode.upgrade(),
+                address.upgrade(),
+                exceptions.upgrade(),
+            ) {
+                apply_proxy_rows(&context, &mode, &address, &exceptions);
+            }
+        })
+    };
+    let run = apply.clone();
+    mode.connect_selected_notify(move |_| run());
+    for row in [&address, &exceptions] {
+        let run = apply.clone();
+        row.connect_apply(move |_| run());
+        let run = apply.clone();
+        row.connect_entry_activated(move |_| run());
+    }
+}
+
+fn proxy_index(mode: ProxyMode) -> u32 {
+    ProxyMode::ALL
+        .iter()
+        .position(|candidate| *candidate == mode)
+        .unwrap_or_default() as u32
+}
+
+/// Saves what the proxy rows show. A manual proxy is saved only once its
+/// address is valid; until then the previous mode stays in effect.
+fn apply_proxy_rows(
+    context: &Rc<Context>,
+    mode: &adw::ComboRow,
+    address: &adw::EntryRow,
+    exceptions: &adw::EntryRow,
+) {
+    let chosen = ProxyMode::ALL
+        .get(mode.selected() as usize)
+        .copied()
+        .unwrap_or_default();
+    let manual = chosen == ProxyMode::Manual;
+    address.set_visible(manual);
+    exceptions.set_visible(manual);
+    for row in [address, exceptions] {
+        row.remove_css_class("error");
+    }
+    let previous = current(&context.state);
+    let mut next = previous;
+    next.proxy = chosen;
+    if !manual {
+        if previous.proxy != chosen && !save(context, next) {
+            mode.set_selected(proxy_index(previous.proxy));
+        }
+        return;
+    }
+    // Choosing "Manual" before typing an address is not a mistake yet.
+    if address.text().trim().is_empty() && previous.proxy != ProxyMode::Manual {
+        context
+            .feedback
+            .show("Enter the proxy address, then press Enter to use it.");
+        address.grab_focus();
+        return;
+    }
+    match ManualProxy::parse(&address.text(), &exceptions.text()) {
+        Ok(proxy) => {
+            let unchanged = previous.proxy == chosen
+                && context
+                    .state
+                    .borrow()
+                    .as_ref()
+                    .is_ok_and(|store| *store.manual_proxy() == proxy);
+            if !unchanged {
+                save_with_proxy(context, next, Some(proxy));
+            }
+        }
+        Err(message) => {
+            let row = if message.contains("hosts") {
+                exceptions
+            } else {
+                address
+            };
+            row.add_css_class("error");
+            context.feedback.show(message);
+        }
+    }
+}
+
+/// Export and import of bookmarks and history.
+fn backup_group(context: &Rc<Context>, page: &adw::PreferencesPage) {
+    let backup = group(
+        page,
+        "Backup",
+        Some("Take your bookmarks and history to another browser or computer, or bring them in."),
+    );
+    let row = |title: &str, subtitle: &str, label: &str| {
+        let button = gtk4::Button::builder()
+            .label(label)
+            .valign(gtk4::Align::Center)
+            .build();
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(subtitle)
+            .activatable_widget(&button)
+            .build();
+        row.add_suffix(&button);
+        backup.add(&row);
+        button
+    };
+    for (kind, title, subtitle) in [
+        (
+            ExportKind::Bookmarks,
+            "Export bookmarks",
+            "An HTML file that Firefox, Chrome and other browsers can import",
+        ),
+        (
+            ExportKind::Backup,
+            "Export bookmarks and history",
+            "A Bitter Browser backup file, with visit times and counts",
+        ),
+    ] {
+        let button = row(title, subtitle, "Export…");
+        let weak = Rc::downgrade(context);
+        button.connect_clicked(move |_| {
+            if let Some(context) = weak.upgrade() {
+                choose_export(&context, kind);
+            }
+        });
+    }
+    let button = row(
+        "Import",
+        "A bookmark file from any browser, or a Bitter Browser backup",
+        "Import…",
+    );
+    let weak = Rc::downgrade(context);
+    button.connect_clicked(move |_| {
+        if let Some(context) = weak.upgrade() {
+            choose_import(&context);
+        }
+    });
+}
+
+fn parent_window(context: &Context) -> Option<gtk4::Window> {
+    context
+        .dialog
+        .upgrade()
+        .and_then(|dialog| dialog.root())
+        .and_then(|root| root.downcast::<gtk4::Window>().ok())
+}
+
+fn choose_export(context: &Rc<Context>, kind: ExportKind) {
+    let chooser = gtk4::FileDialog::builder()
+        .title("Export")
+        .accept_label("Export")
+        .modal(true)
+        .initial_name(kind.file_name())
+        .build();
+    let weak = Rc::downgrade(context);
+    chooser.save(
+        parent_window(context).as_ref(),
+        gtk4::gio::Cancellable::NONE,
+        move |result| {
+            if let (Some(context), Some(path)) =
+                (weak.upgrade(), result.ok().and_then(|file| file.path()))
+            {
+                export_to(&context, kind, &path);
+            }
+        },
+    );
+}
+
+fn export_to(context: &Context, kind: ExportKind, path: &Path) {
+    match context.hooks.export(kind, path) {
+        Ok(message) => context.notify(&message),
+        Err(error) => context.report("Could not export", &error),
+    }
+}
+
+fn choose_import(context: &Rc<Context>) {
+    let filter = gtk4::FileFilter::new();
+    filter.set_name(Some("Bookmark files and backups"));
+    for pattern in ["*.html", "*.htm", "*.json"] {
+        filter.add_pattern(pattern);
+    }
+    let filters = gtk4::gio::ListStore::new::<gtk4::FileFilter>();
+    filters.append(&filter);
+    let chooser = gtk4::FileDialog::builder()
+        .title("Import")
+        .accept_label("Open")
+        .modal(true)
+        .filters(&filters)
+        .build();
+    let weak = Rc::downgrade(context);
+    chooser.open(
+        parent_window(context).as_ref(),
+        gtk4::gio::Cancellable::NONE,
+        move |result| {
+            if let (Some(context), Some(path)) =
+                (weak.upgrade(), result.ok().and_then(|file| file.path()))
+            {
+                import_from(&context, &path);
+            }
+        },
+    );
+}
+
+/// Reads the file and asks before importing it.
+fn import_from(context: &Rc<Context>, path: &Path) {
+    if let Some(question) = import_dialog(context, path)
+        && let Some(dialog) = context.dialog.upgrade()
+    {
+        question.present(Some(&dialog));
+    }
+}
+
+/// The confirmation for importing `path`, or `None` after reporting why
+/// the file cannot be imported.
+fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog> {
+    let preview = match context.hooks.preview_backup(path) {
+        Ok(preview) => preview,
+        Err(error) => {
+            context.report("Could not read the file", &error);
+            return None;
+        }
+    };
+    let Some(question) = import_question(preview) else {
+        context.report(
+            "Nothing to import",
+            "The file has no bookmarks or history entries with web addresses.",
+        );
+        return None;
+    };
+    let alert = adw::AlertDialog::builder()
+        .heading("Import this file?")
+        .body(question)
+        .build();
+    alert.add_response("cancel", "Cancel");
+    alert.add_response("import", "Import");
+    alert.set_close_response("cancel");
+    alert.set_default_response(Some("import"));
+    alert.set_response_appearance("import", adw::ResponseAppearance::Suggested);
+    let weak = Rc::downgrade(context);
+    let path = path.to_owned();
+    alert.connect_response(Some("import"), move |_, _| {
+        if let Some(context) = weak.upgrade() {
+            match context.hooks.import_backup(&path) {
+                Ok(message) => context.notify(&message),
+                Err(error) => context.report("Could not import", &error),
+            }
+        }
+    });
+    Some(alert)
+}
+
 fn save(context: &Context, next: Preferences) -> bool {
+    save_with_proxy(context, next, None)
+}
+
+/// Saves preferences, with a new manual proxy when one is given.
+fn save_with_proxy(context: &Context, next: Preferences, proxy: Option<ManualProxy>) -> bool {
     let outcome = {
         let mut state = context.state.borrow_mut();
         let Ok(store) = state.as_mut() else {
             return false;
         };
-        store.save(next)
+        match proxy {
+            Some(proxy) => store.save_with_proxy(next, proxy),
+            None => store.save(next),
+        }
     };
     match outcome {
         Ok(SaveOutcome::Durable) => {
@@ -794,6 +1231,7 @@ mod tests {
     struct FakeHooks {
         applied: Cell<Option<Preferences>>,
         permissions: RefCell<Vec<SitePermission>>,
+        files: RefCell<Vec<String>>,
     }
 
     impl Hooks for FakeHooks {
@@ -811,6 +1249,7 @@ mod tests {
                     origin: origin.to_owned(),
                     permission,
                     allowed,
+                    decided: 0,
                 });
             }
         }
@@ -825,6 +1264,35 @@ mod tests {
             "Ready".into()
         }
         fn update_filter_lists(&self) {}
+        fn export(&self, kind: ExportKind, path: &Path) -> Result<String, String> {
+            if path.file_name().is_some_and(|name| name == "denied") {
+                return Err("Permission denied".into());
+            }
+            self.files
+                .borrow_mut()
+                .push(format!("export {kind:?} {}", path.display()));
+            Ok(format!("Exported to {}", path.display()))
+        }
+        fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String> {
+            match path.file_name().and_then(|name| name.to_str()) {
+                Some("empty.html") => Ok(BackupPreview::default()),
+                Some("broken.json") => Err("the file is not text in UTF-8".into()),
+                _ => Ok(BackupPreview {
+                    bookmarks: 3,
+                    history: 1,
+                    skipped: 2,
+                }),
+            }
+        }
+        fn import_backup(&self, path: &Path) -> Result<String, String> {
+            if path.file_name().is_some_and(|name| name == "locked.json") {
+                return Err("database is locked".into());
+            }
+            self.files
+                .borrow_mut()
+                .push(format!("import {}", path.display()));
+            Ok("Imported 3 bookmarks and 1 history entry".into())
+        }
         fn clear_data(&self, _: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>) {
             done(Ok(()));
         }
@@ -845,8 +1313,8 @@ mod tests {
     }
 
     #[gtk4::test]
-    #[ignore = "requires a display; run with xvfb-run"]
     fn settings_widgets_save_restore_and_report_errors() {
+        let _guard = crate::test_support::gtk_lock();
         adw::init().unwrap();
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("config.toml");
@@ -975,5 +1443,217 @@ mod tests {
         ];
         assert_eq!(index_of(&choices, 3), 2);
         assert_eq!(index_of(&choices, 9), 0);
+    }
+
+    fn entry_titled(dialog: &adw::PreferencesDialog, start: &str) -> adw::EntryRow {
+        children_of::<adw::EntryRow>(dialog.upcast_ref())
+            .into_iter()
+            .find(|row| row.title().starts_with(start))
+            .unwrap()
+    }
+
+    fn revealed_banner(dialog: &adw::PreferencesDialog) -> Option<String> {
+        children_of::<adw::Banner>(dialog.upcast_ref())
+            .into_iter()
+            .find(|banner| banner.is_revealed())
+            .map(|banner| banner.title().to_string())
+    }
+
+    #[gtk4::test]
+    fn a_manual_proxy_is_saved_only_with_a_valid_address() {
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("config.toml");
+        let state = Rc::new(RefCell::new(ConfigStore::open(path.clone())));
+        let hooks = Rc::new(FakeHooks::default());
+        let window = adw::Window::new();
+        window.present();
+        let (dialog, _context) = build(&state, hooks.clone());
+        dialog.present(Some(&window));
+        let mode = combo_titled(&dialog, "Proxy");
+        let address = entry_titled(&dialog, "Proxy address");
+        let exceptions = entry_titled(&dialog, "No proxy for");
+        assert_eq!(mode.selected(), 0);
+        assert!(!address.is_visible() && !exceptions.is_visible());
+
+        // "No proxy" needs nothing else.
+        mode.set_selected(1);
+        assert_eq!(current(&state).proxy, ProxyMode::Direct);
+        assert_eq!(hooks.applied.get().unwrap().proxy, ProxyMode::Direct);
+
+        // "Manual" shows the fields and waits for an address.
+        mode.set_selected(2);
+        assert!(address.is_visible() && exceptions.is_visible());
+        assert_eq!(current(&state).proxy, ProxyMode::Direct);
+        assert!(
+            revealed_banner(&dialog)
+                .unwrap()
+                .starts_with("Enter the proxy address")
+        );
+
+        address.set_text("not a proxy");
+        address.emit_by_name::<()>("apply", &[]);
+        assert!(address.has_css_class("error"));
+        assert_eq!(current(&state).proxy, ProxyMode::Direct);
+        assert_eq!(
+            revealed_banner(&dialog).as_deref(),
+            Some("The proxy address is not valid.")
+        );
+
+        address.set_text("http://proxy.example.test:3128");
+        exceptions.set_text("bad host!");
+        exceptions.emit_by_name::<()>("apply", &[]);
+        assert!(exceptions.has_css_class("error"));
+        assert!(!address.has_css_class("error"));
+        assert_eq!(current(&state).proxy, ProxyMode::Direct);
+
+        exceptions.set_text("localhost, .lan");
+        exceptions.emit_by_name::<()>("entry-activated", &[]);
+        assert!(!exceptions.has_css_class("error"));
+        assert_eq!(current(&state).proxy, ProxyMode::Manual);
+        assert_eq!(hooks.applied.get().unwrap().proxy, ProxyMode::Manual);
+        assert_eq!(revealed_banner(&dialog), None);
+        let stored = ConfigStore::open(path.clone()).unwrap();
+        assert_eq!(stored.current().proxy, ProxyMode::Manual);
+        assert_eq!(stored.manual_proxy().url, "http://proxy.example.test:3128");
+        assert_eq!(stored.manual_proxy().ignore, ["localhost", ".lan"]);
+
+        // Back to the system settings: the fields hide, the address is kept.
+        mode.set_selected(0);
+        assert!(!address.is_visible());
+        assert_eq!(current(&state).proxy, ProxyMode::System);
+        dialog.force_close();
+        let (dialog, _context) = build(&state, hooks);
+        dialog.present(Some(&window));
+        assert_eq!(
+            entry_titled(&dialog, "Proxy address").text(),
+            "http://proxy.example.test:3128"
+        );
+        assert_eq!(
+            entry_titled(&dialog, "No proxy for").text(),
+            "localhost, .lan"
+        );
+        // With an address stored, choosing "Manual" applies at once.
+        combo_titled(&dialog, "Proxy").set_selected(2);
+        assert_eq!(current(&state).proxy, ProxyMode::Manual);
+        window.close();
+    }
+
+    #[gtk4::test]
+    fn exports_and_imports_report_their_outcome() {
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let state = Rc::new(RefCell::new(ConfigStore::open(
+            profile.path().join("config.toml"),
+        )));
+        let hooks = Rc::new(FakeHooks::default());
+        let window = adw::Window::new();
+        window.present();
+        let (dialog, context) = build(&state, hooks.clone());
+        dialog.present(Some(&window));
+        let notices = || std::mem::take(&mut *context.notices.borrow_mut());
+        let buttons = children_of::<gtk4::Button>(dialog.upcast_ref());
+        assert_eq!(
+            buttons
+                .iter()
+                .filter(|button| button.label().as_deref() == Some("Export…"))
+                .count(),
+            2
+        );
+        assert!(
+            buttons
+                .iter()
+                .any(|button| button.label().as_deref() == Some("Import…"))
+        );
+
+        export_to(&context, ExportKind::Bookmarks, Path::new("/tmp/out.html"));
+        assert_eq!(notices(), ["Exported to /tmp/out.html"]);
+        export_to(&context, ExportKind::Backup, Path::new("/root/denied"));
+        assert_eq!(notices(), ["Could not export: Permission denied"]);
+
+        assert!(import_dialog(&context, Path::new("/tmp/broken.json")).is_none());
+        assert_eq!(
+            notices(),
+            ["Could not read the file: the file is not text in UTF-8"]
+        );
+        assert!(import_dialog(&context, Path::new("/tmp/empty.html")).is_none());
+        assert!(notices()[0].starts_with("Nothing to import: "));
+
+        // Nothing is imported until the question is answered.
+        let question = import_dialog(&context, Path::new("/tmp/backup.json")).unwrap();
+        assert_eq!(question.heading().as_deref(), Some("Import this file?"));
+        assert!(
+            question
+                .body()
+                .starts_with("The file holds 3 bookmarks and 1 history entry.")
+        );
+        assert!(question.body().contains("2 entries are left out"));
+        assert_eq!(question.close_response(), "cancel");
+        assert_eq!(hooks.files.borrow().len(), 1);
+        question.emit_by_name_with_details::<()>(
+            "response",
+            glib::Quark::from_str("import"),
+            &[&"import"],
+        );
+        assert_eq!(notices(), ["Imported 3 bookmarks and 1 history entry"]);
+        assert_eq!(
+            hooks.files.borrow().last().unwrap(),
+            "import /tmp/backup.json"
+        );
+
+        let question = import_dialog(&context, Path::new("/tmp/locked.json")).unwrap();
+        question.emit_by_name_with_details::<()>(
+            "response",
+            glib::Quark::from_str("import"),
+            &[&"import"],
+        );
+        assert_eq!(notices(), ["Could not import: database is locked"]);
+        assert_eq!(
+            *hooks.files.borrow(),
+            ["export Bookmarks /tmp/out.html", "import /tmp/backup.json"]
+        );
+        window.close();
+    }
+
+    #[test]
+    fn import_questions_count_what_a_file_holds() {
+        let preview = |bookmarks, history, skipped| BackupPreview {
+            bookmarks,
+            history,
+            skipped,
+        };
+        assert_eq!(import_question(preview(0, 0, 0)), None);
+        assert_eq!(import_question(preview(0, 0, 9)), None);
+        assert_eq!(
+            import_question(preview(1, 0, 0)).unwrap(),
+            "The file holds 1 bookmark. Bookmarks and history you already have are kept as they are."
+        );
+        assert!(
+            import_question(preview(0, 2, 0))
+                .unwrap()
+                .starts_with("The file holds 2 history entries.")
+        );
+        let question = import_question(preview(12, 1, 1)).unwrap();
+        assert!(question.starts_with("The file holds 12 bookmarks and 1 history entry."));
+        assert!(
+            question
+                .ends_with("1 entry is left out because it is not a web address or is repeated.")
+        );
+        assert!(import_question(preview(1, 1, 3)).unwrap().ends_with(
+            "3 entries are left out because they are not a web address or are repeated."
+        ));
+        assert_eq!(
+            ExportKind::Bookmarks.file_name(),
+            "bitter-browser-bookmarks.html"
+        );
+        assert_eq!(ExportKind::Backup.file_name(), "bitter-browser-backup.json");
+        assert_eq!(
+            expiry_note(90),
+            "Forgotten in 90 days unless the site uses it"
+        );
+        assert_eq!(expiry_note(1), "Forgotten tomorrow unless the site uses it");
+        assert_eq!(expiry_note(0), "Forgotten tomorrow unless the site uses it");
     }
 }

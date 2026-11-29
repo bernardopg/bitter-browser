@@ -51,6 +51,20 @@ impl ListKind {
         }
     }
 
+    fn address(&self) -> &'static str {
+        match self {
+            Self::History => "bitter://history",
+            Self::Bookmarks => "bitter://bookmarks",
+        }
+    }
+
+    fn remove_label(&self) -> &'static str {
+        match self {
+            Self::History => "Remove from history",
+            Self::Bookmarks => "Remove bookmark",
+        }
+    }
+
     fn empty(&self) -> (&'static str, &'static str) {
         match self {
             Self::History => (
@@ -107,6 +121,44 @@ pub fn new_tab(look: &Look, frequent: &[(String, String)]) -> String {
     page(look, "New Tab", "page-newtab", &body, false)
 }
 
+/// The page a new private tab opens with: what the mode keeps and what it
+/// does not, in plain words.
+pub fn private_tab(look: &Look) -> String {
+    let body = format!(
+        r#"<header class="hero private">
+  <div class="mark" aria-hidden="true">{MARK}</div>
+  <h1>Private tab</h1>
+  <p class="lede">Pages you open here leave no trace in this browser.</p>
+</header>
+<section class="private-notes">
+  <div>
+    <h2>Not kept</h2>
+    <ul>
+      <li>History and address suggestions</li>
+      <li>Cookies, sign-ins and site data, once the last private tab closes</li>
+      <li>Cached files, zoom levels and permission answers</li>
+      <li>The tab itself: it is not restored or reopened</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Kept</h2>
+    <ul>
+      <li>Files you download</li>
+      <li>Bookmarks you save</li>
+    </ul>
+  </div>
+</section>
+<p class="private-limit">Websites, your network and your internet provider can still see what you visit.</p>"#
+    );
+    page(
+        look,
+        "Private Tab",
+        "page-newtab page-private",
+        &body,
+        false,
+    )
+}
+
 pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
     let title = kind.title();
     if rows.is_empty() {
@@ -127,14 +179,21 @@ pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
             label = escape_html(label),
             url = escape_html(url),
         );
-        let remove = if matches!(kind, ListKind::History) {
-            let encoded: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
+        let encoded: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
+        let remove = format!(
+            r#"<a class="remove" href="{page}/delete?url={encoded}" aria-label="{label}" title="{label}">&#xd7;</a>"#,
+            page = kind.address(),
+            label = kind.remove_label(),
+            encoded = escape_html(&encoded),
+        );
+        // Bookmarks can also be edited from their list.
+        let remove = if matches!(kind, ListKind::Bookmarks) {
             format!(
-                r#"<a class="remove" href="bitter://history/delete?url={encoded}" aria-label="Remove from history" title="Remove from history">&#xd7;</a>"#,
+                r#"<a class="remove edit" href="bitter://bookmarks/edit?url={encoded}" aria-label="Edit bookmark" title="Edit bookmark">&#x270e;</a>{remove}"#,
                 encoded = escape_html(&encoded),
             )
         } else {
-            String::new()
+            remove
         };
         if linkable(url) {
             let _ = write!(
@@ -243,6 +302,12 @@ filter.addEventListener("input", () => {
 });
 </script>"##;
 
+/// What an internal page may do: its own inline style and filter script and
+/// inline images. No network, no frames, no forms, no plugins and no
+/// `<base>` that could redirect its links.
+pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+                       img-src data:; base-uri 'none'; form-action 'none'";
+
 fn page(look: &Look, title: &str, class: &str, body: &str, filter: bool) -> String {
     let accent = &look.accent;
     let theme = if look.dark { "dark" } else { "light" };
@@ -252,7 +317,7 @@ fn page(look: &Look, title: &str, class: &str, body: &str, filter: bool) -> Stri
 <html class="{theme}" lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>{STYLE}:root {{ --accent: {accent}; }}</style>
@@ -365,6 +430,12 @@ a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline
 .empty h2 { margin: 10px 0 0; font-size: 18px; letter-spacing: 0; text-transform: none; color: var(--fg); }
 .empty-mark { opacity: .85; }
 .empty.error .detail { font-size: 12.5px; word-break: break-word; }
+.page-private { --mark-a: #7c4ddb; --mark-b: #4a2a9a; }
+.private-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; max-width: 720px; margin: 36px auto 0; animation: rise .5s ease both; }
+.private-notes > div { background: var(--card); border-radius: 16px; padding: 18px 22px; box-shadow: var(--shadow); }
+.private-notes h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.private-notes ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14.5px; }
+.private-limit { max-width: 720px; margin: 22px auto 0; text-align: center; color: var(--muted); font-size: 13.5px; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 "#;
@@ -441,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn history_rows_include_remove_actions_but_bookmarks_do_not() {
+    fn each_list_removes_entries_through_its_own_page_only() {
         let rows = vec![(
             "https://example.test/?q=a&b=<x>".to_owned(),
             "Example".to_owned(),
@@ -450,11 +521,20 @@ mod tests {
         assert!(history.contains(r#"class="remove""#));
         assert!(history.contains("bitter://history/delete?url="));
         assert!(history.contains("aria-label=\"Remove from history\""));
+        assert!(!history.contains("bitter://bookmarks/delete"));
         assert!(!history.contains("href=\"https://example.test/?q=a&b=<x>\""));
 
         let bookmarks = list(&Look::default(), ListKind::Bookmarks, &rows);
+        assert!(bookmarks.contains(
+            "bitter://bookmarks/delete?url=https%3A%2F%2Fexample.test%2F%3Fq%3Da%26b%3D%3Cx%3E"
+        ));
+        assert!(bookmarks.contains("aria-label=\"Remove bookmark\""));
+        assert!(bookmarks.contains(
+            "bitter://bookmarks/edit?url=https%3A%2F%2Fexample.test%2F%3Fq%3Da%26b%3D%3Cx%3E"
+        ));
+        assert!(bookmarks.contains("aria-label=\"Edit bookmark\""));
+        assert!(!history.contains("/edit?url="));
         assert!(!bookmarks.contains("bitter://history/delete"));
-        assert!(!bookmarks.contains(r#"class="remove""#));
     }
 
     #[test]
@@ -525,5 +605,70 @@ mod tests {
             "sub.example.test"
         );
         assert_eq!(display_host("not a url"), "not a url");
+    }
+
+    #[test]
+    fn every_internal_page_carries_the_strict_content_policy() {
+        let look = Look::default();
+        let rows = vec![("https://example.test/".to_owned(), "Example".to_owned())];
+        let pages = [
+            new_tab(&look, &rows),
+            private_tab(&look),
+            list(&look, ListKind::History, &rows),
+            list(&look, ListKind::Bookmarks, &[]),
+            unavailable(&look, "History", "disk full"),
+        ];
+        for page in &pages {
+            assert!(
+                page.contains(&format!(
+                    r#"<meta http-equiv="Content-Security-Policy" content="{CSP}">"#
+                )),
+                "{page}"
+            );
+            // The policy comes before anything a stored value could add.
+            assert!(page.find("Content-Security-Policy").unwrap() < page.find("<title>").unwrap());
+            for forbidden in [
+                "<iframe",
+                "<form",
+                "<object",
+                "<embed",
+                "<base",
+                "http-equiv=\"refresh",
+            ] {
+                assert!(!page.to_lowercase().contains(forbidden), "{forbidden}");
+            }
+        }
+        for directive in [
+            "default-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "img-src data:",
+        ] {
+            assert!(CSP.contains(directive), "{directive}");
+        }
+        // No source list allows the network.
+        for source in ["http:", "https:", "*", "'self'", "blob:", "'unsafe-eval'"] {
+            assert!(!CSP.contains(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn private_tab_page_says_what_is_kept_and_what_is_not() {
+        let page = private_tab(&Look {
+            dark: true,
+            accent: "rgb(1 2 3)".into(),
+        });
+        assert!(page.contains("<title>Private Tab</title>"));
+        assert!(page.contains(r#"class="dark""#));
+        for text in [
+            "History and address suggestions",
+            "Cookies, sign-ins and site data",
+            "Files you download",
+            "Bookmarks you save",
+            "can still see what you visit",
+        ] {
+            assert!(page.contains(text), "{text}");
+        }
+        assert!(!page.contains("Frequently visited"));
     }
 }

@@ -29,13 +29,14 @@ impl Toolbar {
         sidebar.update_property(&[gtk4::accessible::Property::Label("Toggle sidebar")]);
         header.pack_start(&sidebar);
         header.pack_start(actions.widget());
-        let preferences = gtk4::Button::builder()
-            .icon_name("emblem-system-symbolic")
-            .tooltip_text("Preferences (Ctrl+,)")
-            .action_name("win.preferences")
+        let menu = gtk4::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text("Main menu (F10)")
+            .menu_model(&main_menu())
+            .primary(true)
             .build();
-        preferences.update_property(&[gtk4::accessible::Property::Label("Preferences")]);
-        header.pack_end(&preferences);
+        menu.update_property(&[gtk4::accessible::Property::Label("Main menu")]);
+        header.pack_end(&menu);
         header.set_title_widget(Some(omnibar.widget()));
         let progress = gtk4::ProgressBar::builder()
             .css_classes(["navigation-progress"])
@@ -83,5 +84,121 @@ impl Toolbar {
         if loading {
             self.progress.set_fraction(fraction);
         }
+    }
+}
+
+/// The main menu. Items show the accelerators registered for their actions.
+fn main_menu() -> gtk4::gio::Menu {
+    use gtk4::gio::{Menu, MenuItem};
+    let menu = Menu::new();
+    let section = |items: &[(&str, &str)]| {
+        let section = Menu::new();
+        for (label, action) in items {
+            section.append(Some(label), Some(&format!("win.{action}")));
+        }
+        section
+    };
+    menu.append_section(
+        None,
+        &section(&[
+            ("New Tab", "new_tab"),
+            ("New Private Tab", "new_private_tab"),
+            ("Reopen Closed Tab", "reopen_tab"),
+        ]),
+    );
+    let zoom = Menu::new();
+    for (label, icon, action) in [
+        ("Zoom Out", "zoom-out-symbolic", "zoom_out"),
+        ("Reset Zoom", "zoom-original-symbolic", "zoom_reset"),
+        ("Zoom In", "zoom-in-symbolic", "zoom_in"),
+    ] {
+        let item = MenuItem::new(Some(label), Some(&format!("win.{action}")));
+        item.set_attribute_value("verb-icon", Some(&icon.to_variant()));
+        zoom.append_item(&item);
+    }
+    let zoom_section = MenuItem::new_section(Some("Zoom"), &zoom);
+    zoom_section.set_attribute_value("display-hint", Some(&"inline-buttons".to_variant()));
+    menu.append_item(&zoom_section);
+    menu.append_section(
+        None,
+        &section(&[
+            ("History", "history"),
+            ("Bookmarks", "bookmarks"),
+            ("Downloads", "downloads"),
+        ]),
+    );
+    menu.append_section(
+        None,
+        &section(&[
+            ("Find in Page…", "find"),
+            ("Print…", "print"),
+            ("Full Screen", "fullscreen"),
+            ("Command Palette…", "palette"),
+        ]),
+    );
+    menu.append_section(
+        None,
+        &section(&[
+            ("Profiles…", "profiles"),
+            ("Clear Browsing Data…", "clear_data"),
+            ("Preferences", "preferences"),
+            ("Keyboard Shortcuts", "shortcuts"),
+            ("About Bitter Browser", "about"),
+        ]),
+    );
+    menu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::gtk_lock;
+
+    fn actions_in(model: &gtk4::gio::MenuModel, found: &mut Vec<String>) {
+        for index in 0..model.n_items() {
+            if let Some(action) = model
+                .item_attribute_value(index, "action", None)
+                .and_then(|value| value.str().map(str::to_owned))
+            {
+                found.push(action);
+            }
+            if let Some(section) = model.item_link(index, "section") {
+                actions_in(&section, found);
+            }
+        }
+    }
+
+    #[gtk4::test]
+    fn main_menu_only_names_known_commands() {
+        let _guard = gtk_lock();
+        let mut actions = Vec::new();
+        actions_in(main_menu().upcast_ref(), &mut actions);
+        assert!(actions.len() >= 14, "{actions:?}");
+        for action in actions {
+            let id = action.strip_prefix("win.").expect("window action");
+            assert!(crate::commands::find(id).is_some(), "unknown command {id}");
+        }
+    }
+
+    #[gtk4::test]
+    fn toolbar_reflects_navigation_and_loading_state() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        let toolbar = Toolbar::new();
+        toolbar.refresh(true, false, true, 0.4);
+        assert!(toolbar.progress.has_css_class("loading"));
+        assert!((toolbar.progress.fraction() - 0.4).abs() < 1e-9);
+        // The same state only moves the progress bar.
+        toolbar.refresh(true, false, true, 0.7);
+        assert!((toolbar.progress.fraction() - 0.7).abs() < 1e-9);
+        toolbar.refresh(false, true, false, 1.0);
+        assert!(!toolbar.progress.has_css_class("loading"));
+        // A finished load keeps the last fraction while the bar fades out.
+        assert!((toolbar.progress.fraction() - 0.7).abs() < 1e-9);
+
+        let extra = gtk4::Button::new();
+        toolbar.pack_end(&extra);
+        assert!(extra.is_ancestor(toolbar.widget()));
+        assert!(toolbar.omnibar().widget().is_ancestor(toolbar.widget()));
     }
 }

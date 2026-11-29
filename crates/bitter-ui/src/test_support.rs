@@ -1,0 +1,166 @@
+//! Shared helpers for tests that create GTK or WebKit objects.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+static GTK_LOCK: Mutex<()> = Mutex::new(());
+
+/// GTK, WebKit and the global GLib main context may not be used from two
+/// test threads at once: the second acquire panics or WebKit aborts.
+pub fn gtk_lock() -> MutexGuard<'static, ()> {
+    GTK_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A guard for a second fixture of a test that already holds the lock:
+/// tests run one at a time on the GTK thread, so this only has to exist.
+pub fn gtk_relock() -> MutexGuard<'static, ()> {
+    static NESTED: Mutex<()> = Mutex::new(());
+    NESTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs pending main-context work, such as idle callbacks and signals.
+pub fn settle() {
+    let context = gtk4::glib::MainContext::default();
+    while context.iteration(false) {}
+}
+
+/// Iterates the main context until `done` holds or `timeout` passes.
+pub fn wait_until(timeout: std::time::Duration, mut done: impl FnMut() -> bool) -> bool {
+    let context = gtk4::glib::MainContext::default();
+    let deadline = std::time::Instant::now() + timeout;
+    while !done() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        if !context.iteration(false) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    true
+}
+
+thread_local! {
+    static APP: libadwaita::Application = {
+        use gtk4::{gio, prelude::*};
+        // Filter lists must not be downloaded during tests.
+        // SAFETY: set once on the GTK test thread while the test lock is held.
+        unsafe { std::env::set_var("BITTER_OFFLINE_FILTER_LISTS", "1") };
+        let app = libadwaita::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        app
+    };
+}
+
+/// The registered application that test windows belong to. One process
+/// registers a single application.
+pub fn app() -> libadwaita::Application {
+    APP.with(Clone::clone)
+}
+
+/// A loopback HTTP server for tests. Nothing it serves leaves the machine.
+pub struct Server {
+    /// `http://127.0.0.1:<port>`, without a trailing slash.
+    pub base: String,
+    port: u16,
+    requests: std::sync::Arc<Mutex<Vec<String>>>,
+}
+
+impl Server {
+    /// Answers every request with what `respond` returns for its head (the
+    /// request line and headers).
+    pub fn start(respond: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Self {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let log = requests.clone();
+        let respond = std::sync::Arc::new(respond);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let (log, respond) = (log.clone(), respond.clone());
+                // One thread per connection: the engine opens several.
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") && head.len() < 16 * 1024 {
+                        match stream.read(&mut byte) {
+                            Ok(1) => head.push(byte[0]),
+                            _ => return,
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&head).into_owned();
+                    let response = respond(&head);
+                    log.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(head);
+                    let _ = stream.write_all(&response);
+                });
+            }
+        });
+        Self {
+            base: format!("http://127.0.0.1:{port}"),
+            port,
+            requests,
+        }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The heads of the requests answered so far, oldest first.
+    pub fn requests(&self) -> Vec<String> {
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The requests whose first line names `target`, such as `/page`.
+    pub fn requests_for(&self, target: &str) -> Vec<String> {
+        self.requests()
+            .into_iter()
+            .filter(|head| {
+                head.lines()
+                    .next()
+                    .and_then(|line| line.split(' ').nth(1))
+                    .is_some_and(|path| path == target)
+            })
+            .collect()
+    }
+}
+
+/// The value of a request header, without regard to the case of its name.
+pub fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+/// A complete `200 OK` response with extra header lines.
+pub fn response(content_type: &str, extra_headers: &[&str], body: &str) -> Vec<u8> {
+    let mut head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nConnection: close\r\n",
+        body.len()
+    );
+    for line in extra_headers {
+        head.push_str(line);
+        head.push_str("\r\n");
+    }
+    head.push_str("\r\n");
+    head.push_str(body);
+    head.into_bytes()
+}
+
+/// An HTML page response with a title.
+pub fn page(title: &str, extra_headers: &[&str], body: &str) -> Vec<u8> {
+    response(
+        "text/html; charset=utf-8",
+        extra_headers,
+        &format!("<!doctype html><title>{title}</title>{body}"),
+    )
+}

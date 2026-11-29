@@ -89,6 +89,53 @@ impl Omnibar {
         }
     }
 
+    /// Shows a star at the end of the bar: filled when the page is a saved
+    /// bookmark, hollow when it can be saved, and absent (`None`) for pages
+    /// that cannot be bookmarked.
+    pub fn set_bookmark(&self, bookmarked: Option<bool>) {
+        let (icon, tooltip) = match bookmarked {
+            Some(true) => (Some("starred-symbolic"), Some("Remove bookmark (Ctrl+D)")),
+            Some(false) => (
+                Some("non-starred-symbolic"),
+                Some("Bookmark this page (Ctrl+D)"),
+            ),
+            None => (None, None),
+        };
+        self.entry.set_secondary_icon_name(icon);
+        self.entry.set_secondary_icon_tooltip_text(tooltip);
+        self.entry.set_secondary_icon_activatable(icon.is_some());
+        if bookmarked == Some(true) {
+            self.entry.add_css_class("bookmarked");
+        } else {
+            self.entry.remove_css_class("bookmarked");
+        }
+    }
+
+    /// Tints the bar while a private tab is shown.
+    pub fn set_private(&self, private: bool) {
+        if private {
+            self.entry.add_css_class("private");
+            self.entry
+                .set_placeholder_text(Some("Search or enter address privately"));
+        } else {
+            self.entry.remove_css_class("private");
+            self.entry
+                .set_placeholder_text(Some("Search or enter address"));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_private(&self) -> bool {
+        self.entry.has_css_class("private")
+    }
+
+    #[cfg(test)]
+    pub fn bookmark_state(&self) -> Option<bool> {
+        self.entry
+            .secondary_icon_name()
+            .map(|_| self.entry.has_css_class("bookmarked"))
+    }
+
     pub fn editing(&self) -> bool {
         self.editing.get()
     }
@@ -133,12 +180,17 @@ impl Omnibar {
         self.entry.add_controller(focus_controller);
     }
 
-    /// Clicks on the connection icon at the start of the bar.
+    /// Clicks on the connection icon at the start of the bar. The star at
+    /// the end runs the bookmark action.
     pub fn connect_icon_pressed<F: Fn(&gtk4::Entry) + 'static>(&self, f: F) {
         self.entry.set_primary_icon_activatable(true);
         self.entry.connect_icon_press(move |entry, position| {
             if position == gtk4::EntryIconPosition::Primary {
                 f(entry);
+            } else if let Err(error) =
+                gtk4::prelude::WidgetExt::activate_action(entry, "win.bookmark_page", None)
+            {
+                tracing::warn!("Could not run the bookmark action: {error}");
             }
         });
     }
@@ -203,5 +255,104 @@ mod tests {
             Security::Local.icon(),
             ("system-search-symbolic", "Search or enter address")
         );
+    }
+
+    #[gtk4::test]
+    fn edits_are_reported_but_programmatic_text_is_not() {
+        use super::Omnibar;
+        use gtk4::prelude::*;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let _guard = crate::test_support::gtk_lock();
+        let omnibar = Omnibar::new();
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let seen = changes.clone();
+        omnibar.connect_changed(move |text| seen.borrow_mut().push(text));
+        let committed = Rc::new(RefCell::new(Vec::new()));
+        let seen = committed.clone();
+        omnibar.connect_activate(move |text| seen.borrow_mut().push(text));
+        let pressed = Rc::new(RefCell::new(0));
+        let seen = pressed.clone();
+        omnibar.connect_icon_pressed(move |_| *seen.borrow_mut() += 1);
+        omnibar.connect_focus_out(|| {});
+        omnibar.connect_key_pressed(|_, _| gtk4::glib::Propagation::Proceed);
+
+        omnibar.set_text("https://example.test/");
+        omnibar.set_security(Security::Secure);
+        assert!(changes.borrow().is_empty());
+        assert!(!omnibar.editing());
+        assert_eq!(omnibar.text(), "https://example.test/");
+        assert!(omnibar.entry.has_css_class("secure"));
+        assert_eq!(
+            omnibar.entry.primary_icon_name().as_deref(),
+            Some("channel-secure-symbolic")
+        );
+        omnibar.set_security(Security::Insecure);
+        assert!(omnibar.entry.has_css_class("insecure"));
+        assert!(!omnibar.entry.has_css_class("secure"));
+
+        // A draft is not the page's address: the connection state is hidden.
+        omnibar.entry.set_text("exam");
+        // Replacing the text is a deletion followed by an insertion.
+        assert_eq!(changes.borrow().last().map(String::as_str), Some("exam"));
+        assert!(omnibar.editing());
+        assert!(!omnibar.entry.has_css_class("insecure"));
+        assert_eq!(
+            omnibar.entry.primary_icon_name().as_deref(),
+            Some("system-search-symbolic")
+        );
+        omnibar.entry.emit_activate();
+        assert_eq!(*committed.borrow(), ["exam"]);
+
+        // Showing the page's address again ends the edit, even unchanged.
+        omnibar.set_text("exam");
+        assert!(!omnibar.editing());
+        omnibar.set_security(Security::Local);
+        assert!(!omnibar.entry.has_css_class("secure"));
+        assert!(!omnibar.entry.has_css_class("insecure"));
+
+        // The star is absent until a page can be bookmarked.
+        assert_eq!(omnibar.bookmark_state(), None);
+        omnibar.set_bookmark(Some(false));
+        assert_eq!(omnibar.bookmark_state(), Some(false));
+        assert_eq!(
+            omnibar.entry.secondary_icon_name().as_deref(),
+            Some("non-starred-symbolic")
+        );
+        omnibar.set_bookmark(Some(true));
+        assert_eq!(omnibar.bookmark_state(), Some(true));
+        assert_eq!(
+            omnibar.entry.secondary_icon_tooltip_text().as_deref(),
+            Some("Remove bookmark (Ctrl+D)")
+        );
+        // Outside a window the star has no action to run; it only logs.
+        omnibar
+            .entry
+            .emit_by_name::<()>("icon-press", &[&gtk4::EntryIconPosition::Secondary]);
+        assert_eq!(*pressed.borrow(), 0);
+        omnibar.set_bookmark(None);
+        assert_eq!(omnibar.bookmark_state(), None);
+        assert!(!omnibar.entry.has_css_class("bookmarked"));
+        omnibar
+            .entry
+            .emit_by_name::<()>("icon-press", &[&gtk4::EntryIconPosition::Primary]);
+        assert_eq!(*pressed.borrow(), 1);
+        assert!(!omnibar.is_private());
+        omnibar.set_private(true);
+        assert!(omnibar.is_private());
+        assert_eq!(
+            omnibar.entry.placeholder_text().as_deref(),
+            Some("Search or enter address privately")
+        );
+        omnibar.set_private(false);
+        assert!(!omnibar.is_private());
+        assert_eq!(
+            omnibar.entry.placeholder_text().as_deref(),
+            Some("Search or enter address")
+        );
+        omnibar.grab_focus();
+        omnibar.select_all();
+        assert!(omnibar.widget().is::<gtk4::Entry>());
     }
 }

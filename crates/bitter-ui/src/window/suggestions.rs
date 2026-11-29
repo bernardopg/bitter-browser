@@ -517,4 +517,144 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert_eq!(results[1].title, "Example");
     }
+
+    use crate::test_support::wait_until;
+    use crate::window::browser_tests::{BOOKMARKS, Fixture, WAIT};
+
+    const GUIDE: &str = "http://127.0.0.1:9/guide";
+
+    /// The suggestion list inside the address bar's popover.
+    fn popover(f: &Fixture) -> (gtk4::Popover, gtk4::ListBox) {
+        fn list_in(widget: &gtk4::Widget) -> Option<gtk4::ListBox> {
+            if let Some(list) = widget.downcast_ref::<gtk4::ListBox>() {
+                return Some(list.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(list) = list_in(&current) {
+                    return Some(list);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        let mut child = f.entry().first_child();
+        while let Some(widget) = child {
+            if widget.has_css_class("omnibar-suggestions") {
+                let list = list_in(&widget).expect("a suggestion list");
+                return (widget.downcast().unwrap(), list);
+            }
+            child = widget.next_sibling();
+        }
+        panic!("the address bar has no suggestion popover");
+    }
+
+    fn titles(rows: &[Suggestion]) -> Vec<&str> {
+        rows.iter().map(|row| row.title.as_str()).collect()
+    }
+
+    #[gtk4::test]
+    fn local_results_offer_the_address_open_tabs_pages_and_saved_matches() {
+        let f = Fixture::new();
+        f.browser.new_tab(WorkspaceId::Second, BOOKMARKS, false);
+        f.browser.new_tab(WorkspaceId::Main, GUIDE, false);
+
+        let rows = local_results(&f.browser, "book", None);
+        assert_eq!(
+            titles(&rows),
+            [
+                "Search DuckDuckGo for “book”",
+                "Switch to bitter://bookmarks",
+                "Bookmarks"
+            ]
+        );
+        assert_eq!(rows[1].detail, "Second · bitter://bookmarks");
+        assert!(matches!(rows[1].destination, Destination::Switch(_)));
+        assert_eq!(
+            rows[2].destination,
+            Destination::Navigate("bitter://bookmarks".into())
+        );
+
+        // The active tab is never offered as a tab to switch to.
+        let rows = local_results(&f.browser, "new tab", None);
+        assert_eq!(titles(&rows), ["Search DuckDuckGo for “new tab”"]);
+
+        let saved = ResultSet {
+            bookmarks: vec![("https://example.test/saved".into(), "Saved".into())],
+            history: vec![
+                (
+                    "https://example.test/".into(),
+                    "Duplicate of the address".into(),
+                ),
+                ("https://example.test/visited".into(), String::new()),
+            ],
+        };
+        let rows = local_results(&f.browser, "example.test", Some(saved));
+        assert_eq!(
+            titles(&rows),
+            ["Open example.test", "Saved", "https://example.test/visited"]
+        );
+        assert_eq!(rows[0].detail, "https://example.test/");
+
+        // An unavailable scheme has no direct row, only matching pages.
+        let rows = local_results(&f.browser, "ftp://history", None);
+        assert!(rows.is_empty());
+        let rows = local_results(&f.browser, "pref", None);
+        assert_eq!(rows.last().unwrap().detail, "bitter://settings");
+
+        // The list never grows past its limit.
+        for _ in 0..12 {
+            f.browser.new_tab(WorkspaceId::Second, BOOKMARKS, false);
+        }
+        assert_eq!(local_results(&f.browser, "book", None).len(), MAX_RESULTS);
+    }
+
+    #[gtk4::test]
+    fn typing_shows_saved_pages_and_a_row_navigates_or_switches_tabs() {
+        let f = Fixture::new();
+        f.browser
+            .history
+            .add_visit(GUIDE, Some("Walking guide"))
+            .unwrap();
+        f.browser.new_tab(WorkspaceId::Second, BOOKMARKS, false);
+        let (popover, list) = popover(&f);
+        let rows = || (0..).map_while(|index| list.row_at_index(index)).count();
+        assert!(!popover.is_visible());
+
+        f.entry().set_text("walking");
+        assert!(popover.is_visible(), "the search row shows at once");
+        assert_eq!(rows(), 1);
+        // History is searched on a worker after a short pause.
+        assert!(wait_until(WAIT, || rows() == 2), "{} rows", rows());
+        list.row_at_index(1).unwrap().activate();
+        assert_eq!(f.active().uri(), GUIDE);
+        assert!(!popover.is_visible());
+        assert_eq!(rows(), 0);
+
+        f.entry().set_text("bookm");
+        assert!(popover.is_visible());
+        // Search, the open tab and the Bookmarks page.
+        assert_eq!(rows(), 3);
+        list.row_at_index(1).unwrap().activate();
+        assert_eq!(f.browser.workspace.get(), WorkspaceId::Second);
+        assert_eq!(f.active().uri(), BOOKMARKS);
+        assert!(!popover.is_visible());
+
+        // Internal addresses and an emptied bar show no suggestions.
+        f.entry().set_text("bitter://hist");
+        assert!(!popover.is_visible());
+        f.entry().set_text("b");
+        assert!(popover.is_visible());
+        f.entry().set_text("");
+        assert!(!popover.is_visible());
+
+        // Enter with the list open takes the selected row.
+        f.entry().set_text("bitter history page");
+        f.entry().set_text("histor");
+        assert!(popover.is_visible());
+        list.select_row(list.row_at_index(1).as_ref());
+        f.entry().emit_activate();
+        assert_eq!(f.active().uri(), "bitter://history");
+        assert!(!popover.is_visible());
+    }
 }

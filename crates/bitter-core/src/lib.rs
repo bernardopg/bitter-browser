@@ -1,9 +1,13 @@
+pub mod backup;
 pub mod bookmarks;
 pub mod config;
 pub mod downloads;
 pub mod history;
+pub mod migrate;
 pub mod paths;
+pub mod profiles;
 pub mod records;
 pub mod session;
 mod storage;
+pub mod vault;
 pub use storage::DatabaseError;

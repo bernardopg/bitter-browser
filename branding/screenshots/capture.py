@@ -98,6 +98,8 @@ class Shot:
             "GDK_DEBUG": "no-portals",
             "GTK_A11Y": "none",
             "BITTER_OFFLINE_FILTER_LISTS": "1",
+            # No keyring runs in the headless session: keep the key in a file.
+            "BITTER_BROWSER_KEY_STORAGE": "file",
             "http_proxy": f"http://127.0.0.1:{PORT}",
             "no_proxy": "",
         }
@@ -130,13 +132,18 @@ class Shot:
         time.sleep(4)
 
     def history(self, visits):
-        """Adds history rows after the first start created the database."""
+        """Writes history rows where an earlier version kept them.
+
+        The profile's own databases are encrypted. The first start moves
+        this plain file into the default profile, so call it before start."""
         with sqlite3.connect(self.data / "history.sqlite") as db:
-            now = int(time.time() * 1_000_000)
+            db.execute("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, "
+                       "title TEXT, visit_count INTEGER DEFAULT 1, last_visit_time INTEGER NOT NULL)")
+            now = int(time.time())
             for offset, (name, count) in enumerate(visits):
                 url, title = PAGES[name] if name in PAGES else (name, name)
                 db.execute("INSERT OR REPLACE INTO history (url, title, visit_count, last_visit_time) "
-                           "VALUES (?, ?, ?, ?)", (url, title, count, now - offset * 3_600_000_000))
+                           "VALUES (?, ?, ?, ?)", (url, title, count, now - offset * 3600))
 
     def key(self, *keys):
         xdotool("key", "--clearmodifiers", *keys)
@@ -208,10 +215,7 @@ def run(binary):
         try:
             s.session(workspace, main, main_selected, second, second_selected)
             if seed:
-                s.start()
-                s.stop()
                 s.history(VISITS)
-                s.session(workspace, main, main_selected, second, second_selected)
             s.start()
             for action in actions:
                 action(s)
