@@ -1176,15 +1176,26 @@ fn permission_questions_show_a_bar_and_answers_are_remembered_for_the_site() {
 impl Fixture {
     /// Loads `uri` in the active tab and waits until the page finished.
     pub(super) fn load(&self, uri: &str, title: &str) -> Rc<Tab> {
-        self.browser.navigate_active(uri);
-        let tab = self.active();
-        assert!(
-            wait_until(WAIT, || tab.title() == title
-                && tab.view.get().is_some_and(|view| !view.web.is_loading())),
-            "{uri} did not load as {title:?}: {:?}",
-            tab.title()
-        );
-        tab
+        let failed = |tab: &Tab| tab.view.get().is_some_and(|view| view.failed.get());
+        // A loopback connection can fail once on a busy CI runner (found
+        // on 2026-11-29): the load is then tried again, twice at most.
+        for attempt in 0..3 {
+            self.browser.navigate_active(uri);
+            let tab = self.active();
+            let loaded = || {
+                tab.title() == title && tab.view.get().is_some_and(|view| !view.web.is_loading())
+            };
+            assert!(
+                wait_until(WAIT, || loaded() || failed(&tab)),
+                "{uri} did not load as {title:?}: {:?}",
+                tab.title()
+            );
+            if loaded() {
+                return tab;
+            }
+            eprintln!("{uri} failed to load (attempt {})", attempt + 1);
+        }
+        panic!("{uri} failed to load three times");
     }
 
     pub(super) fn history_urls(&self) -> Vec<String> {
