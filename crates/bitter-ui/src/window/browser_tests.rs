@@ -2344,11 +2344,11 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
         Some(work.as_str())
     );
     let raw = std::fs::read(f.profile.vault_db()).unwrap();
-    for secret in ["Work", "mail.example.test", "127.0.0.1:9"] {
+    for text in ["Work", "mail.example.test", "127.0.0.1:9"] {
         assert!(
-            !raw.windows(secret.len())
-                .any(|window| window == secret.as_bytes()),
-            "{secret} is readable in the vault file"
+            !raw.windows(text.len())
+                .any(|window| window == text.as_bytes()),
+            "{text} is readable in the vault file"
         );
     }
 
