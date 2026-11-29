@@ -1710,8 +1710,8 @@ fn pages_that_fail_offline_reload_when_the_connection_returns() {
     assert_eq!(tab.uri(), WEB.as_str());
 
     // A second tab fails offline too, then goes to the background.
-    f.browser
-        .new_tab(WorkspaceId::Main, "http://127.0.0.1:9/other", true);
+    let second = WEB.replace("/page", "/other");
+    f.browser.new_tab(WorkspaceId::Main, &second, true);
     let other = f.active();
     assert!(wait_until(WAIT, || other
         .view
