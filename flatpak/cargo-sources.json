@@ -1601,14 +1601,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/toml_edit/toml_edit-0.25.20+spec-1.1.0.crate",
-        "sha256": "e76360e201d6dbd6583e17795ba71a88f47365a9139c8450a7979c32303b8e73",
-        "dest": "cargo/vendor/toml_edit-0.25.20+spec-1.1.0"
+        "url": "https://static.crates.io/crates/toml_edit/toml_edit-0.25.21+spec-1.1.0.crate",
+        "sha256": "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4",
+        "dest": "cargo/vendor/toml_edit-0.25.21+spec-1.1.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"e76360e201d6dbd6583e17795ba71a88f47365a9139c8450a7979c32303b8e73\", \"files\": {}}",
-        "dest": "cargo/vendor/toml_edit-0.25.20+spec-1.1.0",
+        "contents": "{\"package\": \"88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4\", \"files\": {}}",
+        "dest": "cargo/vendor/toml_edit-0.25.21+spec-1.1.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
