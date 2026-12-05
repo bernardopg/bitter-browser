@@ -39,11 +39,20 @@ impl Sidebar {
                     .build(),
             )
             .css_classes(["flat", "new-tab"])
-            .margin_start(8)
-            .margin_end(8)
+            .hexpand(true)
             .margin_top(2)
             .margin_bottom(6)
             .build();
+        let new_folder_button = gtk4::Button::builder()
+            .icon_name("folder-new-symbolic")
+            .tooltip_text("New Folder")
+            .action_name("win.new_folder")
+            .css_classes(["flat"])
+            .valign(gtk4::Align::Center)
+            .build();
+        let creation = gtk4::Box::builder().margin_start(8).margin_end(8).build();
+        creation.append(&new_tab_button);
+        creation.append(&new_folder_button);
 
         let scrolled_window = gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -78,7 +87,7 @@ impl Sidebar {
         container.append(workspace.widget());
         container.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
         container.append(pins.widget());
-        container.append(&new_tab_button);
+        container.append(&creation);
         container.append(&scrolled_window);
         container.append(&profile_button);
 

@@ -1,5 +1,5 @@
 use crate::sidebar::tab_item::{TabEvent, TabItem};
-use bitter_core::session::WorkspaceId;
+use bitter_core::session::{FolderColor, SavedFolder, WorkspaceId};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,9 +10,7 @@ use std::rc::Rc;
 pub enum Row {
     /// A folder header.
     Folder {
-        id: String,
-        name: String,
-        collapsed: bool,
+        folder: SavedFolder,
         /// How many tabs the folder holds.
         count: usize,
     },
@@ -38,13 +36,18 @@ pub struct TabList {
 }
 
 /// The menu of a folder header. Each item targets the folder by its id.
-fn folder_menu(id: &str) -> gtk4::gio::Menu {
+fn folder_menu(id: &str, pinned: bool) -> gtk4::gio::Menu {
     use gtk4::gio::{Menu, MenuItem};
     let menu = Menu::new();
     for items in [
         &[
             ("New Tab in Folder", "folder_new_tab"),
-            ("Rename Folder…", "folder_rename"),
+            ("Open All Tabs", "folder_open_all"),
+            ("Customize Folder…", "folder_customize"),
+            (
+                if pinned { "Unpin Folder" } else { "Pin Folder" },
+                "folder_pin",
+            ),
         ][..],
         &[("Delete Folder", "folder_delete")],
     ] {
@@ -62,44 +65,52 @@ fn folder_menu(id: &str) -> gtk4::gio::Menu {
     menu
 }
 
-fn show_folder_menu(row: &gtk4::ListBoxRow, id: &str, at: Option<(f64, f64)>) {
-    let popover = gtk4::PopoverMenu::from_model(Some(&folder_menu(id)));
-    popover.set_parent(row);
-    popover.set_has_arrow(false);
-    popover.set_halign(gtk4::Align::Start);
-    if let Some((x, y)) = at {
-        popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    }
-    popover.connect_closed(|popover| {
-        let popover = popover.clone();
-        gtk4::glib::idle_add_local_once(move || popover.unparent());
-    });
-    popover.popup();
-}
-
 /// The header row of a folder: an arrow, the name and the number of tabs.
-fn folder_row(id: &str, name: &str, collapsed: bool, count: usize) -> gtk4::ListBoxRow {
+fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
+    let (id, name, collapsed, pinned) = (&folder.id, &folder.name, folder.collapsed, folder.pinned);
     let row = gtk4::ListBoxRow::builder()
         .name(format!("{FOLDER_PREFIX}{id}"))
         .selectable(false)
         .activatable(true)
         .css_classes(["tab-folder"])
         .build();
+    row.add_css_class(match folder.color {
+        FolderColor::Neutral => "folder-neutral",
+        FolderColor::Blue => "folder-blue",
+        FolderColor::Green => "folder-green",
+        FolderColor::Amber => "folder-amber",
+        FolderColor::Rose => "folder-rose",
+        FolderColor::Violet => "folder-violet",
+    });
     let content = gtk4::Box::builder()
-        .spacing(8)
-        .margin_start(8)
-        .margin_end(10)
+        .spacing(5)
+        .margin_start(7)
+        .margin_end(7)
         .build();
     content.append(&gtk4::Image::from_icon_name(if collapsed {
         "pan-end-symbolic"
     } else {
         "pan-down-symbolic"
     }));
-    content.append(&gtk4::Image::from_icon_name(if collapsed {
-        "folder-symbolic"
+    if let Some(icon) = &folder.icon {
+        content.append(
+            &gtk4::Label::builder()
+                .label(icon)
+                .width_chars(2)
+                .max_width_chars(2)
+                .ellipsize(gtk4::pango::EllipsizeMode::End)
+                .css_classes(["folder-icon"])
+                .build(),
+        );
     } else {
-        "folder-open-symbolic"
-    }));
+        let icon = gtk4::Image::from_icon_name(if collapsed {
+            "folder-symbolic"
+        } else {
+            "folder-open-symbolic"
+        });
+        icon.add_css_class("folder-icon");
+        content.append(&icon);
+    }
     content.append(
         &gtk4::Label::builder()
             .label(name)
@@ -109,12 +120,26 @@ fn folder_row(id: &str, name: &str, collapsed: bool, count: usize) -> gtk4::List
             .css_classes(["tab-folder-name"])
             .build(),
     );
+    if pinned {
+        let pin = gtk4::Image::from_icon_name("view-pin-symbolic");
+        pin.set_pixel_size(12);
+        pin.set_tooltip_text(Some("Pinned folder"));
+        content.append(&pin);
+    }
     content.append(
         &gtk4::Label::builder()
             .label(count.to_string())
             .css_classes(["dim-label", "numeric", "caption"])
             .build(),
     );
+    let options = gtk4::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text("Folder Options")
+        .menu_model(&folder_menu(id, pinned))
+        .css_classes(["flat", "folder-options"])
+        .valign(gtk4::Align::Center)
+        .build();
+    content.append(&options);
     row.set_child(Some(&content));
     let state = if collapsed { "collapsed" } else { "expanded" };
     let tabs = if count == 1 {
@@ -122,7 +147,8 @@ fn folder_row(id: &str, name: &str, collapsed: bool, count: usize) -> gtk4::List
     } else {
         format!("{count} tabs")
     };
-    let label = format!("Folder {name}, {tabs}, {state}");
+    let kind = if pinned { "Pinned folder" } else { "Folder" };
+    let label = format!("{kind} {name}, {tabs}, {state}");
     row.set_tooltip_text(Some(&format!("{name} · {tabs}")));
     row.update_property(&[gtk4::accessible::Property::Label(&label)]);
     row.update_state(&[gtk4::accessible::State::Expanded(Some(!collapsed))]);
@@ -130,22 +156,22 @@ fn folder_row(id: &str, name: &str, collapsed: bool, count: usize) -> gtk4::List
     let secondary = gtk4::GestureClick::builder()
         .button(gtk4::gdk::BUTTON_SECONDARY)
         .build();
-    let (weak, folder) = (row.downgrade(), id.to_owned());
-    secondary.connect_pressed(move |gesture, _, x, y| {
-        if let Some(row) = weak.upgrade() {
+    let weak = options.downgrade();
+    secondary.connect_pressed(move |gesture, _, _, _| {
+        if let Some(options) = weak.upgrade() {
             gesture.set_state(gtk4::EventSequenceState::Claimed);
-            show_folder_menu(&row, &folder, Some((x, y)));
+            options.popup();
         }
     });
     row.add_controller(secondary);
     let keys = gtk4::EventControllerKey::new();
-    let (weak, folder) = (row.downgrade(), id.to_owned());
+    let weak = options.downgrade();
     keys.connect_key_pressed(move |_, key, _, modifiers| {
         let menu_key = key == gtk4::gdk::Key::Menu
             || (key == gtk4::gdk::Key::F10
                 && modifiers.contains(gtk4::gdk::ModifierType::SHIFT_MASK));
-        if menu_key && let Some(row) = weak.upgrade() {
-            show_folder_menu(&row, &folder, None);
+        if menu_key && let Some(options) = weak.upgrade() {
+            options.popup();
             return gtk4::glib::Propagation::Stop;
         }
         gtk4::glib::Propagation::Proceed
@@ -224,14 +250,9 @@ impl TabList {
         let mut names = Vec::new();
         for row in rows {
             match row {
-                Row::Folder {
-                    id,
-                    name,
-                    collapsed,
-                    count,
-                } => {
-                    names.push((id.clone(), name.clone()));
-                    list.append(&folder_row(id, name, *collapsed, *count));
+                Row::Folder { folder, count } => {
+                    names.push((folder.id.clone(), folder.name.clone()));
+                    list.append(&folder_row(folder, *count));
                 }
                 Row::Tab {
                     id,
@@ -401,9 +422,7 @@ mod tests {
             seen.borrow_mut().push((workspace, id.to_owned()))
         });
         let folder = |collapsed| Row::Folder {
-            id: "f-work".into(),
-            name: "Work".into(),
-            collapsed,
+            folder: SavedFolder::new("f-work", "Work", collapsed).unwrap(),
             count: 2,
         };
         let nested = |id: &str, visible| Row::Tab {
@@ -412,9 +431,7 @@ mod tests {
             visible,
         };
         let empty = Row::Folder {
-            id: "f-later".into(),
-            name: "Later".into(),
-            collapsed: false,
+            folder: SavedFolder::new("f-later", "Later", false).unwrap(),
             count: 0,
         };
         list.arrange(
@@ -488,7 +505,7 @@ mod tests {
 
         // The folder menu targets the folder with known actions.
         use gtk4::gio::prelude::*;
-        let menu = folder_menu("f-work");
+        let menu = folder_menu("f-work", true);
         let mut actions = Vec::new();
         for section in 0..menu.n_items() {
             let items = menu.item_link(section, "section").unwrap();
@@ -506,7 +523,9 @@ mod tests {
             actions,
             [
                 "win.folder_new_tab",
-                "win.folder_rename",
+                "win.folder_open_all",
+                "win.folder_customize",
+                "win.folder_pin",
                 "win.folder_delete"
             ]
         );
