@@ -2,7 +2,7 @@
 
 This is the tracked roadmap for bringing the current experimental Linux browser to an explicitly defined production release. Unchecked items are work to do, not promises of existing functionality; their status lines describe what already exists. Use GitHub issues for discussion and assignment; link issues and PRs to the stable task IDs below. A task is complete only when its acceptance evidence is linked from the issue or PR. Split large tasks into smaller issues as needed; do not treat this file as an automatically synchronized issue tracker.
 
-## Current state (v0.4.0, 2026-11-22)
+## Release baseline (v0.7.0, 2026-11-29)
 
 Status lines under each task say what exists today and what is still missing.
 `[x]` marks tasks whose acceptance work is implemented and tested, with the
@@ -14,8 +14,8 @@ most of it works, until its remaining gaps are closed.
 | Browsing | Profiles, tabs in two workspaces with folders, quick-access pins, private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs with `window.opener`, context menu, Web Inspector, printing. |
 | Privacy and security | Per-site permissions, ad and tracker blocking (built-in list, EasyList, EasyPrivacy), HTTPS-only mode, tracking prevention, third-party cookie policy, permission expiry, a written navigation policy, clearing browsing data. No independent security review yet. |
 | Data | Profiles with SQLCipher-encrypted databases (history, bookmarks, settings, session, site settings, zoom and download records), keys in the system keyring or behind a password, locked XDG directories, versioned migrations, and a checked move of the plain files of earlier versions. Website data kept by WebKit is separate per profile and not encrypted. |
-| Packaging | Offline Flatpak, release and `-git` Arch packages, signed tags, SBOM, checksums and provenance attestations. v0.2.1 was installed from its release assets with pacman and Flatpak and used on a Hyprland Wayland session. |
-| Verification | 304 automated tests, including browser tests that drive the real window on a temporary profile, and an Xvfb smoke test in CI that drives the real browser against loopback fixtures. Line coverage of the automated tests is 90.06% (`cargo llvm-cov`, 2026-11-29), with floors per crate enforced in CI; the smoke test is not instrumented. |
+| Packaging | Offline Flatpak, Debian and RPM packages, portable archive, signed pacman repository and three AUR packages. The v0.7.0 workflow verified native package installs on seven distribution images. Releases include signed tags, SBOMs, checksums and provenance attestations. |
+| Verification | v0.7.0 passed 305 automated tests and reached 90.03% line coverage. The suite includes browser tests on temporary profiles. CI enforces a coverage floor per crate and runs a separate Xvfb smoke test against loopback fixtures. |
 | Not started | Product contract, threat model, quality gates (PRD-01 to PRD-04), accessibility and localization, compatibility matrix, private windows, extensions decision. |
 
 Scope is Linux x86-64, Wayland and X11, and the documented Flatpak and Arch
@@ -46,20 +46,20 @@ Details: [Profiles and local data](docs/profile.md),
 Decided on 2026-11-24 as the top priority. Details and status:
 [Distribution and desktop integration](docs/distribution.md).
 
-- [ ] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.
-  *Status:* Implemented in the *Packages* and *Release* workflows. Done when a release publishes every package and the AUR job succeeds.
-- [ ] **DIST-02 — Signed pacman repository.** Serve `[bitter-browser]` from the latest release, signed with the *Bitter Browser Packages* key; verify the documented setup in CI after each release. Depends: DIST-01.
-  *Status:* Implemented; done after the first release that publishes it passes the *verify* job.
-- [ ] **DIST-03 — One-line installer.** `curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh` with checksum verification, per-distribution method, uninstall and dry run. Depends: DIST-01, DIST-08.
-  *Status:* `scripts/install.sh` is published with each release and tested after publishing. The site redirect is DIST-08.
+- [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.
+  *Status:* The [v0.7.0 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/46318867404) passed the install matrix and the AUR publication for [#68](https://github.com/bernardopg/bitter-browser/pull/68). All three AUR recipes were confirmed on 2026-12-05.
+- [x] **DIST-02 — Signed pacman repository.** Serve `[bitter-browser]` from the latest release, signed with the *Bitter Browser Packages* key; verify the documented setup in CI after each release. Depends: DIST-01.
+  *Status:* The [v0.7.0 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/46318867404) passed the published repository check. A clean Arch container installed v0.7.0 with both database and package signatures required on 2026-12-05.
+- [x] **DIST-03 — One-line installer.** `curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh` with checksum verification, per-distribution method, uninstall and dry run. Depends: DIST-01, DIST-08.
+  *Status:* The [v0.7.0 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/46318867404) installed from the published script. The live site returned the identical script on 2026-12-05. Verification now also covers dry run and uninstall for native and portable methods.
 - [ ] **DIST-04 — Desktop integration and default browser.** Desktop file, icons in every size, metainfo, Xfce helper, Debian alternatives, and a Preferences action that makes the browser the default on GNOME, KDE Plasma, Xfce, Cinnamon and MATE. Depends: none.
-  *Status:* Implemented. Missing: a manual check on each of the five desktops, recorded in the release check record.
+  *Status:* Packages ship the desktop integration. An isolated real GIO test covers default registration for HTTP, HTTPS, HTML and XHTML, including preservation of unrelated associations. The five desktop-session checks remain open.
 - [ ] **DIST-05 — Flathub (owner, postponed).** The owner writes the Flathub manifest by hand and submits it (Flathub forbids AI-written manifests and AI-opened submissions), discloses AI use, then verifies the app ID with the token on `browser.bebitterbebetter.com.br`. Depends: DIST-04, a release without known Flatpak bugs.
   *Status:* Postponed by the owner on 2026-11-25. Upstream metadata, app ID, domain and the step-by-step guide ([docs/flathub.md](docs/flathub.md)) are ready.
 - [ ] **DIST-06 — APT, DNF and openSUSE repositories.** Automatic updates for `.deb` and `.rpm` users through COPR, the openSUSE Build Service or signed repositories on the project site. Depends: DIST-01.
-  *Status:* Not started.
+  *Status:* The [signed repository generator](docs/distribution.md#signed-apt-and-rpm-updates) produces APT and RPM repositories from release assets. Clean Debian, Fedora and openSUSE containers installed v0.6.2 and upgraded to v0.7.0 with a disposable signing key. Production signing and publication remain open.
 - [ ] **DIST-07 — AppImage and aarch64.** An AppImage that keeps WebKit's bubblewrap sandbox (private mount namespace for the helper path, AppArmor on Ubuntu 24.04+), and arm64 builds of every format on GitHub's arm64 runners. Depends: DIST-01.
-  *Status:* Not started; the AppImage blocker is documented in the distribution guide.
+  *Status:* [Native ARM jobs](docs/distribution.md#aarch64-packaging) cover Debian, RPM, portable and Flatpak builds. The hosted run, Arch ARM packaging, and an AppImage that preserves the sandbox remain open.
 - [ ] **DIST-08 — Project website.** `browser.bebitterbebetter.com.br` with the brand, downloads, `install.sh` redirect and the Flathub verification file; keep the owner's main site deploy from deleting it. Depends: BRAND-01.
   *Status:* Live since 2026-11-24 (`site/`, *Website* workflow): landing page, install commands, `install.sh` redirect, brand page with media kit and brand book PDF, no third-party requests. BeBitter's deploy must exclude `public_html/browser` (bernardopg/BeBitter#159).
 - [x] **BRAND-01 — Visual identity.** Logo, icon set, typography, palette, slogan and media kit applied to the app icon, metainfo branding colors, README and website. Depends: none.

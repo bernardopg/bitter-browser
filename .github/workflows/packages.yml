@@ -114,9 +114,15 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Portable build and .deb (Debian 13)
+    name: Portable build and .deb (Debian 13, ${{ matrix.arch }})
     needs: source
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-26.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -145,14 +151,20 @@ jobs:
           sh packaging/linux/build-tarball.sh "$VERSION" "$GITHUB_WORKSPACE/stage" "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: out/
           if-no-files-found: error
 
   rpm:
-    name: RPM (Fedora 44)
+    name: RPM (Fedora 44, ${{ matrix.arch }})
     needs: source
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-26.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -171,7 +183,7 @@ jobs:
             "$PWD/bitter-browser-$VERSION.tar.gz" "$PWD/out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rpm
+          name: rpm-${{ matrix.arch }}
           path: out/
           if-no-files-found: error
 
@@ -193,7 +205,7 @@ jobs:
           name: source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux
+          name: linux-x86_64
           path: linux
       - name: Build, check and install the packages
         run: |
@@ -215,9 +227,15 @@ jobs:
           if-no-files-found: error
 
   flatpak:
-    name: Flatpak bundle
+    name: Flatpak bundle (${{ matrix.arch }})
     needs: source
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-26.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -242,22 +260,22 @@ jobs:
           mkdir out
           flatpak-builder --user --disable-rofiles-fuse --force-clean --repo=repo build \
             "flatpak/$APP_ID.json"
-          flatpak build-bundle repo "out/bitter-browser-$VERSION-x86_64.flatpak" "$APP_ID" \
+          flatpak build-bundle repo "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak" "$APP_ID" \
             --runtime-repo="$FLATHUB"
       - name: Install and start the bundle
         run: |
-          flatpak install --user -y --noninteractive "out/bitter-browser-$VERSION-x86_64.flatpak"
+          flatpak install --user -y --noninteractive "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: flatpak
+          name: flatpak-${{ matrix.arch }}
           path: out/
           if-no-files-found: error
 
   install:
-    name: Install on ${{ matrix.image }} (${{ matrix.format }})
+    name: Install on ${{ matrix.image }} (${{ matrix.format }}, ${{ matrix.arch }})
     needs: [source, linux, rpm, arch]
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -265,13 +283,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {image: 'debian:trixie', format: deb}
-          - {image: 'ubuntu:26.04', format: deb}
-          - {image: 'linuxmintd/mint23-amd64', format: deb}
-          - {image: 'fedora:44', format: rpm}
-          - {image: 'fedora:rawhide', format: rpm}
-          - {image: 'archlinux:latest', format: pacman}
-          - {image: 'opensuse/tumbleweed', format: tarball}
+          - {image: 'debian:trixie', format: deb, arch: x86_64}
+          - {image: 'ubuntu:26.04', format: deb, arch: x86_64}
+          - {image: 'linuxmintd/mint23-amd64', format: deb, arch: x86_64}
+          - {image: 'fedora:44', format: rpm, arch: x86_64}
+          - {image: 'fedora:rawhide', format: rpm, arch: x86_64}
+          - {image: 'archlinux:latest', format: pacman, arch: x86_64}
+          - {image: 'opensuse/tumbleweed', format: tarball, arch: x86_64}
+          - {image: 'debian:trixie', format: deb, arch: aarch64}
+          - {image: 'ubuntu:26.04', format: deb, arch: aarch64}
+          - {image: 'fedora:44', format: rpm, arch: aarch64}
+          - {image: 'opensuse/tumbleweed', format: tarball, arch: aarch64}
     container:
       image: ${{ matrix.image }}
     env:
@@ -280,9 +302,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '{linux,rpm,arch}'
+          name: ${{ matrix.format == 'pacman' && 'arch' || format('{0}-{1}', matrix.format == 'rpm' && 'rpm' || 'linux', matrix.arch) }}
           path: pkgs
-          merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source
@@ -307,7 +328,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux
+          name: linux-x86_64
           path: pkgs
       - name: Install the package and the test tools
         run: |

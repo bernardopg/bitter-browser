@@ -24,8 +24,9 @@ trap 'rm -rf "$build"' EXIT
 
 known=${SITE_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}
 ssh_cmd="ssh -p $SITE_SSH_PORT -i $SITE_SSH_KEY_PATH -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known"
-# --delete keeps the server identical to the build; .well-known holds the
-# Flathub token, which the repository also carries.
+# The website and the signed package repositories publish independently.
+# Keep the package metadata and snapshots through website deployments.
 rsync -rlt --checksum --delete --delay-updates $dry --itemize-changes \
+    --exclude='/packages/' \
     -e "$ssh_cmd" "$build/site/" "$SITE_SSH_USER@$SITE_SSH_HOST:$SITE_REMOTE_DIR/"
 echo "Published https://browser.bebitterbebetter.com.br/"

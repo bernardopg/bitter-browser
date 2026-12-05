@@ -61,7 +61,7 @@ file before it installs anything.
 sh install.sh --method flatpak          # deb, rpm, pacman, tarball or flatpak
 sh install.sh --version 0.6.0           # a specific release
 sh install.sh --method tarball --uninstall
-sh install.sh --dry-run                 # print the commands only
+sh install.sh --dry-run                 # fetch release metadata and print the commands
 ```
 
 ### Arch Linux: AUR
@@ -86,7 +86,7 @@ The release workflow signs the package and the repository database with the
 curl -fsSL https://github.com/bernardopg/bitter-browser/releases/latest/download/bitter-browser-packages.asc \
   | sudo pacman-key --add -
 sudo pacman-key --lsign-key A22AFBDCDAA14B6958228038CAEA87029C2D9818
-printf '\n[bitter-browser]\nServer = https://github.com/bernardopg/bitter-browser/releases/latest/download\n' \
+printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/bernardopg/bitter-browser/releases/latest/download\n' \
   | sudo tee -a /etc/pacman.conf
 sudo pacman -Syu bitter-browser
 ```
@@ -163,8 +163,9 @@ schemas after install and removal.
 
 In the browser: **Preferences > General > System > Default browser > Make
 Default**. It registers the browser for `http`, `https`, `text/html` and
-`application/xhtml+xml` in `~/.config/mimeapps.list` and then runs
-`xdg-settings`, which updates the settings that some desktops keep apart.
+`application/xhtml+xml` in `~/.config/mimeapps.list`. It also updates
+existing overrides for the active desktop and keeps other handlers as
+fallbacks. It then runs `xdg-settings` for additional desktop settings.
 In the Flatpak the row points to the system settings instead, because the
 sandbox cannot change them.
 
@@ -210,6 +211,94 @@ The metainfo lists the old ID in `<provides>` and `<replaces>`, so software
 centers treat the new ID as its successor.
 
 ## Maintainer guide
+
+### Signed APT and RPM updates
+
+`packaging/linux/build-update-repositories.sh` creates a flat APT repository
+for each available Debian architecture and one RPM repository. It checks
+the input packages against the release checksums. APT verifies the signed
+index and the package checksums. DNF and Zypper verify both repository
+metadata and RPM signatures. RPM files in the repository are signed copies,
+with a different checksum from the GitHub assets.
+
+Use a dedicated OpenPGP signing key and verify the release attestations
+before giving the generator access to the key:
+
+```sh
+version=0.7.0
+gh release download "v$version" --repo bernardopg/bitter-browser --dir "release-$version"
+for package in "release-$version"/*.deb "release-$version"/*.x86_64.rpm "release-$version"/*.aarch64.rpm; do
+  [ -f "$package" ] || continue
+  gh attestation verify "$package" --repo bernardopg/bitter-browser || exit 1
+done
+packaging/linux/build-update-repositories.sh "$version" "release-$version" \
+  "repositories-$version" "$REPOSITORY_SIGNING_FINGERPRINT"
+```
+
+The generator needs GnuPG, `apt-ftparchive` (from `apt-utils`), `dpkg-deb`,
+`createrepo_c`, RPM and `rpmsign`. It stages the entire tree before renaming
+it to its output path. Keep the same key across updates and publish its full
+fingerprint through an independent project channel.
+
+Stage the tree on the static host at a versioned URL. Verify installs at
+that URL, then atomically switch the stable repository URL to the snapshot.
+Keep the previous snapshot for rollback. The website upload preserves the
+`/packages/` subtree so it can hold the repositories. The production
+signing key and stable URL still need to be provisioned.
+
+For APT, put the verified `bitter-browser-repositories.gpg` key at
+`/usr/share/keyrings/bitter-browser.gpg` and set `REPOSITORY_URL` to
+the stable HTTPS base URL:
+
+```sh
+arch=$(dpkg --print-architecture)
+printf 'deb [arch=%s signed-by=/usr/share/keyrings/bitter-browser.gpg] %s/apt/%s/ ./\n' \
+  "$arch" "$REPOSITORY_URL" "$arch" | sudo tee /etc/apt/sources.list.d/bitter-browser.list
+sudo apt update
+sudo apt install bitter-browser
+```
+
+For DNF, add `/etc/yum.repos.d/bitter-browser.repo` with the following
+settings, replacing `REPOSITORY_URL` with the stable HTTPS base URL.
+Compare the fingerprint shown during key import with the published value.
+
+```ini
+[bitter-browser]
+name=Bitter Browser
+baseurl=REPOSITORY_URL/rpm/
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=REPOSITORY_URL/bitter-browser-repositories.asc
+```
+
+Run `sudo dnf install bitter-browser`. On openSUSE, import the verified
+armored key with `sudo rpm --import`, then use
+`sudo zypper addrepo --refresh --gpgcheck "$REPOSITORY_URL/rpm/" bitter-browser`
+and `sudo zypper install --from bitter-browser bitter-browser`.
+
+### aarch64 packaging
+
+The pipeline has native ARM jobs for Debian packages, Fedora RPMs, portable
+archives and Flatpak bundles. The installer selects the host architecture.
+The ARM binaries need a successful hosted build and installation check
+before they can be advertised as available. The Arch Linux packages and
+the pacman repository are x86-64. AppImage remains blocked by the sandbox
+requirements described below.
+
+### Distribution validation on 2026-12-05
+
+| Check | Result |
+| --- | --- |
+| v0.7.0 published package checksums and attestations | All 17 checksums matched. The Debian and Fedora packages used for the repository tests passed GitHub attestation verification. |
+| Published installer and AUR | The site returned the published v0.7.0 script. The three AUR recipes reported v0.7.0. The release workflow installed packages on seven distribution images. |
+| Published installs in clean containers | Debian 13 installed the .deb, Fedora 44 installed the RPM, and openSUSE Tumbleweed installed the portable archive. Arch installed via the latest pacman repository with both signatures required. |
+| Updated portable installer on openSUSE Tumbleweed | Dry run left the install prefix untouched. Installation from the real release produced a working `--version` command, and uninstall removed the binary. |
+| Default browser registration | An isolated GIO subprocess resolved Bitter Browser as the default for HTTP, HTTPS, HTML and XHTML. The GNOME-specific file retained its comments, the previous browser as a fallback, and unrelated MIME associations. Desktop-session verification remains open. |
+| Rust workspace | 306 tests passed with the updated headless wrapper. The prior 400 ms delay in the bookmarks import test failed in both the full suite and in isolation, and the test now waits for the WebKit title. One run timed out while reopening a private tab on loopback. That test then passed in isolation and in the full rerun. Clippy passed. |
+| Line coverage | 90.09% across the workspace and 85.60% for `bitter-ui`. The `bitter-ui` floor rose from 85.4% to 85.6%. The coverage run reused the pinned OpenSSL 3.6.3 static build after the vendored rebuild stalled in the make jobserver. |
+| Local smoke test on Arch, WebKitGTK 2.54.4 | The first two attachment downloads completed. The loopback server saw the request for `/archive.zip`, and no archive file was created. An isolated probe reproduced that result with both the current debug binary and the published v0.7.0 binary. The updated headless wrapper started the GTK portal without activating the Hyprland backend. |
+| Signed update repositories in clean containers | APT on Debian 13, DNF on Fedora 44 and Zypper on openSUSE Tumbleweed installed v0.6.2 and upgraded to v0.7.0 with the same disposable signing key. All three ran the new binary to verify its version. |
+| ARM installer selection | A controlled shell fixture selected an arm64 Debian asset, downloaded only metadata in dry run and stopped before invoking APT for a modified package or a duplicate checksum. The arm64 Debian image returned `exec format error` on the local x86-64 Docker host. |
 
 ### Pipeline
 
@@ -303,4 +392,4 @@ AI-opened submissions, so the owner submits the app by hand following
 | Flathub | Owner submission (above). |
 | APT and DNF repositories, COPR, openSUSE Build Service, Launchpad PPA | Planned: they give automatic updates on Debian, Ubuntu, Fedora and openSUSE. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |
-| aarch64 | Planned: GitHub's arm64 runners can build every format. |
+| aarch64 | Native jobs are configured for Debian, RPM, portable and Flatpak. A hosted ARM run and Arch ARM packaging remain open. |
