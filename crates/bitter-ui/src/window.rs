@@ -17,7 +17,7 @@ use crate::webview::tab::{Engine, Tab, TabView};
 use bitter_core::config::Preferences;
 use bitter_core::records::{Permission, SiteSettings, ZoomLevels, site_origin};
 use bitter_core::session::{
-    self, HOME_URI, MAX_FOLDERS, MAX_PINS, MAX_TABS, SavedFolder, SavedPin, SavedTab,
+    self, FolderColor, HOME_URI, MAX_FOLDERS, MAX_PINS, MAX_TABS, SavedFolder, SavedPin, SavedTab,
     SavedWorkspace, Session, WorkspaceId,
 };
 use bitter_core::{bookmarks::Bookmarks, config::SearchEngine, history::History};
@@ -180,11 +180,14 @@ impl BitterWindow {
 
         let mut writer = None;
         let mut restored = Session::default();
-        if preferences::current(&config).restore_session {
+        {
             let store = profile.store("session.json");
             match session::load_from(&store) {
                 Ok(snapshot) => {
                     restored = snapshot;
+                    if !preferences::current(&config).restore_session {
+                        restored.retain_pinned();
+                    }
                     writer = SessionWriter::new(store)
                         .map_err(|error| {
                             tracing::warn!("Could not start session writer: {error}");
@@ -1374,7 +1377,7 @@ impl Browser {
             return;
         };
         let all = self.workspaces.borrow();
-        let snapshot = Session {
+        let mut snapshot = Session {
             workspace: self.workspace.get(),
             workspaces: WorkspaceId::ALL.map(|workspace| {
                 let group = &all[workspace.index()];
@@ -1397,6 +1400,9 @@ impl Browser {
             }),
             pins: self.pins.borrow().clone(),
         };
+        if !preferences::current(&self.preferences).restore_session {
+            snapshot.retain_pinned();
+        }
         writer.queue(snapshot);
     }
 
@@ -1813,6 +1819,20 @@ impl Browser {
                     .sidebar
                     .tab_list()
                     .set_favicon(&tab.id, web.favicon().as_ref());
+                if !tab.private
+                    && let Some(texture) = web.favicon()
+                {
+                    let uri = tab.uri();
+                    for (index, _) in browser
+                        .pins
+                        .borrow()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, pin)| pin.uri == uri)
+                    {
+                        browser.sidebar.pins().set_icon(index, &texture);
+                    }
+                }
             }
         });
 

@@ -94,6 +94,7 @@ class Shot:
             "GSETTINGS_SCHEMA_DIR": str(self.dir / "schemas"),
             "GSETTINGS_BACKEND": "keyfile",
             "GDK_BACKEND": "x11",
+            "GSK_RENDERER": "cairo",
             "GDK_SCALE": "2",
             "GDK_DEBUG": "no-portals",
             "GTK_A11Y": "none",
@@ -115,6 +116,24 @@ class Shot:
             "workspaces": [{"tabs": tabs(main), "selected": main_selected},
                            {"tabs": tabs(second), "selected": second_selected}],
         }}))
+
+    def sidebar_sample(self):
+        session_path = self.data / "session.json"
+        snapshot = json.loads(session_path.read_text())
+        session = snapshot["session"]
+        sidebar = session["workspaces"][1]
+        sidebar["folders"] = [
+            {"id": "f-research", "name": "Research", "icon": "🧭", "color": "violet", "pinned": True},
+            {"id": "f-weekend", "name": "Weekend", "icon": "🌿", "color": "green", "collapsed": True},
+        ]
+        sidebar["tabs"][0]["folder"] = "f-research"
+        sidebar["tabs"][1]["folder"] = "f-weekend"
+        session["pins"] = [
+            {"uri": PAGES["harbor"][0], "title": "Harbor Kitchen"},
+            {"uri": PAGES["studio"][0], "title": "Studio Mira", "icon": "✨"},
+            {"uri": PAGES["orbit"][0], "title": "Orbit"},
+        ]
+        session_path.write_text(json.dumps(snapshot))
 
     def start(self):
         log = (self.dir / "browser.log").open("ab")
@@ -210,10 +229,12 @@ def run(binary):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def shot(name, theme, workspace, main_selected, second_selected, actions=(), seed=False,
-             main=MAIN, second=SECOND):
+             main=MAIN, second=SECOND, sidebar=False):
         s = Shot(binary, theme)
         try:
             s.session(workspace, main, main_selected, second, second_selected)
+            if sidebar:
+                s.sidebar_sample()
             if seed:
                 s.history(VISITS)
             s.start()
@@ -225,7 +246,7 @@ def run(binary):
 
     shot("reading-dark", "dark", "main", 0, 0, actions=[lambda s: s.visit_tabs(len(MAIN))])
     shot("workspaces-light", "light", "second", 0, 0,
-         second=SECOND[:2], actions=[lambda s: s.visit_tabs(2)])
+         second=SECOND[:2], sidebar=True)
     shot("palette-dark", "dark", "main", 1, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("ctrl+l"),
                   lambda s: s.key("ctrl+k"), lambda s: s.type("tab"), lambda s: s.center_popups()])
