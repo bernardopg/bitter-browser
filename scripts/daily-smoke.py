@@ -111,6 +111,8 @@ F11 = 0xFFC8
 F9 = 0xFFC6
 F12 = 0xFFC9
 F5 = 0xFFC2
+F6 = 0xFFC3
+CONTROL_L = 0xFFE3
 
 
 def check_form_submission(browser, base):
@@ -378,8 +380,8 @@ class Browser:
     def key(self, *keys):
         self.xdotool("key", "--clearmodifiers", *keys)
 
-    def plain_key(self, keysym):
-        """Press a key without modifiers through XTest.
+    def plain_key(self, keysym, *held):
+        """Press a key through XTest, with only the `held` keys down.
 
         Some xdotool builds pick a key level that needs Alt, so `xdotool key
         F11` arrives as Alt+F11 on Ubuntu's Xvfb.
@@ -387,10 +389,12 @@ class Browser:
         display = XLIB.XOpenDisplay(None)
         assert display, "Cannot open the X display"
         try:
-            keycode = XLIB.XKeysymToKeycode(display, keysym)
-            assert keycode, f"No keycode for keysym {keysym:#x}"
-            for pressed in (True, False):
-                XTST.XTestFakeKeyEvent(display, keycode, pressed, 0)
+            keycodes = [XLIB.XKeysymToKeycode(display, key) for key in (*held, keysym)]
+            assert all(keycodes), f"No keycode for one of {held} {keysym:#x}"
+            for keycode in keycodes:
+                XTST.XTestFakeKeyEvent(display, keycode, True, 0)
+            for keycode in reversed(keycodes):
+                XTST.XTestFakeKeyEvent(display, keycode, False, 0)
             XLIB.XFlush(display)
         finally:
             XLIB.XCloseDisplay(display)
@@ -639,7 +643,7 @@ def split_view(binary, directory, base, screenshots):
         time.sleep(0.5)
         browser.frame("split-view")
         # Ctrl+F6 puts the other pane in use: its tab becomes the selected one.
-        browser.key("ctrl+F6")
+        browser.plain_key(F6, CONTROL_L)
         eventually(lambda: saved([1, 0], 0), "The other pane did not come into use")
         # A click on a page does the same.
         width, height = browser.size()
