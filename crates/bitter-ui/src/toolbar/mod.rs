@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod omnibar;
 
+use bitter_core::config::ToolbarButtons;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use std::cell::Cell;
@@ -10,6 +11,7 @@ pub struct Toolbar {
     header: adw::HeaderBar,
     omnibar: omnibar::Omnibar,
     actions: actions::Actions,
+    sidebar: gtk4::Button,
     progress: gtk4::ProgressBar,
     navigation: Cell<Option<(bool, bool, bool)>>,
 }
@@ -44,13 +46,13 @@ impl Toolbar {
         progress.update_property(&[gtk4::accessible::Property::Label("Page loading progress")]);
         progress.update_state(&[gtk4::accessible::State::Hidden(true)]);
         container.append(&header);
-        container.append(&progress);
 
         Self {
             container,
             header,
             omnibar,
             actions,
+            sidebar,
             progress,
             navigation: Cell::new(None),
         }
@@ -58,6 +60,18 @@ impl Toolbar {
 
     pub fn widget(&self) -> &gtk4::Widget {
         self.container.upcast_ref()
+    }
+
+    /// The thin loading line. The window places it under the toolbar, where
+    /// it stays visible when the toolbar hides.
+    pub fn progress(&self) -> &gtk4::Widget {
+        self.progress.upcast_ref()
+    }
+
+    /// Shows only the optional buttons the user kept.
+    pub fn set_buttons(&self, buttons: ToolbarButtons) {
+        self.actions.set_buttons(buttons.navigation, buttons.reload);
+        self.sidebar.set_visible(buttons.sidebar);
     }
 
     /// Adds a widget to the end of the header bar, left of earlier ones.
@@ -200,5 +214,34 @@ mod tests {
         toolbar.pack_end(&extra);
         assert!(extra.is_ancestor(toolbar.widget()));
         assert!(toolbar.omnibar().widget().is_ancestor(toolbar.widget()));
+        // The loading line is placed by the window, outside the toolbar.
+        assert!(!toolbar.progress().is_ancestor(toolbar.widget()));
+    }
+
+    #[gtk4::test]
+    fn optional_buttons_follow_the_preferences() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        let toolbar = Toolbar::new();
+        assert!(toolbar.sidebar.is_visible());
+        toolbar.set_buttons(ToolbarButtons {
+            navigation: false,
+            reload: true,
+            sidebar: false,
+        });
+        assert!(!toolbar.sidebar.is_visible());
+        assert_eq!(toolbar.actions.visible_buttons(), ["win.reload"]);
+        toolbar.set_buttons(ToolbarButtons {
+            navigation: true,
+            reload: false,
+            sidebar: true,
+        });
+        assert!(toolbar.sidebar.is_visible());
+        assert_eq!(
+            toolbar.actions.visible_buttons(),
+            ["win.back", "win.forward"]
+        );
+        toolbar.set_buttons(ToolbarButtons::default());
+        assert_eq!(toolbar.actions.visible_buttons().len(), 3);
     }
 }

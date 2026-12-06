@@ -11,10 +11,6 @@ impl Workspace {
     pub fn new() -> Self {
         let container = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .margin_start(12)
-            .margin_end(12)
-            .margin_top(10)
-            .margin_bottom(8)
             .css_classes(["linked", "workspace-switcher"])
             .build();
         let buttons = ["Main", "Second"].map(|label| {

@@ -32,6 +32,71 @@ pub struct Preferences {
     /// Where connections go: the system's proxy settings, straight to the
     /// site, or the proxy in [`ConfigStore::manual_proxy`].
     pub proxy: ProxyMode,
+    /// How much room the sidebar and toolbar take.
+    pub density: Density,
+    /// The sidebar floats over the page and slides in when the pointer
+    /// reaches the left edge of the window.
+    pub auto_hide_sidebar: bool,
+    /// The toolbar floats over the page and slides in when the pointer
+    /// reaches the top edge of the window or the address bar is used.
+    pub auto_hide_toolbar: bool,
+    /// Which optional buttons the toolbar shows.
+    pub toolbar: ToolbarButtons,
+}
+
+/// How much room the browser controls take.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Density {
+    /// Roomy rows and controls, the original layout.
+    #[default]
+    Comfortable,
+    /// Shorter rows and a lower toolbar.
+    Compact,
+    /// The smallest rows and controls that stay readable.
+    UltraCompact,
+}
+
+impl Density {
+    pub const ALL: [Self; 3] = [Self::Comfortable, Self::Compact, Self::UltraCompact];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Comfortable => "Comfortable",
+            Self::Compact => "Compact",
+            Self::UltraCompact => "Ultra Compact",
+        }
+    }
+
+    /// The name in the configuration file and in style classes.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Comfortable => "comfortable",
+            Self::Compact => "compact",
+            Self::UltraCompact => "ultra-compact",
+        }
+    }
+}
+
+/// The toolbar buttons people can hide. The address bar, the main menu and
+/// the downloads button (while there are downloads) always show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolbarButtons {
+    /// Back and Forward.
+    pub navigation: bool,
+    /// Reload, which becomes Stop while a page loads.
+    pub reload: bool,
+    /// The button that shows or hides the sidebar.
+    pub sidebar: bool,
+}
+
+impl Default for ToolbarButtons {
+    fn default() -> Self {
+        Self {
+            navigation: true,
+            reload: true,
+            sidebar: true,
+        }
+    }
 }
 
 /// The zoom presets, in percent, that the browser steps through.
@@ -52,6 +117,10 @@ impl Default for Preferences {
             prevent_tracking: true,
             developer_tools: true,
             proxy: ProxyMode::System,
+            density: Density::Comfortable,
+            auto_hide_sidebar: false,
+            auto_hide_toolbar: false,
+            toolbar: ToolbarButtons::default(),
         }
     }
 }
@@ -331,6 +400,13 @@ impl ConfigStore {
         let appearance = ensure_table(&mut document, "appearance")?;
         appearance.insert("theme", value(preferences.theme.key()));
         appearance.insert("default_zoom", value(i64::from(preferences.default_zoom)));
+        appearance.insert("density", value(preferences.density.key()));
+        appearance.insert("auto_hide_sidebar", value(preferences.auto_hide_sidebar));
+        appearance.insert("auto_hide_toolbar", value(preferences.auto_hide_toolbar));
+        let toolbar = ensure_table(&mut document, "toolbar")?;
+        toolbar.insert("navigation_buttons", value(preferences.toolbar.navigation));
+        toolbar.insert("reload_button", value(preferences.toolbar.reload));
+        toolbar.insert("sidebar_button", value(preferences.toolbar.sidebar));
         let downloads = ensure_table(&mut document, "downloads")?;
         downloads.insert("ask_location", value(preferences.ask_download_location));
         let privacy = ensure_table(&mut document, "privacy")?;
@@ -437,6 +513,11 @@ fn validate(document: &DocumentMut) -> Result<(Preferences, ManualProxy), Config
             .filter(|percent| ZOOM_PERCENTS.contains(percent))
             .ok_or(ConfigFailure::InvalidValue("appearance", "default_zoom"))?,
     };
+    let density = read_setting(document, "appearance", "density", |key| {
+        Density::ALL
+            .into_iter()
+            .find(|density| density.key() == key)
+    })?;
     let proxy = read_setting(document, "network", "proxy", |key| {
         ProxyMode::ALL.into_iter().find(|mode| mode.key() == key)
     })?;
@@ -492,6 +573,14 @@ fn validate(document: &DocumentMut) -> Result<(Preferences, ManualProxy), Config
         )?,
         developer_tools: flag("advanced", "developer_tools", defaults.developer_tools)?,
         proxy,
+        density,
+        auto_hide_sidebar: flag("appearance", "auto_hide_sidebar", false)?,
+        auto_hide_toolbar: flag("appearance", "auto_hide_toolbar", false)?,
+        toolbar: ToolbarButtons {
+            navigation: flag("toolbar", "navigation_buttons", true)?,
+            reload: flag("toolbar", "reload_button", true)?,
+            sidebar: flag("toolbar", "sidebar_button", true)?,
+        },
     };
     Ok((preferences, manual_proxy))
 }
@@ -758,6 +847,59 @@ mod tests {
             fs::write(&path, invalid).unwrap();
             assert!(ConfigStore::open(path.clone()).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn layout_settings_round_trip_and_reject_bad_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        // Files written before these settings existed keep today's layout.
+        fs::write(&path, "[appearance]\ntheme = 'dark'\n").unwrap();
+        let mut store = ConfigStore::open(path.clone()).unwrap();
+        let current = store.current();
+        assert_eq!(current.density, Density::Comfortable);
+        assert!(!current.auto_hide_sidebar && !current.auto_hide_toolbar);
+        assert_eq!(current.toolbar, ToolbarButtons::default());
+        for density in Density::ALL {
+            let next = Preferences {
+                density,
+                auto_hide_sidebar: true,
+                auto_hide_toolbar: density == Density::UltraCompact,
+                toolbar: ToolbarButtons {
+                    navigation: false,
+                    reload: density != Density::Compact,
+                    sidebar: false,
+                },
+                ..current
+            };
+            store.save(next).unwrap();
+            assert_eq!(ConfigStore::open(path.clone()).unwrap().current(), next);
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        for expected in [
+            "theme = \"dark\"",
+            "density = \"ultra-compact\"",
+            "auto_hide_sidebar = true",
+            "auto_hide_toolbar = true",
+            "[toolbar]",
+            "navigation_buttons = false",
+            "reload_button = true",
+            "sidebar_button = false",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        for invalid in [
+            "[appearance]\ndensity = 'tiny'",
+            "[appearance]\ndensity = 1",
+            "[appearance]\nauto_hide_sidebar = 'yes'",
+            "[toolbar]\nreload_button = 0",
+            "toolbar = true",
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert!(ConfigStore::open(path.clone()).is_err(), "{invalid}");
+        }
+        assert_eq!(Density::UltraCompact.label(), "Ultra Compact");
+        assert_eq!(Density::Compact.key(), "compact");
     }
 
     #[test]

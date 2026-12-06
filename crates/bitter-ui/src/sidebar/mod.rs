@@ -21,7 +21,6 @@ impl Sidebar {
     pub fn new() -> Self {
         let container = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .width_request(220)
             .hexpand(false)
             .css_classes(vec!["sidebar"])
             .build();
@@ -40,8 +39,6 @@ impl Sidebar {
             )
             .css_classes(["flat", "new-tab"])
             .hexpand(true)
-            .margin_top(2)
-            .margin_bottom(6)
             .build();
         let new_folder_button = gtk4::Button::builder()
             .icon_name("folder-new-symbolic")
@@ -50,7 +47,9 @@ impl Sidebar {
             .css_classes(["flat"])
             .valign(gtk4::Align::Center)
             .build();
-        let creation = gtk4::Box::builder().margin_start(8).margin_end(8).build();
+        let creation = gtk4::Box::builder()
+            .css_classes(["sidebar-creation"])
+            .build();
         creation.append(&new_tab_button);
         creation.append(&new_folder_button);
 
@@ -77,10 +76,6 @@ impl Sidebar {
             .action_name("win.profiles")
             .tooltip_text("Profiles")
             .css_classes(["flat", "profile-button"])
-            .margin_start(8)
-            .margin_end(8)
-            .margin_top(4)
-            .margin_bottom(8)
             .visible(false)
             .build();
 

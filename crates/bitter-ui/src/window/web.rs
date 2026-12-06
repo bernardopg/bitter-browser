@@ -421,6 +421,8 @@ impl Browser {
 
     /// Applies preferences that change the engine while it runs.
     pub(super) fn apply_preferences(&self, preferences: Preferences) {
+        self.chrome.apply(crate::chrome::Layout::from(&preferences));
+        self.toolbar.set_buttons(preferences.toolbar);
         self.web_settings
             .set_enable_developer_extras(preferences.developer_tools);
         self.apply_network_preferences(&self.network, preferences);

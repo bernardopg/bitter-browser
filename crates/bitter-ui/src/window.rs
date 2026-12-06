@@ -1,3 +1,4 @@
+use crate::chrome::Chrome;
 use crate::command_palette::CommandPalette;
 use crate::commands;
 use crate::content_blocking::ContentBlocker;
@@ -82,7 +83,7 @@ struct Browser {
     downloads: Rc<Downloads>,
     find: Rc<FindBar>,
     fullscreen: Cell<bool>,
-    sidebar_revealer: gtk4::Revealer,
+    chrome: Rc<Chrome>,
     window_state: Option<gio::Settings>,
     page_fullscreen: Cell<bool>,
     zoom_toast: RefCell<Option<adw::Toast>>,
@@ -146,25 +147,19 @@ impl BitterWindow {
             .transition_duration(140)
             .build();
         let find = FindBar::new();
-        let content = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        content.append(toolbar.widget());
-        content.append(find.widget());
-        content.append(&stack);
-        let main = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        let sidebar_revealer = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideRight)
-            .transition_duration(220)
-            .reveal_child(
-                window_state
-                    .as_ref()
-                    .is_none_or(|settings| settings.boolean("sidebar-visible")),
-            )
-            .child(sidebar.widget())
-            .build();
-        main.append(&sidebar_revealer);
-        main.append(&content);
+        let chrome = Chrome::new(
+            sidebar.widget(),
+            toolbar.widget(),
+            toolbar.progress(),
+            find.widget(),
+            stack.upcast_ref(),
+            window_state
+                .as_ref()
+                .is_none_or(|settings| settings.boolean("sidebar-visible")),
+        );
+        chrome.hold_toolbar_while_focused(toolbar.omnibar().widget());
         let feedback = adw::ToastOverlay::new();
-        feedback.set_child(Some(&main));
+        feedback.set_child(Some(chrome.widget()));
         window.set_content(Some(&feedback));
 
         if config.borrow().is_err() {
@@ -250,7 +245,7 @@ impl BitterWindow {
             downloads,
             find,
             fullscreen: Cell::new(false),
-            sidebar_revealer,
+            chrome,
             window_state: window_state.clone(),
             page_fullscreen: Cell::new(false),
             zoom_toast: Default::default(),
@@ -728,14 +723,14 @@ impl Browser {
             "zoom_reset" => self.zoom(None),
             "fullscreen" => self.set_fullscreen(!self.fullscreen.get()),
             "toggle_sidebar" => {
-                let visible = !self.sidebar_revealer.reveals_child();
-                self.sidebar_revealer.set_reveal_child(visible);
-                if let Some(settings) = &self.window_state
+                if let Some(visible) = self.chrome.toggle_sidebar()
+                    && let Some(settings) = &self.window_state
                     && let Err(error) = settings.set_boolean("sidebar-visible", visible)
                 {
                     tracing::warn!("Could not save the sidebar state: {error}");
                 }
             }
+            "zen_mode" => self.toggle_zen_mode(),
             "print" => self.with_view(|_, view| {
                 let print = webkit6::PrintOperation::new(&view.web);
                 print.connect_failed(|_, error| tracing::warn!("Printing failed: {error}"));
@@ -1478,8 +1473,7 @@ impl Browser {
         if self.fullscreen.replace(fullscreen) == fullscreen {
             return;
         }
-        self.sidebar_revealer.set_visible(!fullscreen);
-        self.toolbar.widget().set_visible(!fullscreen);
+        self.chrome.set_fullscreen(fullscreen);
         if let Some(window) = self.window.upgrade() {
             if fullscreen {
                 window.fullscreen();
@@ -1495,7 +1489,38 @@ impl Browser {
         }
     }
 
+    /// Zen Mode: the sidebar and the toolbar both hide until the pointer
+    /// reaches their window edge. Turning it off docks both again. The
+    /// choice is saved like the two switches in Preferences.
+    fn toggle_zen_mode(&self) {
+        let mut next = preferences::current(&self.preferences);
+        let on = !(next.auto_hide_sidebar && next.auto_hide_toolbar);
+        next.auto_hide_sidebar = on;
+        next.auto_hide_toolbar = on;
+        let saved = match self.preferences.borrow_mut().as_mut() {
+            Ok(store) => store.save(next).map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        if let Err(error) = &saved {
+            tracing::warn!("Could not save Zen Mode: {error}");
+        }
+        self.apply_preferences(next);
+        self.toast(match (on, saved.is_ok()) {
+            (true, true) => {
+                "Zen Mode is on. Point at the left or top edge to show the sidebar or toolbar."
+            }
+            (false, true) => "Zen Mode is off",
+            (true, false) => {
+                "Zen Mode is on until the browser closes. Preferences could not be saved."
+            }
+            (false, false) => {
+                "Zen Mode is off until the browser closes. Preferences could not be saved."
+            }
+        });
+    }
+
     fn focus_address(&self) {
+        self.chrome.show_toolbar();
         self.toolbar.omnibar().grab_focus();
         self.toolbar.omnibar().select_all();
     }

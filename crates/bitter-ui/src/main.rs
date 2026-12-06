@@ -1,4 +1,5 @@
 mod app;
+mod chrome;
 mod command_palette;
 mod commands;
 mod content_blocking;

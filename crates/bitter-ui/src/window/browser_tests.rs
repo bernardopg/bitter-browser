@@ -714,15 +714,15 @@ fn zoom_steps_are_remembered_for_the_site_and_reset_to_the_default() {
 #[gtk4::test]
 fn full_screen_hides_the_chrome_and_the_sidebar_can_be_toggled() {
     let f = Fixture::new();
-    let chrome = f.browser.toolbar.widget().clone();
-    assert!(chrome.is_visible());
+    let chrome = f.browser.chrome.clone();
+    assert!(chrome.toolbar_shown());
     f.browser.command("find");
     assert!(f.browser.find.is_open());
 
     f.browser.command("fullscreen");
     assert!(f.browser.fullscreen.get());
-    assert!(!chrome.is_visible());
-    assert!(!f.browser.sidebar_revealer.is_visible());
+    assert!(!chrome.toolbar_shown());
+    assert!(!chrome.sidebar_shown());
     assert!(!f.browser.find.is_open(), "full screen closes the find bar");
     assert_eq!(f.toasts(), ["Press F11 or Esc to exit full screen"]);
     f.browser.set_fullscreen(true);
@@ -730,8 +730,8 @@ fn full_screen_hides_the_chrome_and_the_sidebar_can_be_toggled() {
 
     f.browser.command("fullscreen");
     assert!(!f.browser.fullscreen.get());
-    assert!(chrome.is_visible());
-    assert!(f.browser.sidebar_revealer.is_visible());
+    assert!(chrome.toolbar_shown());
+    assert!(chrome.sidebar_shown());
 
     // A page that asks for full screen gets no hint about leaving it.
     f.browser.page_fullscreen.set(true);
@@ -740,11 +740,85 @@ fn full_screen_hides_the_chrome_and_the_sidebar_can_be_toggled() {
     f.browser.page_fullscreen.set(false);
     f.browser.set_fullscreen(false);
 
-    assert!(f.browser.sidebar_revealer.reveals_child());
+    assert!(chrome.sidebar_shown());
     f.browser.command("toggle_sidebar");
-    assert!(!f.browser.sidebar_revealer.reveals_child());
+    assert!(!chrome.sidebar_shown());
     f.browser.command("toggle_sidebar");
-    assert!(f.browser.sidebar_revealer.reveals_child());
+    assert!(chrome.sidebar_shown());
+}
+
+#[gtk4::test]
+fn layout_preferences_shape_the_window_and_zen_mode_is_saved() {
+    use bitter_core::config::{Density, ToolbarButtons};
+    let f = Fixture::new();
+    let chrome = f.browser.chrome.clone();
+    let root = chrome.widget().clone();
+    assert!(!root.has_css_class("density-compact"));
+    let mut preferences = preferences::current(&f.browser.preferences);
+    preferences.density = Density::UltraCompact;
+    preferences.toolbar = ToolbarButtons {
+        navigation: false,
+        reload: true,
+        sidebar: false,
+    };
+    f.browser
+        .preferences
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .save(preferences)
+        .unwrap();
+    f.browser.apply_preferences(preferences);
+    assert!(root.has_css_class("density-ultra-compact"));
+    assert!(!f.browser.toolbar.omnibar().widget().is_focus());
+    assert_eq!(chrome.layout().density, Density::UltraCompact);
+    assert!(f.browser.sidebar.widget().is_ancestor(&root));
+
+    // Zen Mode hides both bars and saves the choice.
+    f.browser.command("zen_mode");
+    let saved = preferences::current(&f.browser.preferences);
+    assert!(saved.auto_hide_sidebar && saved.auto_hide_toolbar);
+    assert!(!chrome.sidebar_shown() && !chrome.toolbar_shown());
+    assert_eq!(
+        f.toasts(),
+        ["Zen Mode is on. Point at the left or top edge to show the sidebar or toolbar."]
+    );
+    // The address bar brings the toolbar back while it has the focus.
+    f.browser.command("focus_omnibar");
+    settle();
+    assert!(chrome.toolbar_shown());
+    assert!(
+        f.browser.toolbar.omnibar().widget().has_focus()
+            || f.browser.toolbar.omnibar().widget().focus_child().is_some()
+    );
+    // F9 slides the floating sidebar in without changing the saved state.
+    f.browser.command("toggle_sidebar");
+    assert!(chrome.sidebar_shown());
+    f.browser.command("toggle_sidebar");
+    assert!(!chrome.sidebar_shown());
+
+    // Half of Zen Mode on turns all of it on; then off docks both.
+    let mut half = saved;
+    half.auto_hide_toolbar = false;
+    f.browser
+        .preferences
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .save(half)
+        .unwrap();
+    f.browser.apply_preferences(half);
+    f.browser.command("zen_mode");
+    assert!(preferences::current(&f.browser.preferences).auto_hide_toolbar);
+    f.browser.command("zen_mode");
+    let off = preferences::current(&f.browser.preferences);
+    assert!(!off.auto_hide_sidebar && !off.auto_hide_toolbar);
+    assert_eq!(off.density, Density::UltraCompact);
+    assert!(chrome.sidebar_shown() && chrome.toolbar_shown());
+    assert_eq!(
+        f.toasts().last().map(String::as_str),
+        Some("Zen Mode is off")
+    );
 }
 
 #[gtk4::test]
