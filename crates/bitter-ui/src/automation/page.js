@@ -1,0 +1,961 @@
+// The page side of automation. The browser runs this file as the body of
+// an async function in its own script world ("BitterAgent"), with two
+// arguments: `operation` (a name) and `input` (a JSON string). The world
+// shares the document with the page but not its JavaScript objects, so the
+// page cannot see or change anything here.
+//
+// The function returns a JSON string: {"ok": result} or
+// {"error": {"kind": ..., "message": ...}} with a kind of the control
+// protocol.
+
+const state = (globalThis.__bitterAgent ||= {
+  next: 1,
+  references: new Map(),
+  byElement: new WeakMap(),
+});
+
+class Failure extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
+const clip = (text, length) =>
+  text.length > length ? text.slice(0, length - 1) + "…" : text;
+
+// ---- Elements ------------------------------------------------------------
+
+function referenceOf(element) {
+  let reference = state.byElement.get(element);
+  if (!reference) {
+    reference = "e" + state.next++;
+    state.byElement.set(element, reference);
+    // A strong reference: the engine drops the script's view of an element
+    // that nothing else holds, and a weak one would be gone at the next
+    // call. Elements that left the page are forgotten at each snapshot.
+    state.references.set(reference, element);
+  }
+  return reference;
+}
+
+function resolve(target) {
+  if (target.ref) {
+    const element = state.references.get(target.ref);
+    if (!element || !element.isConnected) {
+      throw new Failure(
+        "no_such_element",
+        `Element ${target.ref} is not in the page any more. Take a new snapshot.`,
+      );
+    }
+    return element;
+  }
+  let element;
+  try {
+    element = document.querySelector(target.selector);
+  } catch {
+    throw new Failure("invalid_params", `“${target.selector}” is not a CSS selector.`);
+  }
+  if (!element) {
+    throw new Failure("no_such_element", `No element matches “${target.selector}”.`);
+  }
+  return element;
+}
+
+function isVisible(element) {
+  if (typeof element.checkVisibility === "function") {
+    return element.checkVisibility({ visibilityProperty: true });
+  }
+  const style = getComputedStyle(element);
+  return (
+    style.display !== "none" &&
+    style.visibility !== "hidden" &&
+    element.getClientRects().length > 0
+  );
+}
+
+function isHidden(element) {
+  return (
+    element.hidden ||
+    element.getAttribute("aria-hidden") === "true" ||
+    !isVisible(element)
+  );
+}
+
+const INPUT_ROLES = {
+  button: "button",
+  submit: "button",
+  reset: "button",
+  image: "button",
+  checkbox: "checkbox",
+  radio: "radio",
+  range: "slider",
+  search: "searchbox",
+  hidden: null,
+};
+
+const TAG_ROLES = {
+  BUTTON: "button",
+  SUMMARY: "button",
+  TEXTAREA: "textbox",
+  OPTION: "option",
+  IMG: "img",
+  SVG: "img",
+  H1: "heading",
+  H2: "heading",
+  H3: "heading",
+  H4: "heading",
+  H5: "heading",
+  H6: "heading",
+  NAV: "navigation",
+  MAIN: "main",
+  HEADER: "banner",
+  FOOTER: "contentinfo",
+  ASIDE: "complementary",
+  FORM: "form",
+  UL: "list",
+  OL: "list",
+  LI: "listitem",
+  TABLE: "table",
+  TR: "row",
+  TH: "columnheader",
+  TD: "cell",
+  P: "paragraph",
+  DIALOG: "dialog",
+  ARTICLE: "article",
+  BLOCKQUOTE: "blockquote",
+  PRE: "code",
+  FIELDSET: "group",
+  DETAILS: "group",
+  PROGRESS: "progressbar",
+  IFRAME: "iframe",
+  HR: "separator",
+};
+
+function roleOf(element) {
+  const explicit = clean(element.getAttribute("role")).split(" ")[0];
+  if (explicit) {
+    return explicit === "presentation" || explicit === "none" ? null : explicit;
+  }
+  const tag = element.tagName.toUpperCase();
+  if (tag === "A") {
+    return element.hasAttribute("href") ? "link" : null;
+  }
+  if (tag === "INPUT") {
+    const type = (element.getAttribute("type") || "text").toLowerCase();
+    return type in INPUT_ROLES ? INPUT_ROLES[type] : "textbox";
+  }
+  if (tag === "SELECT") {
+    return element.multiple ? "listbox" : "combobox";
+  }
+  if (tag === "SECTION") {
+    return element.hasAttribute("aria-label") ? "region" : null;
+  }
+  if (element.isContentEditable && !element.parentElement?.isContentEditable) {
+    return "textbox";
+  }
+  return TAG_ROLES[tag] || null;
+}
+
+// Roles a person operates: these get a reference.
+const USABLE = new Set([
+  "link",
+  "button",
+  "textbox",
+  "searchbox",
+  "checkbox",
+  "radio",
+  "combobox",
+  "listbox",
+  "slider",
+  "switch",
+  "tab",
+  "menuitem",
+  "option",
+]);
+
+// Roles shown on one line with their name; their content is the name.
+const NAMED = new Set([
+  ...USABLE,
+  "heading",
+  "img",
+  "progressbar",
+  "separator",
+  "iframe",
+]);
+
+function nameOf(element, role) {
+  const labelled = element.getAttribute("aria-labelledby");
+  if (labelled) {
+    const text = labelled
+      .split(/\s+/)
+      .map((id) => clean(element.ownerDocument.getElementById(id)?.textContent))
+      .filter(Boolean)
+      .join(" ");
+    if (text) {
+      return text;
+    }
+  }
+  const label = clean(element.getAttribute("aria-label"));
+  if (label) {
+    return label;
+  }
+  const tag = element.tagName.toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    const type = (element.getAttribute("type") || "").toLowerCase();
+    if (["button", "submit", "reset"].includes(type)) {
+      return clean(element.value) || type;
+    }
+    const labels = [...(element.labels || [])].map((item) => clean(item.textContent));
+    return (
+      labels.filter(Boolean).join(" ") ||
+      clean(element.getAttribute("alt")) ||
+      clean(element.getAttribute("placeholder")) ||
+      clean(element.getAttribute("title")) ||
+      clean(element.getAttribute("name"))
+    );
+  }
+  if (tag === "IMG") {
+    return clean(element.getAttribute("alt")) || clean(element.getAttribute("title"));
+  }
+  if (tag === "SVG") {
+    return clean(element.querySelector("title")?.textContent);
+  }
+  if (tag === "IFRAME") {
+    return clean(element.getAttribute("title")) || clean(element.getAttribute("name"));
+  }
+  if (role === "separator" || role === "progressbar") {
+    return "";
+  }
+  return (
+    clean(element.textContent) ||
+    clean(element.getAttribute("title")) ||
+    clean(element.querySelector("img[alt]")?.getAttribute("alt"))
+  );
+}
+
+function describe(element) {
+  const role = roleOf(element) || element.tagName.toLowerCase();
+  const name = clip(nameOf(element, role), 60);
+  return name ? `${role} “${name}”` : role;
+}
+
+// ---- Snapshot ------------------------------------------------------------
+
+const SKIPPED = new Set([
+  "SCRIPT",
+  "STYLE",
+  "NOSCRIPT",
+  "TEMPLATE",
+  "HEAD",
+  "META",
+  "LINK",
+  "TITLE",
+  "BR",
+  "WBR",
+]);
+
+function attributes(element, role) {
+  const parts = [];
+  if (USABLE.has(role) || element.hasAttribute("onclick") || element.tabIndex >= 0) {
+    parts.push(`ref=${referenceOf(element)}`);
+  }
+  if (role === "heading") {
+    const level = element.getAttribute("aria-level") || element.tagName.slice(1);
+    if (/^[1-6]$/.test(level)) {
+      parts.push(`level=${level}`);
+    }
+  }
+  if (role === "link" && element.href) {
+    parts.push(`href=${clip(String(element.href), 300)}`);
+  }
+  if (role === "iframe" && element.src) {
+    parts.push(`src=${clip(String(element.src), 300)}`);
+  }
+  const checked = element.getAttribute("aria-checked");
+  if (element.checked === true || checked === "true") {
+    parts.push("checked");
+  }
+  if (element.selected === true || element.getAttribute("aria-selected") === "true") {
+    parts.push("selected");
+  }
+  if (element.disabled === true || element.getAttribute("aria-disabled") === "true") {
+    parts.push("disabled");
+  }
+  if (element.required === true) {
+    parts.push("required");
+  }
+  if (element.readOnly === true && role === "textbox") {
+    parts.push("readonly");
+  }
+  const expanded = element.getAttribute("aria-expanded");
+  if (expanded === "true" || (element.tagName === "SUMMARY" && element.parentElement?.open)) {
+    parts.push("expanded");
+  }
+  if (element.ownerDocument.activeElement === element) {
+    parts.push("focused");
+  }
+  return parts.map((part) => ` [${part}]`).join("");
+}
+
+// The value a field shows. A password is never read.
+function valueOf(element, role) {
+  const tag = element.tagName.toUpperCase();
+  if (tag === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "password") {
+    return element.value ? "••••" : "";
+  }
+  if (role === "combobox" && tag === "SELECT") {
+    return clean(element.selectedOptions[0]?.textContent);
+  }
+  if (role === "textbox" || role === "searchbox" || role === "slider") {
+    return tag === "INPUT" || tag === "TEXTAREA"
+      ? clean(element.value)
+      : clean(element.textContent);
+  }
+  return "";
+}
+
+// Returns the entries of a node: {text} or {line, children}.
+function entries(node) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = clean(node.nodeValue);
+    return text ? [{ text }] : [];
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return [];
+  }
+  const element = node;
+  const tag = element.tagName.toUpperCase();
+  if (SKIPPED.has(tag) || isHidden(element)) {
+    return [];
+  }
+  if (tag === "SLOT") {
+    const assigned = element.assignedNodes({ flatten: true });
+    return (assigned.length ? assigned : [...element.childNodes]).flatMap(entries);
+  }
+  const role = roleOf(element);
+  if (role && NAMED.has(role)) {
+    const name = nameOf(element, role);
+    let line = role;
+    if (name && !(role === "textbox" && element.isContentEditable)) {
+      line += ` "${clip(name, 200).replaceAll('"', "'")}"`;
+    }
+    line += attributes(element, role);
+    const value = valueOf(element, role);
+    if (value) {
+      line += `: ${clip(value, 200)}`;
+    }
+    let children = [];
+    if (tag === "SELECT") {
+      // The options of a closed list have no box, but they can be chosen.
+      children = [...element.options].slice(0, 50).map((option) => ({
+        line:
+          `option "${clip(clean(option.textContent), 200).replaceAll('"', "'")}"` +
+          attributes(option, "option"),
+        children: [],
+      }));
+    } else if (tag === "IFRAME") {
+      try {
+        const inner = element.contentDocument?.body;
+        children = inner ? childEntries(inner) : [];
+      } catch {
+        // Another site's frame cannot be read from here.
+      }
+    }
+    return [{ line, children }];
+  }
+  const children = childEntries(element);
+  const clickable = element.hasAttribute("onclick") || element.tabIndex >= 0;
+  if (!role && !clickable) {
+    return children;
+  }
+  let line = role || "generic";
+  const label = clean(element.getAttribute("aria-label"));
+  if (label) {
+    line += ` "${clip(label, 200).replaceAll('"', "'")}"`;
+  }
+  line += attributes(element, role);
+  // Content that is only text goes on the same line.
+  if (children.length === 1 && children[0].text !== undefined) {
+    return [{ line: `${line}: ${clip(children[0].text, 2000)}`, children: [] }];
+  }
+  if (children.length === 0 && !clickable && !label) {
+    return [];
+  }
+  return [{ line, children }];
+}
+
+function childEntries(element) {
+  const source = element.shadowRoot ? element.shadowRoot.childNodes : element.childNodes;
+  const merged = [];
+  for (const entry of [...source].flatMap(entries)) {
+    const last = merged[merged.length - 1];
+    if (entry.text !== undefined && last && last.text !== undefined) {
+      last.text += " " + entry.text;
+    } else {
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
+
+function renderEntries(list, depth, lines) {
+  const indent = "  ".repeat(depth);
+  for (const entry of list) {
+    if (entry.text !== undefined) {
+      lines.push(`${indent}- text: ${clip(entry.text, 2000)}`);
+    } else {
+      lines.push(`${indent}- ${entry.line}`);
+      renderEntries(entry.children, depth + 1, lines);
+    }
+  }
+}
+
+// Cuts text at a line end, so no line is shown in half.
+function limit(text, maxChars) {
+  if (text.length <= maxChars) {
+    return { text, truncated: false };
+  }
+  const cut = text.lastIndexOf("\n", maxChars);
+  return { text: text.slice(0, cut > 0 ? cut : maxChars).trimEnd(), truncated: true };
+}
+
+function snapshot({ max_chars }) {
+  for (const [reference, element] of state.references) {
+    if (!element.isConnected) {
+      state.references.delete(reference);
+    }
+  }
+  const lines = [];
+  if (document.body) {
+    renderEntries(childEntries(document.body), 0, lines);
+  }
+  const { text, truncated } = limit(lines.join("\n"), max_chars);
+  return { snapshot: text || "- text: (the page is empty)", truncated };
+}
+
+// ---- Reading -------------------------------------------------------------
+
+const BLOCKS = new Set([
+  "ADDRESS",
+  "ARTICLE",
+  "ASIDE",
+  "DETAILS",
+  "DIALOG",
+  "DIV",
+  "DL",
+  "DD",
+  "DT",
+  "FIELDSET",
+  "FIGCAPTION",
+  "FIGURE",
+  "FOOTER",
+  "FORM",
+  "HEADER",
+  "MAIN",
+  "NAV",
+  "P",
+  "SECTION",
+  "SUMMARY",
+]);
+
+const UNREAD = new Set([...SKIPPED, "SVG", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "IFRAME"]);
+
+function inline(node) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.nodeValue.replace(/\s+/g, " ");
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return "";
+  }
+  const tag = node.tagName.toUpperCase();
+  if (UNREAD.has(tag) || isHidden(node)) {
+    return tag === "BR" ? "\n" : "";
+  }
+  if (tag === "IMG") {
+    const alt = clean(node.getAttribute("alt"));
+    const source = node.currentSrc || node.src || "";
+    return alt && source && !source.startsWith("data:") ? `![${alt}](${source})` : alt;
+  }
+  if (tag === "CODE" || tag === "KBD" || tag === "SAMP") {
+    const code = node.textContent;
+    return code.trim() ? "`" + code.replaceAll("`", "'") + "`" : "";
+  }
+  const text = [...node.childNodes].map(inline).join("");
+  if (!text.trim()) {
+    return text;
+  }
+  if (tag === "A" && node.href && !node.href.startsWith("javascript:")) {
+    return `[${clean(text)}](${node.href})`;
+  }
+  if (tag === "STRONG" || tag === "B") {
+    return `**${text.trim()}**`;
+  }
+  if (tag === "EM" || tag === "I") {
+    return `*${text.trim()}*`;
+  }
+  return text;
+}
+
+function hasBlockChild(element) {
+  return [...element.children].some((child) => {
+    const tag = child.tagName.toUpperCase();
+    return (
+      BLOCKS.has(tag) ||
+      /^H[1-6]$/.test(tag) ||
+      ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "LI"].includes(tag)
+    );
+  });
+}
+
+function list(element, depth) {
+  const ordered = element.tagName.toUpperCase() === "OL";
+  const lines = [];
+  let number = element.start > 0 ? element.start : 1;
+  for (const item of element.children) {
+    if (item.tagName.toUpperCase() !== "LI" || isHidden(item)) {
+      continue;
+    }
+    const nested = [];
+    let text = "";
+    for (const child of item.childNodes) {
+      const tag = child.nodeType === Node.ELEMENT_NODE ? child.tagName.toUpperCase() : "";
+      if (tag === "UL" || tag === "OL") {
+        nested.push(list(child, depth + 1));
+      } else if (tag && (BLOCKS.has(tag) || /^H[1-6]$/.test(tag))) {
+        text += " " + clean(blocks(child).join(" "));
+      } else {
+        text += inline(child);
+      }
+    }
+    const marker = ordered ? `${number++}. ` : "- ";
+    lines.push("  ".repeat(depth) + marker + clean(text));
+    lines.push(...nested.filter(Boolean));
+  }
+  return lines.join("\n");
+}
+
+function table(element) {
+  const rows = [...element.querySelectorAll("tr")]
+    .filter((row) => row.closest("table") === element && !isHidden(row))
+    .map((row) =>
+      [...row.children].map((cell) => clean(inline(cell)).replaceAll("|", "\\|")),
+    )
+    .filter((cells) => cells.length);
+  if (!rows.length) {
+    return "";
+  }
+  const width = Math.max(...rows.map((cells) => cells.length));
+  const line = (cells) =>
+    "| " + Array.from({ length: width }, (_, index) => cells[index] || "").join(" | ") + " |";
+  const out = [line(rows[0]), line(Array(width).fill("---"))];
+  out.push(...rows.slice(1).map(line));
+  return out.join("\n");
+}
+
+// Returns the Markdown blocks of an element.
+function blocks(element) {
+  const tag = element.tagName.toUpperCase();
+  if (UNREAD.has(tag) || isHidden(element)) {
+    return [];
+  }
+  const heading = /^H([1-6])$/.exec(tag);
+  if (heading) {
+    const text = clean(inline(element));
+    return text ? ["#".repeat(Number(heading[1])) + " " + text] : [];
+  }
+  if (tag === "UL" || tag === "OL") {
+    const text = list(element, 0);
+    return text ? [text] : [];
+  }
+  if (tag === "PRE") {
+    const code = element.textContent.replace(/\n+$/, "");
+    return code.trim() ? ["```\n" + code + "\n```"] : [];
+  }
+  if (tag === "BLOCKQUOTE") {
+    const inner = blocksOfChildren(element).join("\n\n");
+    return inner
+      ? [
+          inner
+            .split("\n")
+            .map((line) => (line ? "> " + line : ">"))
+            .join("\n"),
+        ]
+      : [];
+  }
+  if (tag === "TABLE") {
+    const text = table(element);
+    return text ? [text] : [];
+  }
+  if (tag === "HR") {
+    return ["---"];
+  }
+  if (tag === "SLOT") {
+    const assigned = element.assignedNodes({ flatten: true });
+    if (assigned.length) {
+      return blocksOfNodes(assigned);
+    }
+  }
+  return blocksOfChildren(element);
+}
+
+function blocksOfChildren(element) {
+  if (!element.shadowRoot && !hasBlockChild(element)) {
+    const text = [...element.childNodes]
+      .map(inline)
+      .join("")
+      .split("\n")
+      .map(clean)
+      .filter(Boolean)
+      .join("\n");
+    return text ? [text] : [];
+  }
+  return blocksOfNodes(element.shadowRoot ? element.shadowRoot.childNodes : element.childNodes);
+}
+
+function blocksOfNodes(nodes) {
+  const out = [];
+  let run = "";
+  const flush = () => {
+    const text = clean(run);
+    if (text) {
+      out.push(text);
+    }
+    run = "";
+  };
+  for (const child of nodes) {
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      const tag = child.tagName.toUpperCase();
+      const isBlock =
+        BLOCKS.has(tag) ||
+        /^H[1-6]$/.test(tag) ||
+        ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "SLOT"].includes(tag) ||
+        child.shadowRoot ||
+        hasBlockChild(child);
+      if (isBlock) {
+        flush();
+        out.push(...blocks(child));
+        continue;
+      }
+    }
+    run += inline(child);
+  }
+  flush();
+  return out;
+}
+
+function read({ format, max_chars }) {
+  let content = "";
+  if (format === "html") {
+    content = document.documentElement?.outerHTML || "";
+  } else if (format === "text") {
+    content = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+  } else {
+    content = document.body ? blocks(document.body).join("\n\n") : "";
+  }
+  const { text, truncated } = limit(content, max_chars);
+  return { format, content: text, truncated };
+}
+
+function check({ selector, text }) {
+  if (selector !== undefined) {
+    try {
+      return document.querySelector(selector) !== null;
+    } catch {
+      throw new Failure("invalid_params", `“${selector}” is not a CSS selector.`);
+    }
+  }
+  return (document.body?.innerText || "").includes(text);
+}
+
+// ---- Input ---------------------------------------------------------------
+
+// Scrolls the element into view and checks that a person could use it.
+function prepare(element) {
+  element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  if (!isVisible(element)) {
+    throw new Failure("not_actionable", `The ${describe(element)} is not visible.`);
+  }
+  if (element.disabled === true || element.getAttribute("aria-disabled") === "true") {
+    throw new Failure("not_actionable", `The ${describe(element)} is disabled.`);
+  }
+  const box = element.getBoundingClientRect();
+  const view = element.ownerDocument.defaultView;
+  const x = Math.min(Math.max(box.left + box.width / 2, 0), view.innerWidth - 1);
+  const y = Math.min(Math.max(box.top + box.height / 2, 0), view.innerHeight - 1);
+  return { x, y, view };
+}
+
+function pointer(element, type, at) {
+  const Kind = type.startsWith("pointer") ? at.view.PointerEvent : at.view.MouseEvent;
+  element.dispatchEvent(
+    new Kind(type, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: at.view,
+      clientX: at.x,
+      clientY: at.y,
+      button: 0,
+      buttons: type.endsWith("down") ? 1 : 0,
+      pointerType: "mouse",
+      isPrimary: true,
+    }),
+  );
+}
+
+function click({ target }) {
+  const element = resolve(target);
+  const at = prepare(element);
+  const top = element.ownerDocument.elementFromPoint(at.x, at.y);
+  const related = (other) =>
+    other === element || element.contains(other) || other.contains(element);
+  if (top && !related(top) && !(top.closest("label")?.control === element)) {
+    throw new Failure(
+      "not_actionable",
+      `The ${describe(element)} is covered by ${describe(top)}.`,
+    );
+  }
+  for (const type of ["pointerover", "mouseover", "pointerdown", "mousedown"]) {
+    pointer(element, type, at);
+  }
+  if (typeof element.focus === "function") {
+    element.focus({ preventScroll: true });
+  }
+  pointer(element, "pointerup", at);
+  pointer(element, "mouseup", at);
+  // click() also runs what a click does: following a link, sending a
+  // form, changing a check box.
+  element.click();
+  return { message: `Clicked the ${describe(element)}.` };
+}
+
+function setValue(element, value) {
+  const view = element.ownerDocument.defaultView;
+  const prototype =
+    element.tagName === "TEXTAREA"
+      ? view.HTMLTextAreaElement.prototype
+      : view.HTMLInputElement.prototype;
+  // The prototype's setter: a page framework may have replaced the
+  // element's own, to notice only what a person types.
+  Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, value);
+}
+
+function notify(element, inputType, data) {
+  const view = element.ownerDocument.defaultView;
+  element.dispatchEvent(
+    new view.InputEvent("input", { bubbles: true, composed: true, inputType, data }),
+  );
+}
+
+function fill({ target, value }) {
+  const element = resolve(target);
+  prepare(element);
+  const tag = element.tagName.toUpperCase();
+  const type = (element.getAttribute("type") || "text").toLowerCase();
+  const view = element.ownerDocument.defaultView;
+  if (tag === "SELECT") {
+    throw new Failure("invalid_params", "This is a list: use select-option.");
+  }
+  if (tag === "INPUT" && ["checkbox", "radio", "button", "submit", "reset", "file", "image"].includes(type)) {
+    throw new Failure("invalid_params", `A ${type} field takes no text: use click.`);
+  }
+  if (tag === "INPUT" || tag === "TEXTAREA") {
+    if (element.readOnly) {
+      throw new Failure("not_actionable", `The ${describe(element)} is read-only.`);
+    }
+    element.focus({ preventScroll: true });
+    setValue(element, value);
+    notify(element, "insertReplacementText", value);
+    element.dispatchEvent(new view.Event("change", { bubbles: true }));
+  } else if (element.isContentEditable) {
+    element.focus({ preventScroll: true });
+    element.textContent = value;
+    notify(element, "insertReplacementText", value);
+  } else {
+    throw new Failure("not_actionable", `The ${describe(element)} takes no text.`);
+  }
+  return { message: `Filled the ${describe(element)}.` };
+}
+
+function selectOption({ target, value }) {
+  const element = resolve(target);
+  prepare(element);
+  if (element.tagName.toUpperCase() !== "SELECT") {
+    throw new Failure("invalid_params", `The ${describe(element)} is not a list of options.`);
+  }
+  const options = [...element.options];
+  const option =
+    options.find((item) => item.value === value) ||
+    options.find((item) => clean(item.textContent) === clean(value));
+  if (!option) {
+    const known = options
+      .slice(0, 20)
+      .map((item) => `“${clean(item.textContent)}”`)
+      .join(", ");
+    throw new Failure("no_such_element", `No option “${value}”. The options are: ${known}.`);
+  }
+  if (option.disabled) {
+    throw new Failure("not_actionable", `The option “${value}” is disabled.`);
+  }
+  element.focus({ preventScroll: true });
+  option.selected = true;
+  const view = element.ownerDocument.defaultView;
+  element.dispatchEvent(new view.Event("input", { bubbles: true }));
+  element.dispatchEvent(new view.Event("change", { bubbles: true }));
+  return { message: `Selected “${clean(option.textContent)}” in the ${describe(element)}.` };
+}
+
+const KEY_CODES = {
+  Enter: 13,
+  Tab: 9,
+  Escape: 27,
+  Backspace: 8,
+  Delete: 46,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+  Home: 36,
+  End: 35,
+  PageUp: 33,
+  PageDown: 34,
+  " ": 32,
+};
+
+function keyInit(text) {
+  const parts = text.length > 1 ? text.split("+") : [text];
+  let key = parts.pop() || "+";
+  const names = { Space: " ", Esc: "Escape", Return: "Enter", Ctrl: "Control", Cmd: "Meta" };
+  key = names[key] || key;
+  const modifiers = new Set(parts.map((part) => names[part] || part));
+  for (const modifier of modifiers) {
+    if (!["Control", "Shift", "Alt", "Meta"].includes(modifier)) {
+      throw new Failure("invalid_params", `“${modifier}” is not a modifier key.`);
+    }
+  }
+  if (key.length > 1 && !(key in KEY_CODES) && !/^F\d{1,2}$/.test(key)) {
+    throw new Failure(
+      "invalid_params",
+      `“${key}” is not a key this browser can press. Use names such as Enter, Tab, Escape, ArrowDown, or one character.`,
+    );
+  }
+  let code = key;
+  if (key === " ") {
+    code = "Space";
+  } else if (/^[a-z]$/i.test(key)) {
+    code = "Key" + key.toUpperCase();
+  } else if (/^[0-9]$/.test(key)) {
+    code = "Digit" + key;
+  }
+  const keyCode = KEY_CODES[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+  return {
+    key,
+    code,
+    keyCode,
+    which: keyCode,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    ctrlKey: modifiers.has("Control"),
+    shiftKey: modifiers.has("Shift"),
+    altKey: modifiers.has("Alt"),
+    metaKey: modifiers.has("Meta"),
+  };
+}
+
+function focusable(root) {
+  return [
+    ...root.querySelectorAll(
+      "a[href], button, input, select, textarea, summary, [tabindex], [contenteditable='true']",
+    ),
+  ].filter((item) => item.tabIndex >= 0 && !item.disabled && isVisible(item));
+}
+
+// What the key does when the page does not handle it itself.
+function defaultAction(element, init) {
+  const tag = element.tagName.toUpperCase();
+  const editable =
+    (tag === "INPUT" && roleOf(element) !== "button" && !["checkbox", "radio"].includes(element.type)) ||
+    tag === "TEXTAREA";
+  const plain = !init.ctrlKey && !init.altKey && !init.metaKey;
+  if (init.key === "Enter" && plain) {
+    if (tag === "INPUT" && editable && element.form) {
+      element.form.requestSubmit();
+    } else if (tag === "TEXTAREA") {
+      setValue(element, element.value + "\n");
+      notify(element, "insertLineBreak", null);
+    } else if (["A", "BUTTON", "SUMMARY"].includes(tag) || roleOf(element) === "button") {
+      element.click();
+    }
+  } else if (init.key === " " && plain && ["button", "checkbox", "radio"].includes(roleOf(element))) {
+    element.click();
+  } else if (init.key === "Tab" && plain) {
+    const items = focusable(element.ownerDocument);
+    const index = items.indexOf(element);
+    const next = items[(index + (init.shiftKey ? -1 : 1) + items.length) % items.length];
+    next?.focus();
+  } else if (init.key.length === 1 && plain && editable && !element.readOnly) {
+    setValue(element, element.value + init.key);
+    notify(element, "insertText", init.key);
+  } else if (init.key === "Backspace" && plain && editable && !element.readOnly) {
+    setValue(element, element.value.slice(0, -1));
+    notify(element, "deleteContentBackward", null);
+  } else if (element.isContentEditable && plain && init.key.length === 1) {
+    element.textContent += init.key;
+    notify(element, "insertText", init.key);
+  }
+}
+
+function press({ key, target }) {
+  const init = keyInit(key);
+  let element;
+  if (target) {
+    element = resolve(target);
+    prepare(element);
+    if (typeof element.focus === "function") {
+      element.focus({ preventScroll: true });
+    }
+  } else {
+    element = document.activeElement || document.body;
+    // The focus may be inside a frame of the same site.
+    while (element?.tagName === "IFRAME") {
+      let inner = null;
+      try {
+        inner = element.contentDocument?.activeElement;
+      } catch {
+        inner = null;
+      }
+      if (!inner) {
+        break;
+      }
+      element = inner;
+    }
+  }
+  const view = element.ownerDocument.defaultView;
+  const event = (type) => new view.KeyboardEvent(type, { ...init, view });
+  if (element.dispatchEvent(event("keydown"))) {
+    if (init.key.length === 1 || init.key === "Enter") {
+      element.dispatchEvent(event("keypress"));
+    }
+    defaultAction(element, init);
+  }
+  element.dispatchEvent(event("keyup"));
+  return { message: `Pressed ${key} on the ${describe(element)}.` };
+}
+
+// ---- Dispatch ------------------------------------------------------------
+
+const operations = { snapshot, read, check, click, fill, select_option: selectOption, press };
+
+try {
+  const run = operations[operation];
+  if (!run) {
+    throw new Failure("internal", `The page script has no operation “${operation}”.`);
+  }
+  return JSON.stringify({ ok: await run(JSON.parse(input)) });
+} catch (problem) {
+  const kind = problem instanceof Failure ? problem.kind : "script_error";
+  return JSON.stringify({ error: { kind, message: String(problem.message || problem) } });
+}

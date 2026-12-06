@@ -66,6 +66,8 @@ pub struct TabView {
     /// when the connection returns.
     pub retry_online: Cell<bool>,
     pub requested: RefCell<String>,
+    /// Whether the script world of automation was set up for this page.
+    pub automation_world: Cell<bool>,
 }
 
 impl Tab {
@@ -269,6 +271,7 @@ impl TabView {
             visited: Cell::new(false),
             retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
+            automation_world: Cell::new(false),
         }
     }
 

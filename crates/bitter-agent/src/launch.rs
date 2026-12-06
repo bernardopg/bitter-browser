@@ -40,6 +40,9 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     let log_path = launch.directory.join(LOG_NAME);
     let log = std::fs::File::create(&log_path)
         .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
+    let output = log
+        .try_clone()
+        .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
     let mut command = Command::new(launch.browser);
     command.arg("--automation");
     if launch.headless {
@@ -48,7 +51,7 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     let mut child = command
         .env(DIRECTORY_ENV, launch.directory)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(output)
         .stderr(log)
         // Its own process group: Ctrl+C in the terminal that started it
         // stops this command, not the browser.

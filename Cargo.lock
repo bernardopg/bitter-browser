@@ -59,10 +59,12 @@ name = "bitter-ui"
 version = "0.7.0"
 dependencies = [
  "bitter-adblock",
+ "bitter-agent",
  "bitter-core",
  "futures-channel",
  "gtk4",
  "libadwaita",
+ "libc",
  "serde_json",
  "tempfile",
  "tracing",
