@@ -28,6 +28,24 @@ impl Actions {
         self.container.upcast_ref()
     }
 
+    /// Shows or hides Back and Forward together, and Reload.
+    pub fn set_buttons(&self, navigation: bool, reload: bool) {
+        self.back.set_visible(navigation);
+        self.forward.set_visible(navigation);
+        self.reload.set_visible(reload);
+        // An empty group takes no room in the header bar.
+        self.container.set_visible(navigation || reload);
+    }
+
+    #[cfg(test)]
+    pub fn visible_buttons(&self) -> Vec<String> {
+        [&self.back, &self.forward, &self.reload]
+            .into_iter()
+            .filter(|button| button.is_visible())
+            .filter_map(|button| button.action_name().map(|name| name.to_string()))
+            .collect()
+    }
+
     pub fn refresh(&self, back: bool, forward: bool, loading: bool) {
         self.back.set_sensitive(back);
         self.forward.set_sensitive(forward);

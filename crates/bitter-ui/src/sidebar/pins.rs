@@ -91,9 +91,6 @@ impl Pins {
             .max_children_per_line(4)
             .row_spacing(4)
             .column_spacing(4)
-            .margin_start(10)
-            .margin_end(10)
-            .margin_bottom(6)
             .css_classes(["pins"])
             .build();
         grid.update_property(&[gtk4::accessible::Property::Label("Quick access")]);

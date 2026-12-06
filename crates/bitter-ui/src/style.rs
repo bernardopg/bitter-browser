@@ -84,12 +84,22 @@ const APP_CSS: &str = r#"
 
 /* Sidebar. */
 .browser-chrome .sidebar {
+  min-width: 220px;
   background-color: @sidebar_bg_color;
   color: @sidebar_fg_color;
   border-right: 1px solid alpha(currentColor, 0.07);
 }
 
+.sidebar .sidebar-creation {
+  margin: 0 8px;
+}
+
+.sidebar .pins {
+  margin: 0 10px 6px 10px;
+}
+
 .workspace-switcher {
+  margin: 10px 12px 8px 12px;
   padding: 3px;
   border-radius: 12px;
   background-color: alpha(currentColor, 0.065);
@@ -117,6 +127,7 @@ const APP_CSS: &str = r#"
 }
 
 .sidebar .new-tab {
+  margin: 2px 0 6px 0;
   min-height: 34px;
   border-radius: 10px;
   font-weight: 500;
@@ -265,6 +276,7 @@ const APP_CSS: &str = r#"
 
 /* The profile in use, at the foot of the sidebar. */
 .sidebar .profile-button {
+  margin: 4px 8px 8px 8px;
   min-height: 34px;
   border-radius: 10px;
   font-weight: 500;
@@ -456,6 +468,180 @@ const APP_CSS: &str = r#"
 
 .omnibar image:first-child:hover {
   opacity: 0.7;
+}
+
+/* Auto-hide: the sidebar and toolbar float over the page as cards. The
+   transparent padding leaves room for the shadow inside the revealer. */
+.sidebar-frame.floating {
+  padding: 6px 14px 6px 6px;
+}
+
+.browser-chrome .sidebar-frame.floating .sidebar {
+  border-radius: 12px;
+  border: 1px solid alpha(currentColor, 0.09);
+  box-shadow: 0 10px 30px alpha(black, 0.24), 0 1px 4px alpha(black, 0.12);
+}
+
+.toolbar-frame.floating {
+  padding-bottom: 8px;
+}
+
+.browser-chrome .toolbar-frame.floating headerbar {
+  border-bottom-color: alpha(currentColor, 0.1);
+  box-shadow: 0 4px 8px alpha(black, 0.14);
+}
+
+/* Compact: shorter rows and a lower toolbar. */
+.density-compact headerbar {
+  min-height: 42px;
+}
+
+.density-compact .omnibar {
+  min-height: 32px;
+  border-radius: 10px;
+}
+
+.browser-chrome .density-compact .sidebar {
+  min-width: 204px;
+}
+
+.density-compact .workspace-switcher {
+  margin: 7px 10px 6px 10px;
+}
+
+.density-compact .workspace-switcher button {
+  min-height: 24px;
+}
+
+.density-compact .sidebar .new-tab {
+  margin: 0 0 4px 0;
+  min-height: 30px;
+}
+
+.density-compact .sidebar .sidebar-creation {
+  margin: 0 6px;
+}
+
+.density-compact .tab-item {
+  min-height: 31px;
+  margin: 0 6px;
+  border-radius: 8px;
+}
+
+.density-compact .tab-folder {
+  min-height: 28px;
+  margin: 2px 6px 0 6px;
+  border-radius: 8px;
+}
+
+.density-compact .tab-item.nested {
+  margin-left: 18px;
+}
+
+.density-compact .pins button.pin {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9px;
+}
+
+.density-compact .sidebar .pins {
+  margin: 0 8px 4px 8px;
+}
+
+.density-compact .sidebar .profile-button {
+  margin: 2px 6px 6px 6px;
+}
+
+/* Ultra compact: the smallest controls that stay readable. */
+.density-ultra-compact headerbar {
+  min-height: 36px;
+}
+
+.density-ultra-compact headerbar button,
+.density-ultra-compact headerbar menubutton > button {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0 4px;
+}
+
+.density-ultra-compact .omnibar {
+  min-height: 28px;
+  border-radius: 8px;
+  padding: 0 10px;
+}
+
+.browser-chrome .density-ultra-compact .sidebar {
+  min-width: 196px;
+}
+
+.density-ultra-compact .workspace-switcher {
+  margin: 5px 8px 4px 8px;
+  padding: 2px;
+  border-radius: 9px;
+}
+
+.density-ultra-compact .workspace-switcher button {
+  min-height: 21px;
+  border-radius: 7px;
+  font-size: 0.9em;
+}
+
+.density-ultra-compact .sidebar .new-tab {
+  margin: 0 0 2px 0;
+  min-height: 26px;
+  border-radius: 7px;
+  font-size: 0.92em;
+}
+
+.density-ultra-compact .sidebar .sidebar-creation {
+  margin: 0 4px;
+}
+
+.density-ultra-compact .tab-item {
+  min-height: 26px;
+  margin: 0 4px;
+  border-radius: 7px;
+}
+
+.density-ultra-compact .tab-item .tab-title,
+.density-ultra-compact .tab-folder .tab-folder-name {
+  font-size: 0.88em;
+}
+
+.density-ultra-compact .tab-item .tab-close,
+.density-ultra-compact .tab-item .tab-audio {
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.density-ultra-compact .tab-folder {
+  min-height: 24px;
+  margin: 1px 4px 0 4px;
+  border-radius: 7px;
+}
+
+.density-ultra-compact .tab-folder .folder-options > button {
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.density-ultra-compact .tab-item.nested {
+  margin-left: 14px;
+}
+
+.density-ultra-compact .pins button.pin {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+}
+
+.density-ultra-compact .sidebar .pins {
+  margin: 0 6px 3px 6px;
+}
+
+.density-ultra-compact .sidebar .profile-button {
+  margin: 0 4px 4px 4px;
+  min-height: 28px;
 }
 "#;
 

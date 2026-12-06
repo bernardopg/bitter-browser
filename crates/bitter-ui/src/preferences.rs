@@ -1,6 +1,6 @@
 use bitter_core::config::{
-    ConfigError, ConfigStore, ManualProxy, Preferences, ProxyMode, SaveOutcome, SearchEngine,
-    Theme, ZOOM_PERCENTS,
+    ConfigError, ConfigStore, Density, ManualProxy, Preferences, ProxyMode, SaveOutcome,
+    SearchEngine, Theme, ZOOM_PERCENTS,
 };
 use bitter_core::records::{Permission, SitePermission};
 use gtk4::glib;
@@ -19,6 +19,7 @@ type Refill = RefCell<Option<Box<dyn Fn()>>>;
 
 /// Settings pages, by name.
 pub const GENERAL: &str = "general";
+pub const APPEARANCE: &str = "appearance";
 pub const PRIVACY: &str = "privacy";
 pub const PERMISSIONS: &str = "permissions";
 pub const ADVANCED: &str = "advanced";
@@ -215,12 +216,17 @@ fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDial
     let dialog = adw::PreferencesDialog::builder()
         .title("Bitter Browser Preferences")
         .search_enabled(true)
-        .content_width(700)
+        .content_width(880)
         .content_height(680)
         .build();
     let load_issue = state.borrow().as_ref().err().map(ToString::to_string);
     let pages = [
         (GENERAL, "General", "preferences-system-symbolic"),
+        (
+            APPEARANCE,
+            "Appearance",
+            "preferences-desktop-appearance-symbolic",
+        ),
         (PRIVACY, "Privacy", "preferences-system-privacy-symbolic"),
         (PERMISSIONS, "Permissions", "system-lock-screen-symbolic"),
         (ADVANCED, "Advanced", "applications-engineering-symbolic"),
@@ -267,8 +273,9 @@ fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDial
         #[cfg(test)]
         notices: RefCell::default(),
     });
-    let [general, privacy, permissions, advanced] = &pages;
+    let [general, appearance, privacy, permissions, advanced] = &pages;
     general_page(&context, general);
+    appearance_page(&context, appearance);
     privacy_page(&context, privacy);
     permissions_page(&context, permissions);
     advanced_page(&context, advanced);
@@ -440,29 +447,6 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         |prefs| prefs.search,
         |prefs, value| prefs.search = value,
     );
-    let appearance = group(page, "Appearance", None);
-    choice(
-        context,
-        &appearance,
-        "Color scheme",
-        "Changes the browser controls and dialogs",
-        Theme::ALL
-            .map(|theme| (theme, theme.label().to_owned()))
-            .to_vec(),
-        |prefs| prefs.theme,
-        |prefs, value| prefs.theme = value,
-    );
-    choice(
-        context,
-        &appearance,
-        "Default zoom",
-        "For sites without their own zoom level",
-        ZOOM_PERCENTS
-            .map(|percent| (percent, format!("{percent}%")))
-            .to_vec(),
-        |prefs| prefs.default_zoom,
-        |prefs, value| prefs.default_zoom = value,
-    );
     let downloads = group(page, "Downloads", None);
     switch(
         context,
@@ -480,6 +464,93 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         "Underline misspelled words in text fields, in your system languages",
         |prefs| prefs.spell_check,
         |prefs, value| prefs.spell_check = value,
+    );
+}
+
+fn appearance_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
+    let style = group(page, "Style", None);
+    choice(
+        context,
+        &style,
+        "Color scheme",
+        "Changes the browser controls and dialogs",
+        Theme::ALL
+            .map(|theme| (theme, theme.label().to_owned()))
+            .to_vec(),
+        |prefs| prefs.theme,
+        |prefs, value| prefs.theme = value,
+    );
+    choice(
+        context,
+        &style,
+        "Default zoom",
+        "For sites without their own zoom level",
+        ZOOM_PERCENTS
+            .map(|percent| (percent, format!("{percent}%")))
+            .to_vec(),
+        |prefs| prefs.default_zoom,
+        |prefs, value| prefs.default_zoom = value,
+    );
+    let layout = group(
+        page,
+        "Layout",
+        Some("Zen Mode (Ctrl+Alt+Z) hides the sidebar and the toolbar together"),
+    );
+    choice(
+        context,
+        &layout,
+        "Density",
+        "Height of tabs, folders and the toolbar",
+        Density::ALL
+            .map(|density| (density, density.label().to_owned()))
+            .to_vec(),
+        |prefs| prefs.density,
+        |prefs, value| prefs.density = value,
+    );
+    switch(
+        context,
+        &layout,
+        "Hide sidebar automatically",
+        "Point at the left edge of the window to show it",
+        |prefs| prefs.auto_hide_sidebar,
+        |prefs, value| prefs.auto_hide_sidebar = value,
+    );
+    switch(
+        context,
+        &layout,
+        "Hide toolbar automatically",
+        "Point at the top edge of the page or press Ctrl+L to show it",
+        |prefs| prefs.auto_hide_toolbar,
+        |prefs, value| prefs.auto_hide_toolbar = value,
+    );
+    let buttons = group(
+        page,
+        "Toolbar Buttons",
+        Some("Their keyboard shortcuts keep working when they are hidden"),
+    );
+    switch(
+        context,
+        &buttons,
+        "Back and Forward",
+        "Alt+Left and Alt+Right",
+        |prefs| prefs.toolbar.navigation,
+        |prefs, value| prefs.toolbar.navigation = value,
+    );
+    switch(
+        context,
+        &buttons,
+        "Reload",
+        "Ctrl+R, or Escape to stop loading",
+        |prefs| prefs.toolbar.reload,
+        |prefs, value| prefs.toolbar.reload = value,
+    );
+    switch(
+        context,
+        &buttons,
+        "Sidebar",
+        "F9",
+        |prefs| prefs.toolbar.sidebar,
+        |prefs, value| prefs.toolbar.sidebar = value,
     );
 }
 
@@ -1212,6 +1283,7 @@ pub fn present_clear_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitter_core::config::ToolbarButtons;
     use std::cell::Cell;
 
     fn children_of<T: IsA<gtk4::Widget> + glib::object::IsClass>(widget: &gtk4::Widget) -> Vec<T> {
@@ -1338,6 +1410,11 @@ mod tests {
         switch_titled(&dialog, "HTTPS-only mode").set_active(true);
         switch_titled(&dialog, "Block ads and trackers").set_active(false);
         switch_titled(&dialog, "Developer tools").set_active(false);
+        combo_titled(&dialog, "Density").set_selected(2);
+        switch_titled(&dialog, "Hide sidebar automatically").set_active(true);
+        switch_titled(&dialog, "Hide toolbar automatically").set_active(true);
+        switch_titled(&dialog, "Back and Forward").set_active(false);
+        switch_titled(&dialog, "Sidebar").set_active(false);
         let expected = Preferences {
             search: SearchEngine::Brave,
             theme: Theme::Dark,
@@ -1347,6 +1424,14 @@ mod tests {
             https_only: true,
             block_ads: false,
             developer_tools: false,
+            density: Density::UltraCompact,
+            auto_hide_sidebar: true,
+            auto_hide_toolbar: true,
+            toolbar: ToolbarButtons {
+                navigation: false,
+                reload: true,
+                sidebar: false,
+            },
             ..Preferences::default()
         };
         assert_eq!(ConfigStore::open(path.clone()).unwrap().current(), expected);

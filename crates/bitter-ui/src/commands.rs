@@ -408,6 +408,22 @@ pub const COMMANDS: &[Command] = &[
         Group::Browser,
     ),
     command(
+        "zen_mode",
+        "Toggle Zen Mode",
+        "view-reveal-symbolic",
+        &["<Control><Alt>z"],
+        &[
+            "focus",
+            "compact",
+            "slim",
+            "hide",
+            "distraction",
+            "toolbar",
+            "sidebar",
+        ],
+        Group::Browser,
+    ),
+    command(
         "site_permissions",
         "Site Permissions",
         "preferences-system-privacy-symbolic",

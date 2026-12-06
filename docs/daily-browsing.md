@@ -25,6 +25,7 @@
 | Open or close the Web Inspector | F12 or Ctrl+Shift+I |
 | Clear browsing data | Ctrl+Shift+Delete |
 | Show or hide the sidebar | F9 |
+| Turn Zen Mode on or off | Ctrl+Alt+Z |
 | Main menu | F10 |
 | Keyboard shortcuts | Ctrl+? |
 | Preferences | Ctrl+, |
@@ -155,6 +156,35 @@ mode, and Escape returns control to the page in that case. The window keeps
 its size and maximized state between launches when the GSettings schema is
 installed, as it is in Flatpak and Meson installations. Tabs show the site
 icon; restored tabs show the stored icon before their page loads.
+
+## Layout and Zen Mode
+
+**Preferences > Appearance** sets how much room the browser controls take.
+Every option is off or at its original value until you change it.
+
+- **Density** sets the height of tabs, folders, quick-access pins, the
+  workspace switcher and the toolbar. *Comfortable* is the original layout.
+  *Compact* makes tab rows about 31 pixels high (from 38) and the toolbar 42
+  (from 50). *Ultra Compact* makes tab rows about 26 pixels and the toolbar 36,
+  with a narrower sidebar and smaller text in the tab list.
+- **Hide sidebar automatically** lets the sidebar float over the page as a
+  card. Point at the left edge of the window and it slides in; it slides
+  out when the pointer leaves it. It stays out while one of its menus is
+  open. F9 slides it in from the keyboard; it then stays until the pointer
+  has passed over it, or F9 is pressed again.
+- **Hide toolbar automatically** does the same for the toolbar at the top
+  edge of the page. Ctrl+L, Ctrl+T and other commands that need the address
+  bar bring it in, and it stays while you type an address. The thin loading
+  line stays at the top of the page while the toolbar is hidden.
+- **Zen Mode** (Ctrl+Alt+Z, or **Toggle Zen Mode** in the command palette)
+  turns both switches on at once, leaving only the page. Pressing it again
+  turns both off. The choice is saved like the switches.
+- **Toolbar Buttons** hides Back and Forward, Reload, or the sidebar button.
+  Their keyboard shortcuts keep working. The address bar, the main menu and
+  the downloads button (while there are downloads) always show.
+
+The layout follows the preferences at once, without a restart. Full screen
+still hides both bars and their edges.
 
 ## Permissions
 

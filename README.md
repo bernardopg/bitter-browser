@@ -44,6 +44,7 @@ workspaces, and the interface follows the GNOME design language.
 | **Navigation feedback** | Loading progress, Stop, and native error pages with *Try Again*. |
 | **Tab control** | Reopen closed tabs, reorder from the keyboard, open links in the background, site icons. |
 | **Downloads** | Saved to your downloads folder under safe, unique names, or where you choose, with progress, cancel and open. |
+| **Layout and Zen Mode** | Comfortable, Compact and Ultra Compact densities, a sidebar and toolbar that hide until you point at the window edge (Ctrl+Alt+Z for both), and optional toolbar buttons. |
 | **Page tools** | Find in page, per-site zoom, printing and full screen for the browser, videos and pages. |
 | **Sign-in pop-ups** | Pages opened with `window.open` become tabs that keep `window.opener`, so "Sign in with…" and payment windows work. |
 | **Site permissions** | Sites ask before using notifications, location, camera, microphone or the clipboard; answers are remembered per site and can be changed from the address bar or preferences. |

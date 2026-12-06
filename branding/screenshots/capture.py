@@ -254,10 +254,10 @@ def run(binary):
          main=MAIN + ["bitter://newtab"], actions=[lambda s: s.visit_tabs(len(MAIN) + 1)])
     shot("history-dark", "dark", "second", 2, 2, seed=True,
          actions=[lambda s: s.visit_tabs(len(SECOND))])
-    # The Privacy page of Preferences: its tab is the second in the dialog header.
+    # The Privacy page of Preferences: its tab is the third in the dialog header.
     shot("privacy-light", "light", "main", 2, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("ctrl+comma"),
-                  lambda s: time.sleep(2), lambda s: s.click(1296, 269), lambda s: s.click(1296, 269)])
+                  lambda s: time.sleep(2), lambda s: s.click(1457, 267), lambda s: s.click(1457, 267)])
     server.shutdown()
 
 
