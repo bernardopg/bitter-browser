@@ -1,0 +1,991 @@
+//! The control protocol between an automation client and the browser.
+//!
+//! Messages are JSON-RPC 2.0 objects, one per line, over a Unix stream
+//! socket. The first request of a connection must be `session.hello` with
+//! the session token. Every other request names a tab or acts on the tab
+//! on screen.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// The version of this protocol. A client and a browser with different
+/// versions refuse to talk.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The longest request line the browser reads.
+pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
+/// The longest response line a client reads: a full-page screenshot is
+/// large.
+pub const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+
+/// How long a call waits when it gives no timeout, in milliseconds.
+pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+
+/// The longest timeout a call may ask for, in milliseconds.
+pub const MAX_TIMEOUT_MS: u64 = 300_000;
+
+/// The most characters `page.read` and `page.snapshot` return by default.
+pub const DEFAULT_MAX_CHARS: usize = 100_000;
+
+/// The most characters `page.read` and `page.snapshot` return at all.
+pub const MAX_CHARS: usize = 2_000_000;
+
+/// Why a call failed, as a stable name a program can act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorKind {
+    /// The line was not JSON.
+    ParseError,
+    /// The JSON was not a request.
+    InvalidRequest,
+    /// The browser has no such method.
+    UnknownMethod,
+    /// A parameter is missing or has the wrong type or value.
+    InvalidParams,
+    /// The browser failed in a way the client cannot correct.
+    Internal,
+    /// The connection has not said `session.hello` with the right token.
+    Unauthorized,
+    /// The address is one an automation client may not open.
+    ForbiddenAddress,
+    /// No open tab has this id.
+    NoSuchTab,
+    /// No element matches the reference or selector.
+    NoSuchElement,
+    /// The element is hidden, disabled or covered.
+    NotActionable,
+    /// The condition did not come true in time.
+    Timeout,
+    /// The page did not load.
+    NavigationFailed,
+    /// The script threw, or its result is not JSON.
+    ScriptError,
+    /// The message or the result is larger than the protocol allows.
+    TooLarge,
+    /// The client and the browser speak different protocol versions.
+    VersionMismatch,
+}
+
+impl ErrorKind {
+    /// The JSON-RPC error code: the standard one where JSON-RPC defines
+    /// it, otherwise a positive number of this protocol.
+    pub fn code(self) -> i64 {
+        match self {
+            Self::ParseError => -32700,
+            Self::InvalidRequest => -32600,
+            Self::UnknownMethod => -32601,
+            Self::InvalidParams => -32602,
+            Self::Internal => -32603,
+            Self::Unauthorized => 1,
+            Self::ForbiddenAddress => 2,
+            Self::NoSuchTab => 3,
+            Self::NoSuchElement => 4,
+            Self::NotActionable => 5,
+            Self::Timeout => 6,
+            Self::NavigationFailed => 7,
+            Self::ScriptError => 8,
+            Self::TooLarge => 9,
+            Self::VersionMismatch => 10,
+        }
+    }
+
+    /// The name on the wire, such as `no_such_tab`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ParseError => "parse_error",
+            Self::InvalidRequest => "invalid_request",
+            Self::UnknownMethod => "unknown_method",
+            Self::InvalidParams => "invalid_params",
+            Self::Internal => "internal",
+            Self::Unauthorized => "unauthorized",
+            Self::ForbiddenAddress => "forbidden_address",
+            Self::NoSuchTab => "no_such_tab",
+            Self::NoSuchElement => "no_such_element",
+            Self::NotActionable => "not_actionable",
+            Self::Timeout => "timeout",
+            Self::NavigationFailed => "navigation_failed",
+            Self::ScriptError => "script_error",
+            Self::TooLarge => "too_large",
+            Self::VersionMismatch => "version_mismatch",
+        }
+    }
+}
+
+/// A failed call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RpcError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+impl RpcError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::InvalidParams, message)
+    }
+
+    /// The JSON-RPC `error` member.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "code": self.kind.code(),
+            "message": self.message,
+            "data": { "kind": self.kind.name() },
+        })
+    }
+
+    /// Reads a JSON-RPC `error` member. An error without a known kind is
+    /// an internal one.
+    pub fn from_json(error: &Value) -> Self {
+        let kind = error
+            .pointer("/data/kind")
+            .cloned()
+            .and_then(|kind| serde_json::from_value(kind).ok())
+            .unwrap_or(ErrorKind::Internal);
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("The browser reported an error without a message.");
+        Self::new(kind, message)
+    }
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.message, self.kind.name())
+    }
+}
+
+impl std::error::Error for RpcError {}
+
+/// One request line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub id: u64,
+    pub method: String,
+    pub params: Value,
+}
+
+impl Request {
+    /// The request as one line, without the newline.
+    pub fn to_line(&self) -> String {
+        json!({
+            "jsonrpc": "2.0",
+            "id": self.id,
+            "method": self.method,
+            "params": self.params,
+        })
+        .to_string()
+    }
+
+    /// Reads one line. The error carries the id when the line had one, so
+    /// the answer can name the request.
+    pub fn parse(line: &str) -> Result<Self, (Option<u64>, RpcError)> {
+        let value: Value = serde_json::from_str(line).map_err(|error| {
+            (
+                None,
+                RpcError::new(
+                    ErrorKind::ParseError,
+                    format!("The request is not JSON: {error}"),
+                ),
+            )
+        })?;
+        let id = value.get("id").and_then(Value::as_u64);
+        let invalid = |message: &str| {
+            (
+                id,
+                RpcError::new(ErrorKind::InvalidRequest, message.to_owned()),
+            )
+        };
+        let Some(id) = id else {
+            return Err(invalid("The request needs a numeric `id`."));
+        };
+        let method = value
+            .get("method")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("The request needs a `method`."))?;
+        let params = match value.get("params") {
+            None | Some(Value::Null) => Value::Object(Map::new()),
+            Some(Value::Object(params)) => Value::Object(params.clone()),
+            Some(_) => return Err(invalid("`params` must be an object.")),
+        };
+        Ok(Self {
+            id,
+            method: method.to_owned(),
+            params,
+        })
+    }
+}
+
+/// The response line for a result or an error, without the newline.
+pub fn response_line(id: Option<u64>, outcome: &Result<Value, RpcError>) -> String {
+    let mut message = Map::new();
+    message.insert("jsonrpc".to_owned(), json!("2.0"));
+    message.insert("id".to_owned(), json!(id));
+    match outcome {
+        Ok(result) => message.insert("result".to_owned(), result.clone()),
+        Err(error) => message.insert("error".to_owned(), error.to_json()),
+    };
+    Value::Object(message).to_string()
+}
+
+/// Reads a response line: the id it answers and its outcome.
+pub fn parse_response(line: &str) -> Result<(Option<u64>, Result<Value, RpcError>), String> {
+    let value: Value =
+        serde_json::from_str(line).map_err(|error| format!("The answer is not JSON: {error}"))?;
+    let id = value.get("id").and_then(Value::as_u64);
+    if let Some(error) = value.get("error") {
+        return Ok((id, Err(RpcError::from_json(error))));
+    }
+    match value.get("result") {
+        Some(result) => Ok((id, Ok(result.clone()))),
+        None => Err("The answer has no result and no error.".to_owned()),
+    }
+}
+
+/// An element of the page: a reference from the last snapshot, or a CSS
+/// selector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Reference(String),
+    Selector(String),
+}
+
+impl Target {
+    /// `e12` is a reference; anything else is a selector. `ref=` and
+    /// `css=` say which one is meant.
+    pub fn parse(text: &str) -> Result<Self, RpcError> {
+        let text = text.trim();
+        if let Some(reference) = text.strip_prefix("ref=") {
+            return if is_reference(reference) {
+                Ok(Self::Reference(reference.to_owned()))
+            } else {
+                Err(RpcError::invalid(format!(
+                    "“{reference}” is not an element reference. References look like e12."
+                )))
+            };
+        }
+        if let Some(selector) = text.strip_prefix("css=") {
+            return Self::selector(selector);
+        }
+        if is_reference(text) {
+            return Ok(Self::Reference(text.to_owned()));
+        }
+        Self::selector(text)
+    }
+
+    fn selector(text: &str) -> Result<Self, RpcError> {
+        if text.trim().is_empty() {
+            return Err(RpcError::invalid(
+                "The target is empty. Give an element reference or a CSS selector.",
+            ));
+        }
+        Ok(Self::Selector(text.trim().to_owned()))
+    }
+
+    /// The target as the page scripts take it.
+    pub fn to_json(&self) -> Value {
+        match self {
+            Self::Reference(reference) => json!({ "ref": reference }),
+            Self::Selector(selector) => json!({ "selector": selector }),
+        }
+    }
+}
+
+fn is_reference(text: &str) -> bool {
+    text.strip_prefix('e')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What `page.wait` waits for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// The page has finished loading.
+    Load,
+    /// An element matches the CSS selector.
+    Selector(String),
+    /// The page shows the text.
+    Text(String),
+}
+
+/// What `page.read` returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Markdown,
+    Text,
+    Html,
+}
+
+impl Format {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Markdown => "markdown",
+            Self::Text => "text",
+            Self::Html => "html",
+        }
+    }
+}
+
+/// A request the browser understood.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    Hello {
+        token: String,
+        client: String,
+        protocol: u32,
+    },
+    Info,
+    Quit,
+    TabsList,
+    TabOpen {
+        url: String,
+        background: bool,
+        timeout_ms: u64,
+    },
+    TabSelect {
+        tab: String,
+    },
+    TabClose {
+        tab: String,
+    },
+    Navigate {
+        tab: Option<String>,
+        url: String,
+        timeout_ms: u64,
+    },
+    Back {
+        tab: Option<String>,
+        timeout_ms: u64,
+    },
+    Forward {
+        tab: Option<String>,
+        timeout_ms: u64,
+    },
+    Reload {
+        tab: Option<String>,
+        timeout_ms: u64,
+    },
+    Wait {
+        tab: Option<String>,
+        condition: Condition,
+        timeout_ms: u64,
+    },
+    Snapshot {
+        tab: Option<String>,
+        max_chars: usize,
+    },
+    Read {
+        tab: Option<String>,
+        format: Format,
+        max_chars: usize,
+    },
+    Evaluate {
+        tab: Option<String>,
+        script: String,
+        timeout_ms: u64,
+    },
+    Click {
+        tab: Option<String>,
+        target: Target,
+    },
+    Fill {
+        tab: Option<String>,
+        target: Target,
+        value: String,
+    },
+    SelectOption {
+        tab: Option<String>,
+        target: Target,
+        value: String,
+    },
+    Press {
+        tab: Option<String>,
+        key: String,
+        target: Option<Target>,
+    },
+    Screenshot {
+        tab: Option<String>,
+        full_page: bool,
+    },
+}
+
+/// Reads the parameters of a call.
+struct Params<'a>(&'a Map<String, Value>);
+
+impl Params<'_> {
+    fn text(&self, name: &str) -> Result<Option<String>, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
+            Some(_) => Err(RpcError::invalid(format!("`{name}` must be a string."))),
+        }
+    }
+
+    fn required(&self, name: &str) -> Result<String, RpcError> {
+        self.text(name)?
+            .ok_or_else(|| RpcError::invalid(format!("`{name}` is required.")))
+    }
+
+    fn flag(&self, name: &str) -> Result<bool, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(false),
+            Some(Value::Bool(flag)) => Ok(*flag),
+            Some(_) => Err(RpcError::invalid(format!(
+                "`{name}` must be true or false."
+            ))),
+        }
+    }
+
+    fn number(&self, name: &str, default: u64, max: u64) -> Result<u64, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(default),
+            Some(value) => match value.as_u64() {
+                Some(number) if (1..=max).contains(&number) => Ok(number),
+                _ => Err(RpcError::invalid(format!(
+                    "`{name}` must be a whole number from 1 to {max}."
+                ))),
+            },
+        }
+    }
+
+    fn timeout(&self) -> Result<u64, RpcError> {
+        self.number("timeout_ms", DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
+    }
+
+    fn max_chars(&self) -> Result<usize, RpcError> {
+        self.number("max_chars", DEFAULT_MAX_CHARS as u64, MAX_CHARS as u64)
+            .map(|number| number as usize)
+    }
+
+    fn tab(&self) -> Result<Option<String>, RpcError> {
+        self.text("tab")
+    }
+
+    fn target(&self) -> Result<Target, RpcError> {
+        Target::parse(&self.required("target")?)
+    }
+
+    fn address(&self) -> Result<String, RpcError> {
+        allowed_address(&self.required("url")?)
+    }
+}
+
+impl Call {
+    /// Reads a request. Unknown parameters are ignored, so an older
+    /// browser accepts a newer client's optional ones.
+    pub fn parse(method: &str, params: &Value) -> Result<Self, RpcError> {
+        let empty = Map::new();
+        let p = Params(params.as_object().unwrap_or(&empty));
+        Ok(match method {
+            "session.hello" => Self::Hello {
+                token: p.required("token")?,
+                client: p.text("client")?.unwrap_or_else(|| "unnamed".to_owned()),
+                protocol: p.number("protocol", u64::from(PROTOCOL_VERSION), u64::from(u32::MAX))?
+                    as u32,
+            },
+            "browser.info" => Self::Info,
+            "browser.quit" => Self::Quit,
+            "tabs.list" => Self::TabsList,
+            "tabs.open" => Self::TabOpen {
+                url: p.address()?,
+                background: p.flag("background")?,
+                timeout_ms: p.timeout()?,
+            },
+            "tabs.select" => Self::TabSelect {
+                tab: p.required("tab")?,
+            },
+            "tabs.close" => Self::TabClose {
+                tab: p.required("tab")?,
+            },
+            "page.navigate" => Self::Navigate {
+                tab: p.tab()?,
+                url: p.address()?,
+                timeout_ms: p.timeout()?,
+            },
+            "page.back" => Self::Back {
+                tab: p.tab()?,
+                timeout_ms: p.timeout()?,
+            },
+            "page.forward" => Self::Forward {
+                tab: p.tab()?,
+                timeout_ms: p.timeout()?,
+            },
+            "page.reload" => Self::Reload {
+                tab: p.tab()?,
+                timeout_ms: p.timeout()?,
+            },
+            "page.wait" => {
+                let condition = match (p.text("selector")?, p.text("text")?) {
+                    (Some(_), Some(_)) => {
+                        return Err(RpcError::invalid("Give `selector` or `text`, not both."));
+                    }
+                    (Some(selector), None) if !selector.trim().is_empty() => {
+                        Condition::Selector(selector)
+                    }
+                    (None, Some(text)) if !text.is_empty() => Condition::Text(text),
+                    (None, None) => Condition::Load,
+                    _ => {
+                        return Err(RpcError::invalid(
+                            "`selector` and `text` must not be empty.",
+                        ));
+                    }
+                };
+                Self::Wait {
+                    tab: p.tab()?,
+                    condition,
+                    timeout_ms: p.timeout()?,
+                }
+            }
+            "page.snapshot" => Self::Snapshot {
+                tab: p.tab()?,
+                max_chars: p.max_chars()?,
+            },
+            "page.read" => Self::Read {
+                tab: p.tab()?,
+                format: match p.text("format")?.as_deref() {
+                    None | Some("markdown") => Format::Markdown,
+                    Some("text") => Format::Text,
+                    Some("html") => Format::Html,
+                    Some(other) => {
+                        return Err(RpcError::invalid(format!(
+                            "`format` must be markdown, text or html, not “{other}”."
+                        )));
+                    }
+                },
+                max_chars: p.max_chars()?,
+            },
+            "page.evaluate" => {
+                let script = p.required("script")?;
+                if script.trim().is_empty() {
+                    return Err(RpcError::invalid("`script` must not be empty."));
+                }
+                Self::Evaluate {
+                    tab: p.tab()?,
+                    script,
+                    timeout_ms: p.timeout()?,
+                }
+            }
+            "page.click" => Self::Click {
+                tab: p.tab()?,
+                target: p.target()?,
+            },
+            "page.fill" => Self::Fill {
+                tab: p.tab()?,
+                target: p.target()?,
+                value: p.required("value")?,
+            },
+            "page.select_option" => Self::SelectOption {
+                tab: p.tab()?,
+                target: p.target()?,
+                value: p.required("value")?,
+            },
+            "page.press" => {
+                let key = p.required("key")?;
+                if key.is_empty() {
+                    return Err(RpcError::invalid("`key` must not be empty."));
+                }
+                Self::Press {
+                    tab: p.tab()?,
+                    key,
+                    target: p
+                        .text("target")?
+                        .map(|target| Target::parse(&target))
+                        .transpose()?,
+                }
+            }
+            "page.screenshot" => Self::Screenshot {
+                tab: p.tab()?,
+                full_page: p.flag("full_page")?,
+            },
+            other => {
+                return Err(RpcError::new(
+                    ErrorKind::UnknownMethod,
+                    format!("There is no method “{other}”."),
+                ));
+            }
+        })
+    }
+}
+
+/// Checks an address an automation client wants to open and returns it in
+/// its normal form. Web pages and the blank page are allowed. The
+/// browser's own pages, local files and script addresses are not: they
+/// reach data and actions that belong to the person.
+pub fn allowed_address(text: &str) -> Result<String, RpcError> {
+    let text = text.trim();
+    if text == "about:blank" {
+        return Ok(text.to_owned());
+    }
+    let forbidden = |reason: String| RpcError::new(ErrorKind::ForbiddenAddress, reason);
+    let url = url::Url::parse(text).map_err(|_| {
+        forbidden(format!(
+            "“{text}” is not a complete address. Start it with https:// or http://."
+        ))
+    })?;
+    match url.scheme() {
+        "http" | "https" if url.host_str().is_some_and(|host| !host.is_empty()) => {
+            Ok(url.to_string())
+        }
+        "http" | "https" => Err(forbidden(format!("“{text}” names no site."))),
+        scheme => Err(forbidden(format!(
+            "Automation may open http and https addresses only, not “{scheme}:”."
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(method: &str, params: Value) -> Result<Call, RpcError> {
+        Call::parse(method, &params)
+    }
+
+    fn kind(result: Result<Call, RpcError>) -> ErrorKind {
+        result.expect_err("the call is refused").kind
+    }
+
+    #[test]
+    fn requests_and_responses_survive_the_wire() {
+        let request = Request {
+            id: 7,
+            method: "tabs.select".to_owned(),
+            params: json!({ "tab": "t1" }),
+        };
+        let line = request.to_line();
+        assert!(!line.contains('\n'));
+        assert_eq!(Request::parse(&line), Ok(request));
+        // `params` may be left out.
+        assert_eq!(
+            Request::parse(r#"{"id":1,"method":"tabs.list"}"#)
+                .unwrap()
+                .params,
+            json!({})
+        );
+
+        let ok = response_line(Some(7), &Ok(json!({ "tabs": [] })));
+        assert_eq!(
+            parse_response(&ok),
+            Ok((Some(7), Ok(json!({ "tabs": [] }))))
+        );
+        let error = RpcError::new(ErrorKind::NoSuchTab, "No tab t9.");
+        let failed = response_line(None, &Err(error.clone()));
+        assert_eq!(parse_response(&failed), Ok((None, Err(error.clone()))));
+        assert_eq!(error.to_string(), "No tab t9. (no_such_tab)");
+    }
+
+    #[test]
+    fn broken_requests_say_what_is_wrong_and_keep_their_id() {
+        let failure = |line: &str| Request::parse(line).unwrap_err();
+        let (id, error) = failure("not json");
+        assert_eq!((id, error.kind), (None, ErrorKind::ParseError));
+        let (id, error) = failure(r#"{"method":"tabs.list"}"#);
+        assert_eq!((id, error.kind), (None, ErrorKind::InvalidRequest));
+        let (id, error) = failure(r#"{"id":3}"#);
+        assert_eq!((id, error.kind), (Some(3), ErrorKind::InvalidRequest));
+        let (id, error) = failure(r#"{"id":4,"method":"x","params":[1]}"#);
+        assert_eq!((id, error.kind), (Some(4), ErrorKind::InvalidRequest));
+
+        assert!(parse_response("{").is_err());
+        assert!(parse_response(r#"{"id":1}"#).is_err());
+        // An error of an unknown kind is still an error.
+        let (_, outcome) = parse_response(r#"{"id":1,"error":{"code":99}}"#).unwrap();
+        assert_eq!(outcome.unwrap_err().kind, ErrorKind::Internal);
+    }
+
+    #[test]
+    fn every_error_kind_has_one_code_and_one_name() {
+        let kinds = [
+            ErrorKind::ParseError,
+            ErrorKind::InvalidRequest,
+            ErrorKind::UnknownMethod,
+            ErrorKind::InvalidParams,
+            ErrorKind::Internal,
+            ErrorKind::Unauthorized,
+            ErrorKind::ForbiddenAddress,
+            ErrorKind::NoSuchTab,
+            ErrorKind::NoSuchElement,
+            ErrorKind::NotActionable,
+            ErrorKind::Timeout,
+            ErrorKind::NavigationFailed,
+            ErrorKind::ScriptError,
+            ErrorKind::TooLarge,
+            ErrorKind::VersionMismatch,
+        ];
+        let mut codes: Vec<i64> = kinds.iter().map(|kind| kind.code()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), kinds.len());
+        for kind in kinds {
+            // The name on the wire is the serialized form.
+            assert_eq!(json!(kind), json!(kind.name()));
+            let error = RpcError::new(kind, "x");
+            assert_eq!(RpcError::from_json(&error.to_json()), error);
+        }
+    }
+
+    #[test]
+    fn calls_read_their_parameters_and_defaults() {
+        assert_eq!(
+            call("session.hello", json!({ "token": "abc" })),
+            Ok(Call::Hello {
+                token: "abc".to_owned(),
+                client: "unnamed".to_owned(),
+                protocol: PROTOCOL_VERSION,
+            })
+        );
+        assert_eq!(call("browser.info", json!({})), Ok(Call::Info));
+        assert_eq!(call("browser.quit", Value::Null), Ok(Call::Quit));
+        assert_eq!(call("tabs.list", json!({})), Ok(Call::TabsList));
+        assert_eq!(
+            call(
+                "tabs.open",
+                json!({ "url": "https://example.com", "background": true, "timeout_ms": 500 })
+            ),
+            Ok(Call::TabOpen {
+                url: "https://example.com/".to_owned(),
+                background: true,
+                timeout_ms: 500,
+            })
+        );
+        assert_eq!(
+            call("tabs.select", json!({ "tab": "t1" })),
+            Ok(Call::TabSelect {
+                tab: "t1".to_owned()
+            })
+        );
+        assert_eq!(
+            call("tabs.close", json!({ "tab": "t1" })),
+            Ok(Call::TabClose {
+                tab: "t1".to_owned()
+            })
+        );
+        assert_eq!(
+            call("page.navigate", json!({ "url": "http://127.0.0.1:8080/a" })),
+            Ok(Call::Navigate {
+                tab: None,
+                url: "http://127.0.0.1:8080/a".to_owned(),
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+            })
+        );
+        for (method, expected) in [
+            (
+                "page.back",
+                Call::Back {
+                    tab: Some("t2".to_owned()),
+                    timeout_ms: DEFAULT_TIMEOUT_MS,
+                },
+            ),
+            (
+                "page.forward",
+                Call::Forward {
+                    tab: Some("t2".to_owned()),
+                    timeout_ms: DEFAULT_TIMEOUT_MS,
+                },
+            ),
+            (
+                "page.reload",
+                Call::Reload {
+                    tab: Some("t2".to_owned()),
+                    timeout_ms: DEFAULT_TIMEOUT_MS,
+                },
+            ),
+        ] {
+            assert_eq!(call(method, json!({ "tab": "t2" })), Ok(expected));
+        }
+        assert_eq!(
+            call("page.snapshot", json!({})),
+            Ok(Call::Snapshot {
+                tab: None,
+                max_chars: DEFAULT_MAX_CHARS,
+            })
+        );
+        assert_eq!(
+            call("page.read", json!({ "format": "text", "max_chars": 10 })),
+            Ok(Call::Read {
+                tab: None,
+                format: Format::Text,
+                max_chars: 10,
+            })
+        );
+        assert_eq!(
+            call("page.read", json!({ "format": "html" })).map(|call| match call {
+                Call::Read { format, .. } => format.name(),
+                _ => "",
+            }),
+            Ok("html")
+        );
+        assert_eq!(Format::Markdown.name(), "markdown");
+        assert_eq!(Format::Text.name(), "text");
+        assert_eq!(
+            call("page.evaluate", json!({ "script": "1 + 1" })),
+            Ok(Call::Evaluate {
+                tab: None,
+                script: "1 + 1".to_owned(),
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+            })
+        );
+        assert_eq!(
+            call("page.click", json!({ "target": "e4" })),
+            Ok(Call::Click {
+                tab: None,
+                target: Target::Reference("e4".to_owned()),
+            })
+        );
+        assert_eq!(
+            call("page.fill", json!({ "target": "#name", "value": "" })),
+            Ok(Call::Fill {
+                tab: None,
+                target: Target::Selector("#name".to_owned()),
+                value: String::new(),
+            })
+        );
+        assert_eq!(
+            call(
+                "page.select_option",
+                json!({ "target": "select", "value": "b" })
+            ),
+            Ok(Call::SelectOption {
+                tab: None,
+                target: Target::Selector("select".to_owned()),
+                value: "b".to_owned(),
+            })
+        );
+        assert_eq!(
+            call("page.press", json!({ "key": "Enter", "target": "e1" })),
+            Ok(Call::Press {
+                tab: None,
+                key: "Enter".to_owned(),
+                target: Some(Target::Reference("e1".to_owned())),
+            })
+        );
+        assert_eq!(
+            call("page.screenshot", json!({ "full_page": true })),
+            Ok(Call::Screenshot {
+                tab: None,
+                full_page: true,
+            })
+        );
+    }
+
+    #[test]
+    fn waiting_takes_a_selector_a_text_or_the_load() {
+        let condition = |params: Value| match call("page.wait", params) {
+            Ok(Call::Wait { condition, .. }) => condition,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(condition(json!({})), Condition::Load);
+        assert_eq!(
+            condition(json!({ "selector": "#done" })),
+            Condition::Selector("#done".to_owned())
+        );
+        assert_eq!(
+            condition(json!({ "text": "Saved" })),
+            Condition::Text("Saved".to_owned())
+        );
+        for params in [
+            json!({ "selector": "a", "text": "b" }),
+            json!({ "selector": " " }),
+            json!({ "text": "" }),
+        ] {
+            assert_eq!(kind(call("page.wait", params)), ErrorKind::InvalidParams);
+        }
+    }
+
+    #[test]
+    fn wrong_parameters_are_refused_with_the_reason() {
+        for (method, params) in [
+            ("session.hello", json!({})),
+            ("tabs.select", json!({ "tab": 3 })),
+            (
+                "tabs.open",
+                json!({ "url": "https://a.example", "background": "yes" }),
+            ),
+            (
+                "page.navigate",
+                json!({ "url": "https://a.example", "timeout_ms": 0 }),
+            ),
+            (
+                "page.navigate",
+                json!({ "url": "https://a.example", "timeout_ms": 300_001 }),
+            ),
+            (
+                "page.navigate",
+                json!({ "url": "https://a.example", "timeout_ms": "soon" }),
+            ),
+            ("page.read", json!({ "format": "pdf" })),
+            ("page.read", json!({ "max_chars": 2_000_001 })),
+            ("page.evaluate", json!({ "script": "  " })),
+            ("page.click", json!({})),
+            ("page.click", json!({ "target": "" })),
+            ("page.click", json!({ "target": "ref=button" })),
+            ("page.fill", json!({ "target": "e1" })),
+            ("page.press", json!({ "key": "" })),
+            ("page.press", json!({ "key": "a", "target": "css=" })),
+        ] {
+            let error = call(method, params.clone()).expect_err(method);
+            assert_eq!(error.kind, ErrorKind::InvalidParams, "{method} {params}");
+            assert!(error.message.ends_with('.'), "{}", error.message);
+        }
+        assert_eq!(kind(call("page.fly", json!({}))), ErrorKind::UnknownMethod);
+    }
+
+    #[test]
+    fn targets_are_references_or_selectors() {
+        let reference = |text: &str| Target::Reference(text.to_owned());
+        let selector = |text: &str| Target::Selector(text.to_owned());
+        assert_eq!(Target::parse("e12"), Ok(reference("e12")));
+        assert_eq!(Target::parse(" ref=e3 "), Ok(reference("e3")));
+        assert_eq!(Target::parse("em"), Ok(selector("em")));
+        assert_eq!(Target::parse("e"), Ok(selector("e")));
+        assert_eq!(Target::parse("css=e12"), Ok(selector("e12")));
+        assert_eq!(
+            Target::parse("form > button"),
+            Ok(selector("form > button"))
+        );
+        assert_eq!(reference("e1").to_json(), json!({ "ref": "e1" }));
+        assert_eq!(selector("a").to_json(), json!({ "selector": "a" }));
+    }
+
+    #[test]
+    fn only_web_addresses_and_the_blank_page_may_be_opened() {
+        assert_eq!(
+            allowed_address(" https://Example.com/a b "),
+            Ok("https://example.com/a%20b".to_owned())
+        );
+        assert_eq!(
+            allowed_address("http://127.0.0.1:9/x?y=1#z"),
+            Ok("http://127.0.0.1:9/x?y=1#z".to_owned())
+        );
+        assert_eq!(allowed_address("about:blank"), Ok("about:blank".to_owned()));
+        for forbidden in [
+            "bitter://history",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,<p>x",
+            "about:config",
+            "view-source:https://example.com",
+            "example.com",
+            "search words",
+            "",
+            "http://",
+        ] {
+            let error = allowed_address(forbidden).expect_err(forbidden);
+            assert_eq!(error.kind, ErrorKind::ForbiddenAddress, "{forbidden}");
+        }
+        assert_eq!(
+            kind(call("tabs.open", json!({ "url": "bitter://bookmarks" }))),
+            ErrorKind::ForbiddenAddress
+        );
+        assert_eq!(
+            kind(call("page.navigate", json!({}))),
+            ErrorKind::InvalidParams
+        );
+    }
+}

@@ -23,8 +23,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitter-agent"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "bitter-cli"
 version = "0.7.0"
+dependencies = [
+ "bitter-agent",
+]
 
 [[package]]
 name = "bitter-core"

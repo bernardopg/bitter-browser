@@ -86,7 +86,11 @@ Options:\n\
   -p, --profile NAME        Start with this profile instead of the last one\n\
                             used (when no window is open yet)\n\
       --inspect-profile WHAT  Print part of a profile as JSON and exit\n\n\
-bitter-cli passes these to bitter-ui, which keeps the profiles.\n"
+bitter-cli passes these to bitter-ui, which keeps the profiles.\n\n\
+Automation:\n\
+  {program} agent COMMAND   Drive the browser from scripts and AI agents:\n\
+                            tabs, pages, input, screenshots and an MCP server.\n\
+                            See '{program} agent help'.\n"
     )
 }
 
@@ -120,6 +124,27 @@ where
         .unwrap_or_else(|| OsString::from("bitter-cli"))
         .to_string_lossy()
         .into_owned();
+    let args: Vec<OsString> = args.collect();
+    // `agent` as the first word starts the automation command line. An
+    // address or a search for that word is still possible after `--`.
+    if args.first().is_some_and(|first| first == "agent") {
+        let words: Vec<String> = args[1..]
+            .iter()
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect();
+        let stdin = std::io::stdin();
+        return bitter_agent::cli::run(
+            &words,
+            &mut bitter_agent::cli::Environment {
+                directory: bitter_agent::paths::control_dir_from_environment(),
+                browser: browser_binary(),
+                start_wait: std::time::Duration::from_secs(30),
+                input: &mut stdin.lock(),
+                output: &mut std::io::stdout(),
+                errors: &mut std::io::stderr(),
+            },
+        );
+    }
     let action = match parse_args(std::iter::once(OsString::from(&program)).chain(args)) {
         Ok(action) => action,
         Err(error) => {
@@ -254,6 +279,21 @@ mod tests {
                 None => std::env::remove_var("BITTER_BROWSER_BIN"),
             }
         }
+    }
+
+    #[test]
+    fn agent_as_the_first_word_starts_the_automation_command_line() {
+        assert_eq!(run(["bitter-cli", "agent", "help"]), 0);
+        assert_eq!(run(["bitter-cli", "agent"]), 2);
+        assert_eq!(run(["bitter-cli", "agent", "fly"]), 2);
+        assert!(help_text("bitter-cli").contains("bitter-cli agent COMMAND"));
+        // Anywhere else, the word is an address or a search, as before.
+        assert_eq!(
+            parse_args(["bitter-cli", "--", "agent"]),
+            Ok(Action::Run {
+                args: vec![OsString::from("--"), OsString::from("agent")]
+            })
+        );
     }
 
     #[test]
