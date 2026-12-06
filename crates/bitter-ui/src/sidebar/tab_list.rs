@@ -295,6 +295,12 @@ impl TabList {
         }
     }
 
+    pub fn set_unloaded(&self, id: &str, unloaded: bool) {
+        if let Some(item) = self.items.borrow().get(id) {
+            item.set_unloaded(unloaded);
+        }
+    }
+
     pub fn set_audio(&self, id: &str, playing: bool, muted: bool) {
         if let Some(item) = self.items.borrow().get(id) {
             item.set_audio(playing, muted);

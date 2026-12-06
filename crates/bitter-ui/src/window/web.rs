@@ -89,7 +89,7 @@ impl Browser {
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_mouse_target_changed(move |_, hit, _| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
             {
                 // A dialog covers the page; its links are out of reach.
                 let covered = browser
@@ -136,15 +136,19 @@ impl Browser {
         tab.set_folder(opener.folder());
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(&tab);
-        let view = tab.view.get_or_init(|| {
-            TabView::new(Engine::Related(web), &self.web_settings, move || {
+        let view = Rc::new(TabView::new(
+            Engine::Related(web),
+            &self.web_settings,
+            move || {
                 if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                    && let Some(view) = tab.view.get()
+                    && let Some(view) = tab.view()
                 {
-                    browser.retry(&tab, view);
+                    browser.retry(&tab, &view);
                 }
-            })
-        });
+            },
+        ));
+        tab.attach(view.clone());
+        let view = &*view;
         view.opener.replace(Some(opener.id.clone()));
         *view.requested.borrow_mut() = uri.clone();
         self.connect_view(&tab, view);
@@ -166,7 +170,7 @@ impl Browser {
 
     /// `window.close()`: closes the tab and returns to the page that opened it.
     fn close_from_page(self: &Rc<Self>, tab: &Rc<Tab>) {
-        let opener = tab.view.get().and_then(|view| view.opener.borrow().clone());
+        let opener = tab.view().and_then(|view| view.opener.borrow().clone());
         let was_active = self.is_active(tab);
         let id = tab.id.clone();
         let weak = Rc::downgrade(self);
@@ -235,7 +239,7 @@ impl Browser {
             }
             Request::AskOnce(_) => {}
         }
-        let Some(view) = tab.view.get() else {
+        let Some(view) = tab.view() else {
             return request.deny();
         };
         view.permissions.ask(Prompt {
@@ -392,8 +396,8 @@ impl Browser {
 
     pub(super) fn apply_filters_everywhere(&self) {
         for tab in self.loaded_tabs() {
-            if let Some(view) = tab.view.get() {
-                self.apply_filters(view, &tab.uri());
+            if let Some(view) = tab.view() {
+                self.apply_filters(&view, &tab.uri());
             }
         }
     }
@@ -404,7 +408,7 @@ impl Browser {
             .borrow()
             .iter()
             .flat_map(|group| group.tabs.iter())
-            .filter(|tab| tab.view.get().is_some())
+            .filter(|tab| tab.view().is_some())
             .cloned()
             .collect()
     }
@@ -442,7 +446,7 @@ impl Browser {
         }
         self.blocker.set_enabled(preferences.block_ads);
         for tab in self.loaded_tabs() {
-            if let Some(view) = tab.view.get() {
+            if let Some(view) = tab.view() {
                 view.web.set_zoom_level(self.saved_zoom(&tab.uri()));
             }
         }
@@ -474,7 +478,7 @@ impl Browser {
     /// Searches the active page's selected text in a new tab.
     pub(super) fn search_selection(self: &Rc<Self>) {
         let Some(tab) = self.active() else { return };
-        let Some(view) = tab.view.get() else { return };
+        let Some(view) = tab.view() else { return };
         let weak = Rc::downgrade(self);
         view.web.evaluate_javascript(
             "window.getSelection().toString()",

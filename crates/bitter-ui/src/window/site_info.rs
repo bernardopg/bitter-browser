@@ -26,10 +26,7 @@ impl Browser {
             .ok()
             .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
             .unwrap_or_default();
-        let certificate_failed = tab
-            .view
-            .get()
-            .is_some_and(|view| view.certificate_failed.get());
+        let certificate_failed = tab.view().is_some_and(|view| view.certificate_failed.get());
         let content = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .spacing(12)

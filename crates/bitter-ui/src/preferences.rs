@@ -1,6 +1,6 @@
 use bitter_core::config::{
     ConfigError, ConfigStore, Density, ManualProxy, Preferences, ProxyMode, SaveOutcome,
-    SearchEngine, Theme, ZOOM_PERCENTS,
+    SearchEngine, Theme, UnloadDelay, ZOOM_PERCENTS,
 };
 use bitter_core::records::{Permission, SitePermission};
 use gtk4::glib;
@@ -434,6 +434,18 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         "Pinned folders and quick-access pins are always kept",
         |prefs| prefs.restore_session,
         |prefs, value| prefs.restore_session = value,
+    );
+    let memory = group(page, "Memory", None);
+    choice(
+        context,
+        &memory,
+        "Unload inactive tabs",
+        "Frees the memory of tabs you have not looked at. Tabs with typed text, sound or a call stay loaded",
+        UnloadDelay::ALL
+            .map(|delay| (delay, delay.label().to_owned()))
+            .to_vec(),
+        |prefs| prefs.unload_tabs,
+        |prefs, value| prefs.unload_tabs = value,
     );
     let search = group(page, "Search", None);
     choice(
@@ -1411,6 +1423,7 @@ mod tests {
         switch_titled(&dialog, "Block ads and trackers").set_active(false);
         switch_titled(&dialog, "Developer tools").set_active(false);
         combo_titled(&dialog, "Density").set_selected(2);
+        combo_titled(&dialog, "Unload inactive tabs").set_selected(3);
         switch_titled(&dialog, "Hide sidebar automatically").set_active(true);
         switch_titled(&dialog, "Hide toolbar automatically").set_active(true);
         switch_titled(&dialog, "Back and Forward").set_active(false);
@@ -1432,6 +1445,7 @@ mod tests {
                 reload: true,
                 sidebar: false,
             },
+            unload_tabs: UnloadDelay::Hour1,
             ..Preferences::default()
         };
         assert_eq!(ConfigStore::open(path.clone()).unwrap().current(), expected);

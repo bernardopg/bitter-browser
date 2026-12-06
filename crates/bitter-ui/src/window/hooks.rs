@@ -144,8 +144,8 @@ impl Browser {
     fn refresh_internal_pages(&self) {
         for group in self.workspaces.borrow().iter() {
             for tab in &group.tabs {
-                if let Some(view) = tab.view.get() {
-                    self.reload_internal_page(tab, view);
+                if let Some(view) = tab.view() {
+                    self.reload_internal_page(tab, &view);
                 }
             }
         }
@@ -156,9 +156,9 @@ impl Browser {
         for group in self.workspaces.borrow().iter() {
             for tab in &group.tabs {
                 if tab.uri() == HOME_URI
-                    && let Some(view) = tab.view.get()
+                    && let Some(view) = tab.view()
                 {
-                    self.navigate(tab, view, HOME_URI);
+                    self.navigate(tab, &view, HOME_URI);
                 }
             }
         }

@@ -42,6 +42,65 @@ pub struct Preferences {
     pub auto_hide_toolbar: bool,
     /// Which optional buttons the toolbar shows.
     pub toolbar: ToolbarButtons,
+    /// How long a tab stays loaded while nobody looks at it.
+    pub unload_tabs: UnloadDelay,
+}
+
+/// When a tab nobody looks at gives back its memory. Its page loads again,
+/// with its back and forward list, when the tab is shown.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum UnloadDelay {
+    /// Tabs stay loaded until they are closed or unloaded by hand.
+    #[default]
+    Never,
+    Minutes15,
+    Minutes30,
+    Hour1,
+    Hours2,
+    Hours4,
+}
+
+impl UnloadDelay {
+    pub const ALL: [Self; 6] = [
+        Self::Never,
+        Self::Minutes15,
+        Self::Minutes30,
+        Self::Hour1,
+        Self::Hours2,
+        Self::Hours4,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Never => "Never",
+            Self::Minutes15 => "After 15 minutes",
+            Self::Minutes30 => "After 30 minutes",
+            Self::Hour1 => "After 1 hour",
+            Self::Hours2 => "After 2 hours",
+            Self::Hours4 => "After 4 hours",
+        }
+    }
+
+    /// The idle time in minutes, as written in the configuration file;
+    /// 0 means never.
+    pub fn minutes(self) -> u32 {
+        match self {
+            Self::Never => 0,
+            Self::Minutes15 => 15,
+            Self::Minutes30 => 30,
+            Self::Hour1 => 60,
+            Self::Hours2 => 120,
+            Self::Hours4 => 240,
+        }
+    }
+
+    /// How long a tab may stay idle, or `None` when tabs stay loaded.
+    pub fn duration(self) -> Option<std::time::Duration> {
+        match self.minutes() {
+            0 => None,
+            minutes => Some(std::time::Duration::from_secs(u64::from(minutes) * 60)),
+        }
+    }
 }
 
 /// How much room the browser controls take.
@@ -121,6 +180,7 @@ impl Default for Preferences {
             auto_hide_sidebar: false,
             auto_hide_toolbar: false,
             toolbar: ToolbarButtons::default(),
+            unload_tabs: UnloadDelay::Never,
         }
     }
 }
@@ -407,6 +467,11 @@ impl ConfigStore {
         toolbar.insert("navigation_buttons", value(preferences.toolbar.navigation));
         toolbar.insert("reload_button", value(preferences.toolbar.reload));
         toolbar.insert("sidebar_button", value(preferences.toolbar.sidebar));
+        let tabs = ensure_table(&mut document, "tabs")?;
+        tabs.insert(
+            "unload_after_minutes",
+            value(i64::from(preferences.unload_tabs.minutes())),
+        );
         let downloads = ensure_table(&mut document, "downloads")?;
         downloads.insert("ask_location", value(preferences.ask_download_location));
         let privacy = ensure_table(&mut document, "privacy")?;
@@ -518,6 +583,25 @@ fn validate(document: &DocumentMut) -> Result<(Preferences, ManualProxy), Config
             .into_iter()
             .find(|density| density.key() == key)
     })?;
+    let unload_tabs = match document
+        .get("tabs")
+        .map(|item| {
+            item.as_table_like()
+                .ok_or(ConfigFailure::InvalidTable("tabs"))
+        })
+        .transpose()?
+        .and_then(|table| table.get("unload_after_minutes"))
+    {
+        None => UnloadDelay::Never,
+        Some(item) => item
+            .as_integer()
+            .and_then(|minutes| {
+                UnloadDelay::ALL
+                    .into_iter()
+                    .find(|delay| i64::from(delay.minutes()) == minutes)
+            })
+            .ok_or(ConfigFailure::InvalidValue("tabs", "unload_after_minutes"))?,
+    };
     let proxy = read_setting(document, "network", "proxy", |key| {
         ProxyMode::ALL.into_iter().find(|mode| mode.key() == key)
     })?;
@@ -581,6 +665,7 @@ fn validate(document: &DocumentMut) -> Result<(Preferences, ManualProxy), Config
             reload: flag("toolbar", "reload_button", true)?,
             sidebar: flag("toolbar", "sidebar_button", true)?,
         },
+        unload_tabs,
     };
     Ok((preferences, manual_proxy))
 }
@@ -843,6 +928,54 @@ mod tests {
             "[privacy]\nhttps_only = 'yes'",
             "[advanced]\ndeveloper_tools = 1",
             "privacy = true",
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert!(ConfigStore::open(path.clone()).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn tab_unloading_round_trips_and_rejects_unknown_delays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[general]\nrestore_session = true\n").unwrap();
+        let mut store = ConfigStore::open(path.clone()).unwrap();
+        // Tabs stay loaded unless the person asks for unloading.
+        assert_eq!(store.current().unload_tabs, UnloadDelay::Never);
+        assert_eq!(UnloadDelay::Never.duration(), None);
+        for delay in UnloadDelay::ALL {
+            let next = Preferences {
+                unload_tabs: delay,
+                ..store.current()
+            };
+            store.save(next).unwrap();
+            assert_eq!(
+                ConfigStore::open(path.clone())
+                    .unwrap()
+                    .current()
+                    .unload_tabs,
+                delay
+            );
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains(&format!("unload_after_minutes = {}", delay.minutes())),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            UnloadDelay::Hour1.duration(),
+            Some(std::time::Duration::from_secs(3600))
+        );
+        assert!(
+            UnloadDelay::ALL
+                .iter()
+                .all(|delay| !delay.label().is_empty())
+        );
+        for invalid in [
+            "[tabs]\nunload_after_minutes = 7",
+            "[tabs]\nunload_after_minutes = -15",
+            "[tabs]\nunload_after_minutes = '60'",
+            "tabs = 60",
         ] {
             fs::write(&path, invalid).unwrap();
             assert!(ConfigStore::open(path.clone()).is_err(), "{invalid}");
