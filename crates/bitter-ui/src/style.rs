@@ -187,6 +187,33 @@ const APP_CSS: &str = r#"
   opacity: 0.72;
 }
 
+/* A tab shown in the split view: an accent bar on its leading edge. */
+.tab-item.split {
+  box-shadow: inset 3px 0 0 0 alpha(@accent_bg_color, 0.75);
+}
+
+.tab-item.split:selected,
+.tab-item.split:selected:hover {
+  box-shadow:
+    inset 3px 0 0 0 @accent_bg_color,
+    inset 0 0 0 1px alpha(@accent_bg_color, 0.22);
+}
+
+/* The two panes of the split view: a line on top marks the one in use. */
+.split-pane {
+  border-top: 2px solid transparent;
+  transition: border-color 160ms ease;
+}
+
+.split-pane.active {
+  border-top-color: @accent_bg_color;
+}
+
+.split-panes > separator {
+  background-color: alpha(currentColor, 0.14);
+  min-width: 1px;
+}
+
 .tab-item .tab-close {
   min-width: 24px;
   min-height: 24px;

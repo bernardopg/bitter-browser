@@ -26,6 +26,8 @@
 | Clear browsing data | Ctrl+Shift+Delete |
 | Show or hide the sidebar | F9 |
 | Turn Zen Mode on or off | Ctrl+Alt+Z |
+| Open or close the split view | Ctrl+Alt+S |
+| Use the other pane of the split view | Ctrl+F6 |
 | Main menu | F10 |
 | Keyboard shortcuts | Ctrl+? |
 | Preferences | Ctrl+, |
@@ -102,7 +104,7 @@ saved folder.
 
 Middle-click a tab to close it. The secondary mouse button, the Menu key or
 Shift+F10 on a tab opens its menu: **Reload**, **Duplicate**, **Mute or
-Unmute**, **Unload Tab**, **Copy Address**, **Pin to Quick Access**, **Move to Other
+Unmute**, **Unload Tab**, **Open in Split View**, **Copy Address**, **Pin to Quick Access**, **Move to Other
 Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
 moved to the other workspace keeps its loaded page and the browser follows
 it there. A tab that plays sound shows a speaker button; press it to mute
@@ -143,6 +145,41 @@ When the computer is offline the page says so, and it loads again by itself
 when the connection returns: at once for the tab in view, and when you
 select them for the others. A tab whose page crashed shows a recovery page;
 Reload brings it back.
+
+### Split view
+
+The split view shows two tabs of a workspace side by side. Both stay
+ordinary tabs, each with its own row in the sidebar, marked with an accent
+bar.
+
+![Two tabs side by side in the split view, with the left pane in use](assets/screenshots/split-dark.png)
+
+- **Open in Split View** in a tab's menu shows that tab on the right of the
+  tab on screen.
+- **Toggle Split View** (Ctrl+Alt+S, also in the command palette) shows the
+  tab on screen beside the next tab of the list, or the one before it at
+  the end of the list. A workspace with a single tab gets a New Tab for the
+  right pane. The same command closes the split view.
+- **Close Split View** in the menu of either tab also closes it. Both tabs
+  stay open.
+
+One pane is in use at a time; a line above it shows which. The toolbar, the
+address bar, find, zoom and the shortcuts act on that pane's tab. Click a
+pane, move the keyboard focus into it, press Ctrl+F6 (**Focus Other Split
+Pane**) or select its tab in the sidebar to use it. **Swap Split Panes** in
+the command palette exchanges left and right. Drag the divider to give one
+pane more room; a new split view starts in the middle.
+
+Selecting a third tab shows that tab alone. The split view comes back when
+you select one of its two tabs. There is one split view at a time: a new one
+replaces it. It ends when one of its tabs closes or moves to the other
+workspace. A page that enters full screen, such as a video, covers the
+other pane until it leaves full screen.
+
+The split view is saved with the session and restored at startup, when
+session restore is on or both tabs are in a pinned folder; both of its tabs
+then load. A split view with a private tab is not saved. While it is on
+screen, neither of its tabs is unloaded.
 
 ### Unloading tabs to save memory
 
@@ -398,7 +435,8 @@ screen, favicons, window size persistence and the command-line options,
 pop-ups that keep `window.opener` and close themselves, a notification
 permission that is remembered and reported to the page, the context menu,
 the Web Inspector, element hiding by the built-in filter list and the site,
-clearing and permissions panels. Filter list downloads are disabled in the
+clearing and permissions panels. It also checks that a split view follows
+Ctrl+F6 and a click, and comes back after a restart. Filter list downloads are disabled in the
 test through `BITTER_OFFLINE_FILTER_LISTS`. It
 also checks that the 50-tab and
 100-tab fixtures request only the selected page at launch. Time ends when

@@ -117,6 +117,13 @@ class Shot:
                            {"tabs": tabs(second), "selected": second_selected}],
         }}))
 
+    def split(self, left, right):
+        """Shows two tabs of the main workspace side by side."""
+        session_path = self.data / "session.json"
+        snapshot = json.loads(session_path.read_text())
+        snapshot["session"]["workspaces"][0]["split"] = [left, right]
+        session_path.write_text(json.dumps(snapshot))
+
     def sidebar_sample(self):
         session_path = self.data / "session.json"
         snapshot = json.loads(session_path.read_text())
@@ -229,12 +236,14 @@ def run(binary):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def shot(name, theme, workspace, main_selected, second_selected, actions=(), seed=False,
-             main=MAIN, second=SECOND, sidebar=False):
+             main=MAIN, second=SECOND, sidebar=False, split=None):
         s = Shot(binary, theme)
         try:
             s.session(workspace, main, main_selected, second, second_selected)
             if sidebar:
                 s.sidebar_sample()
+            if split:
+                s.split(*split)
             if seed:
                 s.history(VISITS)
             s.start()
@@ -254,6 +263,8 @@ def run(binary):
          main=MAIN + ["bitter://newtab"], actions=[lambda s: s.visit_tabs(len(MAIN) + 1)])
     shot("history-dark", "dark", "second", 2, 2, seed=True,
          actions=[lambda s: s.visit_tabs(len(SECOND))])
+    # Two tabs side by side; the left pane is the one in use.
+    shot("split-dark", "dark", "main", 0, 0, split=(0, 1))
     # The Privacy page of Preferences: its tab is the third in the dialog header.
     shot("privacy-light", "light", "main", 2, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("ctrl+comma"),

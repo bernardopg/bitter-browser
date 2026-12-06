@@ -34,12 +34,19 @@ pub struct TabItem {
     /// The name the row reads out, without the unloaded note.
     name: std::cell::RefCell<String>,
     unloaded: std::cell::Cell<bool>,
+    split: std::cell::Cell<bool>,
 }
 
 /// The menu opened with the secondary button or the Menu key on a tab.
 /// Each item targets the tab by its id. `folders` are the folders of the
-/// tab's workspace, and `nested` says whether the tab is in one.
-fn context_menu(id: &str, folders: &[(String, String)], nested: bool) -> gtk4::gio::Menu {
+/// tab's workspace, `nested` says whether the tab is in one, and `split`
+/// whether it is in the split view.
+fn context_menu(
+    id: &str,
+    folders: &[(String, String)],
+    nested: bool,
+    split: bool,
+) -> gtk4::gio::Menu {
     use gtk4::gio::{Menu, MenuItem};
     let menu = Menu::new();
     let item = |label: &str, action: &str, target: &str| {
@@ -56,6 +63,14 @@ fn context_menu(id: &str, folders: &[(String, String)], nested: bool) -> gtk4::g
             ("Duplicate", "tab_duplicate"),
             ("Mute or Unmute", "tab_toggle_mute"),
             ("Unload Tab", "tab_unload"),
+            (
+                if split {
+                    "Close Split View"
+                } else {
+                    "Open in Split View"
+                },
+                "tab_split",
+            ),
         ][..],
         &[
             ("Copy Address", "tab_copy_address"),
@@ -90,7 +105,8 @@ fn context_menu(id: &str, folders: &[(String, String)], nested: bool) -> gtk4::g
 
 fn show_context_menu(row: &gtk4::ListBoxRow, folders: &FolderNames, at: Option<(f64, f64)>) {
     let nested = row.has_css_class("nested");
-    let model = context_menu(&row.widget_name(), &folders.borrow(), nested);
+    let split = row.has_css_class("split");
+    let model = context_menu(&row.widget_name(), &folders.borrow(), nested, split);
     let popover = gtk4::PopoverMenu::from_model(Some(&model));
     popover.set_parent(row);
     popover.set_has_arrow(false);
@@ -202,6 +218,7 @@ impl TabItem {
             label,
             name: Default::default(),
             unloaded: Default::default(),
+            split: Default::default(),
         };
         item.update(title, false);
         item.set_audio(false, false);
@@ -250,13 +267,27 @@ impl TabItem {
         self.show_name();
     }
 
+    /// Marks the row of a tab that is in the split view, and says so in
+    /// its tooltip and accessible name.
+    pub fn set_split(&self, split: bool) {
+        self.split.set(split);
+        if split {
+            self.row.add_css_class("split");
+        } else {
+            self.row.remove_css_class("split");
+        }
+        self.show_name();
+    }
+
     fn show_name(&self) {
         let name = self.name.borrow();
-        let label = if self.unloaded.get() {
-            format!("{name} (unloaded, loads when shown)")
-        } else {
-            name.clone()
-        };
+        let mut label = name.clone();
+        if self.split.get() {
+            label.push_str(" (in split view)");
+        }
+        if self.unloaded.get() {
+            label.push_str(" (unloaded, loads when shown)");
+        }
         self.row.set_tooltip_text(Some(&label));
         self.row
             .update_property(&[gtk4::accessible::Property::Label(&label)]);
@@ -374,6 +405,23 @@ mod tests {
             item.set_unloaded(false);
             assert!(!item.row.has_css_class("unloaded"));
             assert_eq!(item.row.tooltip_text().as_deref(), Some("Renamed"));
+
+            // A tab in the split view is marked and says so, also unloaded.
+            item.set_split(true);
+            assert!(item.row.has_css_class("split"));
+            assert_eq!(
+                item.row.tooltip_text().as_deref(),
+                Some("Renamed (in split view)")
+            );
+            item.set_unloaded(true);
+            assert_eq!(
+                item.row.tooltip_text().as_deref(),
+                Some("Renamed (in split view) (unloaded, loads when shown)")
+            );
+            item.set_unloaded(false);
+            item.set_split(false);
+            assert!(!item.row.has_css_class("split"));
+            assert_eq!(item.row.tooltip_text().as_deref(), Some("Renamed"));
             item.update("Loaded title", false);
             assert!(!item.spinner.is_visible());
             assert!(item.icon.is_visible());
@@ -447,7 +495,7 @@ mod tests {
         ];
         let mut items = Vec::new();
         collect(
-            context_menu("tab-9", &folders, true).upcast_ref(),
+            context_menu("tab-9", &folders, true, false).upcast_ref(),
             &mut items,
         );
         let actions: Vec<&str> = items.iter().map(|(_, action, _)| action.as_str()).collect();
@@ -458,6 +506,7 @@ mod tests {
                 "win.tab_duplicate",
                 "win.tab_toggle_mute",
                 "win.tab_unload",
+                "win.tab_split",
                 "win.tab_copy_address",
                 "win.tab_pin",
                 "win.tab_move_workspace",
@@ -471,22 +520,36 @@ mod tests {
         );
         // A folder item names the tab and the folder; the others the tab.
         assert_eq!(
-            items[7],
+            items[8],
             (
                 "Work".to_owned(),
                 "win.tab_to_folder".to_owned(),
                 "tab-9\nf-work".to_owned()
             )
         );
-        assert_eq!(items[8].2, "tab-9\nf-read");
+        assert_eq!(items[9].2, "tab-9\nf-read");
         for (index, (_, _, target)) in items.iter().enumerate() {
-            if index != 7 && index != 8 {
+            if index != 8 && index != 9 {
                 assert_eq!(target, "tab-9");
             }
         }
         // A tab outside a folder has no way out of one.
         let mut loose = Vec::new();
-        collect(context_menu("tab-9", &[], false).upcast_ref(), &mut loose);
+        collect(
+            context_menu("tab-9", &[], false, true).upcast_ref(),
+            &mut loose,
+        );
+        // A tab in the split view offers to close it.
+        assert!(
+            loose
+                .iter()
+                .any(|(label, action, _)| label == "Close Split View" && action == "win.tab_split")
+        );
+        assert!(
+            items.iter().any(
+                |(label, action, _)| label == "Open in Split View" && action == "win.tab_split"
+            )
+        );
         assert!(
             !loose
                 .iter()

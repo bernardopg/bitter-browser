@@ -111,6 +111,8 @@ F11 = 0xFFC8
 F9 = 0xFFC6
 F12 = 0xFFC9
 F5 = 0xFFC2
+F6 = 0xFFC3
+CONTROL_L = 0xFFE3
 
 
 def check_form_submission(browser, base):
@@ -378,8 +380,8 @@ class Browser:
     def key(self, *keys):
         self.xdotool("key", "--clearmodifiers", *keys)
 
-    def plain_key(self, keysym):
-        """Press a key without modifiers through XTest.
+    def plain_key(self, keysym, *held):
+        """Press a key through XTest, with only the `held` keys down.
 
         Some xdotool builds pick a key level that needs Alt, so `xdotool key
         F11` arrives as Alt+F11 on Ubuntu's Xvfb.
@@ -387,10 +389,12 @@ class Browser:
         display = XLIB.XOpenDisplay(None)
         assert display, "Cannot open the X display"
         try:
-            keycode = XLIB.XKeysymToKeycode(display, keysym)
-            assert keycode, f"No keycode for keysym {keysym:#x}"
-            for pressed in (True, False):
-                XTST.XTestFakeKeyEvent(display, keycode, pressed, 0)
+            keycodes = [XLIB.XKeysymToKeycode(display, key) for key in (*held, keysym)]
+            assert all(keycodes), f"No keycode for one of {held} {keysym:#x}"
+            for keycode in keycodes:
+                XTST.XTestFakeKeyEvent(display, keycode, True, 0)
+            for keycode in reversed(keycodes):
+                XTST.XTestFakeKeyEvent(display, keycode, False, 0)
             XLIB.XFlush(display)
         finally:
             XLIB.XCloseDisplay(display)
@@ -611,6 +615,52 @@ def sidebar_organization(binary, directory, base, screenshots):
     finally:
         browser.stop()
     return {"pin_saved_and_restored": True, "folder_saved_and_restored": True}
+
+
+def split_view(binary, directory, base, screenshots):
+    """Two tabs share the window; the split view comes back after a restart."""
+    browser = Browser(binary, directory, screenshots)
+    left, right = f"{base}/split-left", f"{base}/split-right"
+
+    def saved(split, selected):
+        session = browser.current()
+        if not session:
+            return False
+        workspace = session["workspaces"][0]
+        return (tab_paths(session, 0) == [left, right] and workspace.get("split") == split
+                and workspace["selected"] == selected)
+
+    try:
+        browser.start()
+        browser.enter(left)
+        eventually(lambda: browser.matching_history(left, "Split-Left"), "The first page did not load")
+        browser.key("ctrl+t")
+        browser.enter(right)
+        eventually(lambda: browser.matching_history(right, "Split-Right"), "The second page did not load")
+        # The selected tab goes to the left pane and its neighbor to the right.
+        browser.key("ctrl+alt+s")
+        eventually(lambda: saved([1, 0], 1), "The split view was not saved")
+        time.sleep(0.5)
+        browser.frame("split-view")
+        # Ctrl+F6 puts the other pane in use: its tab becomes the selected one.
+        browser.plain_key(F6, CONTROL_L)
+        eventually(lambda: saved([1, 0], 0), "The other pane did not come into use")
+        # A click on a page does the same.
+        width, height = browser.size()
+        browser.click(width // 4 + 150, height // 2)
+        eventually(lambda: saved([1, 0], 1), "A click did not put its pane in use")
+
+        browser.stop()
+        browser.start()
+        eventually(lambda: saved([1, 0], 1), "The split view did not come back")
+        time.sleep(0.5)
+        browser.frame("split-view-restored")
+        browser.key("ctrl+alt+s")
+        eventually(lambda: saved(None, 1), "The split view did not close")
+        assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+    finally:
+        browser.stop()
+    return {"split_view_saved_and_restored": True, "split_pane_follows_keyboard_and_pointer": True}
 
 
 def tab_paths(session, workspace):
@@ -1344,6 +1394,8 @@ def main():
                                               args.screenshots)), flush=True)
             print(json.dumps(sidebar_organization(args.binary, directory / "organize", base,
                                                   args.screenshots)), flush=True)
+            print(json.dumps(split_view(args.binary, directory / "split", base,
+                                        args.screenshots)), flush=True)
             if args.benchmark_samples:
                 print(json.dumps(benchmark(args.binary, directory, base, args.benchmark_samples), indent=2))
             assert "panicked" not in browser.log.read_text(), browser.log.read_text()

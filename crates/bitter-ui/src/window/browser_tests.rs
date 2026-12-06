@@ -219,6 +219,7 @@ fn saved(uris: &[&str], selected: usize) -> SavedWorkspace {
         selected,
         tabs: uris.iter().map(|uri| SavedTab::new(uri, uri)).collect(),
         folders: Vec::new(),
+        split: None,
     }
 }
 
@@ -894,6 +895,7 @@ fn the_session_is_restored_lazily_and_saved_when_the_window_closes() {
                 SavedTab::new(BOOKMARKS, "Bookmarks"),
             ],
             folders: Vec::new(),
+            split: None,
         }
     );
     assert_eq!(
@@ -906,6 +908,7 @@ fn the_session_is_restored_lazily_and_saved_when_the_window_closes() {
                 SavedTab::new(BOOKMARKS, "Bookmarks"),
             ],
             folders: Vec::new(),
+            split: None,
         }
     );
 }
@@ -2596,6 +2599,7 @@ fn pinned_folders_keep_their_tabs_when_ordinary_restore_is_off() {
                             SavedTab::new(BOOKMARKS, "Bookmarks").in_folder(Some("f-work")),
                             SavedTab::new(WEB.as_str(), "Loose").in_folder(Some("f-loose")),
                         ],
+                        split: None,
                     },
                     SavedWorkspace::default(),
                 ],

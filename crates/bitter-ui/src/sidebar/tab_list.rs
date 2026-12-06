@@ -301,6 +301,12 @@ impl TabList {
         }
     }
 
+    pub fn set_split(&self, id: &str, split: bool) {
+        if let Some(item) = self.items.borrow().get(id) {
+            item.set_split(split);
+        }
+    }
+
     pub fn set_audio(&self, id: &str, playing: bool, muted: bool) {
         if let Some(item) = self.items.borrow().get(id) {
             item.set_audio(playing, muted);
