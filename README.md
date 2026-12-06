@@ -43,6 +43,7 @@ workspaces, and the interface follows the GNOME design language.
 | **Smart address bar** | Suggestions from local history, bookmarks and open tabs, queried off the UI thread. |
 | **Navigation feedback** | Loading progress, Stop, and native error pages with *Try Again*. |
 | **Tab control** | Reopen closed tabs, reorder from the keyboard, open links in the background, site icons. |
+| **Split view** | Two tabs side by side with a divider you can drag (Ctrl+Alt+S, or **Open in Split View** in a tab's menu); the pane in use drives the toolbar, and the pair is restored with the session. |
 | **Memory saver** | Unload tabs by hand or after an idle time you choose; they load again with their history, and pages with typed text, sound or calls stay loaded. |
 | **Downloads** | Saved to your downloads folder under safe, unique names, or where you choose, with progress, cancel and open. |
 | **Layout and Zen Mode** | Comfortable, Compact and Ultra Compact densities, a sidebar and toolbar that hide until you point at the window edge (Ctrl+Alt+Z for both), and optional toolbar buttons. |

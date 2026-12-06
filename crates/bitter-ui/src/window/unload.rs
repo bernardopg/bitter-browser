@@ -114,7 +114,7 @@ impl Browser {
 
     /// The tab menu's "Unload Tab".
     pub(super) fn unload_tab(self: &Rc<Self>, tab: &Rc<Tab>) {
-        if self.is_active(tab) {
+        if self.on_screen(tab) {
             self.toast("Switch to another tab to unload this one.");
             return;
         }
@@ -134,13 +134,13 @@ impl Browser {
         });
     }
 
-    /// Whether a tab may be unloaded. The tab on screen never is. The idle
-    /// timer also keeps pages that play sound, use the camera, microphone or
-    /// screen, are loading, or are joined to another open page through
-    /// `window.opener`, such as a sign-in pop-up; the person can still
-    /// unload those by hand.
+    /// Whether a tab may be unloaded. A tab on screen never is, alone or in
+    /// the split view. The idle timer also keeps pages that play sound, use
+    /// the camera, microphone or screen, are loading, or are joined to
+    /// another open page through `window.opener`, such as a sign-in pop-up;
+    /// the person can still unload those by hand.
     fn may_unload(&self, tab: &Tab, view: &TabView, reason: Reason) -> bool {
-        if self.is_active(tab) {
+        if self.on_screen(tab) {
             return false;
         }
         if reason == Reason::Asked {
@@ -211,7 +211,7 @@ impl Browser {
 
     /// Takes the page away from a tab that is not on screen.
     pub(super) fn unload(&self, tab: &Tab) -> bool {
-        if self.is_active(tab) {
+        if self.on_screen(tab) {
             return false;
         }
         let Some(view) = tab.detach() else {
@@ -219,7 +219,7 @@ impl Browser {
         };
         view.permissions.dismiss();
         view.web.stop_loading();
-        self.stack.remove(&view.root);
+        self.remove_page(&view);
         let tabs = self.sidebar.tab_list();
         tabs.update(&tab.id, &tab.title(), false);
         tabs.set_audio(&tab.id, false, tab.unloaded_muted());

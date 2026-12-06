@@ -35,6 +35,7 @@ mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
 mod site_info;
+mod split;
 mod suggestions;
 mod unload;
 mod web;
@@ -77,6 +78,16 @@ struct ClosedTab {
 struct Browser {
     window: glib::WeakRef<adw::ApplicationWindow>,
     stack: gtk4::Stack,
+    /// The page area: the stack on the left and the split view's right pane.
+    panes: gtk4::Paned,
+    /// Holds the page of the split view's right tab.
+    side: adw::Bin,
+    /// The two tabs shown side by side, if any.
+    split: RefCell<Option<split::Split>>,
+    /// Whether the divider of this split view was placed in the middle.
+    panes_sized: Cell<bool>,
+    /// Set while a selection arranges the panes and moves the focus.
+    arranging_panes: Cell<bool>,
     toolbar: Toolbar,
     sidebar: Sidebar,
     palette: CommandPalette,
@@ -147,13 +158,14 @@ impl BitterWindow {
             .transition_type(gtk4::StackTransitionType::Crossfade)
             .transition_duration(140)
             .build();
+        let (panes, side) = split::panes(&stack);
         let find = FindBar::new();
         let chrome = Chrome::new(
             sidebar.widget(),
             toolbar.widget(),
             toolbar.progress(),
             find.widget(),
-            stack.upcast_ref(),
+            panes.upcast_ref(),
             window_state
                 .as_ref()
                 .is_none_or(|settings| settings.boolean("sidebar-visible")),
@@ -240,6 +252,11 @@ impl BitterWindow {
             window: window.downgrade(),
             palette: CommandPalette::new(&window),
             stack,
+            panes,
+            side,
+            split: Default::default(),
+            panes_sized: Cell::new(false),
+            arranging_panes: Cell::new(false),
             toolbar,
             sidebar,
             feedback,
@@ -286,9 +303,13 @@ impl BitterWindow {
         browser.sidebar.set_profile(&profile.name, profile.color);
         for (workspace, saved) in WorkspaceId::ALL.into_iter().zip(restored.workspaces) {
             // Folders first: tabs are placed by the folder they name.
+            let split = saved.valid_split();
             browser.workspaces.borrow_mut()[workspace.index()].folders = saved.folders;
             for tab in saved.tabs {
                 browser.insert(workspace, Rc::new(Tab::new(tab)), None);
+            }
+            if let Some(split) = split {
+                browser.restore_split(workspace, split);
             }
             browser.workspaces.borrow_mut()[workspace.index()].selected = saved.selected;
             browser.arrange(workspace);
@@ -595,6 +616,7 @@ impl Browser {
         }
 
         self.watch_idle_tabs();
+        self.watch_panes();
 
         if self.writer.borrow().is_some() {
             let weak = Rc::downgrade(self);
@@ -735,6 +757,9 @@ impl Browser {
             }
             "zen_mode" => self.toggle_zen_mode(),
             "unload_tabs" => self.unload_inactive_tabs(),
+            "split_view" => self.toggle_split(),
+            "split_focus" => self.focus_other_pane(),
+            "split_swap" => self.swap_split(),
             "print" => self.with_view(|_, view| {
                 let print = webkit6::PrintOperation::new(&view.web);
                 print.connect_failed(|_, error| tracing::warn!("Printing failed: {error}"));
@@ -1013,6 +1038,7 @@ impl Browser {
             "tab_copy_address" => self.copy_address(&tab),
             "tab_toggle_mute" => self.toggle_mute(&tab),
             "tab_unload" => self.unload_tab(&tab),
+            "tab_split" => self.split_with(&tab),
             "tab_pin" => self.toggle_pin(&tab),
             "tab_new_folder" => self.new_folder_dialog(Some(id.to_owned())),
             "tab_leave_folder" => self.move_tab_to_folder(id, None),
@@ -1116,6 +1142,8 @@ impl Browser {
             self.toast("The other workspace has reached its 100-tab limit.");
             return;
         }
+        // Both tabs of a split view are in one workspace.
+        self.drop_split_of(id);
         let tab = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
@@ -1192,6 +1220,9 @@ impl Browser {
         if let Some(current) = self.active() {
             current.mark_shown(now);
         }
+        if let Some(beside) = self.beside_active() {
+            beside.mark_shown(now);
+        }
         let (tab, previous) = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
@@ -1214,8 +1245,8 @@ impl Browser {
         self.sidebar.tab_list().show(workspace, &tab.id);
         self.selecting.set(false);
         tab.mark_shown(now);
-        let view = self.materialize(&tab);
-        self.stack.set_visible_child(&view.root);
+        self.arranging_panes.set(true);
+        let view = self.show_panes(&tab);
         // A page that failed offline is tried again once it is looked at.
         if self.online.get() && view.retry_online.replace(false) {
             self.retry(&tab, &view);
@@ -1223,6 +1254,7 @@ impl Browser {
         self.display_address(&tab);
         self.refresh_view(&tab, &view);
         view.web.grab_focus();
+        self.arranging_panes.set(false);
         self.save_snapshot();
     }
 
@@ -1230,6 +1262,8 @@ impl Browser {
         let Some((workspace, index)) = self.tab_position(id) else {
             return;
         };
+        // A split view ends when one of its tabs closes.
+        self.drop_split_of(id);
         let (tab, selected, empty, was_active) = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
@@ -1241,7 +1275,7 @@ impl Browser {
         if let Some(view) = tab.view() {
             view.permissions.dismiss();
             view.web.stop_loading();
-            self.stack.remove(&view.root);
+            self.remove_page(&view);
         }
         self.selecting.set(true);
         self.sidebar.tab_list().remove(workspace, id);
@@ -1412,6 +1446,7 @@ impl Browser {
                         })
                         .collect(),
                     folders: group.folders.clone(),
+                    split: split::saved_split(self.split.borrow().as_ref(), &group.tabs),
                 }
             }),
             pins: self.pins.borrow().clone(),
@@ -1923,7 +1958,7 @@ impl Browser {
         let weak = Rc::downgrade(self);
         view.web.connect_enter_fullscreen(move |_| {
             if let Some(browser) = weak.upgrade() {
-                browser.page_fullscreen.set(true);
+                browser.set_page_fullscreen(true);
                 browser.set_fullscreen(true);
             }
             false
@@ -1931,7 +1966,7 @@ impl Browser {
         let weak = Rc::downgrade(self);
         view.web.connect_leave_fullscreen(move |_| {
             if let Some(browser) = weak.upgrade() {
-                browser.page_fullscreen.set(false);
+                browser.set_page_fullscreen(false);
                 browser.set_fullscreen(false);
             }
             false
@@ -2562,7 +2597,7 @@ fn internal_edit_target(uri: &str) -> Option<String> {
 }
 
 /// Tab menu actions; each takes the tab id as its parameter.
-const TAB_VERBS: [&str; 11] = [
+const TAB_VERBS: [&str; 12] = [
     "tab_pin",
     "tab_new_folder",
     "tab_leave_folder",
@@ -2574,6 +2609,7 @@ const TAB_VERBS: [&str; 11] = [
     "tab_copy_address",
     "tab_toggle_mute",
     "tab_unload",
+    "tab_split",
 ];
 
 fn other_workspace(workspace: WorkspaceId) -> WorkspaceId {

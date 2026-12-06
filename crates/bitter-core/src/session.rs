@@ -202,6 +202,19 @@ pub struct SavedWorkspace {
     pub selected: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<SavedFolder>,
+    /// The two tabs shown side by side, as positions in `tabs`: the left
+    /// pane, then the right one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<(usize, usize)>,
+}
+
+impl SavedWorkspace {
+    /// The split view, when it names two different tabs that exist. A
+    /// session file edited by hand or written by a newer version may not.
+    pub fn valid_split(&self) -> Option<(usize, usize)> {
+        self.split
+            .filter(|&(left, right)| left != right && left.max(right) < self.tabs.len())
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -218,6 +231,8 @@ impl Session {
         for workspace in &mut self.workspaces {
             let mut index = 0;
             let mut selected = 0;
+            // Where each tab ends up, for the ones that stay.
+            let mut kept = Vec::with_capacity(workspace.tabs.len());
             workspace.folders.retain(|folder| folder.pinned);
             workspace.tabs.retain(|tab| {
                 let keep = tab
@@ -227,10 +242,16 @@ impl Session {
                 if keep && index < workspace.selected {
                     selected += 1;
                 }
+                let position = kept.iter().flatten().count();
+                kept.push(keep.then_some(position));
                 index += 1;
                 keep
             });
             workspace.selected = selected.min(workspace.tabs.len().saturating_sub(1));
+            // A split view stays only when both of its tabs do.
+            workspace.split = workspace.split.and_then(|(left, right)| {
+                Some((*kept.get(left)?.as_ref()?, *kept.get(right)?.as_ref()?))
+            });
         }
     }
 }
@@ -279,6 +300,7 @@ pub fn load_from(store: &Store) -> io::Result<Session> {
         workspace.selected = workspace
             .selected
             .min(workspace.tabs.len().saturating_sub(1));
+        workspace.split = workspace.valid_split();
         // Folders: valid ids, once each, with clean names.
         let mut folders: Vec<SavedFolder> = Vec::new();
         for folder in std::mem::take(&mut workspace.folders) {
@@ -502,6 +524,57 @@ mod tests {
         std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o644);
         std::fs::set_permissions(&unreadable, perms).unwrap();
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn split_view_round_trips_and_follows_the_tabs_that_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let mut session = Session::default();
+        let mut folder = SavedFolder::new("f-keep", "Keep", false).unwrap();
+        folder.pinned = true;
+        session.workspaces[0].folders = vec![folder];
+        session.workspaces[0].tabs = vec![
+            SavedTab::new("https://a.example.test/", "A"),
+            SavedTab::new("https://b.example.test/", "B").in_folder(Some("f-keep")),
+            SavedTab::new("https://c.example.test/", "C"),
+            SavedTab::new("https://d.example.test/", "D").in_folder(Some("f-keep")),
+        ];
+        session.workspaces[0].split = Some((3, 1));
+        save(&path, session.clone()).unwrap();
+        assert_eq!(load(&path).unwrap(), session);
+
+        // Without session restore only pinned folders stay; the split view
+        // follows its tabs to their new positions.
+        let mut pinned = session.clone();
+        pinned.retain_pinned();
+        assert_eq!(pinned.workspaces[0].tabs.len(), 2);
+        assert_eq!(pinned.workspaces[0].split, Some((1, 0)));
+        // It ends when one of its tabs goes.
+        let mut half = session.clone();
+        half.workspaces[0].split = Some((0, 1));
+        half.retain_pinned();
+        assert_eq!(half.workspaces[0].split, None);
+
+        // A split view that names a missing tab, or one tab twice, is dropped.
+        for split in ["[0,4]", "[2,2]", "[9,0]"] {
+            std::fs::write(
+                &path,
+                format!(
+                    r#"{{"version":1,"session":{{"workspace":"main","workspaces":[
+                    {{"tabs":[{{"uri":"https://a.example.test/","title":"A"}},
+                              {{"uri":"https://b.example.test/","title":"B"}},
+                              {{"uri":"https://c.example.test/","title":"C"}}],
+                      "selected":0,"split":{split}}},
+                    {{"tabs":[],"selected":0}}]}}}}"#
+                ),
+            )
+            .unwrap();
+            assert_eq!(load(&path).unwrap().workspaces[0].split, None, "{split}");
+        }
+        // A session without one is written as before.
+        save(&path, Session::default()).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("split"));
     }
 
     #[test]
