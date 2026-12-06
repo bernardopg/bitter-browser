@@ -78,9 +78,9 @@ jobs:
         run: |
           mkdir dist
           cp artifacts/source/*.tar.gz dist/
-          cp artifacts/linux/*.deb artifacts/linux/*.tar.xz dist/
-          cp artifacts/rpm/*.rpm dist/
-          cp artifacts/flatpak/*.flatpak dist/
+          cp artifacts/linux-*/*.deb artifacts/linux-*/*.tar.xz dist/
+          cp artifacts/rpm-x86_64/*.rpm artifacts/rpm-aarch64/*.aarch64.rpm dist/
+          cp artifacts/flatpak-*/*.flatpak dist/
           # Native Arch package and the signed pacman repository (flat assets).
           cp artifacts/arch/repo/* dist/
           cp artifacts/arch/pkg/bitter-browser-bin-*.pkg.tar.zst dist/
@@ -143,9 +143,9 @@ jobs:
           echo "$expected  source.tar.gz" | sha256sum -c
 
   verify:
-    name: Install the published release on ${{ matrix.image }} (${{ matrix.method }})
+    name: Install the published release on ${{ matrix.image }} (${{ matrix.method }}, ${{ matrix.arch }})
     needs: [check, publish]
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -153,12 +153,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {image: 'debian:trixie', method: deb}
-          - {image: 'ubuntu:26.04', method: deb}
-          - {image: 'fedora:44', method: rpm}
-          - {image: 'archlinux:latest', method: pacman}
-          - {image: 'archlinux:latest', method: pacman-repo}
-          - {image: 'opensuse/tumbleweed', method: tarball}
+          - {image: 'debian:trixie', method: deb, arch: x86_64}
+          - {image: 'ubuntu:26.04', method: deb, arch: x86_64}
+          - {image: 'fedora:44', method: rpm, arch: x86_64}
+          - {image: 'archlinux:latest', method: pacman, arch: x86_64}
+          - {image: 'archlinux:latest', method: pacman-repo, arch: x86_64}
+          - {image: 'opensuse/tumbleweed', method: tarball, arch: x86_64}
+          - {image: 'debian:trixie', method: deb, arch: aarch64}
+          - {image: 'fedora:44', method: rpm, arch: aarch64}
+          - {image: 'opensuse/tumbleweed', method: tarball, arch: aarch64}
     container:
       image: ${{ matrix.image }}
     env:

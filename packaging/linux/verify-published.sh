@@ -26,19 +26,26 @@ if [ "$method" = pacman-repo ]; then
     test "$fingerprint" = "$(gpg --show-keys --with-colons "$here/../arch/bitter-browser-packages.asc" | awk -F: '/^fpr/ {print $10; exit}')"
     pacman-key --add /tmp/key.asc
     pacman-key --lsign-key "$fingerprint"
-    printf '\n[bitter-browser]\nServer = https://github.com/%s/releases/latest/download\n' "$repo" >> /etc/pacman.conf
-    pacman -Sy --noconfirm bitter-browser
+    printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/%s/releases/latest/download\n' "$repo" >> /etc/pacman.conf
+    pacman -Syu --noconfirm bitter-browser
     bin=/usr/bin
 else
     curl -fsSL "$base/install.sh" -o /tmp/install.sh
-    sh /tmp/install.sh --method "$method" --version "$version"
     # The portable archive installs into /usr/local as root and ~/.local otherwise.
     case $method in
         tarball) if [ "$(id -u)" = 0 ]; then bin=/usr/local/bin; else bin=$HOME/.local/bin; fi ;;
         *) bin=/usr/bin ;;
     esac
+    sh /tmp/install.sh --method "$method" --version "$version" --dry-run
+    test ! -e "$bin/bitter-ui"
+    sh /tmp/install.sh --method "$method" --version "$version"
 fi
 
 test "$("$bin/bitter-ui" --version)" = "Bitter Browser $version"
 test "$("$bin/bitter-cli" --version)" = "Bitter Browser $version"
 echo "Published release $version installs with $method"
+
+if [ "$method" != pacman-repo ]; then
+    sh /tmp/install.sh --method "$method" --uninstall
+    test ! -e "$bin/bitter-ui"
+fi

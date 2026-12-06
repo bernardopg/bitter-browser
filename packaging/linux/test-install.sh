@@ -10,6 +10,7 @@ version=${2:?}
 pkgs=$(realpath "${3:?}")
 app_id=br.com.bebitterbebetter.browser.Bitter
 prefix=/usr
+machine=$(uname -m)
 
 case $format in
     deb)
@@ -17,11 +18,12 @@ case $format in
         # Development images (Linux Mint) can list a retired repository; the
         # distribution's own archives are enough for the dependencies.
         apt-get update || echo "Some repositories could not be updated; continuing"
-        apt-get install -y --no-install-recommends "$pkgs/bitter-browser_${version}-1_amd64.deb"
+        arch=$(dpkg --print-architecture)
+        apt-get install -y --no-install-recommends "$pkgs/bitter-browser_${version}-1_${arch}.deb"
         update-alternatives --query x-www-browser | grep -Fx 'Value: /usr/bin/bitter-ui'
         ;;
     rpm)
-        rpm=$(find "$pkgs" -name "bitter-browser-$version-1.*.x86_64.rpm" | head -n 1)
+        rpm=$(find "$pkgs" -name "bitter-browser-$version-1.*.$machine.rpm" | head -n 1)
         test -n "$rpm"
         dnf install -y "$rpm"
         ;;
@@ -31,8 +33,8 @@ case $format in
         ;;
     tarball)
         zypper --non-interactive install libwebkitgtk-6_0-4 libadwaita-1-0 tar xz findutils glib2-tools
-        tar -xJf "$pkgs/bitter-browser-$version-linux-x86_64.tar.xz" -C /tmp
-        "/tmp/bitter-browser-$version-linux-x86_64/install.sh"
+        tar -xJf "$pkgs/bitter-browser-$version-linux-$machine.tar.xz" -C /tmp
+        "/tmp/bitter-browser-$version-linux-$machine/install.sh"
         prefix=/usr/local
         ;;
     *) echo "unknown format $format" >&2; exit 2 ;;
@@ -57,7 +59,7 @@ case $format in
     deb) apt-get remove -y bitter-browser ;;
     rpm) dnf remove -y bitter-browser ;;
     pacman) pacman -R --noconfirm bitter-browser ;;
-    tarball) "/tmp/bitter-browser-$version-linux-x86_64/install.sh" --uninstall ;;
+    tarball) "/tmp/bitter-browser-$version-linux-$machine/install.sh" --uninstall ;;
 esac
 if test -e "$prefix/bin/bitter-ui"; then echo "bitter-ui is still installed" >&2; exit 1; fi
 echo "Removed cleanly"

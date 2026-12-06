@@ -42,6 +42,14 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 export XDG_RUNTIME_DIR="$runtime"
+# The portal processes on this bus also consult the user's portal backend
+# preferences and store permissions outside XDG_RUNTIME_DIR. Keep both in
+# the headless session and use the GTK backend where it is available.
+export XDG_CONFIG_HOME="$runtime/config"
+export XDG_DATA_HOME="$runtime/data"
+mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal" "$XDG_DATA_HOME"
+printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+
 # Keep profile keys out of any keyring. A desktop's keyring daemon is
 # activatable on the new bus too, and it would open the developer's real
 # keyring files and ask for their password. `file` keeps each test

@@ -8,7 +8,7 @@
 #   --method auto|deb|rpm|pacman|tarball|flatpak   (default: auto)
 #   --version X.Y.Z    install this release instead of the latest one
 #   --uninstall        remove what this method installed
-#   --dry-run          print the commands without running them
+#   --dry-run          resolve release metadata and print the install commands
 #
 # auto picks the native package for Debian/Ubuntu (.deb), Fedora (.rpm) and
 # Arch Linux (pacman), and the portable archive in ~/.local elsewhere.
@@ -25,6 +25,10 @@ dry_run=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
+valid_version() {
+    case $1 in *[!0-9.]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+}
 run() {
     say "+ $*"
     [ "$dry_run" = 1 ] || "$@"
@@ -38,17 +42,13 @@ while [ $# -gt 0 ]; do
         --version=*) version=${1#--version=}; shift ;;
         --uninstall) uninstall=1; shift ;;
         --dry-run) dry_run=1; shift ;;
-        -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+        -h|--help) say 'Usage: install.sh [--method auto|deb|rpm|pacman|tarball|flatpak] [--version X.Y.Z] [--uninstall] [--dry-run]'; exit 0 ;;
         *) die "unknown option $1" ;;
     esac
 done
 version=${version#v}
 
 [ "$(uname -s)" = Linux ] || die "Bitter Browser runs on Linux only."
-machine=$(uname -m)
-[ "$machine" = x86_64 ] || [ "$method" = flatpak ] ||
-    die "release packages are built for x86_64; on $machine build from source."
-
 need() { command -v "$1" >/dev/null 2>&1; }
 if [ "$(id -u)" = 0 ]; then sudo=; elif need sudo; then sudo=sudo; elif need doas; then sudo=doas; else sudo=; fi
 as_root() {
@@ -77,21 +77,42 @@ if [ "$method" = auto ]; then
 fi
 case $method in deb|rpm|pacman|tarball|flatpak) ;; *) die "unknown method $method" ;; esac
 
+if [ "$(id -u)" = 0 ]; then portable_prefix=/usr/local; else portable_prefix=$HOME/.local; fi
+portable_installer=$portable_prefix/share/bitter-browser/install.sh
+
 if [ "$uninstall" = 1 ]; then
     case $method in
         deb) as_root apt-get remove -y bitter-browser ;;
-        rpm) as_root dnf remove -y bitter-browser ;;
+        rpm)
+            if need dnf; then as_root dnf remove -y bitter-browser
+            elif need zypper; then as_root zypper --non-interactive remove bitter-browser
+            else die "dnf or zypper is required"; fi ;;
         pacman) as_root pacman -R --noconfirm bitter-browser ;;
-        flatpak) run flatpak uninstall -y "$app_id" ;;
+        flatpak) run flatpak uninstall --user -y "$app_id" ;;
         tarball)
-            if [ -x "$HOME/.local/share/bitter-browser/install.sh" ]; then
-                run "$HOME/.local/share/bitter-browser/install.sh" --uninstall
-                run rm -rf "$HOME/.local/share/bitter-browser"
+            if [ -x "$portable_installer" ]; then
+                run "$portable_installer" --prefix "$portable_prefix" --uninstall
+                run rm -f "$portable_installer"
+                run rmdir "$portable_prefix/share/bitter-browser" 2>/dev/null || true
+            elif [ "$(id -u)" = 0 ] && [ -x "$HOME/.local/share/bitter-browser/install.sh" ]; then
+                # Older installers saved the root uninstall script under HOME.
+                run "$HOME/.local/share/bitter-browser/install.sh" --prefix "$portable_prefix" --uninstall
+                run rm -f "$HOME/.local/share/bitter-browser/install.sh"
             else
-                die "no portable install found in ~/.local"
+                die "no portable install found in $portable_prefix"
             fi ;;
     esac
     exit 0
+fi
+
+machine=$(uname -m)
+case $machine in
+    x86_64) deb_arch=amd64 ;;
+    aarch64) deb_arch=arm64 ;;
+    *) die "release packages are unavailable for $machine; build from source." ;;
+esac
+if [ "$method" = pacman ] && [ "$machine" != x86_64 ]; then
+    die "the pacman release is x86_64 only; choose tarball or flatpak."
 fi
 
 need curl || die "curl is required."
@@ -99,63 +120,75 @@ need sha256sum || die "sha256sum (coreutils) is required."
 
 if [ -z "$version" ]; then
     # /releases/latest redirects to /releases/tag/vX.Y.Z.
-    latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+    latest=$(curl -fsSLI --proto '=https' --tlsv1.2 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
     version=${latest##*/v}
-    case $version in [0-9]*.[0-9]*.[0-9]*) ;; *) die "could not find the latest release" ;; esac
 fi
+valid_version "$version" || die "expected a release version in X.Y.Z format"
 base=https://github.com/$repo/releases/download/v$version
 say "Installing Bitter Browser $version ($method)"
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
 fetch() {
-    say "Downloading $1"
-    curl -fL --proto '=https' --tlsv1.2 --retry 3 -o "$tmp/$1" "$base/$1"
-}
-verify() {
-    grep -E "^[0-9a-f]{64}  $1\$" "$tmp/sums" > "$tmp/one" || die "$1 is not in the checksum file"
-    (cd "$tmp" && sha256sum -c one) || die "checksum mismatch for $1; nothing was installed"
+    # Every asset name below consists of letters, digits, dots, underscores
+    # and hyphens. Escape dots before matching the entire checksum line.
+    asset_pattern=$(printf '%s' "$1" | sed 's/\./\\./g')
+    grep -E "^[0-9a-f]{64}  $asset_pattern\$" "$tmp/sums" > "$tmp/one" &&
+        [ "$(wc -l < "$tmp/one")" -eq 1 ] || die "$1 does not have a unique release checksum"
+    run curl -fL --proto '=https' --tlsv1.2 --retry 3 -o "$tmp/$1" "$base/$1"
+    if [ "$dry_run" = 0 ]; then
+        (cd "$tmp" && sha256sum -c one) || die "checksum mismatch for $1; nothing was installed"
+    fi
 }
 curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/sums" "$base/bitter-browser-$version-sha256.txt" ||
     die "release v$version not found"
 
 case $method in
     deb)
-        file=bitter-browser_${version}-1_amd64.deb
-        fetch "$file"; verify "$file"
+        file=bitter-browser_${version}-1_${deb_arch}.deb
+        fetch "$file"
         as_root apt-get install -y "$tmp/$file"
         ;;
     rpm)
-        file=$(sed -n "s/^[0-9a-f]\{64\}  \(bitter-browser-$version-[0-9]*\.[a-z0-9_]*\.x86_64\.rpm\)$/\1/p" "$tmp/sums" | head -n 1)
-        [ -n "$file" ] || die "no x86_64 RPM in release v$version"
-        fetch "$file"; verify "$file"
+        version_pattern=$(printf '%s' "$version" | sed 's/\./\\./g')
+        sed -nE "s/^[0-9a-f]{64}  (bitter-browser-$version_pattern-[0-9]+\.[a-z0-9_]+\.$machine\.rpm)\$/\1/p" \
+            "$tmp/sums" > "$tmp/rpm"
+        [ "$(wc -l < "$tmp/rpm")" -eq 1 ] || die "expected one $machine RPM in release v$version"
+        file=$(cat "$tmp/rpm")
+        fetch "$file"
         if need dnf; then as_root dnf install -y "$tmp/$file"
         elif need zypper; then as_root zypper --non-interactive install --allow-unsigned-rpm "$tmp/$file"
+        elif [ "$dry_run" = 1 ]; then as_root dnf install -y "$tmp/$file"
         else die "dnf or zypper is required"; fi
         ;;
     pacman)
         file=bitter-browser-$version-1-x86_64.pkg.tar.zst
-        fetch "$file"; verify "$file"
+        fetch "$file"
         as_root pacman -U --noconfirm "$tmp/$file"
         ;;
     flatpak)
-        need flatpak || die "flatpak is not installed; see https://flatpak.org/setup/"
-        file=bitter-browser-$version-x86_64.flatpak
-        fetch "$file"; verify "$file"
+        [ "$dry_run" = 1 ] || need flatpak || die "flatpak is not installed; see https://flatpak.org/setup/"
+        file=bitter-browser-$version-$machine.flatpak
+        fetch "$file"
         run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
         run flatpak install --user -y --noninteractive "$tmp/$file"
         ;;
     tarball)
-        file=bitter-browser-$version-linux-x86_64.tar.xz
-        fetch "$file"; verify "$file"
+        archive=bitter-browser-$version-linux-$machine
+        file=$archive.tar.xz
+        fetch "$file"
         run tar -xJf "$tmp/$file" -C "$tmp"
-        run "$tmp/bitter-browser-$version-linux-x86_64/install.sh"
+        run "$tmp/$archive/install.sh" --prefix "$portable_prefix"
         # Keep the installer so --uninstall works later.
-        run install -Dm755 "$tmp/bitter-browser-$version-linux-x86_64/install.sh" \
-            "$HOME/.local/share/bitter-browser/install.sh"
+        run install -Dm755 "$tmp/$archive/install.sh" "$portable_installer"
         ;;
 esac
 
+if [ "$dry_run" = 1 ]; then
+    say "Dry run complete. No package was downloaded or installed."
+    exit 0
+fi
 say ""
 say "Bitter Browser $version is installed."
 say "Make it your default browser in Preferences > General > Default browser,"
