@@ -4,10 +4,17 @@
 use super::*;
 
 /// Folder menu actions; each takes the folder id as its parameter.
-pub(super) const FOLDER_VERBS: [&str; 3] = ["folder_new_tab", "folder_rename", "folder_delete"];
+pub(super) const FOLDER_VERBS: [&str; 5] = [
+    "folder_new_tab",
+    "folder_open_all",
+    "folder_customize",
+    "folder_pin",
+    "folder_delete",
+];
 /// Pin menu actions; each takes the pin's position as its parameter.
-pub(super) const PIN_VERBS: [&str; 4] = [
+pub(super) const PIN_VERBS: [&str; 5] = [
     "pin_open_new_tab",
+    "pin_customize",
     "pin_move_earlier",
     "pin_move_later",
     "pin_remove",
@@ -44,9 +51,7 @@ pub(super) fn sidebar_rows(
             .map(|(index, _)| index)
             .collect();
         rows.push(Row::Folder {
-            id: folder.id.clone(),
-            name: folder.name.clone(),
-            collapsed: folder.collapsed,
+            folder: folder.clone(),
             count: members.len(),
         });
         for index in members {
@@ -97,7 +102,13 @@ impl Browser {
     }
 
     /// Adds a folder to a workspace. Returns its id, or `None` at the limit.
-    pub(super) fn add_folder(&self, workspace: WorkspaceId, name: &str) -> Option<String> {
+    pub(super) fn add_folder(
+        &self,
+        workspace: WorkspaceId,
+        name: &str,
+        icon: Option<String>,
+        color: FolderColor,
+    ) -> Option<String> {
         let id = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
@@ -105,7 +116,9 @@ impl Browser {
                 None
             } else {
                 let id = new_folder_id();
-                let folder = SavedFolder::new(&id, name, false)?;
+                let mut folder = SavedFolder::new(&id, name, false)?;
+                folder.icon = icon;
+                folder.color = color;
                 group.folders.push(folder);
                 Some(id)
             }
@@ -120,14 +133,17 @@ impl Browser {
         id
     }
 
-    pub(super) fn rename_folder(&self, id: &str, name: &str) {
+    fn customize_folder(&self, id: &str, name: &str, icon: Option<String>, color: FolderColor) {
         let Some((workspace, index)) = self.folder_position(id) else {
             return;
         };
-        let Some(renamed) = SavedFolder::new(id, name, false) else {
-            return;
-        };
-        self.workspaces.borrow_mut()[workspace.index()].folders[index].name = renamed.name;
+        {
+            let mut all = self.workspaces.borrow_mut();
+            let folder = &mut all[workspace.index()].folders[index];
+            folder.name = session::clean_name(name, "Folder");
+            folder.icon = icon;
+            folder.color = color;
+        }
         self.arrange(workspace);
         self.save_snapshot();
     }
@@ -198,7 +214,7 @@ impl Browser {
     }
 
     pub(super) fn folder_command(self: &Rc<Self>, verb: &str, id: &str) {
-        let Some((workspace, _)) = self.folder_position(id) else {
+        let Some((workspace, index)) = self.folder_position(id) else {
             return;
         };
         match verb {
@@ -228,18 +244,52 @@ impl Browser {
                 );
                 self.focus_address();
             }
-            "folder_rename" => self.rename_folder_dialog(id),
+            "folder_pin" => {
+                {
+                    let mut all = self.workspaces.borrow_mut();
+                    let folders = &mut all[workspace.index()].folders;
+                    folders[index].pinned = !folders[index].pinned;
+                    folders.sort_by_key(|folder| !folder.pinned);
+                }
+                self.arrange(workspace);
+                self.save_snapshot();
+            }
+            "folder_open_all" => {
+                let tabs = {
+                    let mut all = self.workspaces.borrow_mut();
+                    let group = &mut all[workspace.index()];
+                    group.folders[index].collapsed = false;
+                    group
+                        .tabs
+                        .iter()
+                        .filter(|tab| tab.folder().as_deref() == Some(id))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                };
+                self.arrange(workspace);
+                if let Some(first) = tabs.first() {
+                    self.select_id(&first.id);
+                    for tab in &tabs[1..] {
+                        self.materialize(tab);
+                    }
+                } else {
+                    self.save_snapshot();
+                }
+            }
+            "folder_customize" => self.customize_folder_dialog(id),
             "folder_delete" => self.delete_folder(id),
             _ => {}
         }
     }
 
     /// Asks for a name with a small dialog and gives it to `save`.
-    fn ask_name(
+    fn ask_appearance(
         self: &Rc<Self>,
         heading: &str,
         initial: &str,
-        save: impl Fn(&Rc<Browser>, &str) + 'static,
+        current_icon: Option<&str>,
+        color: Option<FolderColor>,
+        save: impl Fn(&Rc<Browser>, &str, Option<String>, Option<FolderColor>) + 'static,
     ) {
         let Some(window) = self.window.upgrade() else {
             return;
@@ -255,6 +305,48 @@ impl Browser {
             .activates_default(true)
             .build();
         fields.add(&name);
+        let icon = adw::EntryRow::builder()
+            .name("icon-field")
+            .title(if color.is_some() {
+                "Emoji (optional)"
+            } else {
+                "Emoji (blank uses site icon)"
+            })
+            .text(current_icon.unwrap_or_default())
+            .activates_default(true)
+            .build();
+        let picker = gtk4::EmojiChooser::new();
+        let weak_icon = icon.downgrade();
+        picker.connect_emoji_picked(move |_, text| {
+            if let Some(icon) = weak_icon.upgrade() {
+                icon.set_text(text);
+            }
+        });
+        let emoji = gtk4::MenuButton::builder()
+            .icon_name("face-smile-symbolic")
+            .tooltip_text("Choose Emoji")
+            .css_classes(["flat"])
+            .valign(gtk4::Align::Center)
+            .popover(&picker)
+            .build();
+        icon.add_suffix(&emoji);
+        fields.add(&icon);
+        let colors = color.map(|color| {
+            let options = FolderColor::ALL.map(FolderColor::name);
+            let row = adw::ComboRow::builder()
+                .name("color-field")
+                .title("Color")
+                .model(&gtk4::StringList::new(&options))
+                .selected(
+                    FolderColor::ALL
+                        .iter()
+                        .position(|value| *value == color)
+                        .unwrap_or(0) as u32,
+                )
+                .build();
+            fields.add(&row);
+            row
+        });
         let alert = adw::AlertDialog::builder()
             .heading(heading)
             .extra_child(&fields)
@@ -278,7 +370,14 @@ impl Browser {
             if let Some(browser) = weak.upgrade()
                 && !text.trim().is_empty()
             {
-                save(&browser, text.trim());
+                save(
+                    &browser,
+                    text.trim(),
+                    session::clean_icon(&icon.text()),
+                    colors
+                        .as_ref()
+                        .and_then(|row| FolderColor::ALL.get(row.selected() as usize).copied()),
+                );
             }
         });
         self.with_view(|_, view| view.show_link(None));
@@ -295,36 +394,42 @@ impl Browser {
         let Some(workspace) = workspace else {
             return;
         };
-        self.ask_name("New Folder", "New folder", move |browser, name| {
-            if let Some(folder) = browser.add_folder(workspace, name)
-                && let Some(tab) = &tab
-            {
-                browser.move_tab_to_folder(tab, Some(&folder));
-            }
-        });
+        self.ask_appearance(
+            "New Folder",
+            "New folder",
+            None,
+            Some(FolderColor::Neutral),
+            move |browser, name, icon, color| {
+                if let Some(folder) =
+                    browser.add_folder(workspace, name, icon, color.unwrap_or_default())
+                    && let Some(tab) = &tab
+                {
+                    browser.move_tab_to_folder(tab, Some(&folder));
+                }
+            },
+        );
     }
 
-    fn rename_folder_dialog(self: &Rc<Self>, id: &str) {
+    fn customize_folder_dialog(self: &Rc<Self>, id: &str) {
         let Some((workspace, index)) = self.folder_position(id) else {
             return;
         };
-        let current = self.workspaces.borrow()[workspace.index()].folders[index]
-            .name
-            .clone();
+        let current = self.workspaces.borrow()[workspace.index()].folders[index].clone();
         let id = id.to_owned();
-        self.ask_name("Rename Folder", &current, move |browser, name| {
-            browser.rename_folder(&id, name);
-        });
+        self.ask_appearance(
+            "Customize Folder",
+            &current.name,
+            current.icon.as_deref(),
+            Some(current.color),
+            move |browser, name, icon, color| {
+                browser.customize_folder(&id, name, icon, color.unwrap_or_default());
+            },
+        );
     }
 
     /// Shows the profile's pins in the sidebar and asks for their icons.
     pub(super) fn sync_pins(self: &Rc<Self>) {
-        let pins: Vec<(String, String)> = self
-            .pins
-            .borrow()
-            .iter()
-            .map(|pin| (pin.uri.clone(), pin.title.clone()))
-            .collect();
+        let pins = self.pins.borrow().clone();
         self.sidebar.pins().set(&pins);
         let Some(database) = self
             .network
@@ -333,7 +438,11 @@ impl Browser {
         else {
             return;
         };
-        for (index, (uri, _)) in pins.into_iter().enumerate() {
+        for (index, pin) in pins.into_iter().enumerate() {
+            if pin.icon.is_some() {
+                continue;
+            }
+            let uri = pin.uri;
             let weak = Rc::downgrade(self);
             let wanted = uri.clone();
             database.favicon(&uri, gio::Cancellable::NONE, move |result| {
@@ -354,6 +463,10 @@ impl Browser {
 
     /// Pins the tab's page for quick access, or removes its pin.
     pub(super) fn toggle_pin(self: &Rc<Self>, tab: &Tab) {
+        if tab.private {
+            self.toast("Private tabs cannot be pinned.");
+            return;
+        }
         let uri = tab.uri();
         let position = self.pins.borrow().iter().position(|pin| pin.uri == uri);
         let message = match position {
@@ -412,6 +525,28 @@ impl Browser {
         }
         match verb {
             "pin_open_new_tab" => return self.open_pin(index, true),
+            "pin_customize" => {
+                let pin = self.pins.borrow()[index].clone();
+                let uri = pin.uri;
+                self.ask_appearance(
+                    "Customize Pin",
+                    &pin.title,
+                    pin.icon.as_deref(),
+                    None,
+                    move |browser, title, icon, _| {
+                        let mut pins = browser.pins.borrow_mut();
+                        let Some(pin) = pins.iter_mut().find(|pin| pin.uri == uri) else {
+                            return;
+                        };
+                        pin.title = session::clean_name(title, &uri);
+                        pin.icon = icon;
+                        drop(pins);
+                        browser.sync_pins();
+                        browser.save_snapshot();
+                    },
+                );
+                return;
+            }
             "pin_remove" => {
                 self.pins.borrow_mut().remove(index);
                 self.toast("Pin removed");
@@ -480,12 +615,9 @@ mod tests {
         let summary: Vec<String> = rows
             .iter()
             .map(|row| match row {
-                Row::Folder {
-                    id,
-                    count,
-                    collapsed,
-                    ..
-                } => format!("[{id} {count} {collapsed}]"),
+                Row::Folder { folder, count } => {
+                    format!("[{} {count} {}]", folder.id, folder.collapsed)
+                }
                 Row::Tab {
                     id,
                     nested,

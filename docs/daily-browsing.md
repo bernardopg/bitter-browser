@@ -56,11 +56,14 @@ sidebar. They belong to the profile and show in both workspaces.
   on that site, or opens the pin in a new tab. Middle-click or Ctrl+click
   always opens a new tab.
 - **Arrange**: the secondary mouse button, the Menu key or Shift+F10 on a
-  pin offers **Open in New Tab**, **Move Earlier**, **Move Later** and
-  **Remove Pin**.
+  pin opens its menu. **Customize Pin** lets you rename it or choose an
+  emoji. The menu also offers **Open in New Tab**, **Move Earlier**,
+  **Move Later** and **Remove Pin**.
 
-A profile keeps up to 24 pins. A pin shows the site's icon once the site
-was visited, and its first letter until then.
+A profile keeps up to 24 pins. Leave the emoji field blank to use the
+site's favicon. If there is no favicon in the profile, the pin uses the
+first letter of the hostname after `www.` (for example, E for
+`https://www.example.org`). Private tabs cannot create quick-access pins.
 
 ## Folders
 
@@ -68,24 +71,31 @@ Folders group the tabs of a workspace in the sidebar. They come first in
 the list, each with its tabs indented below, and the tabs outside folders
 follow.
 
-- **Make one**: **New Folder** in the command palette, or **Move to Folder
-  → New Folder…** in a tab's menu, which also puts that tab in it.
+- **Make one**: use the folder button next to **New Tab**, **New Folder**
+  in the command palette, or **Move to Folder → New Folder…** in a tab's
+  menu. The last option also moves the tab into the folder.
 - **Fill it**: **Move to Folder** in a tab's menu lists the folders of the
   workspace. **Remove from Folder** takes the tab out. A copy of a tab, a
   window it opens and **New Tab in Folder** open inside the same folder.
 - **Open and close**: a click or Enter on the folder's header. A closed
   folder hides its tabs, except the one in view. Ctrl+Page Up and Ctrl+Page
   Down step over hidden tabs.
-- **Rename or delete**: the secondary mouse button, the Menu key or
-  Shift+F10 on the header. Deleting a folder keeps its tabs open.
+- **Customize**: open the folder's options button or use the secondary
+  mouse button, Menu key or Shift+F10 on its header. **Customize Folder**
+  edits its name, emoji and accent color. **Delete Folder** keeps its tabs
+  open outside the folder.
+- **Pin and reopen**: **Pin Folder** moves it above unpinned folders and
+  keeps its tabs when the browser restarts, even with **Restore previous
+  tabs** turned off. Choose **Open All Tabs** to expand the folder and
+  load all its tabs at once. Until then, tabs load as you select them.
 - Alt+Shift+Left and Alt+Shift+Right move a tab within its folder, or among
   the tabs outside folders.
 
-Folders, their names, which ones are closed, the tabs in them and the pins
-are saved with the session and come back when the browser starts again,
-also a folder with no tabs. A workspace keeps up to 50 folders. A tab moved
-to the other workspace leaves its folder. Private tabs are never saved, in
-a folder or not.
+With ordinary session restore on, unpinned folders also come back on
+restart. Empty folders and their appearance are kept under the same rules.
+A workspace keeps up to 50 folders. Moving a tab to the other workspace
+takes it out of its folder. The browser excludes private tabs from every
+saved folder.
 
 ## Tabs in the sidebar
 

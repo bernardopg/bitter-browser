@@ -780,7 +780,11 @@ def run_flow(browser, base, launcher=None):
             files = sorted(path.name for path in browser.downloads.glob("*"))
             return files == sorted(names) and all(
                 (browser.downloads / name).read_bytes() == DOWNLOAD_BODY for name in names)
-        return eventually(check, f"Downloads did not become {names}")
+        try:
+            return eventually(check, f"Downloads did not become {names}")
+        except AssertionError as error:
+            found = sorted(path.name for path in browser.downloads.glob("*"))
+            raise AssertionError(f"{error}; found {found}") from None
 
     browser.enter(f"{base}/download")
     downloaded("report_final.txt")

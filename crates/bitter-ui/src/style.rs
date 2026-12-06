@@ -202,11 +202,18 @@ const APP_CSS: &str = r#"
   min-height: 32px;
   border-radius: 10px;
   margin: 3px 8px 1px 8px;
+  border-left: 2px solid alpha(currentColor, 0.12);
   transition: background-color 160ms ease;
 }
 
+.tab-folder.folder-blue { border-left-color: var(--blue-3); background-color: alpha(var(--blue-3), 0.10); }
+.tab-folder.folder-green { border-left-color: var(--green-3); background-color: alpha(var(--green-3), 0.10); }
+.tab-folder.folder-amber { border-left-color: var(--yellow-4); background-color: alpha(var(--yellow-4), 0.10); }
+.tab-folder.folder-rose { border-left-color: var(--red-3); background-color: alpha(var(--red-3), 0.10); }
+.tab-folder.folder-violet { border-left-color: var(--purple-3); background-color: alpha(var(--purple-3), 0.10); }
+
 .tab-folder:hover {
-  background-color: alpha(currentColor, 0.055);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.12);
 }
 
 .tab-folder image {
@@ -216,7 +223,17 @@ const APP_CSS: &str = r#"
 .tab-folder .tab-folder-name {
   font-weight: 600;
   font-size: 0.92em;
-  opacity: 0.8;
+}
+
+.tab-folder .folder-options > button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+.tab-folder .folder-icon,
+.pins .pin-custom {
+  font-size: 1.15em;
 }
 
 .tab-item.nested {

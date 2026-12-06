@@ -424,7 +424,7 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         context,
         &startup,
         "Restore previous tabs",
-        "Applies the next time you start Bitter Browser",
+        "Pinned folders and quick-access pins are always kept",
         |prefs| prefs.restore_session,
         |prefs, value| prefs.restore_session = value,
     );

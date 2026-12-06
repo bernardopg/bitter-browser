@@ -880,7 +880,7 @@ fn restoring_can_be_turned_off_and_broken_settings_fall_back_to_defaults() {
             .unwrap();
     });
     assert_eq!(f.uris(WorkspaceId::Main), [HOME_URI]);
-    assert!(f.browser.writer.borrow().is_none());
+    assert!(f.browser.writer.borrow().is_some());
     drop(f);
 
     let f = Fixture::prepared(|profile| {
@@ -1704,11 +1704,17 @@ fn bookmarks_and_history_are_exported_and_imported_through_files() {
         hooks.import_backup(&hostile).unwrap(),
         "Imported 1 bookmark"
     );
-    // The open Bookmarks page was reloaded and shows the title as text.
+    // WebKit can publish the title after the loading flag clears.
     let tab = f.active();
     let view = tab.view.get().unwrap();
-    assert!(wait_until(WAIT, || !view.web.is_loading()));
-    assert_eq!(title_after_settling(view).as_deref(), Some("Bookmarks"));
+    assert!(
+        wait_until(WAIT, || {
+            !view.web.is_loading() && view.web.title().as_deref() == Some("Bookmarks")
+        }),
+        "Bookmarks page did not settle: URI {:?}, title {:?}",
+        view.web.uri(),
+        view.web.title()
+    );
 }
 
 #[gtk4::test]
@@ -2021,6 +2027,10 @@ impl Fixture {
 
     /// Types a name into the open naming dialog and saves it.
     fn answer_name(&self, name: &str) {
+        self.answer_appearance(name, None, None);
+    }
+
+    fn answer_appearance(&self, name: &str, icon: Option<&str>, color: Option<FolderColor>) {
         let window = &self.window.window;
         assert!(wait_until(WAIT, || window.visible_dialog().is_some()));
         let dialog = window
@@ -2028,21 +2038,44 @@ impl Fixture {
             .unwrap()
             .downcast::<adw::AlertDialog>()
             .unwrap();
-        fn named(widget: &gtk4::Widget) -> Option<adw::EntryRow> {
-            if widget.widget_name() == "name-field" {
-                return widget.clone().downcast().ok();
+        fn named(widget: &gtk4::Widget, name: &str) -> Option<gtk4::Widget> {
+            if widget.widget_name() == name {
+                return Some(widget.clone());
             }
             let mut child = widget.first_child();
             while let Some(current) = child {
-                if let Some(found) = named(&current) {
+                if let Some(found) = named(&current, name) {
                     return Some(found);
                 }
                 child = current.next_sibling();
             }
             None
         }
-        let field = named(&dialog.extra_child().unwrap()).expect("a name field");
-        field.set_text(name);
+        let fields = dialog.extra_child().unwrap();
+        named(&fields, "name-field")
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap()
+            .set_text(name);
+        if let Some(icon) = icon {
+            named(&fields, "icon-field")
+                .unwrap()
+                .downcast::<adw::EntryRow>()
+                .unwrap()
+                .set_text(icon);
+        }
+        if let Some(color) = color {
+            named(&fields, "color-field")
+                .unwrap()
+                .downcast::<adw::ComboRow>()
+                .unwrap()
+                .set_selected(
+                    FolderColor::ALL
+                        .iter()
+                        .position(|value| *value == color)
+                        .unwrap() as u32,
+                );
+        }
         if name.trim().is_empty() {
             assert!(!dialog.is_response_enabled("save"));
         } else {
@@ -2157,7 +2190,7 @@ fn folders_group_tabs_collapse_and_keep_their_order() {
     f.browser.command("workspace_main");
     assert!(activate(
         &f.window.window,
-        "win.folder_rename",
+        "win.folder_customize",
         work.to_variant()
     ));
     f.answer_name("Projects");
@@ -2178,15 +2211,23 @@ fn folders_group_tabs_collapse_and_keep_their_order() {
     f.browser.delete_folder(&later);
     assert_eq!(f.toasts(), ["Folder deleted"]);
     f.browser.delete_folder(&later);
-    f.browser.rename_folder(&later, "Gone");
+    f.browser.folder_command("folder_customize", &later);
     f.browser.folder_command("folder_new_tab", &later);
     assert_eq!(f.sidebar(main), [SITE_A, SITE_C, HOME_URI]);
 
     // The number of folders is limited.
     for index in 0..MAX_FOLDERS {
-        assert!(f.browser.add_folder(main, &format!("F{index}")).is_some());
+        assert!(
+            f.browser
+                .add_folder(main, &format!("F{index}"), None, FolderColor::Neutral)
+                .is_some()
+        );
     }
-    assert!(f.browser.add_folder(main, "One more").is_none());
+    assert!(
+        f.browser
+            .add_folder(main, "One more", None, FolderColor::Neutral)
+            .is_none()
+    );
     assert_eq!(
         f.toasts(),
         ["This workspace has reached its 50-folder limit."]
@@ -2327,11 +2368,17 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     for uri in [SITE_A, SITE_B, SITE_C] {
         f.browser.new_tab(main, uri, false);
     }
-    let work = f.browser.add_folder(main, "Work").unwrap();
-    let empty = f.browser.add_folder(main, "Empty, kept").unwrap();
+    let work = f
+        .browser
+        .add_folder(main, "Work", None, FolderColor::Neutral)
+        .unwrap();
+    let empty = f
+        .browser
+        .add_folder(main, "Empty, kept", None, FolderColor::Neutral)
+        .unwrap();
     let reading = f
         .browser
-        .add_folder(WorkspaceId::Second, "Reading")
+        .add_folder(WorkspaceId::Second, "Reading", None, FolderColor::Neutral)
         .unwrap();
     for index in [2, 3] {
         f.browser
@@ -2352,6 +2399,23 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
             .push(SavedPin::new(uri, title).unwrap());
     }
     f.browser.sync_pins();
+    assert!(activate(
+        &f.window.window,
+        "win.folder_customize",
+        work.to_variant()
+    ));
+    f.answer_appearance("Work", Some("🧭"), Some(FolderColor::Violet));
+    assert!(activate(
+        &f.window.window,
+        "win.folder_pin",
+        work.to_variant()
+    ));
+    assert!(activate(
+        &f.window.window,
+        "win.pin_customize",
+        0i32.to_variant()
+    ));
+    f.answer_appearance("Mail", Some("📫"), None);
     f.browser.select_position(2);
     let before = f.sidebar(main);
     assert_eq!(
@@ -2363,6 +2427,11 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     // What is on disk says nothing readable: it is in the encrypted vault.
     let stored = session::load_from(&f.vault.store("session.json")).unwrap();
     assert_eq!(stored.pins.len(), 2);
+    assert_eq!(stored.pins[0].icon.as_deref(), Some("📫"));
+    let folder = &stored.workspaces[0].folders[0];
+    assert!(folder.pinned);
+    assert_eq!(folder.icon.as_deref(), Some("🧭"));
+    assert_eq!(folder.color, FolderColor::Violet);
     assert_eq!(stored.workspaces[0].folders.len(), 2);
     assert_eq!(
         stored.workspaces[0].tabs[0].folder.as_deref(),
@@ -2412,6 +2481,17 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     assert_eq!(again.sidebar(main), before);
     assert_eq!(again.active().uri(), SITE_C);
     assert_eq!(again.selected(main), 1);
+    assert!(activate(
+        &again.window.window,
+        "win.folder_open_all",
+        work.to_variant()
+    ));
+    assert_eq!(again.active().uri(), SITE_B);
+    assert!(
+        again.browser.workspaces.borrow()[0].tabs[..2]
+            .iter()
+            .all(|tab| tab.view.get().is_some())
+    );
     // The collapsed folders are still collapsed, the empty one still
     // there. A collapsed folder shows only its workspace's selected tab.
     assert_eq!(again.sidebar(WorkspaceId::Second), ["[Reading]", SITE_A]);
@@ -2432,4 +2512,69 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
         again.browser.sidebar.profile_label().as_deref(),
         Some("Default")
     );
+}
+
+#[gtk4::test]
+fn pinned_folders_keep_their_tabs_when_ordinary_restore_is_off() {
+    let f = Fixture::prepared(|profile| {
+        let mut pinned = SavedFolder::new("f-work", "Work", true).unwrap();
+        pinned.pinned = true;
+        let loose = SavedFolder::new("f-loose", "Loose", false).unwrap();
+        session::save(
+            &profile.data_dir().join("session.json"),
+            Session {
+                workspace: WorkspaceId::Main,
+                workspaces: [
+                    SavedWorkspace {
+                        selected: 0,
+                        folders: vec![pinned, loose],
+                        tabs: vec![
+                            SavedTab::new(HOME_URI, ""),
+                            SavedTab::new(HISTORY, "History").in_folder(Some("f-work")),
+                            SavedTab::new(BOOKMARKS, "Bookmarks").in_folder(Some("f-work")),
+                            SavedTab::new(WEB.as_str(), "Loose").in_folder(Some("f-loose")),
+                        ],
+                    },
+                    SavedWorkspace::default(),
+                ],
+                pins: vec![SavedPin::new(WEB.as_str(), "Pin").unwrap()],
+            },
+        )
+        .unwrap();
+        ConfigStore::open(profile.config_path())
+            .unwrap()
+            .save(Preferences {
+                restore_session: false,
+                ..Preferences::default()
+            })
+            .unwrap();
+    });
+    let main = WorkspaceId::Main;
+    assert_eq!(f.uris(main), [HISTORY, BOOKMARKS]);
+    assert_eq!(f.sidebar(main), ["[Work]", HISTORY]);
+    assert_eq!(f.browser.pins.borrow().len(), 1);
+    assert!(activate(
+        &f.window.window,
+        "win.folder_open_all",
+        "f-work".to_variant()
+    ));
+    assert_eq!(f.sidebar(main), ["[Work]", HISTORY, BOOKMARKS]);
+    assert!(f.browser.new_tab_in(main, WEB.as_str(), true, true));
+    let private = f.active();
+    f.browser.toggle_pin(&private);
+    assert_eq!(f.browser.pins.borrow().len(), 1);
+    f.browser.move_tab_to_folder(&private.id, Some("f-work"));
+    f.browser.new_tab(main, WEB.as_str(), false);
+    f.window.window.close();
+    let stored = session::load_from(&f.vault.store("session.json")).unwrap();
+    assert_eq!(
+        stored.workspaces[0]
+            .tabs
+            .iter()
+            .map(|tab| tab.uri.as_str())
+            .collect::<Vec<_>>(),
+        [HISTORY, BOOKMARKS]
+    );
+    assert_eq!(stored.workspaces[0].folders.len(), 1);
+    assert_eq!(stored.pins.len(), 1);
 }
