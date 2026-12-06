@@ -102,7 +102,7 @@ saved folder.
 
 Middle-click a tab to close it. The secondary mouse button, the Menu key or
 Shift+F10 on a tab opens its menu: **Reload**, **Duplicate**, **Mute or
-Unmute**, **Copy Address**, **Pin to Quick Access**, **Move to Other
+Unmute**, **Unload Tab**, **Copy Address**, **Pin to Quick Access**, **Move to Other
 Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
 moved to the other workspace keeps its loaded page and the browser follows
 it there. A tab that plays sound shows a speaker button; press it to mute
@@ -143,6 +143,32 @@ When the computer is offline the page says so, and it loads again by itself
 when the connection returns: at once for the tab in view, and when you
 select them for the others. A tab whose page crashed shows a recovery page;
 Reload brings it back.
+
+### Unloading tabs to save memory
+
+An unloaded tab gives back the memory of its page: the browser closes the
+page's engine view, and with it the page's web process. The tab keeps its
+place, title, icon, folder and mute state, and its row fades until you open
+it. Opening it loads the page again where it was, with its Back and Forward
+history.
+
+- **Unload Tab** in the tab menu unloads one tab. The tab on screen stays
+  loaded.
+- **Unload Inactive Tabs** in the command palette (Ctrl+K) unloads every
+  other tab that the automatic rule below would unload, now, and says how
+  many it unloaded.
+- **Preferences → General → Memory → Unload inactive tabs** unloads tabs
+  nobody has opened for 15 or 30 minutes, or 1, 2 or 4 hours. The default
+  is *Never*. The browser checks once a minute.
+
+A page that holds text you typed, a changed choice in a form, or text in a
+focused editable area is never unloaded, by hand or automatically; the
+browser asks the page in a separate script world that the page cannot see.
+Automatic unloading also keeps pages that are loading, play sound, use the
+camera, microphone or screen, or are joined to another open tab through
+`window.opener`, such as a sign-in pop-up. The check sees the page's main
+frame only: text typed into an embedded frame from another site is not
+seen.
 
 ## Pages, zoom and full screen
 

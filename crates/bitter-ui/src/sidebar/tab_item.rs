@@ -31,6 +31,9 @@ pub struct TabItem {
     audio_button: gtk4::Button,
     close_button: gtk4::Button,
     label: gtk4::Label,
+    /// The name the row reads out, without the unloaded note.
+    name: std::cell::RefCell<String>,
+    unloaded: std::cell::Cell<bool>,
 }
 
 /// The menu opened with the secondary button or the Menu key on a tab.
@@ -52,6 +55,7 @@ fn context_menu(id: &str, folders: &[(String, String)], nested: bool) -> gtk4::g
             ("Reload", "tab_reload"),
             ("Duplicate", "tab_duplicate"),
             ("Mute or Unmute", "tab_toggle_mute"),
+            ("Unload Tab", "tab_unload"),
         ][..],
         &[
             ("Copy Address", "tab_copy_address"),
@@ -196,6 +200,8 @@ impl TabItem {
             audio_button,
             close_button,
             label,
+            name: Default::default(),
+            unloaded: Default::default(),
         };
         item.update(title, false);
         item.set_audio(false, false);
@@ -221,9 +227,8 @@ impl TabItem {
             accessible_title.to_owned()
         };
         self.label.set_label(title);
-        self.row.set_tooltip_text(Some(&row_label));
-        self.row
-            .update_property(&[gtk4::accessible::Property::Label(&row_label)]);
+        *self.name.borrow_mut() = row_label;
+        self.show_name();
         self.row
             .update_state(&[gtk4::accessible::State::Busy(loading)]);
         self.close_button.set_tooltip_text(Some(&close_label));
@@ -231,6 +236,30 @@ impl TabItem {
             .update_property(&[gtk4::accessible::Property::Label(&close_label)]);
         self.icon.set_visible(!loading);
         self.spinner.set_visible(loading);
+    }
+
+    /// Fades the row of a tab whose page was unloaded to save memory, and
+    /// says so in its tooltip and accessible name.
+    pub fn set_unloaded(&self, unloaded: bool) {
+        self.unloaded.set(unloaded);
+        if unloaded {
+            self.row.add_css_class("unloaded");
+        } else {
+            self.row.remove_css_class("unloaded");
+        }
+        self.show_name();
+    }
+
+    fn show_name(&self) {
+        let name = self.name.borrow();
+        let label = if self.unloaded.get() {
+            format!("{name} (unloaded, loads when shown)")
+        } else {
+            name.clone()
+        };
+        self.row.set_tooltip_text(Some(&label));
+        self.row
+            .update_property(&[gtk4::accessible::Property::Label(&label)]);
     }
 
     /// Indents the row of a tab that is inside a folder.
@@ -333,6 +362,19 @@ mod tests {
 
             item.update("Loaded title", false);
             assert_eq!(item.row.tooltip_text().as_deref(), Some("Loaded title"));
+
+            // An unloaded tab is faded and says why; a new title keeps the note.
+            item.set_unloaded(true);
+            assert!(item.row.has_css_class("unloaded"));
+            item.update("Renamed", false);
+            assert_eq!(
+                item.row.tooltip_text().as_deref(),
+                Some("Renamed (unloaded, loads when shown)")
+            );
+            item.set_unloaded(false);
+            assert!(!item.row.has_css_class("unloaded"));
+            assert_eq!(item.row.tooltip_text().as_deref(), Some("Renamed"));
+            item.update("Loaded title", false);
             assert!(!item.spinner.is_visible());
             assert!(item.icon.is_visible());
         });
@@ -415,6 +457,7 @@ mod tests {
                 "win.tab_reload",
                 "win.tab_duplicate",
                 "win.tab_toggle_mute",
+                "win.tab_unload",
                 "win.tab_copy_address",
                 "win.tab_pin",
                 "win.tab_move_workspace",
@@ -428,16 +471,16 @@ mod tests {
         );
         // A folder item names the tab and the folder; the others the tab.
         assert_eq!(
-            items[6],
+            items[7],
             (
                 "Work".to_owned(),
                 "win.tab_to_folder".to_owned(),
                 "tab-9\nf-work".to_owned()
             )
         );
-        assert_eq!(items[7].2, "tab-9\nf-read");
+        assert_eq!(items[8].2, "tab-9\nf-read");
         for (index, (_, _, target)) in items.iter().enumerate() {
-            if index != 6 && index != 7 {
+            if index != 7 && index != 8 {
                 assert_eq!(target, "tab-9");
             }
         }

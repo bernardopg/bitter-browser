@@ -176,6 +176,17 @@ const APP_CSS: &str = r#"
   font-weight: 600;
 }
 
+/* A tab whose page was unloaded to save memory: faded until it is shown. */
+.tab-item.unloaded .tab-title,
+.tab-item.unloaded .tab-icon {
+  opacity: 0.5;
+}
+
+.tab-item.unloaded:hover .tab-title,
+.tab-item.unloaded:hover .tab-icon {
+  opacity: 0.72;
+}
+
 .tab-item .tab-close {
   min-width: 24px;
   min-height: 24px;

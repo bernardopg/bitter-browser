@@ -119,6 +119,21 @@ pub const COMMANDS: &[Command] = &[
         Group::Tabs,
     ),
     command(
+        "unload_tabs",
+        "Unload Inactive Tabs",
+        "media-playback-pause-symbolic",
+        &[],
+        &[
+            "memory",
+            "sleep",
+            "discard",
+            "free",
+            "suspend",
+            "performance",
+        ],
+        Group::Tabs,
+    ),
+    command(
         "duplicate_tab",
         "Duplicate Tab",
         "edit-copy-symbolic",

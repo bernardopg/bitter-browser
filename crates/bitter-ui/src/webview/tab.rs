@@ -4,7 +4,9 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use webkit6::{NetworkSession, UserContentManager, WebView};
+use std::time::{Duration, Instant};
+use webkit6::prelude::*;
+use webkit6::{NetworkSession, UserContentManager, WebView, WebViewSessionState};
 
 /// The problem page's second action, run at most once.
 type Alternative = Rc<RefCell<Option<Box<dyn Fn()>>>>;
@@ -20,10 +22,22 @@ pub enum Engine<'a> {
 pub struct Tab {
     pub id: String,
     saved: RefCell<SavedTab>,
-    pub view: std::cell::OnceCell<TabView>,
+    /// The page, from the first time the tab is shown until it is unloaded.
+    view: RefCell<Option<Rc<TabView>>>,
     /// A private tab loads in a separate engine session that is discarded
     /// with the last private tab, and leaves nothing in the profile.
     pub private: bool,
+    /// When the tab was last shown or left, to find tabs nobody looks at.
+    last_shown: Cell<Instant>,
+    /// What an unloaded tab keeps of its page: the back and forward list
+    /// and whether it was muted.
+    unloaded: RefCell<Option<Unloaded>>,
+}
+
+/// The state of a page that was unloaded to save memory.
+struct Unloaded {
+    history: Option<WebViewSessionState>,
+    muted: bool,
 }
 
 pub struct TabView {
@@ -65,7 +79,75 @@ impl Tab {
             saved: RefCell::new(saved),
             view: Default::default(),
             private,
+            last_shown: Cell::new(Instant::now()),
+            unloaded: Default::default(),
         }
+    }
+
+    /// The page, while the tab has one.
+    pub fn view(&self) -> Option<Rc<TabView>> {
+        self.view.borrow().clone()
+    }
+
+    /// The page, if `web` is still its engine view. Signals of a view that
+    /// was unloaded can arrive after its tab moved on to a new one.
+    pub fn view_for(&self, web: &WebView) -> Option<Rc<TabView>> {
+        self.view().filter(|view| view.web == *web)
+    }
+
+    pub fn has_view(&self) -> bool {
+        self.view.borrow().is_some()
+    }
+
+    /// Gives the tab its page. Returns the back and forward list and mute
+    /// state it had when it was unloaded, if it was.
+    pub fn attach(&self, view: Rc<TabView>) -> Option<(Option<WebViewSessionState>, bool)> {
+        *self.view.borrow_mut() = Some(view);
+        self.unloaded
+            .borrow_mut()
+            .take()
+            .map(|unloaded| (unloaded.history, unloaded.muted))
+    }
+
+    /// Takes the page away and keeps what is needed to load it again.
+    pub fn detach(&self) -> Option<Rc<TabView>> {
+        let view = self.view.borrow_mut().take()?;
+        *self.unloaded.borrow_mut() = Some(Unloaded {
+            history: view.web.session_state(),
+            muted: view.web.is_muted(),
+        });
+        Some(view)
+    }
+
+    /// Whether the tab's page was unloaded to save memory.
+    pub fn is_unloaded(&self) -> bool {
+        self.unloaded.borrow().is_some()
+    }
+
+    /// Whether an unloaded tab will come back muted.
+    pub fn unloaded_muted(&self) -> bool {
+        self.unloaded
+            .borrow()
+            .as_ref()
+            .is_some_and(|unloaded| unloaded.muted)
+    }
+
+    /// Mutes or unmutes an unloaded tab for when it loads again. Returns
+    /// the new state, or `None` when the tab is not unloaded.
+    pub fn toggle_unloaded_muted(&self) -> Option<bool> {
+        let mut unloaded = self.unloaded.borrow_mut();
+        let unloaded = unloaded.as_mut()?;
+        unloaded.muted = !unloaded.muted;
+        Some(unloaded.muted)
+    }
+
+    pub fn mark_shown(&self, now: Instant) {
+        self.last_shown.set(now);
+    }
+
+    /// How long nobody has looked at the tab.
+    pub fn idle_for(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.last_shown.get())
     }
 
     pub fn saved(&self) -> SavedTab {

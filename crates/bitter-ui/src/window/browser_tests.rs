@@ -159,16 +159,12 @@ impl Fixture {
         self.browser.navigate_active(WEB.as_str());
         let tab = self.active();
         assert!(
-            wait_until(WAIT, || tab
-                .view
-                .get()
-                .is_some_and(|view| view.failed.get())),
+            wait_until(WAIT, || tab.view().is_some_and(|view| view.failed.get())),
             "the loopback page did not fail: loading {}, progress {}, address {:?}",
-            tab.view.get().is_some_and(|view| view.web.is_loading()),
-            tab.view
-                .get()
+            tab.view().is_some_and(|view| view.web.is_loading()),
+            tab.view()
                 .map_or(0.0, |view| view.web.estimated_load_progress()),
-            tab.view.get().and_then(|view| view.web.uri()),
+            tab.view().and_then(|view| view.web.uri()),
         );
         tab
     }
@@ -234,7 +230,7 @@ fn a_fresh_profile_starts_with_one_new_tab_per_shown_workspace() {
     assert_eq!(f.active().title(), "New Tab");
     assert_eq!(f.browser.toolbar.omnibar().text(), "");
     assert_eq!(f.star(), None, "internal pages have no star");
-    assert!(f.active().view.get().is_some());
+    assert!(f.active().view().is_some());
 
     f.browser.command("workspace_second");
     assert_eq!(f.browser.workspace.get(), WorkspaceId::Second);
@@ -256,12 +252,7 @@ fn tabs_cycle_reorder_select_by_position_close_and_reopen() {
     assert!(f.browser.new_tab(main, BOOKMARKS, false));
     assert_eq!(f.uris(main), [HOME_URI, HISTORY, BOOKMARKS]);
     // Background tabs load nothing until they are selected.
-    assert!(
-        f.browser.workspaces.borrow()[0].tabs[1]
-            .view
-            .get()
-            .is_none()
-    );
+    assert!(f.browser.workspaces.borrow()[0].tabs[1].view().is_none());
 
     f.browser.command("next_tab");
     assert_eq!(f.active().uri(), HISTORY);
@@ -442,7 +433,7 @@ fn tab_menu_actions_reach_tabs_by_id() {
 
     run("tab_toggle_mute", &history);
     assert_eq!(f.toasts(), ["Open this tab before muting it."]);
-    let view = f.active().view.get().unwrap().web.clone();
+    let view = f.active().view().unwrap().web.clone();
     assert!(!view.is_muted());
     run("tab_toggle_mute", &home);
     assert!(view.is_muted());
@@ -554,7 +545,7 @@ fn dialogs_open_one_at_a_time() {
 fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
     let f = Fixture::new();
     let tab = f.open_failing_page();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     assert_eq!(tab.uri(), WEB.as_str());
     assert_eq!(tab.title(), WEB.as_str());
     assert_eq!(*view.requested.borrow(), WEB.as_str());
@@ -667,8 +658,7 @@ fn only_a_list_page_can_delete_its_own_entries() {
     // Only internal pages are reloaded after an action.
     f.browser.command("history");
     let tab = f.active();
-    f.browser
-        .reload_internal_page(&tab, tab.view.get().unwrap());
+    f.browser.reload_internal_page(&tab, &tab.view().unwrap());
     assert_eq!(tab.uri(), HISTORY);
 }
 
@@ -678,12 +668,12 @@ fn zoom_steps_are_remembered_for_the_site_and_reset_to_the_default() {
     // Internal pages zoom without being remembered.
     f.browser.command("zoom_in");
     let home = f.active();
-    assert!((home.view.get().unwrap().web.zoom_level() - 1.1).abs() < 1e-6);
+    assert!((home.view().unwrap().web.zoom_level() - 1.1).abs() < 1e-6);
     f.browser.command("zoom_reset");
-    assert!((home.view.get().unwrap().web.zoom_level() - 1.0).abs() < 1e-6);
+    assert!((home.view().unwrap().web.zoom_level() - 1.0).abs() < 1e-6);
 
     let tab = f.open_failing_page();
-    let web = tab.view.get().unwrap().web.clone();
+    let web = tab.view().unwrap().web.clone();
     f.browser.command("zoom_in");
     f.browser.command("zoom_in");
     assert!((web.zoom_level() - 1.25).abs() < 1e-6);
@@ -882,7 +872,7 @@ fn the_session_is_restored_lazily_and_saved_when_the_window_closes() {
         f.browser.workspaces.borrow()[workspace.index()]
             .tabs
             .iter()
-            .map(|tab| tab.view.get().is_some())
+            .map(|tab| tab.view().is_some())
             .collect()
     };
     assert_eq!(loaded(WorkspaceId::Main), [false, false]);
@@ -1108,18 +1098,18 @@ fn storage_failures_are_reported_once_until_they_recover() {
 fn https_only_mode_warns_when_a_site_has_no_secure_version() {
     let f = Fixture::new();
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     let insecure = "http://plain.example.test/login";
     let secure = "https://plain.example.test/login";
 
     // Without an upgrade in progress a failure is an ordinary one.
-    assert!(!f.browser.secure_upgrade_failed(&tab, view, secure));
+    assert!(!f.browser.secure_upgrade_failed(&tab, &view, secure));
     view.upgraded_from.replace(Some(insecure.to_owned()));
     assert!(
         !f.browser
-            .secure_upgrade_failed(&tab, view, "https://other.example.test/")
+            .secure_upgrade_failed(&tab, &view, "https://other.example.test/")
     );
-    assert!(f.browser.secure_upgrade_failed(&tab, view, secure));
+    assert!(f.browser.secure_upgrade_failed(&tab, &view, secure));
     assert!(view.failed.get());
     assert_eq!(tab.uri(), insecure);
     assert_eq!(*view.requested.borrow(), insecure);
@@ -1128,7 +1118,7 @@ fn https_only_mode_warns_when_a_site_has_no_secure_version() {
     assert!(f.browser.insecure_allowed.borrow().is_empty());
 
     // With the mode off, and for local addresses, loads are left alone.
-    assert!(!f.browser.main_frame_started(&tab, view, insecure));
+    assert!(!f.browser.main_frame_started(&tab, &view, insecure));
     let mut preferences = preferences::current(&f.browser.preferences);
     preferences.https_only = true;
     f.browser
@@ -1138,13 +1128,13 @@ fn https_only_mode_warns_when_a_site_has_no_secure_version() {
         .unwrap()
         .save(preferences)
         .unwrap();
-    assert!(!f.browser.main_frame_started(&tab, view, WEB.as_str()));
-    assert!(!f.browser.main_frame_started(&tab, view, secure));
+    assert!(!f.browser.main_frame_started(&tab, &view, WEB.as_str()));
+    assert!(!f.browser.main_frame_started(&tab, &view, secure));
     f.browser
         .insecure_allowed
         .borrow_mut()
         .insert("plain.example.test".into());
-    assert!(!f.browser.main_frame_started(&tab, view, insecure));
+    assert!(!f.browser.main_frame_started(&tab, &view, insecure));
 }
 
 #[gtk4::test]
@@ -1186,7 +1176,7 @@ fn the_site_panel_opens_for_web_pages_only() {
 fn permission_questions_show_a_bar_and_answers_are_remembered_for_the_site() {
     let f = Fixture::new();
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     let origin = "http://127.0.0.1:9";
     let address = "http://127.0.0.1:9/ask";
     let titled = |title: &str| view.web.title().as_deref() == Some(title);
@@ -1250,15 +1240,14 @@ fn permission_questions_show_a_bar_and_answers_are_remembered_for_the_site() {
 impl Fixture {
     /// Loads `uri` in the active tab and waits until the page finished.
     pub(super) fn load(&self, uri: &str, title: &str) -> Rc<Tab> {
-        let failed = |tab: &Tab| tab.view.get().is_some_and(|view| view.failed.get());
+        let failed = |tab: &Tab| tab.view().is_some_and(|view| view.failed.get());
         // A loopback connection can fail once on a busy CI runner (found
         // on 2026-11-29): the load is then tried again, twice at most.
         for attempt in 0..3 {
             self.browser.navigate_active(uri);
             let tab = self.active();
-            let loaded = || {
-                tab.title() == title && tab.view.get().is_some_and(|view| !view.web.is_loading())
-            };
+            let loaded =
+                || tab.title() == title && tab.view().is_some_and(|view| !view.web.is_loading());
             assert!(
                 wait_until(WAIT, || loaded() || failed(&tab)),
                 "{uri} did not load as {title:?}: {:?}",
@@ -1335,7 +1324,7 @@ fn private_tabs_keep_no_history_cookies_zoom_or_session_entry() {
 
     // Zoom works but is not remembered for the site.
     f.browser.command("zoom_in");
-    assert!((private.view.get().unwrap().web.zoom_level() - 1.1).abs() < 1e-6);
+    assert!((private.view().unwrap().web.zoom_level() - 1.1).abs() < 1e-6);
     assert_eq!(f.browser.zoom_levels.borrow().get("127.0.0.1"), None);
 
     // Copies and links opened from a private tab stay private.
@@ -1386,7 +1375,7 @@ fn private_tabs_do_not_remember_permission_answers() {
     let f = Fixture::new();
     f.browser.command("new_private_tab");
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     let origin = "http://127.0.0.1:9";
     let locate = "<title>asking</title><script>navigator.geolocation.getCurrentPosition(\
                   () => { document.title = 'located' }, () => { document.title = 'refused' })</script>";
@@ -1455,7 +1444,7 @@ next();
 </script>"#
     );
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     view.web.load_html(&html, Some(address));
     assert!(
         wait_until(WAIT, || view.web.title().as_deref() == Some("survived")),
@@ -1552,11 +1541,11 @@ fn hostile_titles_and_addresses_cannot_script_internal_pages() {
     ] {
         f.browser.command(command);
         let tab = f.active();
-        let view = tab.view.get().unwrap();
+        let view = tab.view().unwrap();
         assert!(wait_until(WAIT, || !view.web.is_loading()
             && view.web.title().as_deref() == Some(title)));
         assert_eq!(
-            title_after_settling(view).as_deref(),
+            title_after_settling(&view).as_deref(),
             Some(title),
             "{command}"
         );
@@ -1780,7 +1769,7 @@ fn bookmarks_and_history_are_exported_and_imported_through_files() {
     );
     // WebKit can publish the title after the loading flag clears.
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     assert!(
         wait_until(WAIT, || {
             !view.web.is_loading() && view.web.title().as_deref() == Some("Bookmarks")
@@ -1796,7 +1785,7 @@ fn pages_that_fail_offline_reload_when_the_connection_returns() {
     let f = Fixture::new();
     f.browser.online.set(false);
     let tab = f.open_failing_page();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     assert!(view.retry_online.get());
     assert_eq!(tab.uri(), WEB.as_str());
 
@@ -1805,10 +1794,9 @@ fn pages_that_fail_offline_reload_when_the_connection_returns() {
     f.browser.new_tab(WorkspaceId::Main, &second, true);
     let other = f.active();
     assert!(wait_until(WAIT, || other
-        .view
-        .get()
+        .view()
         .is_some_and(|view| view.failed.get())));
-    assert!(other.view.get().unwrap().retry_online.get());
+    assert!(other.view().unwrap().retry_online.get());
     f.browser.command("previous_tab");
     assert!(f.toasts().is_empty());
 
@@ -1827,7 +1815,7 @@ fn pages_that_fail_offline_reload_when_the_connection_returns() {
     assert!(f.toasts().is_empty());
 
     // The background tab is retried when it is selected.
-    let background = other.view.get().unwrap();
+    let background = other.view().unwrap();
     assert!(background.retry_online.get());
     f.browser.command("next_tab");
     assert!(!background.retry_online.get());
@@ -1840,7 +1828,7 @@ fn a_crashed_page_shows_a_recovery_page_and_reloads() {
     let f = Fixture::new();
     f.browser.command("history");
     let tab = f.active();
-    let view = tab.view.get().unwrap();
+    let view = tab.view().unwrap();
     assert!(wait_until(WAIT, || !view.web.is_loading()
         && view.web.title().as_deref() == Some("History")));
 
@@ -1897,7 +1885,7 @@ fn a_profile_that_cannot_be_written_reports_each_failed_change() {
     );
     // The page keeps working: zoom changes, only remembering it fails.
     f.browser.command("zoom_in");
-    let web = f.active().view.get().unwrap().web.clone();
+    let web = f.active().view().unwrap().web.clone();
     assert!((web.zoom_level() - 1.1).abs() < 1e-6);
 
     lock(0o700);
@@ -2564,7 +2552,7 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     assert!(
         again.browser.workspaces.borrow()[0].tabs[..2]
             .iter()
-            .all(|tab| tab.view.get().is_some())
+            .all(|tab| tab.view().is_some())
     );
     // The collapsed folders are still collapsed, the empty one still
     // there. A collapsed folder shows only its workspace's selected tab.

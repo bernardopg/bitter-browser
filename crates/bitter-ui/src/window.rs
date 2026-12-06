@@ -36,6 +36,7 @@ mod organize;
 use organize::{display_order, sidebar_rows};
 mod site_info;
 mod suggestions;
+mod unload;
 mod web;
 mod window_state;
 
@@ -504,7 +505,7 @@ impl Browser {
             if key == gtk4::gdk::Key::Escape
                 && let Some(browser) = weak.upgrade()
                 && let Some(tab) = browser.active()
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
                 && view.web.is_loading()
             {
                 view.web.stop_loading();
@@ -592,6 +593,8 @@ impl Browser {
                 }
             });
         }
+
+        self.watch_idle_tabs();
 
         if self.writer.borrow().is_some() {
             let weak = Rc::downgrade(self);
@@ -731,6 +734,7 @@ impl Browser {
                 }
             }
             "zen_mode" => self.toggle_zen_mode(),
+            "unload_tabs" => self.unload_inactive_tabs(),
             "print" => self.with_view(|_, view| {
                 let print = webkit6::PrintOperation::new(&view.web);
                 print.connect_failed(|_, error| tracing::warn!("Printing failed: {error}"));
@@ -747,7 +751,7 @@ impl Browser {
                     );
                 } else if let Some(inspector) = self
                     .active()
-                    .and_then(|tab| tab.view.get().and_then(|view| view.web.inspector()))
+                    .and_then(|tab| tab.view().and_then(|view| view.web.inspector()))
                 {
                     if inspector.web_view().is_some_and(|view| view.is_visible()) {
                         inspector.close();
@@ -830,8 +834,13 @@ impl Browser {
             },
         );
         self.arrange(workspace);
-        if tab.view.get().is_none() {
+        if tab.view().is_none() {
             self.load_saved_favicon(&tab);
+            if tab.is_unloaded() {
+                let tabs = self.sidebar.tab_list();
+                tabs.set_unloaded(&tab.id, true);
+                tabs.set_audio(&tab.id, false, tab.unloaded_muted());
+            }
         }
         // Folders may have moved the tab from where it was inserted.
         self.tab_position(&tab.id)
@@ -913,7 +922,7 @@ impl Browser {
         database.favicon(&uri, gio::Cancellable::NONE, move |result| {
             if let Ok(texture) = result
                 && let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && tab.view.get().is_none()
+                && tab.view().is_none()
             {
                 browser
                     .sidebar
@@ -997,12 +1006,13 @@ impl Browser {
             "tab_duplicate" => self.duplicate(id),
             "tab_move_workspace" => self.move_to_other_workspace(id),
             "tab_reload" => {
-                if let Some(view) = tab.view.get() {
-                    self.retry(&tab, view);
+                if let Some(view) = tab.view() {
+                    self.retry(&tab, &view);
                 }
             }
             "tab_copy_address" => self.copy_address(&tab),
             "tab_toggle_mute" => self.toggle_mute(&tab),
+            "tab_unload" => self.unload_tab(&tab),
             "tab_pin" => self.toggle_pin(&tab),
             "tab_new_folder" => self.new_folder_dialog(Some(id.to_owned())),
             "tab_leave_folder" => self.move_tab_to_folder(id, None),
@@ -1021,12 +1031,17 @@ impl Browser {
     }
 
     fn toggle_mute(self: &Rc<Self>, tab: &Rc<Tab>) {
-        let Some(view) = tab.view.get() else {
+        // An unloaded tab keeps the choice for when it loads again.
+        if let Some(muted) = tab.toggle_unloaded_muted() {
+            self.sidebar.tab_list().set_audio(&tab.id, false, muted);
+            return;
+        }
+        let Some(view) = tab.view() else {
             self.toast("Open this tab before muting it.");
             return;
         };
         view.web.set_is_muted(!view.web.is_muted());
-        self.refresh_audio(tab, view);
+        self.refresh_audio(tab, &view);
     }
 
     fn refresh_audio(&self, tab: &Tab, view: &TabView) {
@@ -1115,11 +1130,11 @@ impl Browser {
         self.selecting.set(false);
         self.arrange(workspace);
         let index = self.insert(target, tab.clone(), None);
-        if let Some(view) = tab.view.get() {
+        if let Some(view) = tab.view() {
             self.sidebar
                 .tab_list()
                 .set_favicon(&tab.id, view.web.favicon().as_ref());
-            self.refresh_audio(&tab, view);
+            self.refresh_audio(&tab, &view);
         }
         self.select(target, index);
         self.toast(match target {
@@ -1172,6 +1187,11 @@ impl Browser {
     }
 
     fn select(self: &Rc<Self>, workspace: WorkspaceId, index: usize) {
+        // The tab being left counts as seen until now.
+        let now = std::time::Instant::now();
+        if let Some(current) = self.active() {
+            current.mark_shown(now);
+        }
         let (tab, previous) = {
             let mut all = self.workspaces.borrow_mut();
             let group = &mut all[workspace.index()];
@@ -1193,14 +1213,15 @@ impl Browser {
         self.sidebar.workspace().show(workspace);
         self.sidebar.tab_list().show(workspace, &tab.id);
         self.selecting.set(false);
+        tab.mark_shown(now);
         let view = self.materialize(&tab);
         self.stack.set_visible_child(&view.root);
         // A page that failed offline is tried again once it is looked at.
         if self.online.get() && view.retry_online.replace(false) {
-            self.retry(&tab, view);
+            self.retry(&tab, &view);
         }
         self.display_address(&tab);
-        self.refresh_view(&tab, view);
+        self.refresh_view(&tab, &view);
         view.web.grab_focus();
         self.save_snapshot();
     }
@@ -1217,7 +1238,7 @@ impl Browser {
             group.selected = selection_after_close(group.selected, index, group.tabs.len());
             (tab, group.selected, group.tabs.is_empty(), was_active)
         };
-        if let Some(view) = tab.view.get() {
+        if let Some(view) = tab.view() {
             view.permissions.dismiss();
             view.web.stop_loading();
             self.stack.remove(&view.root);
@@ -1541,9 +1562,9 @@ impl Browser {
 
     fn with_view(&self, f: impl FnOnce(&Tab, &TabView)) {
         if let Some(tab) = self.active()
-            && let Some(view) = tab.view.get()
+            && let Some(view) = tab.view()
         {
-            f(&tab, view);
+            f(&tab, &view);
         }
     }
 
@@ -1607,27 +1628,37 @@ impl Browser {
         }
     }
 
-    fn materialize<'a>(self: &Rc<Self>, tab: &'a Rc<Tab>) -> &'a TabView {
-        if let Some(view) = tab.view.get() {
+    fn materialize(self: &Rc<Self>, tab: &Rc<Tab>) -> Rc<TabView> {
+        if let Some(view) = tab.view() {
             return view;
         }
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
         let session = self.session_for(tab);
-        let view = tab.view.get_or_init(|| {
-            TabView::new(Engine::Session(&session), &self.web_settings, move || {
+        let view = Rc::new(TabView::new(
+            Engine::Session(&session),
+            &self.web_settings,
+            move || {
                 if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                    && let Some(view) = tab.view.get()
+                    && let Some(view) = tab.view()
                 {
-                    browser.retry(&tab, view);
+                    browser.retry(&tab, &view);
                 }
-            })
-        });
-        self.connect_view(tab, view);
+            },
+        ));
+        let restored = tab.attach(view.clone());
+        self.connect_view(tab, &view);
         self.stack.add_child(&view.root);
         let uri = tab.uri();
-        self.apply_filters(view, &uri);
-        self.navigate(tab, view, &uri);
+        self.apply_filters(&view, &uri);
+        match restored {
+            Some((history, muted)) => {
+                self.sidebar.tab_list().set_unloaded(&tab.id, false);
+                view.web.set_is_muted(muted);
+                self.reload_unloaded(tab, &view, history.as_ref(), &uri);
+            }
+            None => self.navigate(tab, &view, &uri),
+        }
         view
     }
 
@@ -1638,7 +1669,10 @@ impl Browser {
             let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                 return;
             };
-            let view = tab.view.get().expect("view attached before loading");
+            let Some(view) = tab.view_for(web) else {
+                return;
+            };
+            let view = &*view;
             match event {
                 webkit6::LoadEvent::Started | webkit6::LoadEvent::Redirected => {
                     if event == webkit6::LoadEvent::Started {
@@ -1684,11 +1718,14 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
-        view.web.connect_load_failed(move |_, _, uri, error| {
+        view.web.connect_load_failed(move |web, _, uri, error| {
             let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                 return false;
             };
-            let view = tab.view.get().expect("view attached before loading");
+            let Some(view) = tab.view_for(web) else {
+                return false;
+            };
+            let view = &*view;
             if error.matches(webkit6::NetworkError::Cancelled)
                 || error.matches(webkit6::PolicyError::FrameLoadInterruptedByPolicyChange)
             {
@@ -1725,11 +1762,14 @@ impl Browser {
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
         view.web
-            .connect_load_failed_with_tls_errors(move |_, uri, _, _| {
+            .connect_load_failed_with_tls_errors(move |web, uri, _, _| {
                 let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                     return false;
                 };
-                let view = tab.view.get().expect("view attached before loading");
+                let Some(view) = tab.view_for(web) else {
+                    return false;
+                };
+                let view = &*view;
                 if browser.secure_upgrade_failed(&tab, view, uri) {
                     return true;
                 }
@@ -1749,9 +1789,11 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
-        view.web.connect_web_process_terminated(move |_, _| {
-            if let Some((browser, tab)) = upgrade(&weak, &weak_tab) {
-                let view = tab.view.get().expect("view attached before loading");
+        view.web.connect_web_process_terminated(move |web, _| {
+            if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
+                && let Some(view) = tab.view_for(web)
+            {
+                let view = &*view;
                 *view.requested.borrow_mut() = tab.uri();
                 view.show_problem(
                     "This tab stopped responding",
@@ -1777,7 +1819,7 @@ impl Browser {
                     let weak_tab = Rc::downgrade(&tab);
                     glib::idle_add_local_once(move || {
                         if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                            && let Some(view) = tab.view.get()
+                            && let Some(view) = tab.view()
                             && !view.web.is_loading()
                             && !view.failed.get()
                             && view.visited.get()
@@ -1797,7 +1839,7 @@ impl Browser {
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_title_notify(move |web| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
                 && !view.failed.get()
                 && let Some(uri) = web.uri()
                 && let Some(title) = web.title().filter(|title| !title.trim().is_empty())
@@ -1820,9 +1862,9 @@ impl Browser {
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_estimated_load_progress_notify(move |_| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
             {
-                browser.refresh_toolbar(&tab, view);
+                browser.refresh_toolbar(&tab, &view);
             }
         });
 
@@ -1830,9 +1872,9 @@ impl Browser {
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_is_loading_notify(move |_| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
             {
-                browser.refresh_view(&tab, view);
+                browser.refresh_view(&tab, &view);
             }
         });
 
@@ -1866,9 +1908,9 @@ impl Browser {
             let weak_tab = Rc::downgrade(tab);
             let update = move |_: &webkit6::WebView| {
                 if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                    && let Some(view) = tab.view.get()
+                    && let Some(view) = tab.view()
                 {
-                    browser.refresh_audio(&tab, view);
+                    browser.refresh_audio(&tab, &view);
                 }
             };
             if muted {
@@ -1928,8 +1970,8 @@ impl Browser {
                 && let Some(uri) = request_uri.as_deref()
                 && let Some(changed) = browser.handle_internal_action(&tab.uri(), uri)
             {
-                if changed && let Some(view) = tab.view.get() {
-                    browser.reload_internal_page(&tab, view);
+                if changed && let Some(view) = tab.view() {
+                    browser.reload_internal_page(&tab, &view);
                 }
                 decision.ignore();
                 return true;
@@ -1938,7 +1980,7 @@ impl Browser {
             // the browser itself started, and moves through the tab's own
             // history, were decided when they were first made.
             if let Some(target) = request_uri.as_deref()
-                && let Some(view) = tab.view.get()
+                && let Some(view) = tab.view()
                 && *view.requested.borrow() != target
                 && !matches!(
                     action.navigation_type(),
@@ -2046,7 +2088,7 @@ impl Browser {
         let uri = tab.uri();
         let omnibar = self.toolbar.omnibar();
         omnibar.set_text(address_text(&uri));
-        let (certificate_failed, failed) = tab.view.get().map_or((false, false), |view| {
+        let (certificate_failed, failed) = tab.view().map_or((false, false), |view| {
             (view.certificate_failed.get(), view.failed.get())
         });
         // An error page shows no connection state of its own.
@@ -2226,9 +2268,9 @@ impl Browser {
             }
             for tab in browser.loaded_tabs() {
                 if tab.uri() == "bitter://bookmarks"
-                    && let Some(view) = tab.view.get()
+                    && let Some(view) = tab.view()
                 {
-                    browser.reload_internal_page(&tab, view);
+                    browser.reload_internal_page(&tab, &view);
                 }
             }
         });
@@ -2520,7 +2562,7 @@ fn internal_edit_target(uri: &str) -> Option<String> {
 }
 
 /// Tab menu actions; each takes the tab id as its parameter.
-const TAB_VERBS: [&str; 10] = [
+const TAB_VERBS: [&str; 11] = [
     "tab_pin",
     "tab_new_folder",
     "tab_leave_folder",
@@ -2531,6 +2573,7 @@ const TAB_VERBS: [&str; 10] = [
     "tab_reload",
     "tab_copy_address",
     "tab_toggle_mute",
+    "tab_unload",
 ];
 
 fn other_workspace(workspace: WorkspaceId) -> WorkspaceId {
