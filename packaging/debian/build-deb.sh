@@ -20,6 +20,8 @@ arch=$(dpkg --print-architecture)
 cp -a "$stage" "$pkg"
 # Debian keeps the license in the copyright file, not under /usr/share/licenses.
 rm -rf "$pkg/usr/share/licenses"
+# Debian policy 12.1: manual pages are installed compressed with gzip -9.
+find "$pkg/usr/share/man" -type f ! -name '*.gz' -exec gzip -9n {} +
 doc=$pkg/usr/share/doc/bitter-browser
 install -Dm644 "$here/copyright" "$doc/copyright"
 date=$(date -R -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")
