@@ -255,6 +255,8 @@ pub fn parse_response(line: &str) -> Result<(Option<u64>, Result<Value, RpcError
 pub enum Target {
     Reference(String),
     Selector(String),
+    /// A place in the page area, in CSS pixels from its top left corner.
+    Point(u32, u32),
 }
 
 impl Target {
@@ -277,6 +279,12 @@ impl Target {
         if is_reference(text) {
             return Ok(Self::Reference(text.to_owned()));
         }
+        // `120,340` is a place; no selector looks like that.
+        if let Some((x, y)) = text.split_once(',')
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<u32>(), y.trim().parse::<u32>())
+        {
+            return Ok(Self::Point(x, y));
+        }
         Self::selector(text)
     }
 
@@ -294,6 +302,7 @@ impl Target {
         match self {
             Self::Reference(reference) => json!({ "ref": reference }),
             Self::Selector(selector) => json!({ "selector": selector }),
+            Self::Point(x, y) => json!({ "x": x, "y": y }),
         }
     }
 }
@@ -378,6 +387,10 @@ pub struct Cookie {
     pub max_age: Option<u64>,
 }
 
+/// The longest text `page.type` types in one call, in characters.
+pub const MAX_TYPED: usize = 10_000;
+/// The most bytes `page.upload` gives a page in one call.
+pub const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
 /// The most patterns, mock rules or extra headers of one kind.
 pub const MAX_RULES: usize = 100;
 /// The longest body of a mock rule, in bytes.
@@ -516,6 +529,28 @@ pub enum Call {
     Hover {
         tab: Option<String>,
         target: Target,
+    },
+    /// Types text key by key into an element, or where the focus is.
+    Type {
+        tab: Option<String>,
+        target: Option<Target>,
+        text: String,
+    },
+    Drag {
+        tab: Option<String>,
+        from: Target,
+        to: Target,
+    },
+    /// Fills several fields in one call: text, lists and check boxes.
+    FillForm {
+        tab: Option<String>,
+        fields: Vec<(Target, String)>,
+    },
+    /// Gives files of the upload folder to a file field.
+    Upload {
+        tab: Option<String>,
+        target: Target,
+        files: Vec<String>,
     },
     Scroll {
         tab: Option<String>,
@@ -880,6 +915,54 @@ impl Call {
                 tab: p.tab()?,
                 target: p.target()?,
             },
+            "page.type" => {
+                let text = p.required("text")?;
+                if text.is_empty() || text.chars().count() > MAX_TYPED {
+                    return Err(RpcError::invalid(format!(
+                        "`text` must have from 1 to {MAX_TYPED} characters."
+                    )));
+                }
+                Self::Type {
+                    tab: p.tab()?,
+                    target: p
+                        .text("target")?
+                        .map(|target| Target::parse(&target))
+                        .transpose()?,
+                    text,
+                }
+            }
+            "page.drag" => Self::Drag {
+                tab: p.tab()?,
+                from: Target::parse(&p.required("from")?)?,
+                to: Target::parse(&p.required("to")?)?,
+            },
+            "page.fill_form" => {
+                let words = p.texts("fields")?.unwrap_or_default();
+                if words.is_empty() || words.len() % 2 != 0 || words.len() > 2 * MAX_RULES {
+                    return Err(RpcError::invalid(
+                        "`fields` is a list of pairs: a target, then its value, for each field.",
+                    ));
+                }
+                let fields = words
+                    .chunks(2)
+                    .map(|pair| Ok((Target::parse(&pair[0])?, pair[1].clone())))
+                    .collect::<Result<Vec<_>, RpcError>>()?;
+                Self::FillForm {
+                    tab: p.tab()?,
+                    fields,
+                }
+            }
+            "page.upload" => {
+                let files = p.texts("files")?.unwrap_or_default();
+                if files.is_empty() || files.len() > 20 || files.iter().any(String::is_empty) {
+                    return Err(RpcError::invalid("`files` takes from 1 to 20 file paths."));
+                }
+                Self::Upload {
+                    tab: p.tab()?,
+                    target: p.target()?,
+                    files,
+                }
+            }
             "page.scroll" => {
                 let target = p
                     .text("target")?
@@ -1859,6 +1942,66 @@ mod tests {
     }
 
     #[test]
+    fn typing_dragging_forms_and_uploads_read_their_parameters() {
+        assert_eq!(
+            call("page.type", json!({ "text": "hello", "target": "#q" })),
+            Ok(Call::Type {
+                tab: None,
+                target: Some(Target::Selector("#q".to_owned())),
+                text: "hello".to_owned(),
+            })
+        );
+        assert_eq!(
+            call("page.drag", json!({ "from": "e1", "to": "300,200" })),
+            Ok(Call::Drag {
+                tab: None,
+                from: Target::Reference("e1".to_owned()),
+                to: Target::Point(300, 200),
+            })
+        );
+        assert_eq!(
+            call(
+                "page.fill_form",
+                json!({ "fields": ["#name", "Ada", "e4", "true"] })
+            ),
+            Ok(Call::FillForm {
+                tab: None,
+                fields: vec![
+                    (Target::Selector("#name".to_owned()), "Ada".to_owned()),
+                    (Target::Reference("e4".to_owned()), "true".to_owned()),
+                ],
+            })
+        );
+        assert_eq!(
+            call(
+                "page.upload",
+                json!({ "target": "#file", "files": ["a.txt", "b.png"] })
+            ),
+            Ok(Call::Upload {
+                tab: None,
+                target: Target::Selector("#file".to_owned()),
+                files: vec!["a.txt".to_owned(), "b.png".to_owned()],
+            })
+        );
+        for (method, params) in [
+            ("page.type", json!({})),
+            ("page.type", json!({ "text": "" })),
+            ("page.drag", json!({ "from": "e1" })),
+            ("page.fill_form", json!({})),
+            ("page.fill_form", json!({ "fields": ["#a"] })),
+            ("page.fill_form", json!({ "fields": ["", "x"] })),
+            ("page.upload", json!({ "target": "#f" })),
+            ("page.upload", json!({ "target": "#f", "files": [""] })),
+        ] {
+            assert_eq!(
+                kind(call(method, params.clone())),
+                ErrorKind::InvalidParams,
+                "{method} {params}"
+            );
+        }
+    }
+
+    #[test]
     fn waiting_takes_a_selector_a_text_or_the_load() {
         let condition = |params: Value| match call("page.wait", params) {
             Ok(Call::Wait { condition, .. }) => condition,
@@ -1939,6 +2082,9 @@ mod tests {
             Target::parse("form > button"),
             Ok(selector("form > button"))
         );
+        assert_eq!(Target::parse("120, 340"), Ok(Target::Point(120, 340)));
+        assert_eq!(Target::Point(1, 2).to_json(), json!({ "x": 1, "y": 2 }));
+        assert_eq!(Target::parse("a,b"), Ok(selector("a,b")));
         assert_eq!(reference("e1").to_json(), json!({ "ref": "e1" }));
         assert_eq!(selector("a").to_json(), json!({ "selector": "a" }));
     }

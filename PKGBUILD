@@ -10,6 +10,7 @@ license=('MPL-2.0')
 depends=('dconf' 'glib2' 'glibc' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'libgcc' 'libsoup3' 'pango' 'webkitgtk-6.0')
 optdepends=('gst-plugins-good: VP9, WebM and Opus video, as used by YouTube'
             'xorg-server-xvfb: headless mode for automation (bitter-cli agent start --headless)'
+            'libxtst: real pointer and key input in headless mode'
             'gst-plugins-bad: Media Source Extensions demuxers and AV1 decoding'
             'gst-libav: H.264 and AAC video'
             'gst-plugin-va: hardware video decoding on Intel and AMD graphics'

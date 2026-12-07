@@ -20,6 +20,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 pub mod throttle;
+pub mod xinput;
 
 /// The answer to one call.
 pub type Answer = Pin<Box<dyn Future<Output = Result<Value, RpcError>>>>;

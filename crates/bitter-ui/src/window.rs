@@ -35,6 +35,7 @@ mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
 mod automation;
+mod automation_input;
 mod automation_net;
 mod site_info;
 mod split;
@@ -352,6 +353,17 @@ impl BitterWindow {
         self.window.add_css_class("automated");
         self.notify("Automation is on: a program can control this window.");
         self.browser.begin_automation();
+    }
+
+    /// Says how input reaches pages: as real input when the display is
+    /// the browser's own, and which folder uploads may come from.
+    pub fn configure_automation_input(
+        &self,
+        own_display: bool,
+        uploads: Option<std::path::PathBuf>,
+    ) {
+        self.browser.agent.input.real.set(own_display);
+        self.browser.agent.input.uploads.replace(uploads);
     }
 
     /// Limits what an automation client may load to these hosts and

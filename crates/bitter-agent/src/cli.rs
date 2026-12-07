@@ -120,9 +120,10 @@ pub fn help() -> String {
          Drive Bitter Browser from scripts and AI agents. The browser runs with a\n\
          separate profile named Agent; your own profile is never used.\n\n\
          Browser:\n  \
-         start [--headless] [--hosts LIST]\n                         \
+         start [--headless] [--hosts LIST] [--uploads DIR]\n                         \
          Start the browser with automation on; with --hosts, pages\n                         \
-         load only from these hosts and their subdomains\n  \
+         load only from these hosts and their subdomains; with\n                         \
+         --uploads, files of that folder can be given to pages\n  \
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
@@ -225,13 +226,19 @@ impl Session<'_, '_> {
         Ok(Client::connect(&self.directory()?, "bitter-cli agent")?)
     }
 
-    fn start(&self, headless: bool, hosts: Option<&str>) -> Result<(Client, bool), Failure> {
+    fn start(
+        &self,
+        headless: bool,
+        hosts: Option<&str>,
+        uploads: Option<&str>,
+    ) -> Result<(Client, bool), Failure> {
         let directory = self.directory()?;
         Ok(connect_or_start(&Launch {
             browser: &self.env.browser,
             directory: &directory,
             headless,
             hosts,
+            uploads,
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -256,14 +263,16 @@ impl Session<'_, '_> {
             "start" => {
                 let headless = take_flag(&mut words, "--headless");
                 let hosts = hosts_option(&mut words)?;
+                let uploads = take_value(&mut words, &["--uploads"])?;
                 nothing_left(command, &words)?;
-                let (client, started) = self.start(headless, hosts.as_deref())?;
-                if !started && hosts.is_some() {
+                let (client, started) =
+                    self.start(headless, hosts.as_deref(), uploads.as_deref())?;
+                if !started && (hosts.is_some() || uploads.is_some()) {
                     return Err(Failure {
                         code: EXIT_FAILED,
                         kind: "already_running",
                         message: "A browser with automation on is running already, so --hosts \
-                                  cannot be applied. Stop it first with `bitter-cli agent stop`."
+                                  and --uploads cannot be applied. Stop it first with `bitter-cli agent stop`."
                             .to_owned(),
                     });
                 }
@@ -444,7 +453,7 @@ impl Session<'_, '_> {
             read_arguments["format"] = json!(dump);
         }
 
-        let (mut client, started) = self.start(true, None)?;
+        let (mut client, started) = self.start(true, None, None)?;
         let outcome = (|| {
             let opened = client.call(open.method, arguments)?;
             read_arguments["tab"] = opened["tab"].clone();
@@ -464,6 +473,7 @@ impl Session<'_, '_> {
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
         let hosts = hosts_option(&mut words)?;
+        let uploads = take_value(&mut words, &["--uploads"])?;
         nothing_left("mcp", &words)?;
         let groups = match (read_only, caps) {
             (true, Some(_)) => {
@@ -505,6 +515,7 @@ impl Session<'_, '_> {
                 directory: &directory,
                 headless,
                 hosts: hosts.as_deref(),
+                uploads: uploads.as_deref(),
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -709,7 +720,7 @@ mod tests {
                 );
             }
             for word in [
-                "start [--headless] [--hosts LIST]",
+                "start [--headless] [--hosts LIST] [--uploads DIR]",
                 "stop",
                 "status",
                 "fetch URL",
