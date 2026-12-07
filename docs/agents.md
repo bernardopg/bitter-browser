@@ -680,7 +680,24 @@ stops it when the browser ends, also after a crash.
   has the size GTK gives it (about 800×700), which `emulate --width
   --height` can change only in part. Install Xvfb where pages must get
   real input or an exact size.
-- Pages are drawn without a graphics card.
+- **Graphics.** Pages are drawn without a graphics card. WebGL and
+  video decoding fall back to software or are not available, as the
+  engine decides.
+- **Pictures.** PNG screenshots are written by GTK itself and work
+  everywhere. JPEG and WebP use the system's picture library, whose
+  encoders run in a sandbox of their own on newer systems; where that
+  cannot be made, the browser says so and asks for PNG. A trace then keeps
+  its pictures as PNG.
+- **Clipboard.** The private display has a clipboard of its own. Nothing
+  is shared with the clipboard of your desktop, in either direction.
+- **Sound and video.** Not tested in headless mode. Nothing is played to
+  a person; whether a page gets a working audio device depends on the
+  sound server the process can reach.
+- **Portals.** File choosers are never shown (a client gives files with
+  `upload`), and downloads go to the download directory, so no portal is
+  needed. Sites are refused the permissions that would open one.
+- **Time zone.** Set when the browser starts (`--timezone`): the engine's
+  processes read it once.
 - The web process sandbox stays on.
 
 Broadway is made to show applications in a web browser, and its daemon
@@ -688,6 +705,19 @@ normally listens on a TCP port of every network address, where anyone
 could see and use the window. The browser gives that side a Unix socket
 in a directory of your user alone instead, so the daemon opens no TCP
 port, and removes the socket when it ends.
+
+### In the Flatpak package
+
+The Flatpak runtime has no Xvfb, so headless mode uses the Broadway
+display there. It was run on 2026-12-07 inside the sandbox of the runtime
+the package uses (`org.gnome.Platform` 51), with no display socket: the
+browser started, opened a loopback page, read it, clicked, took a PNG
+screenshot, recorded a trace and printed a PDF, with its control directory
+in `$XDG_RUNTIME_DIR/app/<application id>/bitter-browser`. A JPEG
+screenshot was refused there with the advice to ask for PNG: the picture
+library could not start its encoder in that sandbox. The run used a build
+of this repository inside the runtime's sandbox, not the published
+package, whose own sandbox may let that encoder start.
 
 ### In a container
 
@@ -902,9 +932,10 @@ answered in order; several clients may be connected.
   resource subscriptions there.
 - The path of the control socket can have at most 107 bytes: a long
   `BITTER_AGENT_DIR` or session name is refused with that reason.
-- Headless mode without Xvfb has no real input and no exact window size. The
-  control directory inside Flatpak follows Flatpak's layout but has not
-  been tested there.
+- Headless mode without Xvfb has no real input and no exact window size.
+- The published Flatpak package itself was not run headless, only a
+  build inside its runtime's sandbox; reaching a browser inside Flatpak
+  from a program outside it was not tested.
 
 ## Verification
 
