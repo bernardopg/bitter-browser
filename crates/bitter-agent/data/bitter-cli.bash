@@ -43,7 +43,7 @@ _bitter_cli() {
         reload) options="--tab --timeout-ms"; words="" ;;
         stop-loading) options="--tab"; words="" ;;
         workspace) options=""; words="main second" ;;
-        downloads) options="--cancel"; words="" ;;
+        downloads) options="--cancel --to"; words="" ;;
         wait) options="--selector --text --script --network-idle --tab --timeout-ms"; words="" ;;
         snapshot) options="--tab --max-chars --offset"; words="" ;;
         extract) options="--tab"; words="" ;;
@@ -62,7 +62,7 @@ _bitter_cli() {
         scroll) options="--target --dx --dy --tab"; words="" ;;
         pdf) options="--tab --output"; words="" ;;
         console) options="--clear --tab"; words="" ;;
-        network) options="--headers --values --clear --tab"; words="" ;;
+        network) options="--headers --values --bodies --timing --clear --tab"; words="" ;;
         body) options="--tab --output"; words="" ;;
         block) options=""; words="" ;;
         offline) options=""; words="on off" ;;
@@ -74,7 +74,7 @@ _bitter_cli() {
         delete-cookie) options="--url"; words="" ;;
         clear-cookies) options=""; words="" ;;
         permissions) options="--allow --deny --clear"; words="" ;;
-        perf) options="--reload --tab --timeout-ms"; words="" ;;
+        perf) options="--reload --record --tab --timeout-ms"; words="" ;;
         memory) options=""; words="" ;;
         audit) options="--tab"; words="" ;;
         trace) options="--output"; words="start stop" ;;

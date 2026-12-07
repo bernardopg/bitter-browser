@@ -109,7 +109,7 @@ case $command in
     reload) options=(--tab --timeout-ms); choices=() ;;
     stop-loading) options=(--tab); choices=() ;;
     workspace) options=(); choices=(main second) ;;
-    downloads) options=(--cancel); choices=() ;;
+    downloads) options=(--cancel --to); choices=() ;;
     wait) options=(--selector --text --script --network-idle --tab --timeout-ms); choices=() ;;
     snapshot) options=(--tab --max-chars --offset); choices=() ;;
     extract) options=(--tab); choices=() ;;
@@ -128,7 +128,7 @@ case $command in
     scroll) options=(--target --dx --dy --tab); choices=() ;;
     pdf) options=(--tab --output); choices=() ;;
     console) options=(--clear --tab); choices=() ;;
-    network) options=(--headers --values --clear --tab); choices=() ;;
+    network) options=(--headers --values --bodies --timing --clear --tab); choices=() ;;
     body) options=(--tab --output); choices=() ;;
     block) options=(); choices=() ;;
     offline) options=(); choices=(on off) ;;
@@ -140,7 +140,7 @@ case $command in
     delete-cookie) options=(--url); choices=() ;;
     clear-cookies) options=(); choices=() ;;
     permissions) options=(--allow --deny --clear); choices=() ;;
-    perf) options=(--reload --tab --timeout-ms); choices=() ;;
+    perf) options=(--reload --record --tab --timeout-ms); choices=() ;;
     memory) options=(); choices=() ;;
     audit) options=(--tab); choices=() ;;
     trace) options=(--output); choices=(start stop) ;;

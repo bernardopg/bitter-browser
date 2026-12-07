@@ -308,10 +308,16 @@ pub static TOOLS: &[Tool] = &[
         group: Group::Read,
         title: "Downloads",
         summary: "List the downloads with their file, source and state.",
-        params: &[flag(
-            "cancel",
-            "Stop the downloads that are under way first.",
-        )],
+        params: &[
+            flag("cancel", "Stop the downloads that are under way first."),
+            text(
+                "to",
+                false,
+                false,
+                "Save the next downloads to this directory instead of the download directory \
+                 (needs the grant files); an empty text ends that.",
+            ),
+        ],
         page_content: true,
     },
     Tool {
@@ -678,6 +684,16 @@ pub static TOOLS: &[Tool] = &[
                 "values",
                 "With --headers, show those values too. On the command line only.",
             ),
+            flag(
+                "bodies",
+                "Include what the page sent with its own requests (fetch, XMLHttpRequest, \
+                 beacons and forms), up to 65536 characters each. Passwords of forms are left out.",
+            ),
+            flag(
+                "timing",
+                "Include the time each request spent waiting for a name, a connection, the \
+                 first byte and the rest, as the page measured it.",
+            ),
             CLEAR,
             TAB,
         ],
@@ -914,6 +930,16 @@ pub static TOOLS: &[Tool] = &[
                   measurement.",
         params: &[
             flag("reload", "Load the page again before measuring."),
+            Param {
+                name: "record",
+                kind: Kind::Text,
+                required: false,
+                positional: false,
+                help: "start records what the page does from now on; stop ends the recording \
+                       and reports it: the pauses of the page's thread, the requests and the \
+                       nodes added while it ran.",
+                choices: &["start", "stop"],
+            },
             TAB,
             TIMEOUT,
         ],
@@ -1340,6 +1366,29 @@ pub fn render(result: &Value) -> String {
                     header[0].as_str().unwrap_or(""),
                     header[1].as_str().unwrap_or("")
                 ));
+            }
+        }
+        if let Some(body) = entry["request_body"].as_str() {
+            line.push_str(&format!("\n    body: {body}"));
+        }
+        if let Some(timing) = entry["timing"].as_object() {
+            let phases: Vec<String> = [
+                ("dns_ms", "name"),
+                ("connect_ms", "connection"),
+                ("tls_ms", "TLS"),
+                ("wait_ms", "first byte"),
+                ("receive_ms", "rest"),
+            ]
+            .iter()
+            .filter_map(|(key, label)| {
+                timing
+                    .get(*key)
+                    .and_then(Value::as_u64)
+                    .map(|ms| format!("{label} {ms} ms"))
+            })
+            .collect();
+            if !phases.is_empty() {
+                line.push_str(&format!("\n    timing: {}", phases.join(", ")));
             }
         }
         line
@@ -1925,6 +1974,16 @@ Allowed: location."
                 "request_headers": [["Accept", "*/*"]], "response_headers": [["Server", "x"]],
             }] })),
             "#4 GET https://a.example/  200  text/html  12 ms\n    > Accept: */*\n    < Server: x"
+        );
+        assert_eq!(
+            render(&json!({ "requests": [{
+                "id": 5, "method": "POST", "url": "https://a.example/api", "status": 201,
+                "mime": "application/json", "request_body": "{\"a\":1}",
+                "timing": { "start_ms": 3, "dns_ms": 1, "connect_ms": 2, "tls_ms": 0,
+                            "wait_ms": 40, "receive_ms": 5, "total_ms": 48 },
+            }] })),
+            "#5 POST https://a.example/api  201  application/json\n    body: {\"a\":1}\n    \
+             timing: name 1 ms, connection 2 ms, TLS 0 ms, first byte 40 ms, rest 5 ms"
         );
         assert_eq!(render(&json!({ "cookies": [] })), "There are no cookies.");
         assert_eq!(
