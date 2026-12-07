@@ -1614,7 +1614,10 @@ def main():
     fixture = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     threading.Thread(target=fixture.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{fixture.server_port}"
-    with tempfile.TemporaryDirectory(prefix="bitter-daily-") as root:
+    # A browser that was told to stop can still be writing its graphics
+    # cache when the directory is removed: that must not fail a run whose
+    # checks all passed.
+    with tempfile.TemporaryDirectory(prefix="bitter-daily-", ignore_cleanup_errors=True) as root:
         directory = Path(root)
         browser = Browser(args.binary, directory / "flow", args.screenshots)
         try:
