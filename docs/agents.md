@@ -952,30 +952,14 @@ answered in order; several clients may be connected.
   Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-<<<<<<< HEAD
-- `read` and `extract` do not go into frames of other sites; `snapshot`
-  does, and its references work with the input commands. `drag` and
-  `fill-form` do not reach into such a frame. A page that was open before
-  automation began shows its frames of other sites after its next load.
-- The storage state holds cookies, local storage and session storage, not
-  IndexedDB, and only the storage of sites open in a tab.
-||||||| 1d62100
-- `read` and `extract` do not go into frames of other sites; `snapshot`
-  does, and its references work with the input commands. `drag` and
-  `fill-form` do not reach into such a frame. A page that was open before
-  automation began shows its frames of other sites after its next load.
-- The storage state holds cookies and local storage, not session storage
-  or IndexedDB, and only the local storage of sites open in a tab.
-=======
 - `read --format html` is the page's own document, without its frames.
   `text=NAME` does not look into frames of other sites: use the
   references of a snapshot there. A drag by script stays inside one
   document; in headless mode with real input it crosses frames. A page
   that was open before automation began shows its frames of other sites
   after its next load.
-- The storage state holds cookies and local storage, not session storage
-  or IndexedDB, and only the local storage of sites open in a tab.
->>>>>>> origin/main
+- The storage state holds cookies, local storage and session storage, not
+  IndexedDB, and only the storage of sites open in a tab.
 - A window you let a program into has no real input (it is on your
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
