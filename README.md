@@ -179,6 +179,7 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | [Navigation policy](docs/navigation-policy.md) | Which addresses load, and who may ask for them |
 | [Backup, export and import](docs/backup.md) | Moving bookmarks and history between browsers and computers |
 | [Automation](docs/agents.md) | Driving the browser from scripts and AI agents: commands, MCP server, headless mode, protocol and limits |
+| [Automation tools](docs/agent-tools.md) | Every tool with its command line, MCP name, protocol method and parameters |
 | [Roadmap](TASKS.md) | Production readiness plan |
 
 ## Contributing

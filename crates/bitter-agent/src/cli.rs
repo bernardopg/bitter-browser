@@ -196,14 +196,18 @@ pub fn help() -> String {
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          sessions               List the sessions that have a browser\n  \
+         completions bash|zsh|fish\n                         \
+         Print the completion script of a shell\n  \
+         man | reference        Print the manual page, or the tool reference in Markdown\n  \
          state save FILE | load FILE\n                         \
          Save the cookies and the local storage of the open sites to a\n                         \
          file for you only, or load them into this session\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
-         mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n                         \
-         Serve the Model Context Protocol on standard input and output;\n                         \
-         with --own, the browser it starts ends with it\n\n\
+         mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n      \
+         [--exclusive]      Serve the Model Context Protocol on standard input and output;\n                         \
+         with --own, the browser it starts ends with it; with\n                         \
+         --exclusive, no other client is accepted meanwhile\n\n\
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -406,6 +410,7 @@ impl Session<'_, '_> {
             session: self.name.as_deref(),
             temporary: options.temporary,
             owner: options.owner,
+            exclusive: false,
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -603,6 +608,27 @@ impl Session<'_, '_> {
                 nothing_left(command, &words)?;
                 self.sessions()
             }
+            "completions" => {
+                let script = match words.as_slice() {
+                    [shell] => crate::docs::completions(shell),
+                    _ => None,
+                }
+                .ok_or_else(|| {
+                    Failure::usage("Usage: bitter-cli agent completions bash|zsh|fish")
+                })?;
+                write!(self.env.output, "{script}")?;
+                Ok(())
+            }
+            "man" | "reference" => {
+                nothing_left(command, &words)?;
+                let text = if command == "man" {
+                    crate::docs::man_page()
+                } else {
+                    crate::docs::reference()
+                };
+                write!(self.env.output, "{text}")?;
+                Ok(())
+            }
             "fetch" => self.fetch(words),
             "mcp" => self.mcp(words),
             "state" => self.state(words),
@@ -791,6 +817,7 @@ impl Session<'_, '_> {
         let headless = take_flag(&mut words, "--headless");
         let no_start = take_flag(&mut words, "--no-start");
         let own = take_flag(&mut words, "--own");
+        let exclusive = take_flag(&mut words, "--exclusive");
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
         let options = StartOptions::take(&mut words)?;
@@ -840,7 +867,7 @@ impl Session<'_, '_> {
         let (browser, wait) = (self.env.browser.clone(), self.env.start_wait);
         let mut server = mcp::Server::new(mcp::Options { groups }, move || {
             if no_start {
-                return Client::connect(&directory, "bitter-cli agent mcp");
+                return Client::connect_as(&directory, "bitter-cli agent mcp", exclusive);
             }
             connect_or_start(&Launch {
                 browser: &browser,
@@ -854,6 +881,7 @@ impl Session<'_, '_> {
                 session: session.as_deref(),
                 temporary: options.temporary,
                 owner,
+                exclusive,
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -1056,6 +1084,9 @@ mod tests {
             "--session",
             "--session a/b tabs",
             "sessions now",
+            "completions",
+            "completions powershell",
+            "man page",
             "state",
             "state keep file",
             "state save",
@@ -1369,6 +1400,26 @@ mod tests {
         let (status, _, errors) = agent(&browser, "state save /nonexistent/dir/state.json");
         assert_eq!(status, EXIT_FAILED);
         assert!(errors.contains("could not be written"), "{errors}");
+    }
+
+    #[test]
+    fn completions_the_manual_page_and_the_reference_are_printed() {
+        let browser = browser();
+        for shell in crate::docs::SHELLS {
+            let (status, output, _) = agent(&browser, &format!("completions {shell}"));
+            assert_eq!(status, 0);
+            assert_eq!(Some(output), crate::docs::completions(shell));
+        }
+        assert_eq!(agent(&browser, "man").1, crate::docs::man_page());
+        assert_eq!(agent(&browser, "reference").1, crate::docs::reference());
+        // The help names every command of the command line itself.
+        for command in crate::docs::COMMANDS {
+            assert!(
+                command.name == "help" || help().contains(command.name),
+                "{}",
+                command.name
+            );
+        }
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub struct Launch<'a> {
     pub temporary: bool,
     /// The process the browser ends with.
     pub owner: Option<u32>,
+    /// Be the browser's only client while connected.
+    pub exclusive: bool,
     /// How long a started browser may take to answer.
     pub wait: Duration,
     /// The name this client gives itself.
@@ -42,7 +44,7 @@ pub struct Launch<'a> {
 /// Connects to the running browser, or starts one and connects to it.
 /// Returns the connection and whether a browser was started.
 pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> {
-    match Client::connect(launch.directory, launch.client) {
+    match Client::connect_as(launch.directory, launch.client, launch.exclusive) {
         Ok(client) => return Ok((client, false)),
         Err(ClientError::NotRunning(_)) => {}
         Err(other) => return Err(other),
@@ -107,7 +109,7 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
 
     let started = Instant::now();
     loop {
-        match Client::connect(launch.directory, launch.client) {
+        match Client::connect_as(launch.directory, launch.client, launch.exclusive) {
             Ok(client) => {
                 // Collect the exit status when the browser ends, so it
                 // does not stay as a defunct process of a long-lived
@@ -179,6 +181,7 @@ mod tests {
             session: Some("shop"),
             temporary: true,
             owner: Some(42),
+            exclusive: false,
             wait: Duration::from_millis(wait),
             client: "test",
         }

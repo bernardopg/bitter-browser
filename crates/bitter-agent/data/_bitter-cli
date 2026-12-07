@@ -1,0 +1,154 @@
+#compdef bitter-cli
+# zsh completion for bitter-cli. Written by `bitter-cli agent completions zsh`.
+local -a commands options choices
+local command i
+commands=(
+    'start:Start the browser with automation on, or report that one is running.'
+    'stop:Close that browser.'
+    'status:Say whether it runs, with its version, profile and tab count.'
+    'sessions:List the sessions that have a browser.'
+    'state:Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.'
+    'fetch:Print one page and leave nothing open.'
+    'mcp:Serve the Model Context Protocol on standard input and output.'
+    'har:Save the network list of the tab as a HAR file.'
+    'completions:Print the completion script of a shell.'
+    'man:Print the manual page, in the format of man.'
+    'reference:Print the reference of the tools, in Markdown.'
+    'help:Print the list of commands.'
+    'tabs:List tabs'
+    'open:Open a tab'
+    'select:Select a tab'
+    'close:Close a tab'
+    'goto:Go to an address'
+    'back:Go back'
+    'forward:Go forward'
+    'reload:Reload'
+    'stop-loading:Stop loading'
+    'workspace:Show a workspace'
+    'downloads:Downloads'
+    'wait:Wait'
+    'snapshot:Page snapshot'
+    'extract:Extract values'
+    'read:Read the page'
+    'eval:Run a script'
+    'click:Click'
+    'fill:Fill a field'
+    'select-option:Select an option'
+    'press:Press a key'
+    'screenshot:Screenshot'
+    'type:Type text'
+    'drag:Drag'
+    'fill-form:Fill a form'
+    'upload:Upload files'
+    'hover:Hover'
+    'scroll:Scroll'
+    'pdf:Save as PDF'
+    'console:Console messages'
+    'network:Network requests'
+    'body:Response body'
+    'block:Block requests'
+    'offline:Offline mode'
+    'mock:Mock responses'
+    'headers:Extra request headers'
+    'throttle:Throttle the network'
+    'cookies:List cookies'
+    'set-cookie:Set a cookie'
+    'delete-cookie:Delete a cookie'
+    'clear-cookies:Clear cookies'
+    'permissions:Site permissions'
+    'perf:Page performance'
+    'memory:Memory use'
+    'audit:Accessibility audit'
+    'trace:Record a trace'
+    'dialogs:Page dialogs'
+    'emulate:Emulate a device'
+)
+if (( CURRENT == 2 )); then
+    compadd -- agent --help --version
+    _files
+    return
+fi
+if [[ $words[2] != agent ]]; then
+    _files
+    return
+fi
+for (( i = 3; i < CURRENT; i++ )); do
+    case $words[i] in
+        --session) (( i++ )) ;;
+        -*) ;;
+        *) command=$words[i]; break ;;
+    esac
+done
+if [[ -z $command ]]; then
+    _describe 'command' commands
+    compadd -- --json --session
+    return
+fi
+case $command in
+    start) options=(--headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    stop) options=(); choices=() ;;
+    status) options=(); choices=() ;;
+    sessions) options=(); choices=() ;;
+    state) options=(); choices=(save load) ;;
+    fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
+    mcp) options=(--read-only --caps --no-start --own --exclusive --headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    har) options=(--output --tab); choices=() ;;
+    completions) options=(); choices=(bash zsh fish) ;;
+    man) options=(); choices=() ;;
+    reference) options=(); choices=() ;;
+    help) options=(); choices=() ;;
+    tabs) options=(); choices=() ;;
+    open) options=(--background --workspace --timeout-ms); choices=() ;;
+    select) options=(); choices=() ;;
+    close) options=(); choices=() ;;
+    goto) options=(--tab --timeout-ms); choices=() ;;
+    back) options=(--tab --timeout-ms); choices=() ;;
+    forward) options=(--tab --timeout-ms); choices=() ;;
+    reload) options=(--tab --timeout-ms); choices=() ;;
+    stop-loading) options=(--tab); choices=() ;;
+    workspace) options=(); choices=(main second) ;;
+    downloads) options=(--cancel); choices=() ;;
+    wait) options=(--selector --text --script --network-idle --tab --timeout-ms); choices=() ;;
+    snapshot) options=(--tab --max-chars --offset); choices=() ;;
+    extract) options=(--tab); choices=() ;;
+    read) options=(--format --main --tab --max-chars --offset); choices=() ;;
+    eval) options=(--isolated --tab --timeout-ms); choices=() ;;
+    click) options=(--double --tab); choices=() ;;
+    fill) options=(--tab); choices=() ;;
+    select-option) options=(--tab); choices=() ;;
+    press) options=(--target --tab); choices=() ;;
+    screenshot) options=(--full-page --target --format --quality --tab --output); choices=() ;;
+    type) options=(--target --tab); choices=() ;;
+    drag) options=(--tab); choices=() ;;
+    fill-form) options=(--tab); choices=() ;;
+    upload) options=(--tab); choices=() ;;
+    hover) options=(--tab); choices=() ;;
+    scroll) options=(--target --dx --dy --tab); choices=() ;;
+    pdf) options=(--tab --output); choices=() ;;
+    console) options=(--clear --tab); choices=() ;;
+    network) options=(--headers --clear --tab); choices=() ;;
+    body) options=(--tab --output); choices=() ;;
+    block) options=(); choices=() ;;
+    offline) options=(); choices=(on off) ;;
+    mock) options=(--status --content-type --body --clear); choices=() ;;
+    headers) options=(--clear); choices=() ;;
+    throttle) options=(--latency-ms --kbps); choices=() ;;
+    cookies) options=(--url); choices=() ;;
+    set-cookie) options=(--path --secure --http-only --max-age); choices=() ;;
+    delete-cookie) options=(--url); choices=() ;;
+    clear-cookies) options=(); choices=() ;;
+    permissions) options=(--allow --deny --clear); choices=() ;;
+    perf) options=(--reload --tab --timeout-ms); choices=() ;;
+    memory) options=(); choices=() ;;
+    audit) options=(--tab); choices=() ;;
+    trace) options=(--output); choices=(start stop) ;;
+    dialogs) options=(--accept --dismiss --text --clear); choices=() ;;
+    emulate) options=(--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages); choices=() ;;
+esac
+if [[ $PREFIX == -* ]]; then
+    compadd -- $options --json --session
+elif (( $#choices )); then
+    compadd -- $choices
+else
+    _files
+fi

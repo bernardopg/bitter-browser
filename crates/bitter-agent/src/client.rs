@@ -51,6 +51,13 @@ impl Client {
     /// Connects to the browser whose socket and token are in `directory`
     /// and introduces this client as `name`.
     pub fn connect(directory: &Path, name: &str) -> Result<Self, ClientError> {
+        Self::connect_as(directory, name, false)
+    }
+
+    /// Connects, and with `exclusive` as the only client: the browser
+    /// refuses that while others are connected, and refuses others
+    /// while this connection lasts.
+    pub fn connect_as(directory: &Path, name: &str, exclusive: bool) -> Result<Self, ClientError> {
         let not_running = |detail: String| {
             ClientError::NotRunning(format!(
                 "No browser is running with automation on ({detail}). \
@@ -73,7 +80,12 @@ impl Client {
         };
         client.browser = client.call(
             "session.hello",
-            json!({ "token": token, "client": name, "protocol": PROTOCOL_VERSION }),
+            json!({
+                "token": token,
+                "client": name,
+                "protocol": PROTOCOL_VERSION,
+                "exclusive": exclusive,
+            }),
         )?;
         Ok(client)
     }

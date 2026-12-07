@@ -42,6 +42,23 @@ install_data(
   install_dir: get_option('datadir') / 'xfce4' / 'helpers',
 )
 
+# Shell completions and the manual page of bitter-cli. They are written
+# from the list of commands; a test of bitter-agent keeps them up to date.
+install_data(
+  'crates/bitter-agent/data/bitter-cli.bash',
+  rename: 'bitter-cli',
+  install_dir: get_option('datadir') / 'bash-completion' / 'completions',
+)
+install_data(
+  'crates/bitter-agent/data/_bitter-cli',
+  install_dir: get_option('datadir') / 'zsh' / 'site-functions',
+)
+install_data(
+  'crates/bitter-agent/data/bitter-cli.fish',
+  install_dir: get_option('datadir') / 'fish' / 'vendor_completions.d',
+)
+install_man('crates/bitter-agent/data/bitter-cli.1')
+
 # License
 install_data(
   'LICENSE',
