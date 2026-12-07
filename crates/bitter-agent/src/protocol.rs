@@ -264,6 +264,8 @@ pub fn parse_response(line: &str) -> Result<(Option<u64>, Result<Value, RpcError
 pub enum Target {
     Reference(String),
     Selector(String),
+    /// The link, button or field a person would call by this text.
+    Text(String),
     /// A place in the page area, in CSS pixels from its top left corner.
     Point(u32, u32),
 }
@@ -284,6 +286,17 @@ impl Target {
         }
         if let Some(selector) = text.strip_prefix("css=") {
             return Self::selector(selector);
+        }
+        if let Some(name) = text.strip_prefix("text=") {
+            let name = name.trim();
+            return if name.is_empty() || name.chars().count() > 200 {
+                Err(RpcError::invalid(
+                    "`text=` needs the name of a link, a button or a field, of at most 200 \
+                     characters.",
+                ))
+            } else {
+                Ok(Self::Text(name.to_owned()))
+            };
         }
         if is_reference(text) {
             return Ok(Self::Reference(text.to_owned()));
@@ -311,6 +324,7 @@ impl Target {
         match self {
             Self::Reference(reference) => json!({ "ref": reference }),
             Self::Selector(selector) => json!({ "selector": selector }),
+            Self::Text(text) => json!({ "text": text }),
             Self::Point(x, y) => json!({ "x": x, "y": y }),
         }
     }
@@ -2043,6 +2057,17 @@ mod tests {
             );
         }
         assert!(Target::parse("ref=f1.x").is_err());
+        // By the text a person sees.
+        assert_eq!(
+            Target::parse("text= Sign in "),
+            Ok(Target::Text("Sign in".to_owned()))
+        );
+        assert_eq!(
+            Target::parse("text=Sign in").unwrap().to_json(),
+            json!({ "text": "Sign in" })
+        );
+        assert!(Target::parse("text=").is_err());
+        assert!(Target::parse(&format!("text={}", "x".repeat(201))).is_err());
         let deep = format!("{}e1", "f1.".repeat(9));
         assert!(matches!(Target::parse(&deep), Ok(Target::Selector(_))));
     }

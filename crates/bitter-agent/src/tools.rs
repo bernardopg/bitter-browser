@@ -165,7 +165,8 @@ const TARGET: Param = text(
     "target",
     true,
     true,
-    "The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y.",
+    "The element: a reference from the last snapshot, such as e12, a CSS selector, \
+     text=NAME for the link, button or field of that name, or a place as x,y.",
 );
 const URL: Param = text(
     "url",
