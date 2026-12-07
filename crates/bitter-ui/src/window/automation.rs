@@ -38,9 +38,9 @@ const EVAL_WORLD: &str = "BitterAgentEval";
 const SHORT_ID: usize = 8;
 /// How long a load may take to begin after it was asked for. A busy
 /// computer needs seconds to start the process of a new site.
-const LOAD_START: Duration = Duration::from_secs(10);
+pub(super) const LOAD_START: Duration = Duration::from_secs(10);
 /// How long a click or a key gets to start a navigation.
-const ACTION_START: Duration = Duration::from_millis(150);
+pub(super) const ACTION_START: Duration = Duration::from_millis(150);
 /// The largest picture sent to a client, in bytes of PNG.
 pub(super) const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
 
@@ -69,6 +69,8 @@ pub(super) struct AgentState {
     own_user_agent: RefCell<Option<String>>,
     /// How many navigations of pages the browser refused.
     pub(super) refused: Cell<u64>,
+    /// How input reaches pages.
+    pub(super) input: super::automation_input::InputState,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
 }
@@ -150,6 +152,20 @@ struct LoadWatch {
     started: Rc<Cell<bool>>,
     /// Whether the last load that began has ended.
     finished: Rc<Cell<bool>>,
+}
+
+/// What was true before an input, to tell what the input did.
+pub(super) struct InputWatch {
+    watch: LoadWatch,
+    refused: u64,
+    before: Vec<String>,
+}
+
+impl InputWatch {
+    /// Whether a load began since the input.
+    pub(super) fn load_began(&self) -> bool {
+        self.watch.started.get()
+    }
 }
 
 impl LoadWatch {
@@ -270,7 +286,7 @@ async fn evaluate_in(
 }
 
 /// Runs one operation of the page script and returns its result.
-async fn page_call(
+pub(super) async fn page_call(
     view: &TabView,
     operation: &str,
     input: Value,
@@ -306,7 +322,7 @@ async fn page_call(
     Ok(answer["ok"].clone())
 }
 
-fn short(id: &str) -> &str {
+pub(super) fn short(id: &str) -> &str {
     &id[..id.len().min(SHORT_ID)]
 }
 
@@ -976,30 +992,23 @@ impl Browser {
                 let value = evaluate_in(&view, &script, world, timeout_ms).await?;
                 Ok(json!({ "value": value, "url": tab.uri() }))
             }
-            Call::Click {
-                tab,
-                target,
-                double,
-            } => {
-                self.agent_input(
-                    tab,
-                    "click",
-                    json!({ "target": target.to_json(), "double": double }),
-                )
-                .await
-            }
-            Call::Hover { tab, target } => {
-                self.agent_input(tab, "hover", json!({ "target": target.to_json() }))
-                    .await
-            }
+            call @ (Call::Click { .. }
+            | Call::Hover { .. }
+            | Call::Drag { .. }
+            | Call::Press { .. }
+            | Call::Type { .. }
+            | Call::FillForm { .. }
+            | Call::Upload { .. }) => self.automate_input(call).await,
             Call::Scroll {
                 tab,
                 target,
                 dx,
                 dy,
             } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 self.agent_input(
-                    tab,
+                    &tab,
+                    &view,
                     "scroll",
                     json!({ "target": target.as_ref().map(Target::to_json), "dx": dx, "dy": dy }),
                 )
@@ -1239,26 +1248,22 @@ impl Browser {
                 }))
             }
             Call::Fill { tab, target, value } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 self.agent_input(
-                    tab,
+                    &tab,
+                    &view,
                     "fill",
                     json!({ "target": target.to_json(), "value": value }),
                 )
                 .await
             }
             Call::SelectOption { tab, target, value } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 self.agent_input(
-                    tab,
+                    &tab,
+                    &view,
                     "select_option",
                     json!({ "target": target.to_json(), "value": value }),
-                )
-                .await
-            }
-            Call::Press { tab, key, target } => {
-                self.agent_input(
-                    tab,
-                    "press",
-                    json!({ "key": key, "target": target.as_ref().map(Target::to_json) }),
                 )
                 .await
             }
@@ -1335,33 +1340,35 @@ impl Browser {
         self.landed(&tab, &view)
     }
 
-    /// Runs an input operation of the page script and waits for a
-    /// navigation it may have started.
-    async fn agent_input(
-        self: &Rc<Self>,
-        tab: Option<String>,
-        operation: &str,
-        input: Value,
-    ) -> Result<Value, RpcError> {
-        let (tab, view) = self.agent_page(tab.as_deref()).await?;
-        let watch = LoadWatch::new(&view);
-        let refused = self.agent.refused.get();
-        let before: Vec<String> = self
-            .all_tabs()
-            .into_iter()
-            .map(|(_, tab)| tab.id.clone())
-            .collect();
-        let mut result = page_call(&view, operation, input, DEFAULT_TIMEOUT_MS).await?;
-        // When the input started a navigation, the call waits for the new
-        // page, so the next call sees it. The page script says when a
-        // link or a form leads away; a navigation that a script of the
-        // page starts gets a short time to show.
-        let navigates = result
-            .as_object_mut()
-            .and_then(|result| result.remove("navigates"))
-            == Some(Value::Bool(true));
+    /// Starts watching what an input does: a load, a refused navigation,
+    /// a new tab.
+    pub(super) fn begin_input(&self, view: &TabView) -> InputWatch {
+        InputWatch {
+            watch: LoadWatch::new(view),
+            refused: self.agent.refused.get(),
+            before: self
+                .all_tabs()
+                .into_iter()
+                .map(|(_, tab)| tab.id.clone())
+                .collect(),
+        }
+    }
+
+    /// Ends an input: when it started a navigation, waits for the new
+    /// page, so the next call sees it. `navigates` says that a link or a
+    /// form leads away; a navigation that a script of the page starts
+    /// gets a short time to show.
+    pub(super) async fn end_input(
+        &self,
+        tab: &Tab,
+        input: InputWatch,
+        mut result: Value,
+        navigates: bool,
+    ) -> Value {
         let start = if navigates { LOAD_START } else { ACTION_START };
-        let settled = watch
+        let refused = input.refused;
+        let settled = input
+            .watch
             .wait_unless(start, DEFAULT_TIMEOUT_MS, || {
                 self.agent.refused.get() != refused
             })
@@ -1373,13 +1380,31 @@ impl Browser {
         let opened: Vec<String> = self
             .all_tabs()
             .into_iter()
-            .filter(|(_, tab)| !before.contains(&tab.id))
+            .filter(|(_, tab)| !input.before.contains(&tab.id))
             .map(|(_, tab)| short(&tab.id).to_owned())
             .collect();
         if !opened.is_empty() {
             result["opened"] = json!(opened);
         }
-        Ok(result)
+        result
+    }
+
+    /// Runs an input operation of the page script and waits for a
+    /// navigation it may have started.
+    pub(super) async fn agent_input(
+        self: &Rc<Self>,
+        tab: &Tab,
+        view: &TabView,
+        operation: &str,
+        input: Value,
+    ) -> Result<Value, RpcError> {
+        let watch = self.begin_input(view);
+        let mut result = page_call(view, operation, input, DEFAULT_TIMEOUT_MS).await?;
+        let navigates = result
+            .as_object_mut()
+            .and_then(|result| result.remove("navigates"))
+            == Some(Value::Bool(true));
+        Ok(self.end_input(tab, watch, result, navigates).await)
     }
 }
 
@@ -1465,6 +1490,29 @@ window.xhr = (path) => new Promise((resolve) => {
   request.send();
 });</script>"#;
 
+    const INPUT: &str = r#"<style>#hot { color: rgb(0, 0, 0); } #hot:hover { color: rgb(255, 0, 0); }
+#track { position: relative; width: 320px; height: 30px; background: #ccc; }
+#knob, #end { position: absolute; top: 0; width: 30px; height: 30px; background: #333; }
+#knob { left: 0; } #end { left: 290px; background: #999; }</style>
+<button id="trust" onclick="log('click:' + event.isTrusted)" ondblclick="log('dbl:' + event.isTrusted)">Trust</button>
+<p id="hot">hover me</p>
+<input id="typed" onkeydown="log('key:' + event.isTrusted + ':' + event.key)">
+<div id="track"><div id="knob"></div><div id="end"></div></div>
+<p><a id="go" href="/about">Go</a></p>
+<input id="name"><select id="size"><option value="s">Small</option><option value="l">Large</option></select>
+<input type="checkbox" id="agree"><input type="checkbox" id="news" checked>
+<input type="file" id="file" multiple onchange="log('files:' + [...this.files].map((file) => file.name + '/' + file.type + '/' + file.size).join(','))">
+<input type="file" id="one">
+<div id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', 'card')">Card</div>
+<div id="bin" style="height: 40px" ondragover="event.preventDefault()" ondrop="event.preventDefault(); log('drop:' + event.dataTransfer.getData('text/plain'))">Bin</div>
+<script>window.events = [];
+function log(text) { window.events.push(text); }
+let pressed = null;
+document.getElementById("knob").addEventListener("mousedown", (event) => { pressed = event; });
+document.addEventListener("mouseup", (event) => {
+  if (pressed) { log("slide:" + (event.clientX - pressed.clientX > 100) + ":" + event.isTrusted); pressed = null; }
+});</script>"#;
+
     fn site() -> Server {
         Server::start(|head| {
             let target = head.split(' ').nth(1).unwrap_or("/");
@@ -1476,6 +1524,7 @@ window.xhr = (path) => new Promise((resolve) => {
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
                 "/net" => page("Net", &[], NET),
+                "/input" => page("Input", &[], INPUT),
                 "/lib.js" => {
                     crate::test_support::response("text/javascript", &[], "window.lib = 1;")
                 }
@@ -2357,6 +2406,246 @@ window.xhr = (path) => new Promise((resolve) => {
             "The network is not slowed down."
         );
         assert_eq!(load(&f, "page.reload", json!({}))["title"], "Net");
+    }
+
+    #[gtk4::test]
+    fn on_its_own_display_input_is_real() {
+        let server = site();
+        let f = Fixture::new();
+        // The test display is nobody's: real input may be sent to it.
+        f.browser.agent.input.real.set(true);
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/input", server.base) }),
+        );
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let events = || value("window.events.splice(0)");
+        let message =
+            |method: &str, params: Value| text(&ok(&f, method, params)["message"]).to_owned();
+
+        // A click is a person's click to the page.
+        assert_eq!(
+            message("page.click", json!({ "target": "#trust" })),
+            "Clicked the button “Trust”."
+        );
+        assert_eq!(events(), json!(["click:true"]));
+        assert_eq!(
+            message("page.click", json!({ "target": "#trust", "double": true })),
+            "Double-clicked the button “Trust”."
+        );
+        assert_eq!(events(), json!(["click:true", "click:true", "dbl:true"]));
+        // A place in the page area is a target too.
+        let place = value(
+            "(() => { const box = document.getElementById('trust').getBoundingClientRect(); return Math.round(box.left + 5) + ',' + Math.round(box.top + 5); })()",
+        );
+        ok(&f, "page.click", json!({ "target": place }));
+        assert_eq!(events(), json!(["click:true"]));
+
+        // The pointer is really over the element: the style sheet says so.
+        assert_eq!(
+            message("page.hover", json!({ "target": "#hot" })),
+            "Moved the pointer over the paragraph “hover me”."
+        );
+        assert_eq!(
+            value("getComputedStyle(document.getElementById('hot')).color"),
+            "rgb(255, 0, 0)"
+        );
+
+        // Keys are typed on the display's keyboard.
+        assert_eq!(
+            message(
+                "page.type",
+                json!({ "target": "#typed", "text": "Hi there!" })
+            ),
+            "Typed 9 characters into the textbox."
+        );
+        assert_eq!(value("document.getElementById('typed').value"), "Hi there!");
+        assert_eq!(
+            events().as_array().unwrap()[..2],
+            [json!("key:true:Shift"), json!("key:true:H")]
+        );
+        ok(&f, "page.press", json!({ "key": "Backspace" }));
+        assert_eq!(value("document.getElementById('typed').value"), "Hi there");
+        ok(
+            &f,
+            "page.press",
+            json!({ "key": "Control+a", "target": "#typed" }),
+        );
+        ok(&f, "page.type", json!({ "text": "x" }));
+        assert_eq!(value("document.getElementById('typed').value"), "x");
+        // A character the keyboard does not have is typed by the script.
+        ok(&f, "page.type", json!({ "text": "é" }));
+        assert_eq!(value("document.getElementById('typed').value"), "xé");
+        events();
+
+        // A drag holds the pointer down from one place to another.
+        assert_eq!(
+            message("page.drag", json!({ "from": "#knob", "to": "#end" })),
+            "Dragged the div to the div."
+        );
+        assert_eq!(events(), json!(["slide:true:true"]));
+
+        // The page's own drag and drop works with a real drag too.
+        ok(&f, "page.drag", json!({ "from": "#card", "to": "#bin" }));
+        assert_eq!(events(), json!(["drop:card"]));
+        // A link that is clicked loads its page before the call returns.
+        let followed = ok(&f, "page.click", json!({ "target": "#go" }));
+        assert_eq!(text(&followed["url"]), format!("{}/about", server.base));
+        assert_eq!(value("document.title"), "About");
+        // What cannot be used is refused before any input is sent.
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "#missing" })),
+            ErrorKind::NoSuchElement
+        );
+        assert_eq!(
+            kind(&f, "page.drag", json!({ "from": "h1", "to": "#missing" })),
+            ErrorKind::NoSuchElement
+        );
+    }
+
+    #[gtk4::test]
+    fn typing_dragging_forms_and_uploads_work_by_script() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/input", server.base) }),
+        );
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let events = || value("window.events.splice(0)");
+
+        ok(&f, "page.type", json!({ "target": "#typed", "text": "ab" }));
+        ok(&f, "page.type", json!({ "text": "c" }));
+        assert_eq!(value("document.getElementById('typed').value"), "abc");
+        assert_eq!(
+            events(),
+            json!(["key:false:a", "key:false:b", "key:false:c"])
+        );
+
+        // The page's drag and drop events carry the data.
+        assert_eq!(
+            text(&ok(&f, "page.drag", json!({ "from": "#card", "to": "#bin" }))["message"]),
+            "Dragged the div “Card” to the div “Bin”."
+        );
+        assert_eq!(events(), json!(["drop:card"]));
+        ok(&f, "page.drag", json!({ "from": "#knob", "to": "#end" }));
+        assert_eq!(events(), json!(["slide:true:false"]));
+        let place = value(
+            "(() => { const box = document.getElementById('trust').getBoundingClientRect(); return Math.round(box.left + 5) + ',' + Math.round(box.top + 5); })()",
+        );
+        ok(&f, "page.click", json!({ "target": place }));
+        assert_eq!(events(), json!(["click:false"]));
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "99999,99999" })),
+            ErrorKind::NoSuchElement
+        );
+
+        // A whole form in one call.
+        let filled = ok(
+            &f,
+            "page.fill_form",
+            json!({ "fields": ["#name", "Ada", "#size", "Large", "#agree", "true", "#news", "false"] }),
+        );
+        assert_eq!(text(&filled["message"]), "Filled 4 fields.");
+        assert_eq!(
+            value(
+                "['name', 'size', 'agree', 'news'].map((id) => { const field = document.getElementById(id); return field.type === 'checkbox' ? field.checked : field.value; })"
+            ),
+            json!(["Ada", "l", true, false])
+        );
+        let wrong = run(
+            &f,
+            "page.fill_form",
+            json!({ "fields": ["#name", "x", "#size", "Huge"] }),
+        )
+        .unwrap_err();
+        assert_eq!(wrong.kind, ErrorKind::NoSuchElement);
+        assert!(
+            wrong
+                .message
+                .starts_with("Field 2 (#size): No option “Huge”."),
+            "{}",
+            wrong.message
+        );
+
+        // Uploads come from the granted folder only.
+        let upload = |params: Value| run(&f, "page.upload", params);
+        assert_eq!(
+            upload(json!({ "target": "#file", "files": ["a.txt"] }))
+                .unwrap_err()
+                .kind,
+            ErrorKind::ForbiddenAddress
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        std::fs::write(root.join("a.txt"), "hello").unwrap();
+        std::fs::write(root.join("b.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("link.txt"))
+            .unwrap();
+        f.browser.agent.input.uploads.replace(Some(root.clone()));
+        let given = upload(json!({
+            "target": "#file",
+            "files": ["a.txt", root.join("b.png").to_string_lossy()],
+        }))
+        .unwrap();
+        assert_eq!(text(&given["message"]), "Gave a.txt, b.png to the textbox.");
+        assert_eq!(
+            events(),
+            json!(["files:a.txt/text/plain/5,b.png/image/png/4"])
+        );
+        assert_eq!(
+            value("document.getElementById('file').files[0].text()"),
+            "hello"
+        );
+        for (params, expected) in [
+            (
+                json!({ "target": "#file", "files": ["link.txt"] }),
+                ErrorKind::ForbiddenAddress,
+            ),
+            (
+                json!({ "target": "#file", "files": [outside.path().join("secret.txt").to_string_lossy()] }),
+                ErrorKind::ForbiddenAddress,
+            ),
+            (
+                json!({ "target": "#file", "files": ["../a.txt"] }),
+                ErrorKind::InvalidParams,
+            ),
+            (
+                json!({ "target": "#file", "files": ["."] }),
+                ErrorKind::ForbiddenAddress,
+            ),
+            (
+                json!({ "target": "#file", "files": ["missing.txt"] }),
+                ErrorKind::InvalidParams,
+            ),
+            (
+                json!({ "target": "#name", "files": ["a.txt"] }),
+                ErrorKind::InvalidParams,
+            ),
+            (
+                json!({ "target": "#one", "files": ["a.txt", "b.png"] }),
+                ErrorKind::InvalidParams,
+            ),
+        ] {
+            assert_eq!(
+                upload(params.clone()).unwrap_err().kind,
+                expected,
+                "{params}"
+            );
+        }
+        std::fs::write(root.join("big.bin"), vec![0u8; 17 * 1024 * 1024]).unwrap();
+        assert_eq!(
+            upload(json!({ "target": "#file", "files": ["big.bin"] }))
+                .unwrap_err()
+                .kind,
+            ErrorKind::TooLarge
+        );
     }
 
     #[gtk4::test]

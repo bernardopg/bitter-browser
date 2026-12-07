@@ -43,7 +43,7 @@ Maintainer: Bitter Browser Contributors <bernardopg@users.noreply.github.com>
 Installed-Size: $size
 Depends: $depends
 Recommends: gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, xdg-desktop-portal, xdg-utils
-Suggests: hunspell-en-us, xvfb
+Suggests: hunspell-en-us, xvfb, libxtst6
 Provides: www-browser, gnome-www-browser
 Section: web
 Priority: optional

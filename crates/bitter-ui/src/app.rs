@@ -82,6 +82,8 @@ pub struct Automation {
     pub headless: bool,
     /// The hosts pages may load from, when the session is limited.
     pub hosts: Option<Vec<String>>,
+    /// The folder whose files a client may give to pages.
+    pub uploads: Option<PathBuf>,
 }
 
 /// The profile whose window is open.
@@ -416,6 +418,7 @@ impl Session {
             if let Some(hosts) = automation.hosts.clone() {
                 window.limit_automation_to(hosts);
             }
+            window.configure_automation_input(automation.headless, automation.uploads.clone());
             let details = crate::automation::Details {
                 profile: entry.name.clone(),
                 headless: automation.headless,
@@ -703,6 +706,14 @@ impl BitterApp {
             "With --automation: load pages from these hosts and their subdomains only",
             Some("HOST,HOST"),
         );
+        app.add_main_option(
+            "automation-uploads",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::Filename,
+            "With --automation: let the client give files of this folder to pages",
+            Some("DIR"),
+        );
         app.set_option_context_parameter_string(Some("[URL…]"));
         app.set_option_context_summary(Some(
             "Open web addresses in Bitter Browser. Addresses go to the running window when there is one.",
@@ -745,6 +756,10 @@ impl BitterApp {
                     .ok()
                     .flatten()
                     .as_deref(),
+                options
+                    .lookup::<PathBuf>("automation-uploads")
+                    .ok()
+                    .flatten(),
                 profile.as_deref(),
                 bitter_agent::paths::control_dir_from_environment(),
             ) {
@@ -863,12 +878,17 @@ fn automation_request(
     automation: bool,
     headless: bool,
     hosts: Option<&str>,
+    uploads: Option<PathBuf>,
     profile: Option<&str>,
     directory: Option<PathBuf>,
 ) -> Result<Option<Automation>, String> {
     if !automation {
-        return if headless || hosts.is_some() {
-            Err("--headless and --automation-hosts work with --automation only.".to_owned())
+        return if headless || hosts.is_some() || uploads.is_some() {
+            Err(
+                "--headless, --automation-hosts and --automation-uploads work with --automation \
+                 only."
+                    .to_owned(),
+            )
         } else {
             Ok(None)
         };
@@ -887,10 +907,25 @@ fn automation_request(
         .map(bitter_agent::protocol::parse_hosts)
         .transpose()
         .map_err(|reason| format!("--automation-hosts: {reason}"))?;
+    let uploads = uploads
+        .map(|folder| {
+            folder
+                .canonicalize()
+                .ok()
+                .filter(|folder| folder.is_dir())
+                .ok_or_else(|| {
+                    format!(
+                        "--automation-uploads: {} is not a folder.",
+                        folder.display()
+                    )
+                })
+        })
+        .transpose()?;
     Ok(Some(Automation {
         directory,
         headless,
         hosts,
+        uploads,
     }))
 }
 
@@ -998,8 +1033,10 @@ mod tests {
     #[test]
     fn automation_is_asked_for_with_its_own_options() {
         let directory = || Some(PathBuf::from("/run/user/1/bitter-browser"));
+        let folder = tempfile::tempdir().unwrap();
+        let uploads = folder.path().canonicalize().unwrap();
         assert_eq!(
-            automation_request(false, false, None, Some("Work"), None),
+            automation_request(false, false, None, None, Some("Work"), None),
             Ok(None)
         );
         assert_eq!(
@@ -1007,6 +1044,7 @@ mod tests {
                 true,
                 true,
                 Some("example.org, localhost"),
+                Some(folder.path().to_owned()),
                 None,
                 directory()
             ),
@@ -1014,17 +1052,42 @@ mod tests {
                 directory: PathBuf::from("/run/user/1/bitter-browser"),
                 headless: true,
                 hosts: Some(vec!["example.org".to_owned(), "localhost".to_owned()]),
+                uploads: Some(uploads),
             }))
         );
-        let refused = |automation, headless, hosts, profile, directory| {
-            automation_request(automation, headless, hosts, profile, directory)
+        let refused = |automation, headless, hosts, uploads, profile, directory| {
+            automation_request(automation, headless, hosts, uploads, profile, directory)
                 .expect_err("refused")
         };
-        assert!(refused(false, true, None, None, directory()).contains("--automation only"));
-        assert!(refused(false, false, Some("a.example"), None, directory()).contains("only"));
-        assert!(refused(true, false, None, Some("Work"), directory()).contains("“Agent”"));
-        assert!(refused(true, false, None, None, None).contains("BITTER_AGENT_DIR"));
-        assert!(refused(true, false, Some("http://x"), None, directory()).contains("not a host"));
+        assert!(refused(false, true, None, None, None, directory()).contains("--automation"));
+        assert!(refused(false, false, Some("a.example"), None, None, directory()).contains("only"));
+        assert!(
+            refused(
+                false,
+                false,
+                None,
+                Some(PathBuf::from("/tmp")),
+                None,
+                directory()
+            )
+            .contains("only")
+        );
+        assert!(refused(true, false, None, None, Some("Work"), directory()).contains("“Agent”"));
+        assert!(refused(true, false, None, None, None, None).contains("BITTER_AGENT_DIR"));
+        assert!(
+            refused(true, false, Some("http://x"), None, None, directory()).contains("not a host")
+        );
+        assert!(
+            refused(
+                true,
+                false,
+                None,
+                Some(PathBuf::from("/nonexistent/uploads")),
+                None,
+                directory()
+            )
+            .contains("is not a folder")
+        );
     }
 
     #[gtk4::test]
@@ -1038,6 +1101,7 @@ mod tests {
                 directory: control.clone(),
                 headless: false,
                 hosts: None,
+                uploads: None,
             }));
             session
         };

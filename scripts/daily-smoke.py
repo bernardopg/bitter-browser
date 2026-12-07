@@ -738,6 +738,14 @@ def agent_automation(binary, directory, base, launcher):
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
+        # Headless input is real: the page gets trusted events.
+        result("page.evaluate", script="(document.body.insertAdjacentHTML('beforeend', '<input id=box>'), "
+               "window.seen = [], ['click', 'keydown'].forEach(kind => addEventListener(kind, "
+               "event => window.seen.push(kind + ':' + event.isTrusted), true)), 1)")
+        result("page.click", target="#box")
+        result("page.type", text="ok")
+        assert result("page.evaluate", script="[document.getElementById('box').value, ...new Set(window.seen)]")[
+            "value"] == ["ok", "click:true", "keydown:true"]
         # Network rules: a mock for the page's own request, a cookie, and
         # the headers of the list.
         result("network.mock", pattern="*/api/thing", body='{"ok":true}')

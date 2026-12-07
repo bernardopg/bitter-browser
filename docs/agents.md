@@ -70,11 +70,11 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless] [--hosts LIST]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads. |
+| `start [--headless] [--hosts LIST] [--uploads DIR]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages. |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]` | Serve MCP on standard input and output. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start]` | Serve MCP on standard input and output. |
 | `tabs` | List the open tabs with their ids. |
 | `open URL [--background] [--workspace main\|second]` | Open an address in a new tab and wait for the page. |
 | `workspace [main\|second]` | Show a workspace; without a name, say which one is on screen. |
@@ -87,6 +87,10 @@ stops the browser it started.
 | `read [--format markdown\|text\|html]` | The page's content. |
 | `eval SCRIPT [--isolated]` | Run JavaScript in the page and print its value as JSON. |
 | `click TARGET [--double]`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
+| `type TEXT [--target TARGET]` | Type text key by key into an element, or where the focus is. |
+| `fill-form TARGET VALUE [TARGET VALUE...]` | Fill several fields in one call: text, an option of a list, true or false for a check box. |
+| `upload TARGET FILE...` | Give files of the upload folder to a file field. |
+| `drag FROM TO` | Press the pointer on one element or place, move it to another and release it. |
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page] [-o FILE]` | Save a PNG of the page. |
@@ -107,7 +111,8 @@ stops the browser it started.
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
   the one `tabs` prints; its first four characters are enough.
 - **Targets.** `TARGET` is an element reference from the last `snapshot`,
-  such as `e12`, or a CSS selector. `ref=e12` and `css=em` say which one is
+  such as `e12`, a CSS selector, or a place in the page area as `x,y` in
+  CSS pixels. `ref=e12` and `css=em` say which one is
   meant when a selector looks like a reference.
 - **References.** An element keeps its reference while it stays in the page.
   After a navigation, take a new snapshot.
@@ -122,6 +127,24 @@ stops the browser it started.
 - **Keys.** `press` takes a key name as in `KeyboardEvent.key` (`Enter`,
   `Tab`, `Escape`, `ArrowDown`, `Backspace`, one character), with modifiers
   as in `Control+a` or `Shift+Tab`.
+- **Real input in headless mode.** With `--headless` the browser has a
+  display of its own, and `click`, `hover`, `drag`, `press` and `type` go
+  through the display server as a person's input would. Pages see trusted
+  events (`event.isTrusted` is true), CSS `:hover` applies, a click counts
+  as a user gesture, and the page's own drag and drop works. With a
+  window on your screen the pointer and the keyboard are yours, so the
+  same commands are carried out by a script in the page instead: the
+  events are not trusted and `:hover` does not apply. `fill`,
+  `fill-form`, `select-option`, `scroll` and `upload` set the page's
+  state directly in both modes.
+- **Typing.** `type` presses one key for each character and keeps what
+  the field holds; `fill` replaces the field's text at once. A character
+  the display's keyboard does not have (it has a US layout) is typed by
+  the page script.
+- **Uploads.** `upload` reads the files itself and gives them to the file
+  field. Only files inside the folder named with `--uploads` are read,
+  after links are followed, and at most 16 MiB in one call. Without
+  `--uploads` nothing can be uploaded.
 - **Navigation after input.** When a click or a key follows a link or sends
   a form, the call returns after the new page has loaded. A navigation that
   a script of the page starts is noticed only when it begins within a
@@ -238,7 +261,8 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_workspace`, `browser_goto`, `browser_back`, `browser_forward`,
 `browser_reload`, `browser_stop`, `browser_downloads`,
 `browser_wait`, `browser_snapshot`, `browser_read`, `browser_eval`,
-`browser_click`, `browser_fill`, `browser_select_option`, `browser_press`,
+`browser_click`, `browser_fill`, `browser_fill_form`, `browser_type`,
+`browser_upload`, `browser_drag`, `browser_select_option`, `browser_press`,
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
@@ -252,7 +276,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 | --- | --- |
 | `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
-| `input` | click, fill, select-option, press, hover, scroll, dialogs |
+| `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs |
 | `script` | eval |
 | `network` | block, offline, mock, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
 
@@ -276,6 +300,8 @@ stops it when the browser ends, also after a crash.
 - It needs **Xvfb**: `xorg-server-xvfb` (Arch), `xvfb` (Debian, Ubuntu),
   `xorg-x11-server-Xvfb` (Fedora). The packages suggest it; it is not
   installed by default.
+- Real pointer and key input also needs **libXtst** (`libxtst`, `libxtst6`,
+  `libXtst`), which most desktops have. Without it, input is made by script.
 - The screen is 1440×900 and pages are drawn without a graphics card.
 - The web process sandbox stays on.
 - The Flatpak package has no Xvfb: headless mode is not available there.
@@ -318,6 +344,10 @@ from the same directory:
 | `page.evaluate` | `script`, `isolated`, `tab`, `timeout_ms` | `value`, `url` |
 | `page.click` | `target`, `double`, `tab` | `message`, `url`, `opened` |
 | `page.hover` | `target`, `tab` | `message`, `url` |
+| `page.type` | `text`, `target`, `tab` | `message`, `url` |
+| `page.drag` | `from`, `to`, `tab` | `message`, `url` |
+| `page.fill_form` | `fields` (a list: target, value, target, value…), `tab` | `message`, `filled` |
+| `page.upload` | `target`, `files`, `tab` | `message` |
 | `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
@@ -364,17 +394,25 @@ answered in order; several clients may be connected.
   script world that shares the document with the page but not its
   JavaScript objects, so a page cannot see or change them. `eval` runs in
   the page's own world, because its purpose is to reach the page's objects.
-- **Input by synthesized events.** Clicks and keys are DOM events made by
-  script, with the default actions a person's input would have (following
-  a link, sending a form, moving the focus). They are not trusted events:
-  see the limits.
+- **Real input where the display is the browser's.** In headless mode
+  input goes through the X Test extension of the browser's private
+  display, so the engine handles it as a person's. On a display a person
+  uses, that would move their pointer and type into whatever has the
+  focus, so there input is made by script: DOM events with the default
+  actions a person's input would have (following a link, sending a form,
+  moving the focus). The libraries for real input are loaded when needed;
+  without them the browser falls back to the script.
 
 ## Limits
 
-- Input events are synthesized, so `event.isTrusted` is false and a page
-  that requires a real gesture (opening a pop-up, entering full screen,
-  starting sound) does not accept them. `hover` reaches the page's scripts,
-  not CSS `:hover`. There is no drag and no file upload yet.
+- With a window on a person's screen, input is made by script: the
+  events are not trusted, a page that requires a real gesture (opening a
+  pop-up, entering full screen, starting sound) does not accept them, and
+  `hover` reaches the page's scripts, not CSS `:hover`. Headless mode has
+  none of these limits.
+- Real input assumes the display's US keyboard layout and a window at the
+  display's origin, which is what headless mode sets up.
+- An upload reads whole files into memory, at most 16 MiB in one call.
 - Permission questions (location, camera, notifications) are not handled:
   they appear in the window and wait for a person; in headless mode nobody
   answers them. Dialogs are answered by a rule set beforehand, not one by

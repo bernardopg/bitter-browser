@@ -1,0 +1,469 @@
+//! Input from an automation client: clicks, keys, typing, dragging, forms
+//! and uploads.
+//!
+//! In headless mode the browser has a display of its own, and input goes
+//! through the display server as a person's would: pages see trusted
+//! events, `:hover` applies, and a click counts as a user gesture. On a
+//! display that a person uses, the pointer and the keyboard are theirs,
+//! so input is made by a script in the page instead.
+
+use super::Browser;
+use super::automation::{InputWatch, failed, page_call, pause};
+use crate::automation::xinput::{XInput, x_key_name};
+use crate::webview::tab::{Tab, TabView};
+use bitter_agent::base64;
+use bitter_agent::protocol::{
+    Call, DEFAULT_TIMEOUT_MS, ErrorKind, MAX_UPLOAD_BYTES, RpcError, Target,
+};
+use gtk4::prelude::*;
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+use webkit6::prelude::*;
+
+/// How long the page gets to handle one step of input.
+const STEP: Duration = Duration::from_millis(40);
+/// How long the page gets to react before the browser asks what happened.
+const REACTION: Duration = Duration::from_millis(120);
+
+/// How input reaches pages, for the whole window.
+#[derive(Default)]
+pub(super) struct InputState {
+    /// Whether the display is the browser's own, so real input may be
+    /// sent.
+    pub(super) real: Cell<bool>,
+    /// The connection for real input, once it was needed.
+    connection: RefCell<Option<Option<Rc<XInput>>>>,
+    /// The folder whose files a client may give to pages.
+    pub(super) uploads: RefCell<Option<PathBuf>>,
+}
+
+/// The MIME type of a file by its name, for the common ones.
+fn mime_of(name: &str) -> &'static str {
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    match extension.to_ascii_lowercase().as_str() {
+        "txt" => "text/plain",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A key such as `Control+a` as X key names: the key, then its modifiers.
+fn x_keys(key: &str) -> Option<(String, Vec<String>)> {
+    let mut parts: Vec<&str> = if key.chars().count() > 1 {
+        key.split('+').collect()
+    } else {
+        vec![key]
+    };
+    let last = match parts.pop()? {
+        // `Control++` ends in the plus key.
+        "" => "+",
+        last => last,
+    };
+    let alias = |name: &str| match name {
+        "Space" => " ".to_owned(),
+        "Esc" => "Escape".to_owned(),
+        "Return" => "Enter".to_owned(),
+        "Ctrl" => "Control".to_owned(),
+        "Cmd" => "Meta".to_owned(),
+        other => other.to_owned(),
+    };
+    let modifiers = parts
+        .iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let name = alias(part);
+            ["Control", "Shift", "Alt", "Meta"]
+                .contains(&name.as_str())
+                .then(|| x_key_name(&name))
+                .flatten()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((x_key_name(&alias(last))?, modifiers))
+}
+
+impl Browser {
+    /// The connection for real input, when this window may use it.
+    fn real_input(&self) -> Option<Rc<XInput>> {
+        if !self.agent.input.real.get() {
+            return None;
+        }
+        self.agent
+            .input
+            .connection
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let opened = XInput::open().map(Rc::new);
+                if opened.is_none() {
+                    tracing::warn!("Real input is not available: using page scripts");
+                }
+                opened
+            })
+            .clone()
+    }
+
+    /// Where a place of the page area is on the screen. The browser's own
+    /// display has no window manager, so the window is at its origin.
+    fn screen_point(&self, view: &TabView, x: f64, y: f64) -> Option<(i32, i32)> {
+        let window = self.window.upgrade()?;
+        let zoom = view.web.zoom_level();
+        let place = gtk4::graphene::Point::new((x * zoom) as f32, (y * zoom) as f32);
+        let place = view.web.compute_point(&window, &place)?;
+        let (left, top) = window.surface_transform();
+        let scale = f64::from(window.scale_factor());
+        Some((
+            ((f64::from(place.x()) + left) * scale) as i32,
+            ((f64::from(place.y()) + top) * scale) as i32,
+        ))
+    }
+
+    /// Finds a target for real input: its place on the screen and what it
+    /// is.
+    async fn locate(
+        &self,
+        view: &TabView,
+        target: &Target,
+        covered: bool,
+    ) -> Result<((i32, i32), String), RpcError> {
+        let found = page_call(
+            view,
+            "locate",
+            json!({ "target": target.to_json(), "covered": covered }),
+            DEFAULT_TIMEOUT_MS,
+        )
+        .await?;
+        let place = self
+            .screen_point(
+                view,
+                found["x"].as_f64().unwrap_or(0.0),
+                found["y"].as_f64().unwrap_or(0.0),
+            )
+            .ok_or_else(|| failed(ErrorKind::Internal, "The window is gone."))?;
+        Ok((
+            place,
+            found["what"].as_str().unwrap_or("element").to_owned(),
+        ))
+    }
+
+    /// The page for real input: on screen, with the connection.
+    async fn real_page(
+        self: &Rc<Self>,
+        tab: Option<&str>,
+    ) -> Result<(Rc<Tab>, Rc<TabView>, Option<Rc<XInput>>), RpcError> {
+        let (tab, view) = self.agent_page(tab).await?;
+        let input = self.real_input();
+        if input.is_some() && !self.on_screen(&tab) {
+            self.select_id(&tab.id);
+            pause(REACTION).await;
+        }
+        Ok((tab, view, input))
+    }
+
+    /// After real input: whether a click or a form led away, then the
+    /// wait for the new page.
+    async fn finish_real(
+        self: &Rc<Self>,
+        tab: &Tab,
+        view: &TabView,
+        watch: InputWatch,
+        result: Value,
+    ) -> Value {
+        pause(REACTION).await;
+        let navigates = watch.load_began()
+            || page_call(view, "outcome", json!({}), DEFAULT_TIMEOUT_MS)
+                .await
+                // The page that would answer is gone: a new one loads.
+                .map_or(true, |outcome| outcome["navigates"] == true);
+        self.end_input(tab, watch, result, navigates).await
+    }
+
+    /// Gives the keyboard to an element of the page, or keeps it where
+    /// it is. Returns what has it.
+    async fn real_focus(
+        &self,
+        view: &TabView,
+        input: &XInput,
+        target: Option<&Target>,
+    ) -> Result<String, RpcError> {
+        let focused = page_call(
+            view,
+            "focus",
+            json!({ "target": target.map(Target::to_json) }),
+            DEFAULT_TIMEOUT_MS,
+        )
+        .await?;
+        if let Some((x, y)) = self.screen_point(view, 1.0, 1.0) {
+            input.focus_at(x, y);
+        }
+        view.web.grab_focus();
+        pause(STEP).await;
+        Ok(focused["what"].as_str().unwrap_or("page").to_owned())
+    }
+
+    /// Reads the files of an upload from the granted folder.
+    fn upload_files(&self, files: &[String]) -> Result<Vec<Value>, RpcError> {
+        let root = self.agent.input.uploads.borrow().clone().ok_or_else(|| {
+            failed(
+                ErrorKind::ForbiddenAddress,
+                "No upload folder was granted. Start the browser with --uploads DIR; only files \
+                 of that folder can be given to pages.",
+            )
+        })?;
+        let mut total = 0;
+        let mut read = Vec::new();
+        for name in files {
+            let asked = PathBuf::from(name);
+            let path = if asked.is_absolute() {
+                asked
+            } else {
+                root.join(asked)
+            };
+            // The real place of the file decides: a link out of the
+            // folder does not count as inside it.
+            let real = path.canonicalize().map_err(|error| {
+                failed(
+                    ErrorKind::InvalidParams,
+                    format!("The file {name} cannot be read: {error}"),
+                )
+            })?;
+            if !real.starts_with(&root) || !real.is_file() {
+                return Err(failed(
+                    ErrorKind::ForbiddenAddress,
+                    format!(
+                        "{name} is not a file of the upload folder {}.",
+                        root.display()
+                    ),
+                ));
+            }
+            let bytes = std::fs::read(&real).map_err(|error| {
+                failed(
+                    ErrorKind::InvalidParams,
+                    format!("The file {name} cannot be read: {error}"),
+                )
+            })?;
+            total += bytes.len() as u64;
+            if total > MAX_UPLOAD_BYTES {
+                return Err(failed(
+                    ErrorKind::TooLarge,
+                    format!(
+                        "The files are larger than {} MiB together.",
+                        MAX_UPLOAD_BYTES / 1024 / 1024
+                    ),
+                ));
+            }
+            let file_name = real
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            read.push(json!({
+                "name": file_name,
+                "mime": mime_of(&file_name),
+                "base64": base64::encode(&bytes),
+            }));
+        }
+        Ok(read)
+    }
+
+    /// Runs a call that gives input to a page.
+    pub(super) async fn automate_input(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
+        match call {
+            Call::Click {
+                tab,
+                target,
+                double,
+            } => {
+                let (tab, view, input) = self.real_page(tab.as_deref()).await?;
+                let Some(input) = input else {
+                    return self
+                        .agent_input(
+                            &tab,
+                            &view,
+                            "click",
+                            json!({ "target": target.to_json(), "double": double }),
+                        )
+                        .await;
+                };
+                let ((x, y), what) = self.locate(&view, &target, true).await?;
+                let watch = self.begin_input(&view);
+                input.move_to(x, y);
+                pause(STEP).await;
+                for _ in 0..if double { 2 } else { 1 } {
+                    input.button(1, true);
+                    input.button(1, false);
+                    pause(STEP).await;
+                }
+                let message = if double {
+                    format!("Double-clicked the {what}.")
+                } else {
+                    format!("Clicked the {what}.")
+                };
+                Ok(self
+                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .await)
+            }
+            Call::Hover { tab, target } => {
+                let (tab, view, input) = self.real_page(tab.as_deref()).await?;
+                let Some(input) = input else {
+                    return self
+                        .agent_input(&tab, &view, "hover", json!({ "target": target.to_json() }))
+                        .await;
+                };
+                let ((x, y), what) = self.locate(&view, &target, false).await?;
+                let watch = self.begin_input(&view);
+                input.move_to(x, y);
+                let message = format!("Moved the pointer over the {what}.");
+                Ok(self
+                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .await)
+            }
+            Call::Drag { tab, from, to } => {
+                let (tab, view, input) = self.real_page(tab.as_deref()).await?;
+                let Some(input) = input else {
+                    return self
+                        .agent_input(
+                            &tab,
+                            &view,
+                            "drag",
+                            json!({ "from": from.to_json(), "to": to.to_json() }),
+                        )
+                        .await;
+                };
+                let (start, what) = self.locate(&view, &from, true).await?;
+                let watch = self.begin_input(&view);
+                input.move_to(start.0, start.1);
+                pause(STEP).await;
+                input.button(1, true);
+                pause(STEP).await;
+                // The pointer is released whatever happens next.
+                let end = self.locate(&view, &to, false).await;
+                if let Ok((end, _)) = &end {
+                    // A drag begins after the pointer moved some way.
+                    for step in 1..=8 {
+                        input.move_to(
+                            start.0 + (end.0 - start.0) * step / 8,
+                            start.1 + (end.1 - start.1) * step / 8,
+                        );
+                        pause(STEP).await;
+                    }
+                }
+                input.button(1, false);
+                let (_, where_to) = end?;
+                let message = format!("Dragged the {what} to the {where_to}.");
+                Ok(self
+                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .await)
+            }
+            Call::Press { tab, key, target } => {
+                let (tab, view, input) = self.real_page(tab.as_deref()).await?;
+                let script = json!({ "key": key, "target": target.as_ref().map(Target::to_json) });
+                let Some((input, (name, modifiers))) = input.zip(x_keys(&key)) else {
+                    return self.agent_input(&tab, &view, "press", script).await;
+                };
+                if !input.has_key(&name) {
+                    return self.agent_input(&tab, &view, "press", script).await;
+                }
+                let what = self.real_focus(&view, &input, target.as_ref()).await?;
+                let watch = self.begin_input(&view);
+                let modifiers: Vec<&str> = modifiers.iter().map(String::as_str).collect();
+                input.key(&name, &modifiers);
+                let message = format!("Pressed {key} on the {what}.");
+                Ok(self
+                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .await)
+            }
+            Call::Type { tab, target, text } => {
+                let (tab, view, input) = self.real_page(tab.as_deref()).await?;
+                let script =
+                    json!({ "text": text, "target": target.as_ref().map(Target::to_json) });
+                let keys: Option<Vec<String>> = text
+                    .chars()
+                    .map(|character| match character {
+                        '\n' => x_key_name("Enter"),
+                        other => x_key_name(&other.to_string()),
+                    })
+                    .collect();
+                // A character the display's keyboard does not have is
+                // typed by the page script, with the rest of the text.
+                let Some((input, keys)) = input
+                    .zip(keys)
+                    .filter(|(input, keys)| keys.iter().all(|key| input.has_key(key)))
+                else {
+                    return self.agent_input(&tab, &view, "type", script).await;
+                };
+                let what = self.real_focus(&view, &input, target.as_ref()).await?;
+                let watch = self.begin_input(&view);
+                for (index, key) in keys.iter().enumerate() {
+                    input.key(key, &[]);
+                    if index % 16 == 15 {
+                        pause(Duration::from_millis(10)).await;
+                    }
+                }
+                let message = format!("Typed {} characters into the {what}.", keys.len());
+                Ok(self
+                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .await)
+            }
+            Call::FillForm { tab, fields } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let fields: Vec<Value> = fields
+                    .iter()
+                    .map(|(target, value)| json!([target.to_json(), value]))
+                    .collect();
+                self.agent_input(&tab, &view, "fill_form", json!({ "fields": fields }))
+                    .await
+            }
+            Call::Upload { tab, target, files } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let files = self.upload_files(&files)?;
+                self.agent_input(
+                    &tab,
+                    &view,
+                    "upload",
+                    json!({ "target": target.to_json(), "files": files }),
+                )
+                .await
+            }
+            _ => Err(failed(ErrorKind::Internal, "Not an input call.")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_with_modifiers_become_x_key_names() {
+        let keys = |key: &str| x_keys(key).map(|(key, modifiers)| (key, modifiers.join(" ")));
+        let some = |key: &str, modifiers: &str| Some((key.to_owned(), modifiers.to_owned()));
+        assert_eq!(keys("a"), some("a", ""));
+        assert_eq!(keys("+"), some("0x2b", ""));
+        assert_eq!(keys("Enter"), some("Return", ""));
+        assert_eq!(keys("Space"), some("space", ""));
+        assert_eq!(keys("Ctrl+a"), some("a", "Control_L"));
+        assert_eq!(keys("Control+Shift+Tab"), some("Tab", "Control_L Shift_L"));
+        assert_eq!(keys("Control++"), some("0x2b", "Control_L"));
+        assert_eq!(keys("Hyper+a"), None);
+        assert_eq!(keys("Launch"), None);
+        assert_eq!(keys("Tab+a"), None);
+    }
+
+    #[test]
+    fn files_get_a_type_by_their_name() {
+        assert_eq!(mime_of("notes.TXT"), "text/plain");
+        assert_eq!(mime_of("photo.jpeg"), "image/jpeg");
+        assert_eq!(mime_of("archive.tar.zip"), "application/zip");
+        assert_eq!(mime_of("README"), "application/octet-stream");
+    }
+}

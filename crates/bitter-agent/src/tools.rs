@@ -146,7 +146,7 @@ const TARGET: Param = text(
     "target",
     true,
     true,
-    "The element: a reference from the last snapshot, such as e12, or a CSS selector.",
+    "The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y.",
 );
 const URL: Param = text(
     "url",
@@ -447,6 +447,91 @@ pub static TOOLS: &[Tool] = &[
                 required: false,
                 positional: false,
                 help: "The whole page instead of the part on screen.",
+                choices: &[],
+            },
+            TAB,
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "type",
+        method: "page.type",
+        group: Group::Input,
+        title: "Type text",
+        summary: "Type text key by key into an element, or where the focus is. Unlike \
+                  `fill`, it keeps what the field holds and the page sees each key.",
+        params: &[
+            text("text", true, true, "The text to type."),
+            text(
+                "target",
+                false,
+                false,
+                "The element to type into. Without it, the element with the focus.",
+            ),
+            TAB,
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "drag",
+        method: "page.drag",
+        group: Group::Input,
+        title: "Drag",
+        summary: "Press the pointer on one element or place, move it to another and \
+                  release it.",
+        params: &[
+            text(
+                "from",
+                true,
+                true,
+                "Where the drag starts: a reference, a selector or x,y.",
+            ),
+            text(
+                "to",
+                true,
+                true,
+                "Where it ends: a reference, a selector or x,y.",
+            ),
+            TAB,
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "fill-form",
+        method: "page.fill_form",
+        group: Group::Input,
+        title: "Fill a form",
+        summary: "Fill several fields in one call. Give a target and its value for each \
+                  field: text for a text field, an option for a list, true or false for a \
+                  check box.",
+        params: &[
+            Param {
+                name: "fields",
+                kind: Kind::List,
+                required: true,
+                positional: true,
+                help: "Pairs: a target, then its value, for each field.",
+                choices: &[],
+            },
+            TAB,
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "upload",
+        method: "page.upload",
+        group: Group::Input,
+        title: "Upload files",
+        summary: "Give files to a file field. The files must be in the upload folder the \
+                  browser was started with.",
+        params: &[
+            TARGET,
+            Param {
+                name: "files",
+                kind: Kind::List,
+                required: true,
+                positional: true,
+                help: "Paths of files in the upload folder.",
                 choices: &[],
             },
             TAB,
@@ -1269,6 +1354,22 @@ mod tests {
         assert_eq!(
             arguments("click", "e1 --double"),
             Ok(json!({ "target": "e1", "double": true }))
+        );
+        assert_eq!(
+            arguments("type", "hello --target #q"),
+            Ok(json!({ "text": "hello", "target": "#q" }))
+        );
+        assert_eq!(
+            arguments("drag", "e1 300,200"),
+            Ok(json!({ "from": "e1", "to": "300,200" }))
+        );
+        assert_eq!(
+            arguments("fill-form", "#name Ada e4 true"),
+            Ok(json!({ "fields": ["#name", "Ada", "e4", "true"] }))
+        );
+        assert_eq!(
+            arguments("upload", "#file a.txt b.png --tab abcd"),
+            Ok(json!({ "target": "#file", "files": ["a.txt", "b.png"], "tab": "abcd" }))
         );
         assert_eq!(
             arguments("block", "*.png https://ads.example/*"),

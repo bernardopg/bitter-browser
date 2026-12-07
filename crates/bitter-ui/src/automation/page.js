@@ -705,11 +705,25 @@ function pointer(element, type, at) {
   );
 }
 
-function click({ target, double }) {
+// The element a target names and the place in it to act on. A target can
+// also be a place in the page area: the element is then the one there.
+function aim(target) {
+  if (target.x !== undefined) {
+    const element = document.elementFromPoint(target.x, target.y);
+    if (!element) {
+      throw new Failure(
+        "no_such_element",
+        `The place ${target.x},${target.y} is outside the page area.`,
+      );
+    }
+    return { element, at: { x: target.x, y: target.y, view: window } };
+  }
   const element = resolve(target);
-  // Named before the click: the page may change it.
-  const what = describe(element);
-  const at = prepare(element);
+  return { element, at: prepare(element) };
+}
+
+// Refuses an element that another one covers at the place to act on.
+function uncovered(element, at) {
   const top = element.ownerDocument.elementFromPoint(at.x, at.y);
   const related = (other) =>
     other === element || element.contains(other) || other.contains(element);
@@ -719,6 +733,53 @@ function click({ target, double }) {
       `The ${describe(element)} is covered by ${describe(top)}.`,
     );
   }
+}
+
+// For input the browser sends itself: where the target is in the page
+// area, after the same checks.
+function locate({ target, covered }) {
+  const { element, at } = aim(target);
+  if (covered) {
+    uncovered(element, at);
+  }
+  let { x, y, view } = at;
+  // A place inside a frame, as the top document sees it.
+  while (view !== window && view.frameElement) {
+    const box = view.frameElement.getBoundingClientRect();
+    x += box.left;
+    y += box.top;
+    view = view.parent;
+  }
+  state.seen = [];
+  return { x, y, what: describe(element) };
+}
+
+// Whether a click or a form submission since the last `locate` loads
+// another page.
+function outcome() {
+  const navigates = (state.seen || []).some(leaves);
+  state.seen = [];
+  return { navigates };
+}
+
+// Puts the keyboard focus on an element, or says where it is.
+function focus({ target }) {
+  let element = document.activeElement || document.body;
+  if (target) {
+    ({ element } = aim(target));
+    if (typeof element.focus === "function") {
+      element.focus({ preventScroll: true });
+    }
+  }
+  state.seen = [];
+  return { what: describe(element) };
+}
+
+function click({ target, double }) {
+  const { element, at } = aim(target);
+  // Named before the click: the page may change it.
+  const what = describe(element);
+  uncovered(element, at);
   for (const type of ["pointerover", "mouseover", "pointerdown", "mousedown"]) {
     pointer(element, type, at);
   }
@@ -745,8 +806,7 @@ function click({ target, double }) {
 let hovered = state.hovered || null;
 
 function hover({ target }) {
-  const element = resolve(target);
-  const at = prepare(element);
+  const { element, at } = aim(target);
   if (hovered && hovered !== element && hovered.isConnected) {
     const from = { ...at, view: hovered.ownerDocument.defaultView };
     pointer(hovered, "pointerout", from);
@@ -999,6 +1059,108 @@ function press({ key, target }) {
   return { message: `Pressed ${key} on the ${describe(element)}.` };
 }
 
+function type({ target, text }) {
+  const { what } = focus({ target });
+  for (const character of text) {
+    press({ key: character === "\n" ? "Enter" : character });
+  }
+  return { message: `Typed ${[...text].length} characters into the ${what}.` };
+}
+
+function drag({ from, to }) {
+  const start = aim(from);
+  const what = describe(start.element);
+  uncovered(start.element, start.at);
+  for (const kind of ["pointerover", "mouseover", "pointerdown", "mousedown"]) {
+    pointer(start.element, kind, start.at);
+  }
+  const end = aim(to);
+  const where = describe(end.element);
+  const source = start.element.closest("[draggable='true']");
+  if (source) {
+    // The page uses drag and drop: its events carry the data.
+    const data = new DataTransfer();
+    const tell = (element, kind, at) =>
+      element.dispatchEvent(
+        new at.view.DragEvent(kind, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          dataTransfer: data,
+          clientX: at.x,
+          clientY: at.y,
+        }),
+      );
+    tell(source, "dragstart", start.at);
+    tell(end.element, "dragenter", end.at);
+    tell(end.element, "dragover", end.at);
+    tell(end.element, "drop", end.at);
+    tell(source, "dragend", end.at);
+  } else {
+    for (const kind of ["pointermove", "mousemove"]) {
+      pointer(start.element, kind, start.at);
+      pointer(end.element, kind, end.at);
+    }
+  }
+  pointer(end.element, "pointerup", end.at);
+  pointer(end.element, "mouseup", end.at);
+  return { message: `Dragged the ${what} to the ${where}.` };
+}
+
+function fillForm({ fields }) {
+  fields.forEach(([target, value], index) => {
+    try {
+      const element = resolve(target);
+      const tag = element.tagName.toUpperCase();
+      const kind = (element.getAttribute("type") || "").toLowerCase();
+      if (tag === "SELECT") {
+        selectOption({ target, value });
+      } else if (tag === "INPUT" && (kind === "checkbox" || kind === "radio")) {
+        const wanted = !["false", "0", "off", "no", ""].includes(value.toLowerCase());
+        if (element.checked !== wanted) {
+          click({ target });
+        }
+      } else {
+        fill({ target, value });
+      }
+    } catch (problem) {
+      const name = target.ref || target.selector;
+      throw new Failure(
+        problem.kind || "script_error",
+        `Field ${index + 1} (${name}): ${problem.message}`,
+      );
+    }
+  });
+  return { message: `Filled ${fields.length} fields.`, filled: fields.length };
+}
+
+function upload({ target, files }) {
+  const element = resolve(target);
+  const isFileField =
+    element.tagName.toUpperCase() === "INPUT" &&
+    (element.getAttribute("type") || "").toLowerCase() === "file";
+  if (!isFileField) {
+    throw new Failure("invalid_params", `The ${describe(element)} is not a file field.`);
+  }
+  if (element.disabled) {
+    throw new Failure("not_actionable", `The ${describe(element)} is disabled.`);
+  }
+  if (files.length > 1 && !element.multiple) {
+    throw new Failure("invalid_params", "This file field takes one file.");
+  }
+  const data = new DataTransfer();
+  for (const file of files) {
+    const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+    data.items.add(new File([bytes], file.name, { type: file.mime }));
+  }
+  element.files = data.files;
+  const view = element.ownerDocument.defaultView;
+  element.dispatchEvent(new view.Event("input", { bubbles: true, composed: true }));
+  element.dispatchEvent(new view.Event("change", { bubbles: true }));
+  const names = files.map((file) => file.name).join(", ");
+  return { message: `Gave ${names} to the ${describe(element)}.` };
+}
+
 // ---- Dispatch ------------------------------------------------------------
 
 const operations = {
@@ -1011,11 +1173,42 @@ const operations = {
   fill,
   select_option: selectOption,
   press,
+  type,
+  drag,
+  fill_form: fillForm,
+  upload,
+  locate,
+  outcome,
+  focus,
 };
 
 // Whether a click or a form submission, as it ended, loads another page.
 // The browser then waits for that page instead of guessing.
-function leavesThePage(event) {
+// What is remembered of an event while it is dispatched: its path is
+// gone afterwards.
+function remember(event) {
+  return { event, path: event.composedPath() };
+}
+
+function leaves({ event, path }) {
+  return leavesThePage(event, path);
+}
+
+// Records, for the input the browser sends itself, the clicks and form
+// submissions of this document.
+if (!state.listening) {
+  state.listening = true;
+  state.seen = [];
+  const keep = (event) => {
+    if (state.seen.length < 50) {
+      state.seen.push(remember(event));
+    }
+  };
+  addEventListener("click", keep, true);
+  addEventListener("submit", keep, true);
+}
+
+function leavesThePage(event, path) {
   if (event.defaultPrevented) {
     return false;
   }
@@ -1024,9 +1217,7 @@ function leavesThePage(event) {
     const action = String(form.action || "");
     return form.target !== "_blank" && !action.startsWith("javascript:");
   }
-  const link = event
-    .composedPath()
-    .find((node) => node.tagName?.toUpperCase() === "A" && node.hasAttribute("href"));
+  const link = path.find((node) => node.tagName?.toUpperCase() === "A" && node.hasAttribute("href"));
   if (!link || link.target === "_blank" || link.hasAttribute("download")) {
     return false;
   }
@@ -1053,7 +1244,7 @@ try {
     throw new Failure("internal", `The page script has no operation “${operation}”.`);
   }
   const seen = [];
-  const note = (event) => seen.push(event);
+  const note = (event) => seen.push(remember(event));
   addEventListener("click", note, true);
   addEventListener("submit", note, true);
   let result;
@@ -1063,7 +1254,7 @@ try {
     removeEventListener("click", note, true);
     removeEventListener("submit", note, true);
   }
-  if (result && typeof result === "object" && seen.some(leavesThePage)) {
+  if (result && typeof result === "object" && seen.some(leaves)) {
     result.navigates = true;
   }
   return JSON.stringify({ ok: result });
