@@ -32,9 +32,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   - The MCP server offers tools, resources and prompts, reports progress
     and can be cancelled, over standard input and output or over HTTP on
     loopback with a token.
-  - A headless mode on a private display; named sessions that run side by
-    side, temporary profiles, a browser that ends with its client, and a
-    storage state file for cookies and local storage.
+  - A headless mode on a private display (Xvfb, or GTK's Broadway where
+    there is no Xvfb); named sessions that run side by side, temporary
+    profiles, a browser that ends with its client, and a storage state
+    file for cookies and local storage.
   - Grants the person gives when starting the browser (`--allow`, or
     `--yolo` for all of them); without them a client opens web addresses
     only and sites are refused what they ask permission for.
