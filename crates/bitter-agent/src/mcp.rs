@@ -299,7 +299,32 @@ impl<'a> Server<'a> {
 
 /// The result of a tool call as MCP content.
 fn tool_result(tool: &Tool, result: &Value) -> Value {
-    if let Some(png) = result.get("png_base64").and_then(Value::as_str) {
+    if let Some(steps) = result.get("steps").and_then(Value::as_array) {
+        // The pictures of a trace are for a file, not for a model's
+        // context: the command line saves them.
+        let mut listed = result.clone();
+        for step in listed["steps"].as_array_mut().into_iter().flatten() {
+            if let Some(step) = step.as_object_mut() {
+                step.remove("image_base64");
+            }
+        }
+        return json!({
+            "content": [{
+                "type": "text",
+                "text": format!(
+                    "{}\n[{} steps. Use `bitter-cli agent trace stop -o DIR` to keep their pictures.]",
+                    render(&listed),
+                    steps.len()
+                ),
+            }],
+            "isError": false,
+        });
+    }
+    if let Some(png) = result
+        .get("image_base64")
+        .or_else(|| result.get("png_base64"))
+        .and_then(Value::as_str)
+    {
         let size = format!(
             "Screenshot, {} by {} pixels.",
             result["width"].as_u64().unwrap_or(0),
@@ -307,7 +332,11 @@ fn tool_result(tool: &Tool, result: &Value) -> Value {
         );
         return json!({
             "content": [
-                { "type": "image", "data": png, "mimeType": "image/png" },
+                {
+                    "type": "image",
+                    "data": png,
+                    "mimeType": result.get("mime").and_then(Value::as_str).unwrap_or("image/png"),
+                },
                 { "type": "text", "text": size },
             ],
             "isError": false,
@@ -368,6 +397,10 @@ mod tests {
             "page.click" => Ok(json!({ "message": format!("Clicked {}.", params["target"]) })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
             "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
+            "browser.trace" => Ok(json!({ "steps": [
+                { "at_ms": 5, "call": "Click", "outcome": "ok", "url": "https://a.example/",
+                  "image_base64": "AAAA" },
+            ] })),
             "page.fill" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             _ => Ok(Value::Null),
         })
@@ -481,6 +514,29 @@ mod tests {
                 { "type": "image", "data": "iVBORw==", "mimeType": "image/png" },
                 { "type": "text", "text": "Screenshot, 8 by 6 pixels." },
             ])
+        );
+    }
+
+    #[test]
+    fn a_trace_is_listed_without_its_pictures() {
+        let browser = browser();
+        let mut server = Server::new(Options::default(), || {
+            Client::connect(browser.path(), "mcp")
+        });
+        let trace = answer(
+            &mut server,
+            json!({ "id": 1, "method": "tools/call", "params": {
+                "name": "browser_trace", "arguments": { "action": "stop" },
+            } }),
+        );
+        let text = trace["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("     5 ms  Click  ok  https://a.example/"),
+            "{text}"
+        );
+        assert!(
+            text.contains("[1 steps.") && !text.contains("AAAA"),
+            "{text}"
         );
     }
 

@@ -129,7 +129,8 @@ stops the browser it started.
 | `drag FROM TO` | Press the pointer on one element or place, move it to another and release it. |
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
-| `screenshot [--full-page] [-o FILE]` | Save a PNG of the page. |
+| `screenshot [--full-page \| --target TARGET] [--format png\|jpeg\|webp] [--quality N] [-o FILE]` | Save a picture of the page, of the whole document or of one element. |
+| `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
 | `network [--headers] [--clear]` | List the tab's requests with number, method, status, type, size and time. |
@@ -142,7 +143,7 @@ stops the browser it started.
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
 | `cookies [--url URL]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. |
 | `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
-| `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system]` | Set the page area's size, the user agent and the color scheme; without options, report them. |
+| `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system] [--scale N] [--touch on\|off] [--reduced-motion on\|off] [--geolocation LAT,LON\|off] [--languages LIST]` | Set what pages see of the device; without options, report it. |
 
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
   the one `tabs` prints; its first four characters are enough.
@@ -210,11 +211,33 @@ stops the browser it started.
 - **Console and network.** A tab is recorded from the moment a program
   first works with it: requests at once, console messages from the next
   page load. Each list keeps the newest 500 entries.
-- **Emulation.** The size is that of the page area; the window grows or
-  shrinks around it. A window cannot be narrower than its sidebar and
-  toolbar allow (about 600 pixels) or larger than the screen (1440×900 in
-  headless mode); the answer says the size that was reached. The user
-  agent and the color scheme apply to every tab.
+- **Emulation.** What is real and what pages are only told:
+  - *Size* is that of the page area; the window grows or shrinks around
+    it. A window cannot be narrower than its sidebar and toolbar allow
+    (about 600 pixels) or larger than the screen (1440×900 in headless
+    mode); the answer says the size that was reached.
+  - *User agent*, *color scheme* and *languages* are real settings of the
+    engine: they change the request headers, the style sheets' media
+    queries and what scripts read.
+  - *Time zone* is set when the browser starts (`start --timezone
+    America/Sao_Paulo`), because the engine reads it once.
+  - *Scale* (the device pixel ratio), *touch* and *geolocation* are
+    answers to the page's scripts: `devicePixelRatio`,
+    `navigator.maxTouchPoints` and `navigator.geolocation` say what you
+    set, and the page is drawn as before.
+  - *Reduced motion* turns the desktop's animations off for the browser,
+    which the engine can report to pages, and answers scripts that ask
+    through `matchMedia`.
+
+  All of them apply to every tab.
+- **Pictures.** `screenshot --target` cuts the picture to one element.
+  JPEG and WebP take `--quality`; WebP needs the system's
+  `webp-pixbuf-loader`.
+- **Traces.** Between `trace start` and `trace stop` the browser keeps
+  each call's name, its outcome, the address and a small JPEG of the page
+  after it, for at most 300 calls. Parameters are not kept, so typed text
+  is in no step. `trace stop -o DIR` writes `trace.json`, the pictures and
+  an `index.html` to look through them.
 - **Output.** Text for people; `--json` prints the result as one JSON line
   (and failures as `{"error": {"kind": …, "message": …}}`).
 - **Exit status.** 0 done; 1 the browser refused or failed the command; 2
@@ -302,7 +325,7 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
-`browser_emulate`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
+`browser_emulate`, `browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
 `browser_mock`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
@@ -310,7 +333,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads |
+| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads, trace |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
@@ -388,7 +411,8 @@ from the same directory:
 | `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
-| `page.screenshot` | `full_page`, `tab` | `png_base64`, `width`, `height` |
+| `page.screenshot` | `full_page` or `target`, `format`, `quality`, `tab` | `image_base64`, `mime`, `width`, `height` (and `png_base64` for PNG) |
+| `browser.trace` | `action`: `start` or `stop` | `message`, or `steps`: `at_ms`, `call`, `outcome`, `url`, `image_base64` |
 | `page.pdf` | `tab` | `pdf_base64`, `bytes` |
 | `page.console` | `clear`, `tab` | `messages`: `level`, `text`, `source`; `dropped` |
 | `page.network` | `headers`, `clear`, `tab` | `requests`: `id`, `method`, `url`, `status`, `mime`, `size`, `started_ms`, `duration_ms`, `error`, `request_headers`, `response_headers`; `dropped` |
@@ -403,7 +427,7 @@ from the same directory:
 | `cookies.delete` | `name`, `url` | `deleted`, `message` |
 | `cookies.clear` | | `deleted`, `message` |
 | `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
-| `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme` | `width`, `height`, `user_agent`, `color_scheme`, `message` |
+| `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme`, `scale`, `touch`, `reduced_motion`, `geolocation`, `languages` | the same, and `message` |
 
 An error has the JSON-RPC `code` and `message`, and its kind in
 `error.data.kind`: `parse_error`, `invalid_request`, `unknown_method`,
@@ -478,8 +502,10 @@ answered in order; several clients may be connected.
 - The console is recorded by a script in the page, so a page can change
   what is reported, and messages before the first automated load of a tab
   are missing.
-- No performance traces, and no emulation of touch, geolocation, locale or
-  time zone. The window cannot be narrower than about 600 pixels.
+- The pixel ratio, touch and geolocation are told to scripts only: style
+  sheets and the engine's own behavior (touch events, `pointer: coarse`)
+  do not change. The window cannot be narrower than about 600 pixels.
+- A trace is a list of pictures, not a video.
 - Frames of other sites are not read.
 - One automation profile (`Agent`), kept between runs. There are no
   temporary profiles and no saved storage state.

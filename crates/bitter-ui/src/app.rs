@@ -753,6 +753,14 @@ impl BitterApp {
             Some("GRANT,GRANT"),
         );
         app.add_main_option(
+            "automation-timezone",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: the time zone pages are told, such as America/Sao_Paulo",
+            Some("ZONE"),
+        );
+        app.add_main_option(
             "automation-uploads",
             glib::Char::from(0),
             glib::OptionFlags::NONE,

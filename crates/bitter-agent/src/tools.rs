@@ -118,6 +118,17 @@ const WORKSPACE: Param = Param {
     choices: &["main", "second"],
 };
 
+const fn switch(name: &'static str, help: &'static str) -> Param {
+    Param {
+        name,
+        kind: Kind::Switch,
+        required: false,
+        positional: false,
+        help,
+        choices: &[],
+    }
+}
+
 const CLEAR: Param = flag("clear", "Forget the entries after listing them.");
 
 const TAB: Param = text(
@@ -442,7 +453,7 @@ pub static TOOLS: &[Tool] = &[
         method: "page.screenshot",
         group: Group::Read,
         title: "Screenshot",
-        summary: "Take a PNG picture of the page.",
+        summary: "Take a picture of the page, of the whole document or of one element.",
         params: &[
             Param {
                 name: "full_page",
@@ -452,6 +463,25 @@ pub static TOOLS: &[Tool] = &[
                 help: "The whole page instead of the part on screen.",
                 choices: &[],
             },
+            text(
+                "target",
+                false,
+                false,
+                "Only this element: a reference, a selector or a place.",
+            ),
+            Param {
+                name: "format",
+                kind: Kind::Text,
+                required: false,
+                positional: false,
+                help: "png (the default), jpeg or webp.",
+                choices: &["png", "jpeg", "webp"],
+            },
+            number(
+                "quality",
+                Kind::Number(100),
+                "From 1 to 100, for jpeg and webp. The default is 85.",
+            ),
             TAB,
         ],
         page_content: false,
@@ -821,6 +851,23 @@ pub static TOOLS: &[Tool] = &[
         page_content: true,
     },
     Tool {
+        name: "trace",
+        method: "browser.trace",
+        group: Group::Read,
+        title: "Record a trace",
+        summary: "Record the session: `start` begins, and `stop` returns every call made \
+                  since, with its result and a picture of the page after it.",
+        params: &[Param {
+            name: "action",
+            kind: Kind::Text,
+            required: true,
+            positional: true,
+            help: "start or stop.",
+            choices: &["start", "stop"],
+        }],
+        page_content: true,
+    },
+    Tool {
         name: "dialogs",
         method: "browser.dialogs",
         group: Group::Input,
@@ -846,8 +893,9 @@ pub static TOOLS: &[Tool] = &[
         method: "browser.emulate",
         group: Group::Navigate,
         title: "Emulate a device",
-        summary: "Set the size of the page area, the user agent and the color scheme that \
-                  pages see. Without options, report the current ones.",
+        summary: "Set what pages see of the device: the size of the page area, the user \
+                  agent, the color scheme, the pixel ratio, touch, reduced motion, the place \
+                  and the languages. Without options, report the current ones.",
         params: &[
             number(
                 "width",
@@ -873,6 +921,32 @@ pub static TOOLS: &[Tool] = &[
                 help: "light, dark or system.",
                 choices: &["light", "dark", "system"],
             },
+            text(
+                "scale",
+                false,
+                false,
+                "The device pixel ratio pages are told, from 0.5 to 4.",
+            ),
+            switch(
+                "touch",
+                "on to tell pages the device has a touch screen, off to stop.",
+            ),
+            switch(
+                "reduced_motion",
+                "on to tell pages the person prefers reduced motion, off to stop.",
+            ),
+            text(
+                "geolocation",
+                false,
+                false,
+                "The place pages are told the device is at, as latitude,longitude, or off.",
+            ),
+            text(
+                "languages",
+                false,
+                false,
+                "The languages pages are told the person prefers, such as pt-BR,en.",
+            ),
         ],
         page_content: false,
     },
@@ -1208,6 +1282,19 @@ pub fn render(result: &Value) -> String {
     if let Some(body) = field("text") {
         return body.to_owned();
     }
+    if let Some(text) = lines("steps", "The trace is empty.", &|entry| {
+        format!(
+            "{:>6} ms  {}  {}  {}",
+            entry["at_ms"].as_u64().unwrap_or(0),
+            word(entry, "call"),
+            word(entry, "outcome"),
+            word(entry, "url")
+        )
+        .trim_end()
+        .to_owned()
+    }) {
+        return text;
+    }
     if let Some(text) = lines("downloads", "Nothing was downloaded.", &|entry| {
         format!(
             "{}  {}  {}",
@@ -1337,6 +1424,40 @@ Allowed: location."
             ] })),
             "denied  camera  https://a.example"
         );
+    }
+
+    #[test]
+    fn traces_and_devices_have_commands() {
+        let arguments = |tool: &str, text: &str| find(tool).unwrap().arguments(&words(text));
+        assert_eq!(
+            arguments("trace", "start"),
+            Ok(json!({ "action": "start" }))
+        );
+        assert!(
+            arguments("trace", "pause")
+                .unwrap_err()
+                .contains("one of: start, stop")
+        );
+        assert_eq!(
+            arguments(
+                "emulate",
+                "--scale 2 --touch on --reduced-motion off --languages pt-BR,en"
+            ),
+            Ok(
+                json!({ "scale": "2", "touch": true, "reduced_motion": false, "languages": "pt-BR,en" })
+            )
+        );
+        assert_eq!(
+            arguments("screenshot", "--target #logo --format jpeg --quality 60"),
+            Ok(json!({ "target": "#logo", "format": "jpeg", "quality": 60 }))
+        );
+        assert_eq!(
+            render(&json!({ "steps": [
+                { "at_ms": 120, "call": "Navigate", "outcome": "ok", "url": "https://a.example/" },
+            ] })),
+            "   120 ms  Navigate  ok  https://a.example/"
+        );
+        assert_eq!(render(&json!({ "steps": [] })), "The trace is empty.");
     }
 
     #[test]

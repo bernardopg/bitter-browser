@@ -22,6 +22,69 @@ pub const EXIT_UNREACHABLE: i32 = 3;
 
 /// The file a screenshot goes to when no other is named.
 pub const DEFAULT_SCREENSHOT: &str = "bitter-screenshot.png";
+/// The folder a trace goes to when no other is named.
+pub const DEFAULT_TRACE: &str = "bitter-trace";
+
+/// Writes a trace as a folder: one picture for each step, `trace.json`
+/// with the steps, and `index.html` to look at them. Returns the number
+/// of steps.
+fn save_trace(folder: &std::path::Path, trace: &mut Value) -> std::io::Result<usize> {
+    std::fs::create_dir_all(folder)?;
+    let mut rows = String::new();
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let steps = trace["steps"]
+        .as_array_mut()
+        .map(std::mem::take)
+        .unwrap_or_default();
+    let mut kept = Vec::new();
+    for (index, mut step) in steps.into_iter().enumerate() {
+        let picture = step
+            .as_object_mut()
+            .and_then(|step| step.remove("image_base64"))
+            .and_then(|image| image.as_str().and_then(base64::decode));
+        let read = step.clone();
+        let text = |name: &str| escape(read.get(name).and_then(Value::as_str).unwrap_or(""));
+        let mut image = String::new();
+        if let Some(bytes) = picture {
+            let name = format!("step-{:03}.jpg", index + 1);
+            std::fs::write(folder.join(&name), bytes)?;
+            image = format!(
+                "<img src=\"{name}\" alt=\"The page after step {}\">",
+                index + 1
+            );
+            step["image"] = json!(name);
+        }
+        rows.push_str(&format!(
+            "<section><h2>{}. {} <small>{} ms</small></h2><p>{}</p><p><code>{}</code></p>{image}</section>\n",
+            index + 1,
+            text("call"),
+            step["at_ms"].as_u64().unwrap_or(0),
+            text("outcome"),
+            text("url"),
+        ));
+        kept.push(step);
+    }
+    let count = kept.len();
+    trace["steps"] = Value::Array(kept);
+    std::fs::write(folder.join("trace.json"), format!("{trace:#}\n"))?;
+    std::fs::write(
+        folder.join("index.html"),
+        format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>Bitter Browser trace</title>\
+             <style>body{{font:15px system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}}\
+             section{{border-top:1px solid #ccc;padding:1rem 0}}h2{{font-size:1.1rem;margin:0}}\
+             small{{color:#666;font-weight:normal}}img{{max-width:100%;border:1px solid #ccc}}</style>\
+             <h1>Trace: {count} steps</h1>\n{rows}"
+        ),
+    )?;
+    Ok(count)
+}
+
 /// The file a HAR document goes to when no other is named.
 pub const DEFAULT_HAR: &str = "bitter-network.har";
 
@@ -126,14 +189,17 @@ pub fn help() -> String {
          load only from these hosts and their subdomains; with\n                         \
          --uploads, files of that folder can be given to pages.\n                         \
          --allow grants more: permissions, files, browser-pages,\n                         \
-         uploads, profile; --yolo grants all of them\n  \
+         uploads, profile; --yolo grants all of them.\n                         \
+         --timezone ZONE sets the time zone pages are told\n  \
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]\n                         \
          Serve the Model Context Protocol on standard input and output\n\n\
-         har [-o FILE]          Save the network list of the tab as a HAR file\n\n\
+         har [-o FILE]          Save the network list of the tab as a HAR file\n  \
+         trace start | stop [-o DIR]\n                         \
+         Record every call with a picture of the page after it\n\n\
          Tabs and pages:\n",
     );
     for tool in TOOLS {
@@ -207,6 +273,7 @@ struct StartOptions {
     uploads: Option<String>,
     allow: Option<String>,
     profile: Option<String>,
+    timezone: Option<String>,
 }
 
 impl StartOptions {
@@ -238,11 +305,21 @@ impl StartOptions {
                  profile (or --yolo).",
             ));
         }
+        let timezone = take_value(words, &["--timezone"])?;
+        if timezone
+            .as_deref()
+            .is_some_and(|zone| !crate::protocol::valid_time_zone(zone))
+        {
+            return Err(Failure::usage(
+                "--timezone takes a time zone name such as America/Sao_Paulo or UTC.",
+            ));
+        }
         Ok(Self {
             hosts,
             uploads,
             allow,
             profile,
+            timezone,
         })
     }
 }
@@ -286,6 +363,7 @@ impl Session<'_, '_> {
             uploads: options.uploads.as_deref(),
             allow: options.allow.as_deref(),
             profile: options.profile.as_deref(),
+            timezone: options.timezone.as_deref(),
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -417,11 +495,42 @@ impl Session<'_, '_> {
                     "bytes": bytes.len(),
                 }))
             }
+            "trace" if words.first().is_some_and(|word| word == "stop") => {
+                let output = take_value(&mut words, &["--output", "-o"])?
+                    .unwrap_or_else(|| DEFAULT_TRACE.to_owned());
+                let tool = find("trace").expect("the tool exists");
+                let arguments = tool.arguments(&words).map_err(Failure::usage)?;
+                let mut trace = self.connect()?.call(tool.method, arguments)?;
+                let folder = PathBuf::from(&output);
+                let written = save_trace(&folder, &mut trace).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("The trace could not be written to {output}: {error}"),
+                })?;
+                self.print(&json!({
+                    "message": format!(
+                        "Saved {written} steps to {output} (open {output}/index.html)."
+                    ),
+                    "path": output,
+                    "steps": written,
+                }))
+            }
             "screenshot" | "pdf" => {
+                let format = words
+                    .iter()
+                    .position(|word| word == "--format")
+                    .and_then(|index| words.get(index + 1))
+                    .map(String::as_str)
+                    .or_else(|| words.iter().find_map(|word| word.strip_prefix("--format=")));
+                let picture = match format {
+                    Some("jpeg" | "jpg") => "bitter-screenshot.jpg",
+                    Some("webp") => "bitter-screenshot.webp",
+                    _ => DEFAULT_SCREENSHOT,
+                };
                 let (default, field, what) = if command == "pdf" {
                     (DEFAULT_PDF, "pdf_base64", "document")
                 } else {
-                    (DEFAULT_SCREENSHOT, "png_base64", "picture")
+                    (picture, "image_base64", "picture")
                 };
                 let output = take_value(&mut words, &["--output", "-o"])?
                     .unwrap_or_else(|| default.to_owned());
@@ -430,6 +539,8 @@ impl Session<'_, '_> {
                 let result = self.connect()?.call(tool.method, arguments)?;
                 let bytes = result
                     .get(field)
+                    // A browser of an earlier version names PNG pictures so.
+                    .or_else(|| result.get("png_base64").filter(|_| command != "pdf"))
                     .and_then(Value::as_str)
                     .and_then(base64::decode)
                     .ok_or_else(|| Failure {
@@ -562,6 +673,7 @@ impl Session<'_, '_> {
                 uploads: options.uploads.as_deref(),
                 allow: options.allow.as_deref(),
                 profile: options.profile.as_deref(),
+                timezone: options.timezone.as_deref(),
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -668,7 +780,15 @@ mod tests {
             ] })),
             "page.body" if params["id"] == 9 => Ok(json!({ "size": 0 })),
             "page.body" => Ok(json!({ "base64": "aGk=", "text": "hi", "size": 2 })),
+            "page.screenshot" if params["format"] == "jpeg" => Ok(json!({
+                "image_base64": "/9j/", "mime": "image/jpeg", "width": 8, "height": 6,
+            })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
+            "browser.trace" if params["action"] == "stop" => Ok(json!({ "steps": [
+                { "at_ms": 5, "call": "Navigate", "outcome": "ok", "url": "https://a.example/?<x>",
+                  "image_base64": "/9j/" },
+                { "at_ms": 9, "call": "Click", "outcome": "no_such_element: No element e9.", "url": "" },
+            ] })),
             _ => Ok(json!({ "message": "ok" })),
         })
     }
@@ -723,6 +843,7 @@ mod tests {
             "status x",
             "start --hosts https://a.example",
             "start --allow everything",
+            "start --timezone /etc/passwd",
             "start --yolo --allow files",
             "start --profile Work",
             "start --allow files --profile Work",
@@ -903,6 +1024,47 @@ mod tests {
         assert_eq!(iso_time(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso_time(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(iso_time(1_796_601_600 + 3661), "2026-12-07T01:01:01Z");
+    }
+
+    #[test]
+    fn a_trace_is_saved_as_a_folder_and_pictures_in_their_format() {
+        let browser = browser();
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(agent(&browser, "trace start").0, 0);
+        let target = folder.path().join("run");
+        let (status, output, _) = agent(&browser, &format!("trace stop -o {}", target.display()));
+        assert_eq!(status, 0);
+        assert!(
+            output.starts_with(&format!("Saved 2 steps to {}", target.display())),
+            "{output}"
+        );
+        assert_eq!(
+            std::fs::read(target.join("step-001.jpg")).unwrap(),
+            [0xff, 0xd8, 0xff]
+        );
+        assert!(!target.join("step-002.jpg").exists());
+        let trace: Value =
+            serde_json::from_str(&std::fs::read_to_string(target.join("trace.json")).unwrap())
+                .unwrap();
+        assert_eq!(trace["steps"][0]["image"], "step-001.jpg");
+        assert!(trace["steps"][0].get("image_base64").is_none());
+        let page = std::fs::read_to_string(target.join("index.html")).unwrap();
+        assert!(
+            page.contains("<h1>Trace: 2 steps</h1>") && page.contains("?&lt;x&gt;"),
+            "{page}"
+        );
+        assert_eq!(
+            agent(&browser, "trace stop -o /proc/nowhere/x").0,
+            EXIT_FAILED
+        );
+
+        let picture = folder.path().join("p.jpg");
+        let (status, _, _) = agent(
+            &browser,
+            &format!("screenshot --format jpeg -o {}", picture.display()),
+        );
+        assert_eq!(status, 0);
+        assert_eq!(std::fs::read(&picture).unwrap(), [0xff, 0xd8, 0xff]);
     }
 
     #[test]

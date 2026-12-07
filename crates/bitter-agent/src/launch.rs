@@ -24,6 +24,8 @@ pub struct Launch<'a> {
     pub allow: Option<&'a str>,
     /// The profile to drive, when the person granted that.
     pub profile: Option<&'a str>,
+    /// The time zone pages are told, such as `America/Sao_Paulo`.
+    pub timezone: Option<&'a str>,
     /// How long a started browser may take to answer.
     pub wait: Duration,
     /// The name this client gives itself.
@@ -67,6 +69,9 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     }
     if let Some(profile) = launch.profile {
         command.arg("--profile").arg(profile);
+    }
+    if let Some(timezone) = launch.timezone {
+        command.arg("--automation-timezone").arg(timezone);
     }
     let mut child = command
         .env(DIRECTORY_ENV, launch.directory)
@@ -154,6 +159,7 @@ mod tests {
             uploads: Some("/srv/files"),
             allow: Some("all"),
             profile: Some("Work"),
+            timezone: Some("UTC"),
             wait: Duration::from_millis(wait),
             client: "test",
         }
@@ -192,7 +198,7 @@ mod tests {
                 .unwrap()
                 .trim(),
             format!(
-                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work {}",
+                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC {}",
                 directory.display()
             )
         );

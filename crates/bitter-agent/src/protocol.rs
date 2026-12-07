@@ -586,6 +586,16 @@ pub enum Call {
     Screenshot {
         tab: Option<String>,
         full_page: bool,
+        /// Only this element.
+        target: Option<Target>,
+        format: ImageFormat,
+        /// From 1 to 100, for JPEG and WebP.
+        quality: u8,
+    },
+    /// Starts or stops recording the session: each call with a picture
+    /// of the page after it.
+    Trace {
+        start: bool,
     },
     Pdf {
         tab: Option<String>,
@@ -652,7 +662,42 @@ pub enum Call {
         height: Option<u32>,
         user_agent: Option<String>,
         color_scheme: Option<ColorScheme>,
+        /// The device pixel ratio pages are told, times 100.
+        scale_percent: Option<u32>,
+        touch: Option<bool>,
+        reduced_motion: Option<bool>,
+        /// The place pages are told the device is at; `Some(None)` ends it.
+        geolocation: Option<Option<(String, String)>>,
+        /// The languages pages are told the person prefers; an empty
+        /// list restores the system's.
+        languages: Option<Vec<String>>,
     },
+}
+
+/// The file format of a screenshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl ImageFormat {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpeg",
+            Self::Webp => "webp",
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+        }
+    }
 }
 
 /// Reads the parameters of a call.
@@ -1022,9 +1067,38 @@ impl Call {
                         .transpose()?,
                 }
             }
-            "page.screenshot" => Self::Screenshot {
-                tab: p.tab()?,
-                full_page: p.flag("full_page")?,
+            "page.screenshot" => {
+                let target = p
+                    .text("target")?
+                    .map(|target| Target::parse(&target))
+                    .transpose()?;
+                let full_page = p.flag("full_page")?;
+                if target.is_some() && full_page {
+                    return Err(RpcError::invalid("Give `target` or `full_page`, not both."));
+                }
+                Self::Screenshot {
+                    tab: p.tab()?,
+                    full_page,
+                    target,
+                    format: match p.text("format")?.as_deref() {
+                        None | Some("png") => ImageFormat::Png,
+                        Some("jpeg" | "jpg") => ImageFormat::Jpeg,
+                        Some("webp") => ImageFormat::Webp,
+                        Some(other) => {
+                            return Err(RpcError::invalid(format!(
+                                "`format` must be png, jpeg or webp, not “{other}”."
+                            )));
+                        }
+                    },
+                    quality: p.number("quality", 85, 100)? as u8,
+                }
+            }
+            "browser.trace" => Self::Trace {
+                start: match p.text("action")?.as_deref() {
+                    Some("start") => true,
+                    Some("stop") => false,
+                    _ => return Err(RpcError::invalid("`action` must be start or stop.")),
+                },
             },
             "page.pdf" => Self::Pdf { tab: p.tab()? },
             "page.console" => Self::Console {
@@ -1216,11 +1290,70 @@ impl Call {
                         "`user_agent` must be one line of at most 512 characters.",
                     ));
                 }
+                // A number, or a text such as "2" or "1.5".
+                let scale_percent = match p.0.get("scale") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => {
+                        let scale = value
+                            .as_f64()
+                            .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+                            .filter(|scale| (0.5..=4.0).contains(scale))
+                            .ok_or_else(|| {
+                                RpcError::invalid("`scale` must be a number from 0.5 to 4.")
+                            })?;
+                        Some((scale * 100.0).round() as u32)
+                    }
+                };
+                let geolocation = match p.text("geolocation")?.as_deref().map(str::trim) {
+                    None => None,
+                    Some("off" | "") => Some(None),
+                    Some(place) => {
+                        let valid = place.split_once(',').and_then(|(latitude, longitude)| {
+                            let (latitude, longitude) = (latitude.trim(), longitude.trim());
+                            let inside = |text: &str, limit: f64| {
+                                text.parse::<f64>()
+                                    .is_ok_and(|number| (-limit..=limit).contains(&number))
+                            };
+                            (inside(latitude, 90.0) && inside(longitude, 180.0))
+                                .then(|| (latitude.to_owned(), longitude.to_owned()))
+                        });
+                        Some(Some(valid.ok_or_else(|| {
+                            RpcError::invalid(
+                                "`geolocation` must be latitude,longitude such as -19.92,-43.94, or off.",
+                            )
+                        })?))
+                    }
+                };
+                let languages = p
+                    .texts("languages")?
+                    .map(|words| {
+                        words
+                            .iter()
+                            .flat_map(|word| word.split(','))
+                            .map(str::trim)
+                            .filter(|tag| !tag.is_empty())
+                            .map(|tag| {
+                                let valid = tag.len() <= 35
+                                    && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+                                valid.then(|| tag.to_owned()).ok_or_else(|| {
+                                    RpcError::invalid(format!(
+                                        "“{tag}” is not a language tag such as pt-BR."
+                                    ))
+                                })
+                            })
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()?;
                 Self::Emulate {
                     width,
                     height,
                     user_agent,
                     color_scheme,
+                    scale_percent,
+                    touch: p.optional_flag("touch")?,
+                    reduced_motion: p.optional_flag("reduced_motion")?,
+                    geolocation,
+                    languages,
                 }
             }
             other => {
@@ -1299,6 +1432,18 @@ impl Grant {
         }
         Ok(grants)
     }
+}
+
+/// Whether `zone` looks like a time zone name such as `America/Sao_Paulo`
+/// or `UTC`: the browser passes it to the system as it is.
+pub fn valid_time_zone(zone: &str) -> bool {
+    !zone.is_empty()
+        && zone.len() <= 64
+        && !zone.starts_with(['/', ':'])
+        && !zone.contains("..")
+        && zone
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
 }
 
 /// What a site can ask permission for.
@@ -1672,6 +1817,9 @@ mod tests {
             Ok(Call::Screenshot {
                 tab: None,
                 full_page: true,
+                target: None,
+                format: ImageFormat::Png,
+                quality: 85,
             })
         );
     }
@@ -1769,6 +1917,11 @@ mod tests {
                 height: Some(844),
                 user_agent: Some("Phone".to_owned()),
                 color_scheme: Some(ColorScheme::Dark),
+                scale_percent: None,
+                touch: None,
+                reduced_motion: None,
+                geolocation: None,
+                languages: None,
             })
         );
         for (scheme, expected) in [
@@ -1782,6 +1935,11 @@ mod tests {
                     height: None,
                     user_agent: None,
                     color_scheme: Some(expected),
+                    scale_percent: None,
+                    touch: None,
+                    reduced_motion: None,
+                    geolocation: None,
+                    languages: None,
                 })
             );
         }
@@ -2145,6 +2303,12 @@ mod tests {
                 .contains("cannot be granted")
         );
         assert!(Grant::parse_list(" , ").is_err());
+        for zone in ["UTC", "America/Sao_Paulo", "Etc/GMT+3"] {
+            assert!(valid_time_zone(zone), "{zone}");
+        }
+        for zone in ["", "/etc/passwd", ":UTC", "../x", "A B", "x;y"] {
+            assert!(!valid_time_zone(zone), "{zone}");
+        }
 
         assert_eq!(
             call("browser.permissions", json!({})),
@@ -2173,6 +2337,96 @@ mod tests {
             kind(call("browser.permissions", json!({ "allow": "telepathy" }))),
             ErrorKind::InvalidParams
         );
+    }
+
+    #[test]
+    fn pictures_traces_and_devices_read_their_parameters() {
+        assert_eq!(
+            call(
+                "page.screenshot",
+                json!({ "target": "#logo", "format": "jpeg", "quality": 60 })
+            ),
+            Ok(Call::Screenshot {
+                tab: None,
+                full_page: false,
+                target: Some(Target::Selector("#logo".to_owned())),
+                format: ImageFormat::Jpeg,
+                quality: 60,
+            })
+        );
+        assert!(matches!(
+            call("page.screenshot", json!({ "format": "webp" })),
+            Ok(Call::Screenshot {
+                format: ImageFormat::Webp,
+                ..
+            })
+        ));
+        assert_eq!(
+            [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Webp]
+                .map(|format| (format.name(), format.mime())),
+            [
+                ("png", "image/png"),
+                ("jpeg", "image/jpeg"),
+                ("webp", "image/webp")
+            ]
+        );
+        assert_eq!(
+            call("browser.trace", json!({ "action": "start" })),
+            Ok(Call::Trace { start: true })
+        );
+        assert_eq!(
+            call("browser.trace", json!({ "action": "stop" })),
+            Ok(Call::Trace { start: false })
+        );
+        assert_eq!(
+            call(
+                "browser.emulate",
+                json!({ "scale": "2", "touch": true, "reduced_motion": false,
+                        "geolocation": "-19.92, -43.94", "languages": "pt-BR,en" })
+            ),
+            Ok(Call::Emulate {
+                width: None,
+                height: None,
+                user_agent: None,
+                color_scheme: None,
+                scale_percent: Some(200),
+                touch: Some(true),
+                reduced_motion: Some(false),
+                geolocation: Some(Some(("-19.92".to_owned(), "-43.94".to_owned()))),
+                languages: Some(vec!["pt-BR".to_owned(), "en".to_owned()]),
+            })
+        );
+        assert!(matches!(
+            call("browser.emulate", json!({ "scale": 1.5, "geolocation": "off", "languages": [] })),
+            Ok(Call::Emulate {
+                scale_percent: Some(150),
+                geolocation: Some(None),
+                languages: Some(languages),
+                ..
+            }) if languages.is_empty()
+        ));
+        for (method, params) in [
+            (
+                "page.screenshot",
+                json!({ "target": "#a", "full_page": true }),
+            ),
+            ("page.screenshot", json!({ "format": "gif" })),
+            ("page.screenshot", json!({ "quality": 101 })),
+            ("browser.trace", json!({})),
+            ("browser.trace", json!({ "action": "pause" })),
+            ("browser.emulate", json!({ "scale": 9 })),
+            ("browser.emulate", json!({ "scale": "big" })),
+            ("browser.emulate", json!({ "geolocation": "91,0" })),
+            ("browser.emulate", json!({ "geolocation": "here" })),
+            ("browser.emulate", json!({ "languages": "pt_BR!" })),
+            ("browser.emulate", json!({ "touch": "yes" })),
+        ] {
+            assert_eq!(
+                kind(call(method, params.clone())),
+                ErrorKind::InvalidParams,
+                "{method} {params}"
+            );
+        }
     }
 
     #[test]

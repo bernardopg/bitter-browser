@@ -754,6 +754,29 @@ function locate({ target, covered }) {
   return { x, y, what: describe(element) };
 }
 
+// Where an element is in the page area, for a picture of it. A frame
+// around the page area's width tells the browser the picture's scale.
+function rect({ target }) {
+  const { element } = aim(target);
+  let box = element.getBoundingClientRect();
+  let { left, top } = box;
+  let view = element.ownerDocument.defaultView;
+  while (view !== window && view.frameElement) {
+    const frame = view.frameElement.getBoundingClientRect();
+    left += frame.left;
+    top += frame.top;
+    view = view.parent;
+  }
+  const x = Math.max(left, 0);
+  const y = Math.max(top, 0);
+  const width = Math.min(left + box.width, innerWidth) - x;
+  const height = Math.min(top + box.height, innerHeight) - y;
+  if (width <= 0 || height <= 0) {
+    throw new Failure("not_actionable", `The ${describe(element)} has no visible area.`);
+  }
+  return { x, y, width, height, viewport: innerWidth };
+}
+
 // Whether a click or a form submission since the last `locate` loads
 // another page.
 function outcome() {
@@ -1178,6 +1201,7 @@ const operations = {
   fill_form: fillForm,
   upload,
   locate,
+  rect,
   outcome,
   focus,
 };

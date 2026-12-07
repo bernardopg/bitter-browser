@@ -96,6 +96,8 @@ pub struct AgentLog {
     next_id: Cell<u64>,
     /// The script of the mock rules and extra headers given to this page.
     pub net_script: RefCell<Option<webkit6::UserScript>>,
+    /// The script that answers this page's questions about the device.
+    pub emulate_script: RefCell<Option<webkit6::UserScript>>,
 }
 
 impl Default for AgentLog {
@@ -108,6 +110,7 @@ impl Default for AgentLog {
             created: std::time::Instant::now(),
             next_id: Cell::new(1),
             net_script: RefCell::new(None),
+            emulate_script: RefCell::new(None),
         }
     }
 }
