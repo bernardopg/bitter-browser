@@ -116,13 +116,15 @@ stops the browser it started.
 | `sessions` | List the sessions that have a browser. |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own]` | Serve MCP on standard input and output. With `--own`, the browser it starts ends with it. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own] [--exclusive]` | Serve MCP on standard input and output. With `--own`, the browser it starts ends with it; with `--exclusive`, the browser accepts no other client meanwhile. |
+| `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
+| `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
 | `tabs` | List the open tabs with their ids. |
 | `open URL [--background] [--workspace main\|second]` | Open an address in a new tab and wait for the page. |
 | `workspace [main\|second]` | Show a workspace; without a name, say which one is on screen. |
 | `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
-| `stop` | Stop the load of a page. |
+| `stop-loading` | Stop the load of a page. |
 | `downloads [--cancel]` | List the downloads with their file, source and state; `--cancel` stops those under way. |
 | `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
@@ -359,6 +361,25 @@ stops the browser it started.
   `--temporary`, and your own browser must be closed: one browser at a
   time opens your profiles.
 
+### Several clients
+
+Several clients of the same user can be connected to one browser at the
+same time, for example an MCP server and a `bitter-cli agent` command that
+saves its trace. Each connection gets the answers to its own requests, in
+order; requests of different connections are carried out as they arrive,
+so two clients that act on the same tab see each other's changes.
+
+A client that needs the browser for itself asks for that when it connects:
+`"exclusive": true` in `session.hello`, or `mcp --exclusive`. The browser
+refuses it with the error `busy` while others are connected, and refuses
+others, with the same error and the name of that client, until it
+disconnects. Use [named sessions](#sessions-and-profiles) to give each
+client a browser of its own instead.
+
+When the browser stops, it closes every connection: a client that waits
+for an answer gets a connection error at once (exit status 3 of the
+command line).
+
 ### What a snapshot looks like
 
 ```text
@@ -434,7 +455,7 @@ VS Code (`.vscode/mcp.json`):
 The tools have the names of the commands with a `browser_` prefix:
 `browser_tabs`, `browser_open`, `browser_select`, `browser_close`,
 `browser_workspace`, `browser_goto`, `browser_back`, `browser_forward`,
-`browser_reload`, `browser_stop`, `browser_downloads`,
+`browser_reload`, `browser_stop_loading`, `browser_downloads`,
 `browser_wait`, `browser_snapshot`, `browser_read`, `browser_extract`, `browser_eval`,
 `browser_click`, `browser_fill`, `browser_fill_form`, `browser_type`,
 `browser_upload`, `browser_drag`, `browser_select_option`, `browser_press`,
@@ -555,7 +576,8 @@ An error has the JSON-RPC `code` and `message`, and its kind in
 `error.data.kind`: `parse_error`, `invalid_request`, `unknown_method`,
 `invalid_params`, `internal`, `unauthorized`, `forbidden_address`,
 `no_such_tab`, `no_such_element`, `not_actionable`, `timeout`,
-`navigation_failed`, `script_error`, `too_large` or `version_mismatch`.
+`navigation_failed`, `script_error`, `too_large`, `version_mismatch` or
+`busy`.
 
 A request line may have at most 1 MiB. Requests of one connection are
 answered in order; several clients may be connected.

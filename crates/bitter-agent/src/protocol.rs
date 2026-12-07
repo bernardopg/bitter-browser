@@ -69,6 +69,9 @@ pub enum ErrorKind {
     TooLarge,
     /// The client and the browser speak different protocol versions.
     VersionMismatch,
+    /// Another client has the browser for itself, or this one asked for
+    /// that while others are connected.
+    Busy,
 }
 
 impl ErrorKind {
@@ -91,6 +94,7 @@ impl ErrorKind {
             Self::ScriptError => 8,
             Self::TooLarge => 9,
             Self::VersionMismatch => 10,
+            Self::Busy => 11,
         }
     }
 
@@ -112,6 +116,7 @@ impl ErrorKind {
             Self::ScriptError => "script_error",
             Self::TooLarge => "too_large",
             Self::VersionMismatch => "version_mismatch",
+            Self::Busy => "busy",
         }
     }
 }
@@ -590,6 +595,9 @@ pub enum Call {
         token: String,
         client: String,
         protocol: u32,
+        /// Be the only client: others are refused while this one is
+        /// connected.
+        exclusive: bool,
     },
     Info,
     Quit,
@@ -1047,6 +1055,7 @@ impl Call {
                 client: p.text("client")?.unwrap_or_else(|| "unnamed".to_owned()),
                 protocol: p.number("protocol", u64::from(PROTOCOL_VERSION), u64::from(u32::MAX))?
                     as u32,
+                exclusive: p.flag("exclusive")?,
             },
             "browser.info" => Self::Info,
             "browser.quit" => Self::Quit,
@@ -1872,6 +1881,7 @@ mod tests {
             ErrorKind::ScriptError,
             ErrorKind::TooLarge,
             ErrorKind::VersionMismatch,
+            ErrorKind::Busy,
         ];
         let mut codes: Vec<i64> = kinds.iter().map(|kind| kind.code()).collect();
         codes.sort_unstable();
@@ -1893,8 +1903,19 @@ mod tests {
                 token: "abc".to_owned(),
                 client: "unnamed".to_owned(),
                 protocol: PROTOCOL_VERSION,
+                exclusive: false,
             })
         );
+        assert!(matches!(
+            call(
+                "session.hello",
+                json!({ "token": "abc", "exclusive": true })
+            ),
+            Ok(Call::Hello {
+                exclusive: true,
+                ..
+            })
+        ));
         assert_eq!(call("browser.info", json!({})), Ok(Call::Info));
         assert_eq!(call("browser.quit", Value::Null), Ok(Call::Quit));
         assert_eq!(call("tabs.list", json!({})), Ok(Call::TabsList));

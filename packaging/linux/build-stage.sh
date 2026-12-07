@@ -29,7 +29,11 @@ for path in \
     usr/share/glib-2.0/schemas/br.com.bebitterbebetter.browser.Bitter.gschema.xml \
     usr/share/icons/hicolor/scalable/apps/br.com.bebitterbebetter.browser.Bitter.svg \
     usr/share/icons/hicolor/256x256/apps/br.com.bebitterbebetter.browser.Bitter.png \
-    usr/share/xfce4/helpers/bitter-browser.desktop
+    usr/share/xfce4/helpers/bitter-browser.desktop \
+    usr/share/bash-completion/completions/bitter-cli \
+    usr/share/zsh/site-functions/_bitter-cli \
+    usr/share/fish/vendor_completions.d/bitter-cli.fish \
+    usr/share/man/man1/bitter-cli.1
 do
     test -e "$stage/$path" || { echo "missing from the stage: $path" >&2; exit 1; }
 done

@@ -10,12 +10,14 @@
 //! - [`launch`]: starting a browser when none runs.
 //! - [`tools`]: the list of tools, for the command line and for MCP.
 //! - [`cli`]: the `bitter-cli agent` command line.
+//! - [`docs`]: shell completions, the manual page and the tool reference.
 //! - [`har`]: the network list as a HAR document.
 //! - [`mcp`]: a Model Context Protocol server on standard input and output.
 
 pub mod base64;
 pub mod cli;
 pub mod client;
+pub mod docs;
 pub mod har;
 pub mod launch;
 pub mod mcp;

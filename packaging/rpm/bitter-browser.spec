@@ -69,6 +69,14 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %dir %{_datadir}/xfce4
 %dir %{_datadir}/xfce4/helpers
 %{_datadir}/xfce4/helpers/bitter-browser.desktop
+%{_datadir}/bash-completion/completions/bitter-cli
+%dir %{_datadir}/zsh
+%dir %{_datadir}/zsh/site-functions
+%{_datadir}/zsh/site-functions/_bitter-cli
+%dir %{_datadir}/fish
+%dir %{_datadir}/fish/vendor_completions.d
+%{_datadir}/fish/vendor_completions.d/bitter-cli.fish
+%{_mandir}/man1/bitter-cli.1*
 
 %changelog
 * Sun Nov 29 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.7.0-1

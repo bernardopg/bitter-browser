@@ -13,6 +13,7 @@ use bitter_agent::protocol::{
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,58 @@ struct Shared {
     token: String,
     details: Details,
     handler: Handler,
+    /// The connections that are open.
+    peers: RefCell<Vec<Peer>>,
+    next_peer: Cell<u64>,
+}
+
+/// One open connection.
+struct Peer {
+    id: u64,
+    connection: gio::SocketConnection,
+    /// The name the client gave with `session.hello`; none before that.
+    client: Option<String>,
+    /// Whether this client asked to be the only one.
+    exclusive: bool,
+    /// What answers this connection's requests.
+    task: Option<glib::JoinHandle<()>>,
+}
+
+impl Shared {
+    /// Why a client that says hello cannot be accepted now, if so.
+    fn refusal(&self, id: u64, exclusive: bool) -> Option<RpcError> {
+        let peers = self.peers.borrow();
+        let others = || {
+            peers
+                .iter()
+                .filter(move |peer| peer.id != id && peer.client.is_some())
+        };
+        if let Some(holder) = others().find(|peer| peer.exclusive) {
+            return Some(RpcError::new(
+                ErrorKind::Busy,
+                format!(
+                    "The client “{}” has this browser for itself. Wait until it disconnects, or \
+                     use another session.",
+                    holder.client.as_deref().unwrap_or_default()
+                ),
+            ));
+        }
+        let names: Vec<&str> = others().filter_map(|peer| peer.client.as_deref()).collect();
+        (exclusive && !names.is_empty()).then(|| {
+            RpcError::new(
+                ErrorKind::Busy,
+                format!(
+                    "This browser cannot be for one client alone now: {} connected ({}).",
+                    if names.len() == 1 {
+                        "another is"
+                    } else {
+                        "others are"
+                    },
+                    names.join(", ")
+                ),
+            )
+        })
+    }
 }
 
 /// The listening socket. Dropping it stops listening and removes the
@@ -48,6 +101,7 @@ struct Shared {
 pub struct Server {
     service: gio::SocketService,
     directory: PathBuf,
+    shared: Rc<Shared>,
 }
 
 impl Server {
@@ -89,15 +143,38 @@ impl Server {
             token,
             details,
             handler,
+            peers: RefCell::default(),
+            next_peer: Cell::new(1),
         });
+        let accepting = shared.clone();
         service.connect_incoming(move |_, connection, _| {
-            let (connection, shared) = (connection.clone(), shared.clone());
-            glib::spawn_future_local(async move {
-                if let Err(reason) = serve(&connection, &shared).await {
+            let (connection, shared) = (connection.clone(), accepting.clone());
+            let id = shared.next_peer.get();
+            shared.next_peer.set(id + 1);
+            shared.peers.borrow_mut().push(Peer {
+                id,
+                connection: connection.clone(),
+                client: None,
+                exclusive: false,
+                task: None,
+            });
+            let serving = shared.clone();
+            let task = glib::spawn_future_local(async move {
+                if let Err(reason) = serve(&connection, &serving, id).await {
                     tracing::debug!("An automation connection ended: {reason}");
                 }
                 let _ = connection.close(gio::Cancellable::NONE);
+                serving.peers.borrow_mut().retain(|peer| peer.id != id);
             });
+            // A connection that ended already is not in the list any more.
+            if let Some(peer) = shared
+                .peers
+                .borrow_mut()
+                .iter_mut()
+                .find(|peer| peer.id == id)
+            {
+                peer.task = Some(task);
+            }
             true
         });
         service.start();
@@ -105,6 +182,7 @@ impl Server {
         Ok(Self {
             service,
             directory: directory.to_owned(),
+            shared,
         })
     }
 }
@@ -113,6 +191,15 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.service.stop();
         self.service.close();
+        // A client in the middle of a call learns at once that the
+        // browser is gone, instead of waiting for an answer.
+        let peers: Vec<Peer> = self.shared.peers.borrow_mut().drain(..).collect();
+        for peer in peers {
+            if let Some(task) = peer.task {
+                task.abort();
+            }
+            let _ = peer.connection.close(gio::Cancellable::NONE);
+        }
         let _ = std::fs::remove_file(self.directory.join(SOCKET_NAME));
         let _ = std::fs::remove_file(self.directory.join(TOKEN_NAME));
     }
@@ -145,7 +232,7 @@ async fn send(
 }
 
 /// Answers the requests of one connection, one after the other.
-async fn serve(connection: &gio::SocketConnection, shared: &Shared) -> Result<(), String> {
+async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> Result<(), String> {
     if !same_user(connection) {
         return Err("the client runs as another user".to_owned());
     }
@@ -191,6 +278,7 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared) -> Result<()
                 token,
                 client: name,
                 protocol,
+                exclusive,
             }) => {
                 if !paths::same_token(&shared.token, &token) {
                     let error = RpcError::new(
@@ -210,8 +298,19 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared) -> Result<()
                              came with this browser."
                         ),
                     ))
+                } else if let Some(busy) = shared.refusal(id, exclusive) {
+                    Err(busy)
                 } else {
                     tracing::info!("Automation client connected: {name}");
+                    if let Some(peer) = shared
+                        .peers
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|peer| peer.id == id)
+                    {
+                        peer.client = Some(name.clone());
+                        peer.exclusive = exclusive;
+                    }
                     client = Some(name);
                     Ok(json!({
                         "protocol": PROTOCOL_VERSION,
@@ -360,6 +459,113 @@ mod tests {
         // A killed browser's socket does not stop the next one.
         std::fs::write(directory.join(SOCKET_NAME), "").unwrap();
         drop(echo(&directory));
+    }
+
+    #[gtk4::test]
+    fn clients_share_the_browser_unless_one_asks_for_it_alone() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        let server = echo(&directory);
+        let path = directory.clone();
+        with_client(move || {
+            // The server learns that a client left a moment after it did.
+            let eventually = |exclusive: bool, name: &str| {
+                let started = std::time::Instant::now();
+                loop {
+                    match Client::connect_as(&path, name, exclusive) {
+                        Ok(client) => return client,
+                        Err(error) if started.elapsed() > WAIT => panic!("{error}"),
+                        Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                    }
+                }
+            };
+            let busy = |outcome: Result<Client, ClientError>| match outcome {
+                Err(ClientError::Rpc(error)) => {
+                    assert_eq!(error.kind, ErrorKind::Busy, "{error}");
+                    error.message
+                }
+                other => panic!("{:?}", other.map(|_| ())),
+            };
+
+            // Two clients at once: each gets the answers to its own calls.
+            let mut first = Client::connect(&path, "first").unwrap();
+            let mut second = Client::connect(&path, "second").unwrap();
+            for _ in 0..20 {
+                assert_eq!(
+                    first.call("tabs.list", json!({})),
+                    Ok(json!({ "call": "TabsList" }))
+                );
+                assert_eq!(
+                    second.call("browser.info", json!({})).unwrap()["version"],
+                    "test"
+                );
+            }
+            // Nobody takes the browser for itself while others use it.
+            let message = busy(Client::connect_as(&path, "third", true));
+            assert!(
+                message.contains("others are connected (first, second)"),
+                "{message}"
+            );
+            drop(second);
+            drop(first);
+
+            let mut alone = eventually(true, "alone");
+            let message = busy(Client::connect(&path, "late"));
+            assert!(
+                message.contains("“alone” has this browser for itself"),
+                "{message}"
+            );
+            busy(Client::connect_as(&path, "late", true));
+            assert!(alone.call("tabs.list", json!({})).is_ok());
+            drop(alone);
+            let mut after = eventually(false, "after");
+            assert!(after.call("tabs.list", json!({})).is_ok());
+        });
+        drop(server);
+    }
+
+    #[gtk4::test]
+    fn a_client_in_a_call_learns_that_the_browser_stopped() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        let started = Rc::new(Cell::new(false));
+        let reached = started.clone();
+        // A call that never ends, as a wait on a page can be.
+        let handler: Handler = Rc::new(move |_| {
+            reached.set(true);
+            Box::pin(std::future::pending())
+        });
+        let details = Details {
+            profile: "Agent".to_owned(),
+            headless: true,
+        };
+        let server = Server::start(&directory, details, handler).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let path = directory.clone();
+        std::thread::spawn(move || {
+            let mut client = Client::connect(&path, "test").unwrap();
+            let began = std::time::Instant::now();
+            let outcome = client.call(
+                "page.wait",
+                json!({ "text": "never", "timeout_ms": 60_000 }),
+            );
+            sender.send((outcome, began.elapsed()))
+        });
+        assert!(wait_until(WAIT, || started.get()));
+        drop(server);
+        let mut result = None;
+        assert!(wait_until(WAIT, || {
+            result = receiver.try_recv().ok();
+            result.is_some()
+        }));
+        let (outcome, took) = result.unwrap();
+        assert!(
+            matches!(outcome, Err(ClientError::Connection(_))),
+            "{outcome:?}"
+        );
+        assert!(took < WAIT, "{took:?}");
     }
 
     /// Sends raw lines and returns the answers, until the server closes

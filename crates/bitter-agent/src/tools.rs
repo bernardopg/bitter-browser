@@ -275,7 +275,8 @@ pub static TOOLS: &[Tool] = &[
         page_content: true,
     },
     Tool {
-        name: "stop",
+        // Not `stop`: on the command line that closes the browser.
+        name: "stop-loading",
         method: "page.stop",
         group: Group::Navigate,
         title: "Stop loading",

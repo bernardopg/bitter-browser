@@ -7,6 +7,37 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Split view.** Two tabs of a workspace side by side, with a divider you
+  can drag: Ctrl+Alt+S, or **Open in Split View** in a tab's menu. Ctrl+F6
+  moves to the other pane, the pane in use drives the toolbar, and the pair
+  is restored with the session.
+- **Automation.** Scripts and AI agents drive the browser through
+  `bitter-cli agent`, a command line with one command per tool, and through
+  an MCP server (`bitter-cli agent mcp`). The browser accepts commands only
+  when it was started with `--automation`, and then uses a separate profile
+  that is kept apart from yours, so both browsers run at the same time. The
+  guide is [docs/agents.md](docs/agents.md); the
+  [tool reference](docs/agent-tools.md) lists every tool.
+  - Tabs, navigation and waiting; a page as a snapshot with element
+    references, as Markdown, text or HTML, in parts, as its main content
+    only, or as values in the shape of a JSON schema.
+  - Clicks, typing, keys, drags, forms and uploads, as real input in
+    headless mode; scripts, the console, the network list with bodies and
+    HAR export; blocked, made-up and slowed requests, extra headers and
+    cookies.
+  - Screenshots in PNG, JPEG and WebP, PDF, session traces, device
+    emulation, page performance, memory and an accessibility audit.
+  - A headless mode on a private display; named sessions that run side by
+    side, temporary profiles, a browser that ends with its client, and a
+    storage state file for cookies and local storage.
+  - Grants the person gives when starting the browser (`--allow`, or
+    `--yolo` for all of them); without them a client opens web addresses
+    only and sites are refused what they ask permission for.
+- **Shell completions and a manual page** for `bitter-cli` (bash, zsh and
+  fish), installed by every package.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

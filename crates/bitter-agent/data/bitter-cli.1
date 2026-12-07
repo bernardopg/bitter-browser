@@ -1,0 +1,234 @@
+.\" Written by `bitter-cli agent man`. Do not edit.
+.TH BITTER\-CLI 1 "" "Bitter Browser" "User Commands"
+.SH NAME
+bitter\-cli \- open Bitter Browser, and drive it from scripts and AI agents
+.SH SYNOPSIS
+.B bitter\-cli
+[\fIURL\fR...]
+.br
+.B bitter\-cli agent
+[\fB\-\-session\fR \fINAME\fR] \fICOMMAND\fR [\fIARGUMENTS\fR] [\fB\-\-json\fR]
+.SH DESCRIPTION
+Without \fBagent\fR, \fBbitter\-cli\fR opens Bitter Browser, with the addresses given.
+.PP
+\fBbitter\-cli agent\fR drives a browser that was started with automation on. That browser uses a separate profile named Agent, kept apart from your own profiles; your own profile is used only when you grant it. A command connects to the running browser through a socket in the control directory. Only \fBstart\fR, \fBfetch\fR and \fBmcp\fR start a browser when none runs.
+.SH COMMANDS
+.SS The browser
+.TP
+\fBstart [\-\-headless] [\-\-hosts LIST] [\-\-uploads DIR] [\-\-allow GRANTS | \-\-yolo] [\-\-profile NAME | \-\-temporary] [\-\-owner PID] [\-\-timezone ZONE]\fR
+Start the browser with automation on, or report that one is running.
+.TP
+\fBstop\fR
+Close that browser.
+.TP
+\fBstatus\fR
+Say whether it runs, with its version, profile and tab count.
+.TP
+\fBsessions\fR
+List the sessions that have a browser.
+.TP
+\fBstate save FILE | load FILE\fR
+Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.
+.TP
+\fBfetch URL [\-\-dump markdown|text|html|snapshot] [\-\-max\-chars N] [\-\-timeout\-ms N]\fR
+Print one page and leave nothing open.
+.TP
+\fBmcp [\-\-read\-only] [\-\-caps GROUPS] [\-\-headless] [\-\-no\-start] [\-\-own] [\-\-exclusive] [the options of start]\fR
+Serve the Model Context Protocol on standard input and output.
+.TP
+\fBhar [\-o FILE] [\-\-tab TAB]\fR
+Save the network list of the tab as a HAR file.
+.TP
+\fBcompletions bash|zsh|fish\fR
+Print the completion script of a shell.
+.TP
+\fBman\fR
+Print the manual page, in the format of man.
+.TP
+\fBreference\fR
+Print the reference of the tools, in Markdown.
+.TP
+\fBhelp\fR
+Print the list of commands.
+.SS Tools of the group read
+.TP
+\fBtabs\fR
+List the open tabs with their ids, titles and addresses.
+.TP
+\fBdownloads [\-\-cancel]\fR
+List the downloads with their file, source and state.
+.TP
+\fBwait [\-\-selector SELECTOR] [\-\-text TEXT] [\-\-script SCRIPT] [\-\-network\-idle] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded.
+.TP
+\fBsnapshot [\-\-tab TAB] [\-\-max\-chars MAX_CHARS] [\-\-offset OFFSET]\fR
+Describe the page as a tree of headings, text, links and form fields. Elements that can be used carry a reference such as [ref=e12] for `click`, `fill`, `select\-option` and `press`.
+.TP
+\fBextract SCHEMA [\-\-tab TAB]\fR
+Read named values from the page into the shape of a JSON schema. A property says where its value is with `selector` (CSS) and, for something other than the text, `attribute`; an array takes one item per element its `selector` matches, and its items look inside that element. Without a selector, a property is looked for by name in the page's structured data, `itemprop` attributes and meta tags. Values are converted to the schema's types; what is not found is null.
+.TP
+\fBread [\-\-format FORMAT] [\-\-main] [\-\-tab TAB] [\-\-max\-chars MAX_CHARS] [\-\-offset OFFSET]\fR
+Return the page's content as Markdown, plain text or HTML.
+.TP
+\fBscreenshot [\-\-full\-page] [\-\-target TARGET] [\-\-format FORMAT] [\-\-quality QUALITY] [\-\-tab TAB]\fR
+Take a picture of the page, of the whole document or of one element.
+.TP
+\fBpdf [\-\-tab TAB]\fR
+Print the page to a PDF file.
+.TP
+\fBconsole [\-\-clear] [\-\-tab TAB]\fR
+List what the page wrote to its console and the errors its scripts did not catch, since the tab came under automation.
+.TP
+\fBnetwork [\-\-headers] [\-\-clear] [\-\-tab TAB]\fR
+List the requests the tab made, with their number, method, status, type, size and time. The number names a request for `body`.
+.TP
+\fBbody ID [\-\-tab TAB]\fR
+Return the body of one response of the network list.
+.TP
+\fBperf [\-\-reload] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Measure how the page loaded: time to first byte, first and largest contentful paint, layout shift, load time, and the slowest and largest requests. With \-\-reload, load the page again first for a clean measurement.
+.TP
+\fBmemory\fR
+Report the memory of the browser and its web and network processes, and how many tabs are open and loaded.
+.TP
+\fBaudit [\-\-tab TAB]\fR
+Check the page for common accessibility problems: images and controls without a name, a missing language or title, repeated ids and skipped heading levels. Each problem names an element reference.
+.TP
+\fBtrace ACTION\fR
+Record the session: `start` begins, and `stop` returns every call made since, with its result and a picture of the page after it.
+.SS Tools of the group navigate
+.TP
+\fBopen URL [\-\-background] [\-\-workspace WORKSPACE] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Open an address in a new tab and wait until it has loaded.
+.TP
+\fBselect TAB\fR
+Put a tab on screen.
+.TP
+\fBclose TAB\fR
+Close a tab.
+.TP
+\fBgoto URL [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Load an address in a tab and wait until it has loaded.
+.TP
+\fBback [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Go back one page in the tab's history.
+.TP
+\fBforward [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Go forward one page in the tab's history.
+.TP
+\fBreload [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Load the page again.
+.TP
+\fBstop\-loading [\-\-tab TAB]\fR
+Stop the load of a page.
+.TP
+\fBworkspace [WORKSPACE]\fR
+Show the main or the second workspace. Without a name, say which one is on screen and how many tabs each has.
+.TP
+\fBemulate [\-\-width WIDTH] [\-\-height HEIGHT] [\-\-user\-agent USER_AGENT] [\-\-color\-scheme COLOR_SCHEME] [\-\-scale SCALE] [\-\-touch TOUCH] [\-\-reduced\-motion REDUCED_MOTION] [\-\-geolocation GEOLOCATION] [\-\-languages LANGUAGES]\fR
+Set what pages see of the device: the size of the page area, the user agent, the color scheme, the pixel ratio, touch, reduced motion, the place and the languages. Without options, report the current ones.
+.SS Tools of the group input
+.TP
+\fBclick TARGET [\-\-double] [\-\-tab TAB]\fR
+Click an element.
+.TP
+\fBfill TARGET VALUE [\-\-tab TAB]\fR
+Replace the text of an input, a text area or an editable element.
+.TP
+\fBselect\-option TARGET VALUE [\-\-tab TAB]\fR
+Choose an option of a drop\-down list by its value or its label.
+.TP
+\fBpress KEY [\-\-target TARGET] [\-\-tab TAB]\fR
+Press a key, such as Enter, Tab, Escape, ArrowDown or a character, on an element or on the element that has the focus.
+.TP
+\fBtype TEXT [\-\-target TARGET] [\-\-tab TAB]\fR
+Type text key by key into an element, or where the focus is. Unlike `fill`, it keeps what the field holds and the page sees each key.
+.TP
+\fBdrag FROM TO [\-\-tab TAB]\fR
+Press the pointer on one element or place, move it to another and release it.
+.TP
+\fBfill\-form [FIELDS...] [\-\-tab TAB]\fR
+Fill several fields in one call. Give a target and its value for each field: text for a text field, an option for a list, true or false for a check box.
+.TP
+\fBupload TARGET [FILES...] [\-\-tab TAB]\fR
+Give files to a file field. The files must be in the upload folder the browser was started with.
+.TP
+\fBhover TARGET [\-\-tab TAB]\fR
+Move the pointer over an element, as far as the page's scripts can tell.
+.TP
+\fBscroll [\-\-target TARGET] [\-\-dx DX] [\-\-dy DY] [\-\-tab TAB]\fR
+Bring an element into view, or scroll the page (or the element) by a number of pixels.
+.TP
+\fBpermissions [\-\-allow ALLOW] [\-\-deny DENY] [\-\-clear]\fR
+List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With \-\-allow or \-\-deny, set how the next requests are answered; requests are denied unless allowed. Allowing needs the grant `permissions`.
+.TP
+\fBdialogs [\-\-accept] [\-\-dismiss] [\-\-text TEXT] [\-\-clear]\fR
+List the alert, confirm and prompt dialogs pages opened and how they were answered. With \-\-accept or \-\-dismiss, set how the next ones are answered; without a choice they are dismissed.
+.SS Tools of the group script
+.TP
+\fBeval SCRIPT [\-\-isolated] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+Run JavaScript in the page and return its value as JSON. The script is an expression or a function, which may be async.
+.SS Tools of the group network
+.TP
+\fBblock [PATTERNS...]\fR
+Do not make requests whose address matches one of the patterns (`*` stands for any text). The list replaces the one before; without a pattern nothing is blocked any more.
+.TP
+\fBoffline on|off\fR
+Cut pages off from the network, or connect them again.
+.TP
+\fBmock [PATTERN] [\-\-status STATUS] [\-\-content\-type CONTENT_TYPE] [\-\-body BODY] [\-\-clear]\fR
+Answer the page's own requests (fetch and XMLHttpRequest) that match a pattern with a made\-up response, without asking the network. Without a pattern, list the rules.
+.TP
+\fBheaders [HEADERS...] [\-\-clear]\fR
+Add headers to the navigations you start and to the page's fetch and XMLHttpRequest calls. The list replaces the one before; without a header, list them.
+.TP
+\fBthrottle [\-\-latency\-ms LATENCY_MS] [\-\-kbps KBPS]\fR
+Slow the network down: a delay for each connection and a limit on the speed. Without options, the network is as fast as it is.
+.TP
+\fBcookies [\-\-url URL]\fR
+List the cookies of the automation profile, or those sent to one address.
+.TP
+\fBset\-cookie URL NAME [VALUE] [\-\-path PATH] [\-\-secure] [\-\-http\-only] [\-\-max\-age MAX_AGE]\fR
+Store a cookie for the site of an address.
+.TP
+\fBdelete\-cookie NAME [\-\-url URL]\fR
+Delete the cookies with a name, everywhere or for one address.
+.TP
+\fBclear\-cookies\fR
+Delete every cookie of the automation profile.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print the result as JSON, and an error as a JSON object with its kind and message.
+.TP
+\fB\-\-session\fR \fINAME\fR
+Work with the session of this name: a browser of its own, with its own profile, beside the others. A name has 1 to 32 letters, digits, \- and _.
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fIFILE\fR
+Where \fBscreenshot\fR, \fBpdf\fR, \fBhar\fR, \fBbody\fR and \fBtrace stop\fR write.
+.SH EXIT STATUS
+.TP
+0
+The command was carried out.
+.TP
+1
+The browser refused the command or failed.
+.TP
+2
+The command line was wrong.
+.TP
+3
+No browser could be reached.
+.SH ENVIRONMENT
+.TP
+\fBBITTER_AGENT_DIR\fR
+The control directory, instead of \fIbitter\-browser\fR in \fB$XDG_RUNTIME_DIR\fR.
+.SH FILES
+.TP
+\fI$XDG_RUNTIME_DIR/bitter\-browser/agent.sock\fR
+The control socket of the default session. The token next to it, \fIagent.token\fR, is the key to the browser: both are for their owner only.
+.TP
+\fI$XDG_RUNTIME_DIR/bitter\-browser/sessions/NAME/\fR
+The same for a named session.
+.SH SEE ALSO
+The guide \fIdocs/agents.md\fR of Bitter Browser, also at https://browser.bebitterbebetter.com.br.
