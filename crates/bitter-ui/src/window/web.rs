@@ -199,6 +199,11 @@ impl Browser {
             request.deny();
             return;
         };
+        // Under automation nobody may be there to answer: the client's
+        // rule decides, and nothing is remembered for the site.
+        if self.agent_answers_permission(&origin, request) {
+            return;
+        }
         if request.is::<webkit6::DeviceInfoPermissionRequest>() {
             // Device names are shared only with sites allowed to use them.
             let sites = self.sites.borrow();

@@ -769,8 +769,13 @@ def agent_automation(binary, directory, base, launcher):
         assert saved.parent == browser.downloads and saved.read_bytes() == DOWNLOAD_BODY, saved
         assert result("page.wait", network_idle=True)["message"] == "The network is idle."
         assert [w["name"] for w in result("browser.workspace")["workspaces"]] == ["main", "second"]
-        forbidden = call("page.navigate", url="bitter://history")
-        assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
+        # Without grants the browser's own pages and local files stay closed.
+        assert hello["result"].get("grants", []) == [] and result("browser.info")["grants"] == []
+        for address in ("bitter://history", "file:///etc/hostname"):
+            forbidden = call("page.navigate", url=address)
+            assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
+        refused = call("browser.permissions", allow="location")
+        assert refused["error"]["data"]["kind"] == "unauthorized", refused
         results["control_socket"] = True
 
         if launcher:

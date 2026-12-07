@@ -3,6 +3,7 @@ use crate::profile_session::{
     self, KeyPlan, KeySources, OpenError, ProfileHost, SystemKeys, unlock, write_key_file,
 };
 use crate::{preferences, window::BitterWindow};
+use bitter_agent::protocol::Grant;
 use bitter_core::paths::{DEFAULT_PROFILE, Profile};
 use bitter_core::profiles::{ProfileEntry, Protection, Registry};
 use bitter_core::vault::Key;
@@ -84,6 +85,22 @@ pub struct Automation {
     pub hosts: Option<Vec<String>>,
     /// The folder whose files a client may give to pages.
     pub uploads: Option<PathBuf>,
+    /// What the person lets the client do beyond the defaults.
+    pub grants: Vec<Grant>,
+    /// The person's profile to drive, when they granted that.
+    pub profile: Option<String>,
+}
+
+/// What the command line said about automation.
+#[derive(Clone, Debug, Default)]
+struct AutomationOptions {
+    automation: bool,
+    headless: bool,
+    hosts: Option<String>,
+    uploads: Option<PathBuf>,
+    allow: Option<String>,
+    profile: Option<String>,
+    directory: Option<PathBuf>,
 }
 
 /// The profile whose window is open.
@@ -180,8 +197,17 @@ impl Session {
             }
         }
         let mut requested = self.requested.borrow_mut().take();
-        if self.automation.borrow().is_some() {
-            // Automation never touches the person's profiles.
+        let granted_profile = self
+            .automation
+            .borrow()
+            .as_ref()
+            .and_then(|automation| automation.profile.clone());
+        if let Some(profile) = granted_profile {
+            // The person chose to let the client drive this profile.
+            requested = Some(profile);
+        } else if self.automation.borrow().is_some() {
+            // Without that choice, automation never touches the person's
+            // profiles.
             let problem = {
                 // A first start: the list of profiles has no directory yet.
                 let _ = std::os::unix::fs::DirBuilderExt::mode(
@@ -414,7 +440,7 @@ impl Session {
         let entry = self.entry(&entry.id).unwrap_or_else(|| entry.clone());
         let automation = self.automation.borrow().clone();
         if let Some(automation) = automation {
-            window.mark_automated();
+            window.mark_automated(&automation.grants);
             if let Some(hosts) = automation.hosts.clone() {
                 window.limit_automation_to(hosts);
             }
@@ -707,6 +733,14 @@ impl BitterApp {
             Some("HOST,HOST"),
         );
         app.add_main_option(
+            "automation-allow",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: grant the client more (permissions, files, browser-pages, uploads, profile, or all)",
+            Some("GRANT,GRANT"),
+        );
+        app.add_main_option(
             "automation-uploads",
             glib::Char::from(0),
             glib::OptionFlags::NONE,
@@ -748,21 +782,19 @@ impl BitterApp {
                     }
                 });
             }
-            match automation_request(
-                options.contains("automation"),
-                options.contains("headless"),
-                options
-                    .lookup::<String>("automation-hosts")
-                    .ok()
-                    .flatten()
-                    .as_deref(),
-                options
+            let text = |name: &str| options.lookup::<String>(name).ok().flatten();
+            match automation_request(AutomationOptions {
+                automation: options.contains("automation"),
+                headless: options.contains("headless"),
+                hosts: text("automation-hosts"),
+                uploads: options
                     .lookup::<PathBuf>("automation-uploads")
                     .ok()
                     .flatten(),
-                profile.as_deref(),
-                bitter_agent::paths::control_dir_from_environment(),
-            ) {
+                allow: text("automation-allow"),
+                profile: profile.clone(),
+                directory: bitter_agent::paths::control_dir_from_environment(),
+            }) {
                 Ok(Some(request)) => {
                     // Its own instance: addresses of the person's browser
                     // never arrive here, and its commands never there.
@@ -824,11 +856,14 @@ impl BitterApp {
                     };
                     let keys = Box::new(SystemKeys::new(&roots.config_root()));
                     let automation = automation.borrow_mut().take();
-                    let storage = match automation {
+                    let storage = match &automation {
                         // No keyring question in a session nobody watches:
-                        // the key of the automation profile is a file.
-                        Some(_) => profile_session::KeyStorage::File,
-                        None => profile_session::KeyStorage::from_environment(),
+                        // the key of the automation profile is a file. A
+                        // profile of the person keeps its own key.
+                        Some(automation) if automation.profile.is_none() => {
+                            profile_session::KeyStorage::File
+                        }
+                        _ => profile_session::KeyStorage::from_environment(),
                     };
                     let running = Session::new(app, roots, keys, storage, failure.clone());
                     running.automation.replace(automation);
@@ -872,31 +907,38 @@ impl BitterApp {
     }
 }
 
-/// What `--automation` and `--headless` ask for, or why they cannot be
-/// honored.
-fn automation_request(
-    automation: bool,
-    headless: bool,
-    hosts: Option<&str>,
-    uploads: Option<PathBuf>,
-    profile: Option<&str>,
-    directory: Option<PathBuf>,
-) -> Result<Option<Automation>, String> {
+/// What the automation options ask for, or why they cannot be honored.
+fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, String> {
+    let AutomationOptions {
+        automation,
+        headless,
+        hosts,
+        uploads,
+        allow,
+        profile,
+        directory,
+    } = options;
     if !automation {
-        return if headless || hosts.is_some() || uploads.is_some() {
+        return if headless || hosts.is_some() || uploads.is_some() || allow.is_some() {
             Err(
-                "--headless, --automation-hosts and --automation-uploads work with --automation \
-                 only."
+                "--headless, --automation-hosts, --automation-uploads and --automation-allow \
+                 work with --automation only."
                     .to_owned(),
             )
         } else {
             Ok(None)
         };
     }
-    if profile.is_some() {
+    let grants = allow
+        .as_deref()
+        .map(Grant::parse_list)
+        .transpose()
+        .map_err(|reason| format!("--automation-allow: {reason}"))?
+        .unwrap_or_default();
+    if profile.is_some() && !grants.contains(&Grant::Profile) {
         return Err(format!(
-            "--automation always uses the profile “{AGENT_PROFILE}”; it cannot be combined with \
-             --profile."
+            "--automation uses the separate profile “{AGENT_PROFILE}”. To let a program drive \
+             one of your own profiles, add --automation-allow profile."
         ));
     }
     let directory = directory.ok_or(
@@ -904,6 +946,7 @@ fn automation_request(
          BITTER_AGENT_DIR.",
     )?;
     let hosts = hosts
+        .as_deref()
         .map(bitter_agent::protocol::parse_hosts)
         .transpose()
         .map_err(|reason| format!("--automation-hosts: {reason}"))?;
@@ -926,6 +969,8 @@ fn automation_request(
         headless,
         hosts,
         uploads,
+        grants,
+        profile,
     }))
 }
 
@@ -1032,60 +1077,90 @@ mod tests {
 
     #[test]
     fn automation_is_asked_for_with_its_own_options() {
-        let directory = || Some(PathBuf::from("/run/user/1/bitter-browser"));
         let folder = tempfile::tempdir().unwrap();
         let uploads = folder.path().canonicalize().unwrap();
+        let options = |change: fn(&mut AutomationOptions)| {
+            let mut options = AutomationOptions {
+                automation: true,
+                directory: Some(PathBuf::from("/run/user/1/bitter-browser")),
+                ..Default::default()
+            };
+            change(&mut options);
+            options
+        };
         assert_eq!(
-            automation_request(false, false, None, None, Some("Work"), None),
+            automation_request(AutomationOptions {
+                profile: Some("Work".to_owned()),
+                ..Default::default()
+            }),
             Ok(None)
         );
+        let mut asked = options(|options| {
+            options.headless = true;
+            options.hosts = Some("example.org, localhost".to_owned());
+            options.allow = Some("permissions,profile".to_owned());
+            options.profile = Some("Work".to_owned());
+        });
+        asked.uploads = Some(folder.path().to_owned());
         assert_eq!(
-            automation_request(
-                true,
-                true,
-                Some("example.org, localhost"),
-                Some(folder.path().to_owned()),
-                None,
-                directory()
-            ),
+            automation_request(asked),
             Ok(Some(Automation {
                 directory: PathBuf::from("/run/user/1/bitter-browser"),
                 headless: true,
                 hosts: Some(vec!["example.org".to_owned(), "localhost".to_owned()]),
                 uploads: Some(uploads),
+                grants: vec![Grant::Permissions, Grant::Profile],
+                profile: Some("Work".to_owned()),
             }))
         );
-        let refused = |automation, headless, hosts, uploads, profile, directory| {
-            automation_request(automation, headless, hosts, uploads, profile, directory)
-                .expect_err("refused")
-        };
-        assert!(refused(false, true, None, None, None, directory()).contains("--automation"));
-        assert!(refused(false, false, Some("a.example"), None, None, directory()).contains("only"));
-        assert!(
-            refused(
-                false,
-                false,
-                None,
-                Some(PathBuf::from("/tmp")),
-                None,
-                directory()
-            )
-            .contains("only")
+        assert_eq!(
+            automation_request(options(|options| options.allow = Some("all".to_owned())))
+                .unwrap()
+                .unwrap()
+                .grants,
+            Grant::ALL
         );
-        assert!(refused(true, false, None, None, Some("Work"), directory()).contains("“Agent”"));
-        assert!(refused(true, false, None, None, None, None).contains("BITTER_AGENT_DIR"));
+        let refused =
+            |options: AutomationOptions| automation_request(options).expect_err("refused");
+        for change in [
+            (|options| options.headless = true) as fn(&mut AutomationOptions),
+            |options| options.hosts = Some("a.example".to_owned()),
+            |options| options.uploads = Some(PathBuf::from("/tmp")),
+            |options| options.allow = Some("all".to_owned()),
+        ] {
+            let mut without = options(change);
+            without.automation = false;
+            assert!(refused(without).contains("with --automation only"));
+        }
+        // A profile of the person is driven only when they grant it.
         assert!(
-            refused(true, false, Some("http://x"), None, None, directory()).contains("not a host")
+            refused(options(|options| options.profile = Some("Work".to_owned())))
+                .contains("--automation-allow profile")
         );
         assert!(
-            refused(
-                true,
-                false,
-                None,
-                Some(PathBuf::from("/nonexistent/uploads")),
-                None,
-                directory()
-            )
+            refused(options(|options| {
+                options.profile = Some("Work".to_owned());
+                options.allow = Some("files".to_owned());
+            }))
+            .contains("--automation-allow profile")
+        );
+        assert!(refused(options(|options| options.directory = None)).contains("BITTER_AGENT_DIR"));
+        assert!(
+            refused(options(
+                |options| options.hosts = Some("http://x".to_owned())
+            ))
+            .contains("not a host")
+        );
+        assert!(
+            refused(options(
+                |options| options.allow = Some("everything".to_owned())
+            ))
+            .contains("cannot be granted")
+        );
+        assert!(
+            refused(options(|options| {
+                options.uploads = Some(PathBuf::from("/nonexistent/uploads"));
+            }))
             .contains("is not a folder")
         );
     }
@@ -1102,6 +1177,8 @@ mod tests {
                 headless: false,
                 hosts: None,
                 uploads: None,
+                grants: Vec::new(),
+                profile: None,
             }));
             session
         };
@@ -1124,7 +1201,10 @@ mod tests {
             let window = &current.as_ref().unwrap().window;
             assert_eq!(
                 window.shown_messages(),
-                ["Automation is on: a program can control this window."]
+                [
+                    "Automation is on: a program can control this window, in a profile of its \
+                     own."
+                ]
             );
             assert_eq!(window.profile_label().as_deref(), Some(AGENT_PROFILE));
         }

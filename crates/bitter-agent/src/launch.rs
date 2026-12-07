@@ -20,6 +20,10 @@ pub struct Launch<'a> {
     pub hosts: Option<&'a str>,
     /// The folder whose files a client may give to pages.
     pub uploads: Option<&'a str>,
+    /// What the person grants the client, as they wrote it.
+    pub allow: Option<&'a str>,
+    /// The profile to drive, when the person granted that.
+    pub profile: Option<&'a str>,
     /// How long a started browser may take to answer.
     pub wait: Duration,
     /// The name this client gives itself.
@@ -57,6 +61,12 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     }
     if let Some(uploads) = launch.uploads {
         command.arg("--automation-uploads").arg(uploads);
+    }
+    if let Some(allow) = launch.allow {
+        command.arg("--automation-allow").arg(allow);
+    }
+    if let Some(profile) = launch.profile {
+        command.arg("--profile").arg(profile);
     }
     let mut child = command
         .env(DIRECTORY_ENV, launch.directory)
@@ -142,6 +152,8 @@ mod tests {
             headless: true,
             hosts: Some("example.org"),
             uploads: Some("/srv/files"),
+            allow: Some("all"),
+            profile: Some("Work"),
             wait: Duration::from_millis(wait),
             client: "test",
         }
@@ -180,7 +192,7 @@ mod tests {
                 .unwrap()
                 .trim(),
             format!(
-                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files {}",
+                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work {}",
                 directory.display()
             )
         );

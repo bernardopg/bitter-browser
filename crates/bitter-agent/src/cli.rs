@@ -120,10 +120,13 @@ pub fn help() -> String {
          Drive Bitter Browser from scripts and AI agents. The browser runs with a\n\
          separate profile named Agent; your own profile is never used.\n\n\
          Browser:\n  \
-         start [--headless] [--hosts LIST] [--uploads DIR]\n                         \
+         start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo]\n               \
+         [--profile NAME]\n                         \
          Start the browser with automation on; with --hosts, pages\n                         \
          load only from these hosts and their subdomains; with\n                         \
-         --uploads, files of that folder can be given to pages\n  \
+         --uploads, files of that folder can be given to pages.\n                         \
+         --allow grants more: permissions, files, browser-pages,\n                         \
+         uploads, profile; --yolo grants all of them\n  \
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
@@ -197,6 +200,53 @@ fn hosts_option(words: &mut Vec<String>) -> Result<Option<String>, Failure> {
     Ok(Some(list))
 }
 
+/// The limits and grants a browser is started with.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct StartOptions {
+    hosts: Option<String>,
+    uploads: Option<String>,
+    allow: Option<String>,
+    profile: Option<String>,
+}
+
+impl StartOptions {
+    /// Takes `--hosts`, `--uploads`, `--allow`, `--yolo` and `--profile`
+    /// out of the words.
+    fn take(words: &mut Vec<String>) -> Result<Self, Failure> {
+        let hosts = hosts_option(words)?;
+        let uploads = take_value(words, &["--uploads"])?;
+        let yolo = take_flag(words, "--yolo");
+        let allow = match (take_value(words, &["--allow"])?, yolo) {
+            (Some(_), true) => {
+                return Err(Failure::usage(
+                    "--yolo grants everything already: give it or --allow, not both.",
+                ));
+            }
+            (None, true) => Some("all".to_owned()),
+            (allow, false) => allow,
+        };
+        let grants = allow
+            .as_deref()
+            .map(crate::protocol::Grant::parse_list)
+            .transpose()
+            .map_err(Failure::usage)?
+            .unwrap_or_default();
+        let profile = take_value(words, &["--profile"])?;
+        if profile.is_some() && !grants.contains(&crate::protocol::Grant::Profile) {
+            return Err(Failure::usage(
+                "--profile lets a program drive one of your own profiles: it needs --allow \
+                 profile (or --yolo).",
+            ));
+        }
+        Ok(Self {
+            hosts,
+            uploads,
+            allow,
+            profile,
+        })
+    }
+}
+
 fn nothing_left(command: &str, words: &[String]) -> Result<(), Failure> {
     match words.first() {
         Some(word) => Err(Failure::usage(format!(
@@ -226,19 +276,16 @@ impl Session<'_, '_> {
         Ok(Client::connect(&self.directory()?, "bitter-cli agent")?)
     }
 
-    fn start(
-        &self,
-        headless: bool,
-        hosts: Option<&str>,
-        uploads: Option<&str>,
-    ) -> Result<(Client, bool), Failure> {
+    fn start(&self, headless: bool, options: &StartOptions) -> Result<(Client, bool), Failure> {
         let directory = self.directory()?;
         Ok(connect_or_start(&Launch {
             browser: &self.env.browser,
             directory: &directory,
             headless,
-            hosts,
-            uploads,
+            hosts: options.hosts.as_deref(),
+            uploads: options.uploads.as_deref(),
+            allow: options.allow.as_deref(),
+            profile: options.profile.as_deref(),
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -262,17 +309,15 @@ impl Session<'_, '_> {
             }
             "start" => {
                 let headless = take_flag(&mut words, "--headless");
-                let hosts = hosts_option(&mut words)?;
-                let uploads = take_value(&mut words, &["--uploads"])?;
+                let options = StartOptions::take(&mut words)?;
                 nothing_left(command, &words)?;
-                let (client, started) =
-                    self.start(headless, hosts.as_deref(), uploads.as_deref())?;
-                if !started && (hosts.is_some() || uploads.is_some()) {
+                let (client, started) = self.start(headless, &options)?;
+                if !started && options != StartOptions::default() {
                     return Err(Failure {
                         code: EXIT_FAILED,
                         kind: "already_running",
-                        message: "A browser with automation on is running already, so --hosts \
-                                  and --uploads cannot be applied. Stop it first with `bitter-cli agent stop`."
+                        message: "A browser with automation on is running already, so its \
+                                  limits and grants cannot be changed. Stop it first with `bitter-cli agent stop`."
                             .to_owned(),
                     });
                 }
@@ -453,7 +498,7 @@ impl Session<'_, '_> {
             read_arguments["format"] = json!(dump);
         }
 
-        let (mut client, started) = self.start(true, None, None)?;
+        let (mut client, started) = self.start(true, &StartOptions::default())?;
         let outcome = (|| {
             let opened = client.call(open.method, arguments)?;
             read_arguments["tab"] = opened["tab"].clone();
@@ -472,8 +517,7 @@ impl Session<'_, '_> {
         let no_start = take_flag(&mut words, "--no-start");
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
-        let hosts = hosts_option(&mut words)?;
-        let uploads = take_value(&mut words, &["--uploads"])?;
+        let options = StartOptions::take(&mut words)?;
         nothing_left("mcp", &words)?;
         let groups = match (read_only, caps) {
             (true, Some(_)) => {
@@ -514,8 +558,10 @@ impl Session<'_, '_> {
                 browser: &browser,
                 directory: &directory,
                 headless,
-                hosts: hosts.as_deref(),
-                uploads: uploads.as_deref(),
+                hosts: options.hosts.as_deref(),
+                uploads: options.uploads.as_deref(),
+                allow: options.allow.as_deref(),
+                profile: options.profile.as_deref(),
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -676,6 +722,10 @@ mod tests {
             "start --loud",
             "status x",
             "start --hosts https://a.example",
+            "start --allow everything",
+            "start --yolo --allow files",
+            "start --profile Work",
+            "start --allow files --profile Work",
             "mcp --hosts",
         ] {
             let (status, _, errors) = agent(&browser, line);
@@ -720,7 +770,7 @@ mod tests {
                 );
             }
             for word in [
-                "start [--headless] [--hosts LIST] [--uploads DIR]",
+                "start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo]",
                 "stop",
                 "status",
                 "fetch URL",
@@ -745,6 +795,10 @@ mod tests {
         let started: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(started["started"], false);
         assert_eq!(started["browser"], "test");
+        assert_eq!(
+            agent(&browser, "start --yolo --profile Work").0,
+            EXIT_FAILED
+        );
         // A running browser keeps the limits it was started with.
         let (status, _, errors) = agent(&browser, "start --hosts example.org");
         assert_eq!(status, EXIT_FAILED);

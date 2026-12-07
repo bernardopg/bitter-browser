@@ -475,7 +475,17 @@ pub enum Call {
     Stop {
         tab: Option<String>,
     },
-    Downloads,
+    /// Lists the downloads; with `cancel`, stops those under way first.
+    Downloads {
+        cancel: bool,
+    },
+    /// Lists the permission requests of sites and how they were answered;
+    /// `allow` and `deny` set how the next ones are.
+    Permissions {
+        allow: Option<Vec<String>>,
+        deny: Option<Vec<String>>,
+        clear: bool,
+    },
     TabSelect {
         tab: String,
     },
@@ -817,7 +827,14 @@ impl Call {
                 workspace: p.workspace()?,
             },
             "page.stop" => Self::Stop { tab: p.tab()? },
-            "browser.downloads" => Self::Downloads,
+            "browser.downloads" => Self::Downloads {
+                cancel: p.flag("cancel")?,
+            },
+            "browser.permissions" => Self::Permissions {
+                allow: p.texts("allow")?.map(permission_kinds).transpose()?,
+                deny: p.texts("deny")?.map(permission_kinds).transpose()?,
+                clear: p.flag("clear")?,
+            },
             "tabs.select" => Self::TabSelect {
                 tab: p.required("tab")?,
             },
@@ -1216,10 +1233,112 @@ impl Call {
     }
 }
 
+/// Something the person who starts the browser may let an automation
+/// client do beyond the defaults. Nothing is granted unless they say so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grant {
+    /// Answer the permission requests of sites (location, camera,
+    /// microphone, notifications, clipboard, screen sharing).
+    Permissions,
+    /// Open `file:` addresses.
+    Files,
+    /// Open, read and use the browser's own pages (`bitter://`).
+    BrowserPages,
+    /// Give pages any file the person can read, not only those of the
+    /// upload folder.
+    Uploads,
+    /// Drive a profile of the person instead of the separate one.
+    Profile,
+}
+
+impl Grant {
+    pub const ALL: [Self; 5] = [
+        Self::Permissions,
+        Self::Files,
+        Self::BrowserPages,
+        Self::Uploads,
+        Self::Profile,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Permissions => "permissions",
+            Self::Files => "files",
+            Self::BrowserPages => "browser-pages",
+            Self::Uploads => "uploads",
+            Self::Profile => "profile",
+        }
+    }
+
+    /// Reads a list such as `permissions,files`, or `all`.
+    pub fn parse_list(list: &str) -> Result<Vec<Self>, String> {
+        let mut grants = Vec::new();
+        for name in list
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            if name == "all" {
+                return Ok(Self::ALL.to_vec());
+            }
+            let grant = Self::ALL
+                .into_iter()
+                .find(|grant| grant.name() == name)
+                .ok_or_else(|| {
+                    format!(
+                        "“{name}” cannot be granted. The grants are: permissions, files, \
+                         browser-pages, uploads, profile, or all."
+                    )
+                })?;
+            if !grants.contains(&grant) {
+                grants.push(grant);
+            }
+        }
+        if grants.is_empty() {
+            return Err("The list of grants is empty.".to_owned());
+        }
+        Ok(grants)
+    }
+}
+
+/// What a site can ask permission for.
+pub const PERMISSION_KINDS: [&str; 6] = [
+    "location",
+    "camera",
+    "microphone",
+    "notifications",
+    "clipboard",
+    "screen",
+];
+
+/// Reads permission kinds such as `location,camera`, or `all`.
+fn permission_kinds(words: Vec<String>) -> Result<Vec<String>, RpcError> {
+    let mut kinds = Vec::new();
+    for word in words.iter().flat_map(|word| word.split(',')).map(str::trim) {
+        if word == "all" {
+            return Ok(PERMISSION_KINDS
+                .iter()
+                .map(|kind| (*kind).to_owned())
+                .collect());
+        }
+        if !PERMISSION_KINDS.contains(&word) {
+            return Err(RpcError::invalid(format!(
+                "“{word}” is not a permission. The permissions are: {}, or all.",
+                PERMISSION_KINDS.join(", ")
+            )));
+        }
+        if !kinds.iter().any(|kind| kind == word) {
+            kinds.push(word.to_owned());
+        }
+    }
+    Ok(kinds)
+}
+
 /// Checks an address an automation client wants to open and returns it in
-/// its normal form. Web pages and the blank page are allowed. The
-/// browser's own pages, local files and script addresses are not: they
-/// reach data and actions that belong to the person.
+/// its normal form. Web pages and the blank page are always addresses a
+/// client may ask for. Local files and the browser's own pages reach data
+/// and actions that belong to the person: the browser opens them only
+/// when the person granted that. Script addresses are never opened.
 pub fn allowed_address(text: &str) -> Result<String, RpcError> {
     let text = text.trim();
     if text == "about:blank" {
@@ -1236,8 +1355,10 @@ pub fn allowed_address(text: &str) -> Result<String, RpcError> {
             Ok(url.to_string())
         }
         "http" | "https" => Err(forbidden(format!("“{text}” names no site."))),
+        "file" | "bitter" => Ok(url.to_string()),
         scheme => Err(forbidden(format!(
-            "Automation may open http and https addresses only, not “{scheme}:”."
+            "Automation may open web addresses, and local files and the browser's own pages \
+             when that was granted, not “{scheme}:”."
         ))),
     }
 }
@@ -1723,7 +1844,14 @@ mod tests {
                 tab: Some("abcd".to_owned())
             })
         );
-        assert_eq!(call("browser.downloads", json!({})), Ok(Call::Downloads));
+        assert_eq!(
+            call("browser.downloads", json!({})),
+            Ok(Call::Downloads { cancel: false })
+        );
+        assert_eq!(
+            call("browser.downloads", json!({ "cancel": true })),
+            Ok(Call::Downloads { cancel: true })
+        );
         assert!(matches!(
             call("page.wait", json!({ "network_idle": true })),
             Ok(Call::Wait {
@@ -1921,7 +2049,7 @@ mod tests {
             );
         }
         assert_eq!(
-            kind(call("cookies.list", json!({ "url": "file:///etc" }))),
+            kind(call("cookies.list", json!({ "url": "data:text/plain,x" }))),
             ErrorKind::ForbiddenAddress
         );
     }
@@ -1999,6 +2127,52 @@ mod tests {
                 "{method} {params}"
             );
         }
+    }
+
+    #[test]
+    fn grants_and_permissions_have_names() {
+        assert_eq!(
+            Grant::parse_list("permissions, files,permissions"),
+            Ok(vec![Grant::Permissions, Grant::Files])
+        );
+        assert_eq!(Grant::parse_list("uploads,all"), Ok(Grant::ALL.to_vec()));
+        for grant in Grant::ALL {
+            assert_eq!(Grant::parse_list(grant.name()), Ok(vec![grant]));
+        }
+        assert!(
+            Grant::parse_list("everything")
+                .unwrap_err()
+                .contains("cannot be granted")
+        );
+        assert!(Grant::parse_list(" , ").is_err());
+
+        assert_eq!(
+            call("browser.permissions", json!({})),
+            Ok(Call::Permissions {
+                allow: None,
+                deny: None,
+                clear: false
+            })
+        );
+        assert_eq!(
+            call(
+                "browser.permissions",
+                json!({ "allow": "location,camera", "deny": ["screen"], "clear": true })
+            ),
+            Ok(Call::Permissions {
+                allow: Some(vec!["location".to_owned(), "camera".to_owned()]),
+                deny: Some(vec!["screen".to_owned()]),
+                clear: true
+            })
+        );
+        assert!(matches!(
+            call("browser.permissions", json!({ "allow": "all" })),
+            Ok(Call::Permissions { allow: Some(kinds), .. }) if kinds.len() == PERMISSION_KINDS.len()
+        ));
+        assert_eq!(
+            kind(call("browser.permissions", json!({ "allow": "telepathy" }))),
+            ErrorKind::InvalidParams
+        );
     }
 
     #[test]
@@ -2100,9 +2274,16 @@ mod tests {
             Ok("http://127.0.0.1:9/x?y=1#z".to_owned())
         );
         assert_eq!(allowed_address("about:blank"), Ok("about:blank".to_owned()));
+        // What the browser opens only when the person granted it.
+        assert_eq!(
+            allowed_address("bitter://history"),
+            Ok("bitter://history".to_owned())
+        );
+        assert_eq!(
+            allowed_address("file:///etc/hostname"),
+            Ok("file:///etc/hostname".to_owned())
+        );
         for forbidden in [
-            "bitter://history",
-            "file:///etc/passwd",
             "javascript:alert(1)",
             "data:text/html,<p>x",
             "about:config",
@@ -2116,7 +2297,7 @@ mod tests {
             assert_eq!(error.kind, ErrorKind::ForbiddenAddress, "{forbidden}");
         }
         assert_eq!(
-            kind(call("tabs.open", json!({ "url": "bitter://bookmarks" }))),
+            kind(call("tabs.open", json!({ "url": "javascript:1" }))),
             ErrorKind::ForbiddenAddress
         );
         assert_eq!(

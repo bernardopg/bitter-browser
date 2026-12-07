@@ -348,10 +348,11 @@ impl BitterWindow {
     }
 
     /// Shows that a program can control this window.
-    pub fn mark_automated(&self) {
+    pub fn mark_automated(&self, grants: &[bitter_agent::protocol::Grant]) {
         self.window.set_title(Some("Bitter Browser (automation)"));
         self.window.add_css_class("automated");
-        self.notify("Automation is on: a program can control this window.");
+        self.notify(&automation::notice(grants));
+        self.browser.agent.grants.replace(grants.to_vec());
         self.browser.begin_automation();
     }
 

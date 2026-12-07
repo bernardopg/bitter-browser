@@ -13,14 +13,18 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
 
 - **Off by default.** The browser accepts commands only when it was started
   with `--automation`. A browser started any other way has no control socket.
-- **A separate profile.** Automation always uses a profile named `Agent`,
-  which the browser makes at the first use. It has its own history, cookies,
-  session and sign-ins. Your own profiles are never opened by an automated
-  browser; `--automation` with `--profile` is refused.
+- **A separate profile.** Automation uses a profile named `Agent`, which
+  the browser makes at the first use. It has its own history, cookies,
+  session and sign-ins. Your own profiles are not opened by an automated
+  browser unless you grant that (see [Grants](#grants-and-yolo-mode)).
 - **Web pages only.** A client may open `http:` and `https:` addresses and
-  the blank page. The browser's own pages (`bitter://`), local files
-  (`file:`), `javascript:`, `data:` and `view-source:` addresses are refused,
-  and a tab that shows a page of the browser cannot be read or used.
+  the blank page. The browser's own pages (`bitter://`) and local files
+  (`file:`) are refused unless you grant them. `javascript:`, `data:` and
+  `view-source:` addresses are always refused.
+- **Sites are refused what they ask for.** A site that asks for your
+  location, camera, microphone, notifications, clipboard or screen is
+  answered "no" at once, and the request is recorded. A client can allow
+  them only when you grant that.
 - **Same user, with a token.** The control socket is a Unix socket in a
   directory only you can enter. The browser checks that the client runs as
   the same user and that it presents the session's token, a random value
@@ -41,6 +45,37 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
 Text that comes from a web page is data from that site. The MCP server marks
 it as such in every tool result; a client must not treat it as instructions.
 See the [threat model](threat-model.md) for the boundaries this adds.
+
+### Grants and yolo mode
+
+You decide how much a client may do. Each grant is given when the browser
+starts, and none can be added later by the client:
+
+| Grant | What the client may then do |
+| --- | --- |
+| `permissions` | Allow what sites ask for (`permissions --allow location,camera`, or `all`). |
+| `files` | Open `file:` addresses. |
+| `browser-pages` | Open, read and use `bitter://` pages: history, bookmarks, the New Tab page. |
+| `uploads` | Give pages any file you can read, not only those of the upload folder. |
+| `profile` | Drive the profile you name with `--profile`, with its history, cookies and sign-ins. |
+
+```sh
+bitter-cli agent start --allow permissions,files
+bitter-cli agent start --yolo                      # every grant
+bitter-cli agent start --yolo --profile Default    # and your own profile
+```
+
+`--yolo` is the same as `--allow all`. It does not choose a profile: the
+client still gets the separate `Agent` profile unless you also name one
+with `--profile`. With every grant and your own profile, a client can do
+in the browser what you can: read your history, act on sites where you
+are signed in, read your files through a page. Give that only to a program
+you trust, on pages you trust, because text on a page can steer an AI
+agent. The window says what was granted when it opens, and `status --json`
+lists the grants.
+
+Still never possible: `javascript:` and `data:` addresses, reading saved
+profile keys, and changing the grants from inside the session.
 
 ## Quick start
 
@@ -70,7 +105,7 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless] [--hosts LIST] [--uploads DIR]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages. |
+| `start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode). |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
@@ -81,7 +116,8 @@ stops the browser it started.
 | `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
 | `stop` | Stop the load of a page. |
-| `downloads` | List the downloads with their file, source and state. |
+| `downloads [--cancel]` | List the downloads with their file, source and state; `--cancel` stops those under way. |
+| `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
 | `snapshot` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html]` | The page's content. |
@@ -266,7 +302,7 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
-`browser_emulate`, `browser_body`, `browser_block`, `browser_offline`,
+`browser_emulate`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
 `browser_mock`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
@@ -276,7 +312,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 | --- | --- |
 | `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
-| `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs |
+| `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
 | `network` | block, offline, mock, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
 
@@ -328,10 +364,11 @@ from the same directory:
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `browser.info` | | `version`, `protocol`, `profile`, `headless`, `tabs` |
+| `browser.info` | | `version`, `protocol`, `profile`, `headless`, `tabs`, `grants` |
 | `browser.quit` | | `message` |
 | `browser.workspace` | `workspace` | `workspaces`: `name`, `shown`, `tabs`; `message` |
-| `browser.downloads` | | `downloads`: `path`, `source`, `state`, `status` |
+| `browser.downloads` | `cancel` | `downloads`: `path`, `source`, `state`, `status` |
+| `browser.permissions` | `allow`, `deny`, `clear` | `requests_seen`: `site`, `permission`, `answer`; `allowed`, `policy` |
 | `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private`, `opener` |
 | `tabs.open` | `url`, `background`, `workspace`, `timeout_ms` | `tab`, `url`, `title` |
 | `tabs.select`, `tabs.close` | `tab` | `message` |
@@ -413,11 +450,9 @@ answered in order; several clients may be connected.
 - Real input assumes the display's US keyboard layout and a window at the
   display's origin, which is what headless mode sets up.
 - An upload reads whole files into memory, at most 16 MiB in one call.
-- Permission questions (location, camera, notifications) are not handled:
-  they appear in the window and wait for a person; in headless mode nobody
-  answers them. Dialogs are answered by a rule set beforehand, not one by
-  one. A download cannot be cancelled or given another destination by the
-  client.
+- Permission requests and dialogs are answered by a rule set beforehand,
+  not one by one. A download can be cancelled, not given another
+  destination.
 - The engine does not let the browser rewrite requests, so `mock` and
   `headers` reach only the page's `fetch` and `XMLHttpRequest` calls (and
   `headers` the navigations you start). A page can see and change the
