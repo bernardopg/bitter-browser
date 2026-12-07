@@ -22,6 +22,8 @@ pub const EXIT_UNREACHABLE: i32 = 3;
 
 /// The file a screenshot goes to when no other is named.
 pub const DEFAULT_SCREENSHOT: &str = "bitter-screenshot.png";
+/// The file a PDF goes to when no other is named.
+pub const DEFAULT_PDF: &str = "bitter-page.pdf";
 
 /// What the command line works with. Tests give their own.
 pub struct Environment<'a> {
@@ -92,12 +94,14 @@ pub fn help() -> String {
          Drive Bitter Browser from scripts and AI agents. The browser runs with a\n\
          separate profile named Agent; your own profile is never used.\n\n\
          Browser:\n  \
-         start [--headless]     Start the browser with automation on\n  \
+         start [--headless] [--hosts LIST]\n                         \
+         Start the browser with automation on; with --hosts, pages\n                         \
+         load only from these hosts and their subdomains\n  \
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
-         mcp [--read-only] [--caps GROUPS] [--headless] [--no-start]\n                         \
+         mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]\n                         \
          Serve the Model Context Protocol on standard input and output\n\n\
          Tabs and pages:\n",
     );
@@ -107,7 +111,7 @@ pub fn help() -> String {
     text.push_str(
         "\nOptions:\n  \
          --json                 Print the result as JSON\n  \
-         -o, --output FILE      Where `screenshot` writes the picture\n\n\
+         -o, --output FILE      Where `screenshot` and `pdf` write their file\n\n\
          Tool groups for --caps: read, navigate, input, script.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
          3 no browser could be reached.\n",
@@ -156,6 +160,15 @@ fn take_value(words: &mut Vec<String>, names: &[&str]) -> Result<Option<String>,
     Ok(None)
 }
 
+/// Takes `--hosts LIST` out of the words and checks the list.
+fn hosts_option(words: &mut Vec<String>) -> Result<Option<String>, Failure> {
+    let Some(list) = take_value(words, &["--hosts"])? else {
+        return Ok(None);
+    };
+    crate::protocol::parse_hosts(&list).map_err(Failure::usage)?;
+    Ok(Some(list))
+}
+
 fn nothing_left(command: &str, words: &[String]) -> Result<(), Failure> {
     match words.first() {
         Some(word) => Err(Failure::usage(format!(
@@ -185,12 +198,13 @@ impl Session<'_, '_> {
         Ok(Client::connect(&self.directory()?, "bitter-cli agent")?)
     }
 
-    fn start(&self, headless: bool) -> Result<(Client, bool), Failure> {
+    fn start(&self, headless: bool, hosts: Option<&str>) -> Result<(Client, bool), Failure> {
         let directory = self.directory()?;
         Ok(connect_or_start(&Launch {
             browser: &self.env.browser,
             directory: &directory,
             headless,
+            hosts,
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -214,8 +228,18 @@ impl Session<'_, '_> {
             }
             "start" => {
                 let headless = take_flag(&mut words, "--headless");
+                let hosts = hosts_option(&mut words)?;
                 nothing_left(command, &words)?;
-                let (client, started) = self.start(headless)?;
+                let (client, started) = self.start(headless, hosts.as_deref())?;
+                if !started && hosts.is_some() {
+                    return Err(Failure {
+                        code: EXIT_FAILED,
+                        kind: "already_running",
+                        message: "A browser with automation on is running already, so --hosts \
+                                  cannot be applied. Stop it first with `bitter-cli agent stop`."
+                            .to_owned(),
+                    });
+                }
                 let mut result = client.browser.clone();
                 result["message"] = json!(if started {
                     "The browser is running with automation on."
@@ -259,26 +283,38 @@ impl Session<'_, '_> {
             }
             "fetch" => self.fetch(words),
             "mcp" => self.mcp(words),
-            "screenshot" => {
+            "screenshot" | "pdf" => {
+                let (default, field, what) = if command == "pdf" {
+                    (DEFAULT_PDF, "pdf_base64", "document")
+                } else {
+                    (DEFAULT_SCREENSHOT, "png_base64", "picture")
+                };
                 let output = take_value(&mut words, &["--output", "-o"])?
-                    .unwrap_or_else(|| DEFAULT_SCREENSHOT.to_owned());
-                let tool = find("screenshot").expect("the tool exists");
+                    .unwrap_or_else(|| default.to_owned());
+                let tool = find(command).expect("the tool exists");
                 let arguments = tool.arguments(&words).map_err(Failure::usage)?;
                 let result = self.connect()?.call(tool.method, arguments)?;
-                let png = result
-                    .get("png_base64")
+                let bytes = result
+                    .get(field)
                     .and_then(Value::as_str)
                     .and_then(base64::decode)
                     .ok_or_else(|| Failure {
                         code: EXIT_FAILED,
                         kind: "internal",
-                        message: "The browser sent no picture.".to_owned(),
+                        message: format!("The browser sent no {what}."),
                     })?;
-                std::fs::write(&output, png).map_err(|error| Failure {
+                std::fs::write(&output, &bytes).map_err(|error| Failure {
                     code: EXIT_FAILED,
                     kind: "io",
                     message: format!("{output} could not be written: {error}"),
                 })?;
+                if command == "pdf" {
+                    return self.print(&json!({
+                        "message": format!("Saved {output} ({} bytes).", bytes.len()),
+                        "path": output,
+                        "bytes": bytes.len(),
+                    }));
+                }
                 let (width, height) = (&result["width"], &result["height"]);
                 self.print(&json!({
                     "message": format!("Saved {output} ({width} by {height} pixels)."),
@@ -328,7 +364,7 @@ impl Session<'_, '_> {
             read_arguments["format"] = json!(dump);
         }
 
-        let (mut client, started) = self.start(true)?;
+        let (mut client, started) = self.start(true, None)?;
         let outcome = (|| {
             let opened = client.call(open.method, arguments)?;
             read_arguments["tab"] = opened["tab"].clone();
@@ -347,6 +383,7 @@ impl Session<'_, '_> {
         let no_start = take_flag(&mut words, "--no-start");
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
+        let hosts = hosts_option(&mut words)?;
         nothing_left("mcp", &words)?;
         let groups = match (read_only, caps) {
             (true, Some(_)) => {
@@ -387,6 +424,7 @@ impl Session<'_, '_> {
                 browser: &browser,
                 directory: &directory,
                 headless,
+                hosts: hosts.as_deref(),
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -485,6 +523,7 @@ mod tests {
             "page.snapshot" => Ok(json!({ "snapshot": "- text: hi", "truncated": false })),
             "page.click" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             "page.screenshot" if params["full_page"] == true => Ok(json!({ "width": 1 })),
+            "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
             _ => Ok(json!({ "message": "ok" })),
         })
@@ -538,6 +577,8 @@ mod tests {
             "stop now",
             "start --loud",
             "status x",
+            "start --hosts https://a.example",
+            "mcp --hosts",
         ] {
             let (status, _, errors) = agent(&browser, line);
             assert_eq!(status, EXIT_USAGE, "{line}: {errors}");
@@ -581,7 +622,7 @@ mod tests {
                 );
             }
             for word in [
-                "start [--headless]",
+                "start [--headless] [--hosts LIST]",
                 "stop",
                 "status",
                 "fetch URL",
@@ -606,6 +647,10 @@ mod tests {
         let started: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(started["started"], false);
         assert_eq!(started["browser"], "test");
+        // A running browser keeps the limits it was started with.
+        let (status, _, errors) = agent(&browser, "start --hosts example.org");
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("Stop it first"), "{errors}");
 
         assert_eq!(
             agent(&browser, "status").1,
@@ -651,6 +696,11 @@ mod tests {
         let (status, _, errors) = agent(&browser, "screenshot --full-page");
         assert_eq!(status, EXIT_FAILED);
         assert!(errors.contains("sent no picture"), "{errors}");
+        let document = folder.path().join("page.pdf");
+        let (status, output, _) = agent(&browser, &format!("pdf -o {}", document.display()));
+        assert_eq!(status, 0);
+        assert_eq!(output, format!("Saved {} (4 bytes).\n", document.display()));
+        assert_eq!(std::fs::read(&document).unwrap(), b"%PDF");
         let (status, _, errors) = agent(&browser, "screenshot -o");
         assert_eq!(status, EXIT_USAGE);
         assert!(errors.contains("-o needs a value"), "{errors}");
@@ -707,9 +757,9 @@ mod tests {
             answer["result"]["tools"].as_array().unwrap().len()
         };
         assert_eq!(names("mcp"), TOOLS.len());
-        assert_eq!(names("mcp --read-only"), 5);
-        assert_eq!(names("mcp --caps read,script,read"), 6);
-        assert_eq!(names("mcp --caps=navigate --headless"), 7);
+        assert_eq!(names("mcp --read-only"), 8);
+        assert_eq!(names("mcp --caps read,script,read"), 9);
+        assert_eq!(names("mcp --caps=navigate --headless"), 8);
 
         let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"browser_tabs\"}}\n";
         let (_, output, _) = run_in(Some(browser.path()), Path::new("/nonexistent"), "mcp", call);

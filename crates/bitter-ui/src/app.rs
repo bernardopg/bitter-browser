@@ -80,6 +80,8 @@ pub struct Automation {
     pub directory: PathBuf,
     /// Whether the browser runs on a display of its own.
     pub headless: bool,
+    /// The hosts pages may load from, when the session is limited.
+    pub hosts: Option<Vec<String>>,
 }
 
 /// The profile whose window is open.
@@ -411,6 +413,9 @@ impl Session {
         let automation = self.automation.borrow().clone();
         if let Some(automation) = automation {
             window.mark_automated();
+            if let Some(hosts) = automation.hosts.clone() {
+                window.limit_automation_to(hosts);
+            }
             let details = crate::automation::Details {
                 profile: entry.name.clone(),
                 headless: automation.headless,
@@ -690,6 +695,14 @@ impl BitterApp {
             "With --automation: run without a window on this screen (needs Xvfb)",
             None,
         );
+        app.add_main_option(
+            "automation-hosts",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: load pages from these hosts and their subdomains only",
+            Some("HOST,HOST"),
+        );
         app.set_option_context_parameter_string(Some("[URL…]"));
         app.set_option_context_summary(Some(
             "Open web addresses in Bitter Browser. Addresses go to the running window when there is one.",
@@ -727,6 +740,11 @@ impl BitterApp {
             match automation_request(
                 options.contains("automation"),
                 options.contains("headless"),
+                options
+                    .lookup::<String>("automation-hosts")
+                    .ok()
+                    .flatten()
+                    .as_deref(),
                 profile.as_deref(),
                 bitter_agent::paths::control_dir_from_environment(),
             ) {
@@ -844,12 +862,13 @@ impl BitterApp {
 fn automation_request(
     automation: bool,
     headless: bool,
+    hosts: Option<&str>,
     profile: Option<&str>,
     directory: Option<PathBuf>,
 ) -> Result<Option<Automation>, String> {
     if !automation {
-        return if headless {
-            Err("--headless works with --automation only.".to_owned())
+        return if headless || hosts.is_some() {
+            Err("--headless and --automation-hosts work with --automation only.".to_owned())
         } else {
             Ok(None)
         };
@@ -864,9 +883,14 @@ fn automation_request(
         "--automation needs a place for its control socket: set XDG_RUNTIME_DIR, HOME or \
          BITTER_AGENT_DIR.",
     )?;
+    let hosts = hosts
+        .map(bitter_agent::protocol::parse_hosts)
+        .transpose()
+        .map_err(|reason| format!("--automation-hosts: {reason}"))?;
     Ok(Some(Automation {
         directory,
         headless,
+        hosts,
     }))
 }
 
@@ -975,22 +999,32 @@ mod tests {
     fn automation_is_asked_for_with_its_own_options() {
         let directory = || Some(PathBuf::from("/run/user/1/bitter-browser"));
         assert_eq!(
-            automation_request(false, false, Some("Work"), None),
+            automation_request(false, false, None, Some("Work"), None),
             Ok(None)
         );
         assert_eq!(
-            automation_request(true, true, None, directory()),
+            automation_request(
+                true,
+                true,
+                Some("example.org, localhost"),
+                None,
+                directory()
+            ),
             Ok(Some(Automation {
                 directory: PathBuf::from("/run/user/1/bitter-browser"),
                 headless: true,
+                hosts: Some(vec!["example.org".to_owned(), "localhost".to_owned()]),
             }))
         );
-        let refused = |automation, headless, profile, directory| {
-            automation_request(automation, headless, profile, directory).expect_err("refused")
+        let refused = |automation, headless, hosts, profile, directory| {
+            automation_request(automation, headless, hosts, profile, directory)
+                .expect_err("refused")
         };
-        assert!(refused(false, true, None, directory()).contains("--automation only"));
-        assert!(refused(true, false, Some("Work"), directory()).contains("“Agent”"));
-        assert!(refused(true, false, None, None).contains("BITTER_AGENT_DIR"));
+        assert!(refused(false, true, None, None, directory()).contains("--automation only"));
+        assert!(refused(false, false, Some("a.example"), None, directory()).contains("only"));
+        assert!(refused(true, false, None, Some("Work"), directory()).contains("“Agent”"));
+        assert!(refused(true, false, None, None, None).contains("BITTER_AGENT_DIR"));
+        assert!(refused(true, false, Some("http://x"), None, directory()).contains("not a host"));
     }
 
     #[gtk4::test]
@@ -1003,6 +1037,7 @@ mod tests {
             session.automation.replace(Some(Automation {
                 directory: control.clone(),
                 headless: false,
+                hosts: None,
             }));
             session
         };

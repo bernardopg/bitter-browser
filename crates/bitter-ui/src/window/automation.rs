@@ -6,17 +6,22 @@
 //! actions on them, so a client can neither open nor read them.
 
 use super::Browser;
+use crate::webview::agent_log::{AgentLog, ConsoleMessage, Request, clip};
 use crate::webview::tab::{Tab, TabView};
 use bitter_agent::base64;
 use bitter_agent::protocol::{
-    Call, Condition, DEFAULT_TIMEOUT_MS, ErrorKind, Format, PROTOCOL_VERSION, RpcError, Target,
+    Call, ColorScheme, Condition, DEFAULT_TIMEOUT_MS, DialogPolicy, ErrorKind, Format,
+    PROTOCOL_VERSION, RpcError, Target, host_allowed,
 };
 use bitter_core::session::WorkspaceId;
 use futures_channel::oneshot;
-use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
+use libadwaita as adw;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -29,12 +34,69 @@ const PAGE_SCRIPT: &str = include_str!("../automation/page.js");
 
 /// How many characters of a tab's id a client sees.
 const SHORT_ID: usize = 8;
-/// How long a load may take to begin after it was asked for.
-const LOAD_START: Duration = Duration::from_millis(1500);
+/// How long a load may take to begin after it was asked for. A busy
+/// computer needs seconds to start the process of a new site.
+const LOAD_START: Duration = Duration::from_secs(10);
 /// How long a click or a key gets to start a navigation.
-const ACTION_START: Duration = Duration::from_millis(250);
+const ACTION_START: Duration = Duration::from_millis(150);
 /// The largest picture sent to a client, in bytes of PNG.
 const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
+
+/// The script message handler the console script reports to.
+const CONSOLE_HANDLER: &str = "bitterAgentConsole";
+/// Runs in the page's own world before its scripts: reports console
+/// messages and uncaught errors to the browser.
+const CONSOLE_SCRIPT: &str = include_str!("../automation/console.js");
+/// How many answered dialogs the window remembers.
+const MAX_DIALOGS: usize = 100;
+
+/// What automation keeps for the whole window.
+#[derive(Default)]
+pub(super) struct AgentState {
+    /// Whether a program controls this window.
+    pub(super) automated: Cell<bool>,
+    /// The hosts a client may load, when the session is limited to some.
+    pub(super) hosts: RefCell<Option<Vec<String>>>,
+    /// How the dialogs of pages are answered.
+    dialog_policy: RefCell<DialogPolicy>,
+    /// The dialogs pages opened and how they were answered.
+    dialogs: RefCell<VecDeque<Value>>,
+    /// The user agent before `browser.emulate` changed it.
+    own_user_agent: RefCell<Option<String>>,
+    /// How many navigations of pages the browser refused.
+    pub(super) refused: Cell<u64>,
+}
+
+/// The name of the printer that writes PDF files, in the language GTK
+/// runs in.
+fn file_printer() -> Option<String> {
+    // Only the backend that writes files. The CUPS backend asks the
+    // Secret Service for printer passwords, which starts a keyring daemon
+    // in a session nobody watches (and, in a test session on a desktop,
+    // one that opens the developer's own keyring files).
+    if let Some(settings) = gtk4::Settings::default() {
+        settings.set_gtk_print_backends(Some("file"));
+    }
+    let found = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let slot = found.clone();
+    gtk4::enumerate_printers(
+        move |printer| {
+            if printer.is_virtual() && printer.accepts_pdf() {
+                *slot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(printer.name().to_string());
+                return true;
+            }
+            false
+        },
+        true,
+    );
+    found
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
 
 fn failed(kind: ErrorKind, message: impl Into<String>) -> RpcError {
     RpcError::new(kind, message)
@@ -73,45 +135,122 @@ async fn within<T: 'static>(
     }
 }
 
-/// Waits until the page of `view` has loaded. A load that was just asked
-/// for may not have begun: `start` is how long it gets to begin.
-async fn loaded(view: &TabView, start: Duration, timeout_ms: u64) -> Result<(), RpcError> {
-    let finished = Rc::new(std::cell::Cell::new(false));
-    let seen = finished.clone();
-    let handler = view.web.connect_load_changed(move |_, event| {
-        if event == webkit6::LoadEvent::Finished {
-            seen.set(true);
-        }
-    });
-    let began = Instant::now();
-    let limit = Duration::from_millis(timeout_ms);
-    let step = Duration::from_millis(20);
-    // The load begins, or ends before anyone saw it begin.
-    while !view.web.is_loading() && !finished.get() && began.elapsed() < start.min(limit) {
-        pause(step).await;
-    }
-    // It ends, and no other load follows at once (a redirect by script, or
-    // the load that replaced a cancelled one).
-    let mut quiet = 0;
-    let outcome = loop {
-        if view.web.is_loading() {
-            quiet = 0;
-        } else {
-            quiet += 1;
-            if quiet >= 3 {
-                break Ok(());
+/// Watches the loads of a page from the moment it is made, so a load
+/// asked for right after is told apart from one that was under way.
+struct LoadWatch {
+    web: webkit6::WebView,
+    handler: Option<glib::SignalHandlerId>,
+    /// Whether a load began since the watch was made.
+    started: Rc<Cell<bool>>,
+    /// Whether the last load that began has ended.
+    finished: Rc<Cell<bool>>,
+}
+
+impl LoadWatch {
+    fn new(view: &TabView) -> Self {
+        let (started, finished) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (began, ended) = (started.clone(), finished.clone());
+        let handler = view.web.connect_load_changed(move |_, event| {
+            match event {
+                webkit6::LoadEvent::Started => {
+                    began.set(true);
+                    ended.set(false);
+                }
+                // The end of a load that was under way before, such as the
+                // one a new navigation cancels, does not count.
+                webkit6::LoadEvent::Finished if began.get() => ended.set(true),
+                _ => {}
             }
+        });
+        Self {
+            web: view.web.clone(),
+            handler: Some(handler),
+            started,
+            finished,
         }
-        if began.elapsed() >= limit {
-            break Err(failed(
-                ErrorKind::Timeout,
-                format!("The page did not finish loading within {timeout_ms} ms."),
-            ));
+    }
+
+    /// Waits until the page has loaded. A load that was just asked for
+    /// may not have begun: `start` is how long it gets to begin.
+    async fn wait(self, start: Duration, timeout_ms: u64) -> Result<(), RpcError> {
+        self.wait_unless(start, timeout_ms, || false).await
+    }
+
+    /// The same; `gave_up` says that the load that was expected will not
+    /// begin.
+    async fn wait_unless(
+        self,
+        start: Duration,
+        timeout_ms: u64,
+        gave_up: impl Fn() -> bool,
+    ) -> Result<(), RpcError> {
+        let began = Instant::now();
+        let limit = Duration::from_millis(timeout_ms);
+        let step = Duration::from_millis(20);
+        while !self.started.get() && !gave_up() && began.elapsed() < start.min(limit) {
+            pause(step).await;
         }
-        pause(step).await;
-    };
-    view.web.disconnect(handler);
-    outcome
+        // It ends, and no other load follows at once (a redirect by
+        // script, or the load that replaced a cancelled one).
+        let mut quiet = 0;
+        loop {
+            let busy = self.web.is_loading() || (self.started.get() && !self.finished.get());
+            if busy {
+                quiet = 0;
+            } else {
+                quiet += 1;
+                if quiet >= 3 {
+                    return Ok(());
+                }
+            }
+            if began.elapsed() >= limit {
+                return Err(failed(
+                    ErrorKind::Timeout,
+                    format!("The page did not finish loading within {timeout_ms} ms."),
+                ));
+            }
+            pause(step).await;
+        }
+    }
+}
+
+impl Drop for LoadWatch {
+    fn drop(&mut self) {
+        if let Some(handler) = self.handler.take() {
+            self.web.disconnect(handler);
+        }
+    }
+}
+
+/// Waits until the page of `view` has loaded.
+async fn loaded(view: &TabView, start: Duration, timeout_ms: u64) -> Result<(), RpcError> {
+    LoadWatch::new(view).wait(start, timeout_ms).await
+}
+
+/// Runs a script, an expression or a function, in the page's own world,
+/// as a page's script would run, and returns its value.
+async fn evaluate(view: &TabView, script: &str, timeout_ms: u64) -> Result<Value, RpcError> {
+    let body = format!(
+        "let value = (\n{script}\n);\n\
+         value = typeof value === 'function' ? await value() : await value;\n\
+         const json = JSON.stringify(value === undefined ? null : value);\n\
+         return json === undefined ? 'null' : json;"
+    );
+    let call = view
+        .web
+        .call_async_javascript_function_future(&body, None, None, None);
+    let value = within(timeout_ms, "The script", call)
+        .await?
+        .map_err(|error| {
+            failed(
+                ErrorKind::ScriptError,
+                format!(
+                    "{} The script must be an expression or a function.",
+                    error.message()
+                ),
+            )
+        })?;
+    Ok(serde_json::from_str(value.to_str().as_str()).unwrap_or(Value::Null))
 }
 
 /// Runs one operation of the page script and returns its result.
@@ -121,19 +260,6 @@ async fn page_call(
     input: Value,
     timeout_ms: u64,
 ) -> Result<Value, RpcError> {
-    if !view.automation_world.replace(true) {
-        // The engine discards a script world that nothing is registered
-        // in as soon as a call ends, and with it the element references
-        // of the last snapshot. An empty user script keeps the world.
-        view.content.add_script(&webkit6::UserScript::for_world(
-            "",
-            webkit6::UserContentInjectedFrames::TopFrame,
-            webkit6::UserScriptInjectionTime::Start,
-            WORLD,
-            &[],
-            &[],
-        ));
-    }
     let arguments = glib::VariantDict::new(None);
     arguments.insert("operation", operation);
     arguments.insert("input", input.to_string());
@@ -176,6 +302,181 @@ fn workspace_name(workspace: WorkspaceId) -> &'static str {
 }
 
 impl Browser {
+    /// Puts the window under automation: every page, also those opened
+    /// from now on, is watched.
+    pub(super) fn begin_automation(self: &Rc<Self>) {
+        if self.agent.automated.replace(true) {
+            return;
+        }
+        for (_, tab) in self.all_tabs() {
+            if let Some(view) = tab.view() {
+                self.agent_watch(&view);
+            }
+        }
+    }
+
+    /// Whether automation's limit on hosts lets `uri` load. Without a
+    /// limit, and for addresses that name no host, it does.
+    pub(super) fn agent_may_load(&self, uri: &str) -> bool {
+        let hosts = self.agent.hosts.borrow();
+        let Some(hosts) = hosts.as_ref() else {
+            return true;
+        };
+        match url::Url::parse(uri) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") => {
+                url.host_str().is_some_and(|host| host_allowed(hosts, host))
+            }
+            _ => true,
+        }
+    }
+
+    fn agent_check_host(&self, url: &str) -> Result<(), RpcError> {
+        if self.agent_may_load(url) {
+            return Ok(());
+        }
+        Err(failed(
+            ErrorKind::ForbiddenAddress,
+            format!(
+                "This automation session is limited to: {}.",
+                self.agent
+                    .hosts
+                    .borrow()
+                    .as_deref()
+                    .unwrap_or_default()
+                    .join(", ")
+            ),
+        ))
+    }
+
+    /// Starts recording what a page does, and answers its dialogs. Does
+    /// nothing for a page that is watched already.
+    pub(super) fn agent_watch(self: &Rc<Self>, view: &TabView) -> Rc<AgentLog> {
+        if let Some(log) = view.agent.get() {
+            return log.clone();
+        }
+        let log = Rc::new(AgentLog::default());
+        let _ = view.agent.set(log.clone());
+
+        // The engine discards a script world that nothing is registered
+        // in as soon as a call ends, and with it the element references
+        // of the last snapshot. An empty user script keeps the world.
+        view.content.add_script(&webkit6::UserScript::for_world(
+            "",
+            webkit6::UserContentInjectedFrames::TopFrame,
+            webkit6::UserScriptInjectionTime::Start,
+            WORLD,
+            &[],
+            &[],
+        ));
+
+        // Console messages, from the next page load on.
+        view.content
+            .register_script_message_handler(CONSOLE_HANDLER, None);
+        view.content.add_script(&webkit6::UserScript::new(
+            CONSOLE_SCRIPT,
+            webkit6::UserContentInjectedFrames::AllFrames,
+            webkit6::UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+        let console = log.clone();
+        view.content
+            .connect_script_message_received(Some(CONSOLE_HANDLER), move |_, value| {
+                let Ok(message) = serde_json::from_str::<Value>(value.to_str().as_str()) else {
+                    return;
+                };
+                let level = message["level"]
+                    .as_str()
+                    .filter(|level| ["log", "info", "warn", "error", "debug"].contains(level))
+                    .unwrap_or("log");
+                console.console.push(ConsoleMessage {
+                    level: level.to_owned(),
+                    text: clip(message["text"].as_str().unwrap_or("")),
+                });
+            });
+
+        // Requests.
+        let network = log.clone();
+        view.web
+            .connect_resource_load_started(move |_, resource, request| {
+                let entry = Rc::new(RefCell::new(Request {
+                    method: request
+                        .http_method()
+                        .map_or_else(|| "GET".to_owned(), |method| method.to_string()),
+                    url: clip(request.uri().as_deref().unwrap_or("")),
+                    ..Request::default()
+                }));
+                network.network.push(entry.clone());
+                let answered = |resource: &webkit6::WebResource, entry: &RefCell<Request>| {
+                    if let Some(response) = resource.response() {
+                        let mut entry = entry.borrow_mut();
+                        entry.status = response.status_code();
+                        entry.mime = response.mime_type().map(Into::into).unwrap_or_default();
+                        entry.size = response.content_length();
+                    }
+                };
+                let finished = entry.clone();
+                resource.connect_finished(move |resource| answered(resource, &finished));
+                resource.connect_failed(move |resource, error| {
+                    answered(resource, &entry);
+                    entry.borrow_mut().error = Some(clip(error.message()));
+                });
+            });
+
+        // Dialogs: nobody may be there to answer them.
+        let weak = Rc::downgrade(self);
+        view.web.connect_script_dialog(move |_, dialog| {
+            let Some(browser) = weak.upgrade() else {
+                return false;
+            };
+            let policy = browser.agent.dialog_policy.borrow().clone();
+            use webkit6::ScriptDialogType::*;
+            let (kind, answer) = match dialog.dialog_type() {
+                Alert => ("alert", "closed".to_owned()),
+                Confirm => {
+                    dialog.confirm_set_confirmed(policy.accept);
+                    (
+                        "confirm",
+                        if policy.accept {
+                            "accepted"
+                        } else {
+                            "dismissed"
+                        }
+                        .to_owned(),
+                    )
+                }
+                Prompt if policy.accept => {
+                    let text = policy.text.clone().unwrap_or_else(|| {
+                        dialog
+                            .prompt_get_default_text()
+                            .map(Into::into)
+                            .unwrap_or_default()
+                    });
+                    dialog.prompt_set_text(&text);
+                    ("prompt", format!("answered “{text}”"))
+                }
+                Prompt => ("prompt", "dismissed".to_owned()),
+                // Leaving a page must not wait for anybody.
+                BeforeUnloadConfirm => {
+                    dialog.confirm_set_confirmed(true);
+                    ("beforeunload", "left the page".to_owned())
+                }
+                _ => return false,
+            };
+            let mut dialogs = browser.agent.dialogs.borrow_mut();
+            if dialogs.len() >= MAX_DIALOGS {
+                dialogs.pop_front();
+            }
+            dialogs.push_back(json!({
+                "type": kind,
+                "message": clip(dialog.message().as_deref().unwrap_or("")),
+                "answer": answer,
+            }));
+            true
+        });
+        log
+    }
+
     /// Every tab with its workspace, in display order.
     fn all_tabs(&self) -> Vec<(WorkspaceId, Rc<Tab>)> {
         let all = self.workspaces.borrow();
@@ -221,9 +522,11 @@ impl Browser {
     /// unloaded loads first.
     async fn agent_view(self: &Rc<Self>, tab: &Rc<Tab>) -> Rc<TabView> {
         if let Some(view) = tab.view() {
+            self.agent_watch(&view);
             return view;
         }
         let view = self.materialize(tab);
+        self.agent_watch(&view);
         let _ = loaded(&view, LOAD_START, DEFAULT_TIMEOUT_MS).await;
         view
     }
@@ -268,23 +571,29 @@ impl Browser {
         url: &str,
         timeout_ms: u64,
     ) -> Result<Value, RpcError> {
+        self.agent_check_host(url)?;
         let view = self.materialize(tab);
+        let watch = LoadWatch::new(&view);
+        // A move to another fragment of the page on screen loads nothing.
+        let same_document = !view.failed.get()
+            && !view.web.is_loading()
+            && view
+                .web
+                .uri()
+                .is_some_and(|shown| only_fragment_differs(&shown, url));
         self.navigate(tab, &view, url);
-        loaded(&view, LOAD_START, timeout_ms).await?;
+        let start = if same_document {
+            ACTION_START
+        } else {
+            LOAD_START
+        };
+        watch.wait(start, timeout_ms).await?;
         self.landed(tab, &view)
-    }
-
-    /// After a click or a key: when it started a navigation, waits for
-    /// the new page, so the next call sees it.
-    async fn settle_after_input(&self, tab: &Tab, view: &TabView, mut result: Value) -> Value {
-        if loaded(view, ACTION_START, DEFAULT_TIMEOUT_MS).await.is_ok() {
-            result["url"] = json!(tab.uri());
-        }
-        result
     }
 
     /// Runs one call of an automation client.
     pub(super) async fn automate(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
+        self.begin_automation();
         match call {
             Call::Hello { .. } => Err(failed(
                 ErrorKind::InvalidRequest,
@@ -332,6 +641,7 @@ impl Browser {
                 background,
                 timeout_ms,
             } => {
+                self.agent_check_host(&url)?;
                 let workspace = self.workspace.get();
                 if !self.new_tab(workspace, &url, !background) {
                     return Err(failed(
@@ -374,8 +684,9 @@ impl Browser {
             Call::Reload { tab, timeout_ms } => {
                 let tab = self.agent_tab(tab.as_deref())?;
                 let view = self.agent_view(&tab).await;
+                let watch = LoadWatch::new(&view);
                 self.retry(&tab, &view);
-                loaded(&view, LOAD_START, timeout_ms).await?;
+                watch.wait(LOAD_START, timeout_ms).await?;
                 self.landed(&tab, &view)
             }
             Call::Wait {
@@ -395,6 +706,42 @@ impl Browser {
                     ),
                     Condition::Text(text) => {
                         (json!({ "text": text }), format!("The page shows “{text}”."))
+                    }
+                    Condition::Script(script) => {
+                        let began = Instant::now();
+                        // An error can be the page not being ready yet, so
+                        // it ends the wait only when the time is up.
+                        let mut problem = None;
+                        loop {
+                            let left =
+                                timeout_ms.saturating_sub(began.elapsed().as_millis() as u64);
+                            match evaluate(&view, script, left.max(100)).await {
+                                Ok(Value::Null | Value::Bool(false)) => problem = None,
+                                Ok(value) if value == json!(0) || value == json!("") => {
+                                    problem = None;
+                                }
+                                Ok(_) => {
+                                    return Ok(json!({
+                                        "message": "The script returned a true value.",
+                                    }));
+                                }
+                                Err(error) if error.kind == ErrorKind::ScriptError => {
+                                    problem = Some(error);
+                                }
+                                Err(_) => {}
+                            }
+                            if began.elapsed() >= Duration::from_millis(timeout_ms) {
+                                return Err(problem.unwrap_or_else(|| {
+                                    failed(
+                                        ErrorKind::Timeout,
+                                        format!(
+                                            "The script returned no true value within {timeout_ms} ms."
+                                        ),
+                                    )
+                                }));
+                            }
+                            pause(Duration::from_millis(100)).await;
+                        }
                     }
                 };
                 let began = Instant::now();
@@ -454,35 +801,236 @@ impl Browser {
                 timeout_ms,
             } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
-                // The script runs in the page's own world, as a page's
-                // script would. It is an expression or a function.
-                let body = format!(
-                    "let value = (\n{script}\n);\n\
-                     value = typeof value === 'function' ? await value() : await value;\n\
-                     const json = JSON.stringify(value === undefined ? null : value);\n\
-                     return json === undefined ? 'null' : json;"
-                );
-                let call = view
-                    .web
-                    .call_async_javascript_function_future(&body, None, None, None);
-                let value = within(timeout_ms, "The script", call)
-                    .await?
-                    .map_err(|error| {
-                        failed(
-                            ErrorKind::ScriptError,
-                            format!(
-                                "{} The script must be an expression or a function.",
-                                error.message()
-                            ),
-                        )
-                    })?;
-                let value: Value =
-                    serde_json::from_str(value.to_str().as_str()).unwrap_or(Value::Null);
+                let value = evaluate(&view, &script, timeout_ms).await?;
                 Ok(json!({ "value": value, "url": tab.uri() }))
             }
-            Call::Click { tab, target } => {
-                self.agent_input(tab, "click", json!({ "target": target.to_json() }))
+            Call::Click {
+                tab,
+                target,
+                double,
+            } => {
+                self.agent_input(
+                    tab,
+                    "click",
+                    json!({ "target": target.to_json(), "double": double }),
+                )
+                .await
+            }
+            Call::Hover { tab, target } => {
+                self.agent_input(tab, "hover", json!({ "target": target.to_json() }))
                     .await
+            }
+            Call::Scroll {
+                tab,
+                target,
+                dx,
+                dy,
+            } => {
+                self.agent_input(
+                    tab,
+                    "scroll",
+                    json!({ "target": target.as_ref().map(Target::to_json), "dx": dx, "dy": dy }),
+                )
+                .await
+            }
+            Call::Pdf { tab } => {
+                let (_, view) = self.agent_page(tab.as_deref()).await?;
+                let printer = file_printer().ok_or_else(|| {
+                    failed(
+                        ErrorKind::Internal,
+                        "This system has no printer that writes PDF files (GTK's “Print to File”).",
+                    )
+                })?;
+                let folder = tempfile_dir()
+                    .map_err(|error| failed(ErrorKind::Internal, error.to_string()))?;
+                let file = folder.join("page.pdf");
+                let settings = gtk4::PrintSettings::new();
+                settings.set_printer(&printer);
+                settings.set(
+                    gtk4::PRINT_SETTINGS_OUTPUT_URI.as_str(),
+                    Some(gio::File::for_path(&file).uri().as_str()),
+                );
+                settings.set(
+                    gtk4::PRINT_SETTINGS_OUTPUT_FILE_FORMAT.as_str(),
+                    Some("pdf"),
+                );
+                let print = webkit6::PrintOperation::new(&view.web);
+                print.set_print_settings(&settings);
+                let (sender, receiver) = oneshot::channel::<Result<(), String>>();
+                let sender = Rc::new(RefCell::new(Some(sender)));
+                let (done, broke) = (sender.clone(), sender);
+                print.connect_finished(move |_| {
+                    if let Some(sender) = done.borrow_mut().take() {
+                        let _ = sender.send(Ok(()));
+                    }
+                });
+                print.connect_failed(move |_, error| {
+                    if let Some(sender) = broke.borrow_mut().take() {
+                        let _ = sender.send(Err(error.message().to_owned()));
+                    }
+                });
+                print.print();
+                let outcome = within(DEFAULT_TIMEOUT_MS, "Printing", receiver).await;
+                let bytes = std::fs::read(&file);
+                let _ = std::fs::remove_dir_all(&folder);
+                match outcome? {
+                    Ok(Ok(())) => {}
+                    Ok(Err(reason)) => {
+                        return Err(failed(
+                            ErrorKind::Internal,
+                            format!("The page could not be printed: {reason}"),
+                        ));
+                    }
+                    Err(_) => {
+                        return Err(failed(ErrorKind::Internal, "Printing was interrupted."));
+                    }
+                }
+                let bytes = bytes.map_err(|error| {
+                    failed(
+                        ErrorKind::Internal,
+                        format!("The printed file could not be read: {error}"),
+                    )
+                })?;
+                if bytes.len() > MAX_SCREENSHOT_BYTES {
+                    return Err(failed(
+                        ErrorKind::TooLarge,
+                        "The document is too large to send.",
+                    ));
+                }
+                Ok(json!({ "pdf_base64": base64::encode(&bytes), "bytes": bytes.len() }))
+            }
+            Call::Console { tab, clear } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let (messages, dropped) = self.agent_watch(&view).console.list(clear);
+                let messages: Vec<Value> = messages
+                    .into_iter()
+                    .map(|message| json!({ "level": message.level, "text": message.text }))
+                    .collect();
+                Ok(json!({ "messages": messages, "dropped": dropped, "url": tab.uri() }))
+            }
+            Call::Network { tab, clear } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let (requests, dropped) = self.agent_watch(&view).network.list(clear);
+                let requests: Vec<Value> = requests
+                    .into_iter()
+                    .map(|request| {
+                        let request = request.borrow();
+                        let mut entry = json!({
+                            "method": request.method,
+                            "url": request.url,
+                            "status": request.status,
+                            "mime": request.mime,
+                            "size": request.size,
+                        });
+                        if let Some(error) = &request.error {
+                            entry["error"] = json!(error);
+                        }
+                        entry
+                    })
+                    .collect();
+                Ok(json!({ "requests": requests, "dropped": dropped, "url": tab.uri() }))
+            }
+            Call::Dialogs { policy, clear } => {
+                if let Some(policy) = policy {
+                    self.agent.dialog_policy.replace(policy);
+                }
+                let dialogs: Vec<Value> = self.agent.dialogs.borrow().iter().cloned().collect();
+                if clear {
+                    self.agent.dialogs.borrow_mut().clear();
+                }
+                let policy = self.agent.dialog_policy.borrow();
+                let text = match (&policy.accept, &policy.text) {
+                    (false, _) => "The next dialogs are dismissed.".to_owned(),
+                    (true, None) => "The next dialogs are accepted.".to_owned(),
+                    (true, Some(text)) => {
+                        format!("The next dialogs are accepted; prompts are answered “{text}”.")
+                    }
+                };
+                Ok(json!({ "dialogs": dialogs, "policy": text, "accept": policy.accept }))
+            }
+            Call::Emulate {
+                width,
+                height,
+                user_agent,
+                color_scheme,
+            } => {
+                if let Some(agent) = user_agent {
+                    let own = self.agent.own_user_agent.borrow().clone().or_else(|| {
+                        self.web_settings
+                            .user_agent()
+                            .map(|agent| agent.to_string())
+                    });
+                    self.agent.own_user_agent.replace(own.clone());
+                    if agent.is_empty() {
+                        self.web_settings.set_user_agent(own.as_deref());
+                    } else {
+                        self.web_settings.set_user_agent(Some(&agent));
+                    }
+                }
+                if let Some(scheme) = color_scheme {
+                    adw::StyleManager::default().set_color_scheme(match scheme {
+                        ColorScheme::Light => adw::ColorScheme::ForceLight,
+                        ColorScheme::Dark => adw::ColorScheme::ForceDark,
+                        ColorScheme::System => adw::ColorScheme::Default,
+                    });
+                }
+                let view = match self.active() {
+                    Some(tab) => Some(self.agent_view(&tab).await),
+                    None => None,
+                };
+                if let (Some(width), Some(height), Some(window), Some(view)) =
+                    (width, height, self.window.upgrade(), view.as_ref())
+                {
+                    // The window is larger than the page area by the
+                    // sidebar and the toolbar, and a resize takes effect
+                    // later: correct by the difference until it fits. A
+                    // window cannot be smaller than its content allows.
+                    let wanted = (width as i32, height as i32);
+                    let mut last = None;
+                    let mut corrections = 0;
+                    for _ in 0..40 {
+                        let size = (view.web.width(), view.web.height());
+                        if size == wanted && last == Some(size) {
+                            break;
+                        }
+                        // Corrected once the size has settled.
+                        if size != wanted && last == Some(size) {
+                            if corrections == 6 {
+                                break;
+                            }
+                            corrections += 1;
+                            // From the size the window asked for, not the
+                            // one it was given: the two differ by its
+                            // invisible border.
+                            let (asked_width, asked_height) = window.default_size();
+                            window.set_default_size(
+                                asked_width + wanted.0 - size.0,
+                                asked_height + wanted.1 - size.1,
+                            );
+                        }
+                        last = Some(size);
+                        pause(Duration::from_millis(100)).await;
+                    }
+                }
+                let size = view.map_or((0, 0), |view| (view.web.width(), view.web.height()));
+                Ok(json!({
+                    "width": size.0,
+                    "height": size.1,
+                    "user_agent": self.web_settings.user_agent().map(|agent| agent.to_string()),
+                    "color_scheme": if adw::StyleManager::default().is_dark() { "dark" } else { "light" },
+                    "message": match (width, height) {
+                        (Some(width), Some(height))
+                            if (width as i32, height as i32) != size =>
+                        {
+                            format!(
+                                "The window could not take that size: the page area is {} by {} \
+                                 pixels.",
+                                size.0, size.1
+                            )
+                        }
+                        _ => format!("The page area is {} by {} pixels.", size.0, size.1),
+                    },
+                }))
             }
             Call::Fill { tab, target, value } => {
                 self.agent_input(
@@ -571,12 +1119,13 @@ impl Browser {
                 },
             ));
         }
+        let watch = LoadWatch::new(&view);
         if forward {
             view.web.go_forward();
         } else {
             view.web.go_back();
         }
-        loaded(&view, LOAD_START, timeout_ms).await?;
+        watch.wait(LOAD_START, timeout_ms).await?;
         self.landed(&tab, &view)
     }
 
@@ -589,9 +1138,56 @@ impl Browser {
         input: Value,
     ) -> Result<Value, RpcError> {
         let (tab, view) = self.agent_page(tab.as_deref()).await?;
-        let result = page_call(&view, operation, input, DEFAULT_TIMEOUT_MS).await?;
-        Ok(self.settle_after_input(&tab, &view, result).await)
+        let watch = LoadWatch::new(&view);
+        let refused = self.agent.refused.get();
+        let mut result = page_call(&view, operation, input, DEFAULT_TIMEOUT_MS).await?;
+        // When the input started a navigation, the call waits for the new
+        // page, so the next call sees it. The page script says when a
+        // link or a form leads away; a navigation that a script of the
+        // page starts gets a short time to show.
+        let navigates = result
+            .as_object_mut()
+            .and_then(|result| result.remove("navigates"))
+            == Some(Value::Bool(true));
+        let start = if navigates { LOAD_START } else { ACTION_START };
+        let settled = watch
+            .wait_unless(start, DEFAULT_TIMEOUT_MS, || {
+                self.agent.refused.get() != refused
+            })
+            .await;
+        if settled.is_ok() {
+            result["url"] = json!(tab.uri());
+        }
+        Ok(result)
     }
+}
+
+/// A new directory of the user alone, for a file the engine writes.
+fn tempfile_dir() -> std::io::Result<std::path::PathBuf> {
+    let base = glib::user_runtime_dir();
+    let name = format!("bitter-agent-print-{}", uuid::Uuid::new_v4());
+    let folder = if base.is_dir() {
+        base.join(name)
+    } else {
+        std::env::temp_dir().join(name)
+    };
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+        .create(&folder)?;
+    Ok(folder)
+}
+
+/// Whether going from `shown` to `target` stays in the same document:
+/// the addresses differ in their fragment only, and the target has one.
+fn only_fragment_differs(shown: &str, target: &str) -> bool {
+    let (Ok(mut shown), Ok(mut target)) = (url::Url::parse(shown), url::Url::parse(target)) else {
+        return false;
+    };
+    if target.fragment().is_none() || shown == target {
+        return false;
+    }
+    shown.set_fragment(None);
+    target.set_fragment(None);
+    shown == target
 }
 
 /// Adds the members of `extra` to `result`.
@@ -619,11 +1215,28 @@ mod tests {
 <button id="late" onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<p id=done>Saved</p>'), 200)">Later</button>
 <p id="out"></p><div hidden>invisible</div></main>"#;
 
+    const TOOLS: &str = r#"<h1>Tools</h1>
+<script>console.log("hello", { a: 1 }); console.warn("careful"); fetch("/data.json").then(() => console.info("fetched"));
+setTimeout(() => { throw new Error("boom"); }, 0);</script>
+<button id="ask" onclick="document.getElementById('out').textContent = confirm('Sure?') + '|' + prompt('Name?', 'anon'); alert('done');">Ask</button>
+<p id="over" onmouseover="this.textContent = 'over'" onmouseout="this.textContent = 'out'">idle</p>
+<p id="twice" ondblclick="this.textContent = 'twice'">once</p>
+<a id="away" href="http://localhost:PORT/about">Away</a>
+<p id="out"></p>
+<div id="box" style="height: 80px; overflow: auto"><div style="height: 900px">tall</div></div>
+<div style="height: 3000px"></div><p id="end">The end</p>"#;
+
     fn site() -> Server {
         Server::start(|head| {
             let target = head.split(' ').nth(1).unwrap_or("/");
             let path = target.split('?').next().unwrap_or("/");
+            let port = crate::test_support::header(head, "host")
+                .and_then(|host| host.rsplit(':').next())
+                .unwrap_or("0")
+                .to_owned();
             match path {
+                "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
+                "/data.json" => crate::test_support::response("application/json", &[], "{}"),
                 "/" => page("Shop", &[], SHOP),
                 "/about" => page(
                     "About",
@@ -653,6 +1266,16 @@ mod tests {
 
     fn ok(f: &Fixture, method: &str, params: Value) -> Value {
         run(f, method, params.clone()).unwrap_or_else(|error| panic!("{method} {params}: {error}"))
+    }
+
+    /// The same for a call that loads a page: a loopback connection can
+    /// fail once on a busy computer.
+    fn load(f: &Fixture, method: &str, params: Value) -> Value {
+        match run(f, method, params.clone()) {
+            Err(error) if error.kind == ErrorKind::NavigationFailed => ok(f, method, params),
+            Err(error) => panic!("{method} {params}: {error}"),
+            Ok(result) => result,
+        }
     }
 
     fn kind(f: &Fixture, method: &str, params: Value) -> ErrorKind {
@@ -725,6 +1348,19 @@ mod tests {
         assert_eq!(ok(&f, "page.back", json!({}))["title"], "About");
         assert_eq!(ok(&f, "page.forward", json!({}))["title"], "Shop");
         assert_eq!(ok(&f, "page.reload", json!({}))["title"], "Shop");
+        // A move to a fragment of the same page loads nothing, and the
+        // call does not wait for a load.
+        let began = Instant::now();
+        let fragment = format!("{shop}#top");
+        assert_eq!(
+            ok(&f, "page.navigate", json!({ "url": fragment }))["url"],
+            fragment.as_str()
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            began.elapsed()
+        );
         assert_eq!(
             text(&ok(&f, "page.wait", json!({}))["message"]),
             "The page has loaded."
@@ -1061,6 +1697,300 @@ mod tests {
         ok(&f, "page.navigate", json!({ "url": shop }));
         let followed = ok(&f, "page.click", json!({ "target": "a" }));
         assert_eq!(text(&followed["url"]), format!("{}/about", server.base));
+    }
+
+    #[gtk4::test]
+    fn the_console_the_network_and_dialogs_are_recorded() {
+        let server = site();
+        let tools = format!("{}/tools", server.base);
+        let f = Fixture::new();
+        ok(&f, "page.navigate", json!({ "url": tools }));
+        ok(
+            &f,
+            "page.wait",
+            json!({ "script": "document.readyState === 'complete'" }),
+        );
+
+        // The console, with the error no script caught.
+        assert!(wait_until(Duration::from_secs(10), || {
+            ok(&f, "page.console", json!({}))["messages"]
+                .as_array()
+                .is_some_and(|messages| messages.len() >= 4)
+        }));
+        let console = ok(&f, "page.console", json!({ "clear": true }));
+        let lines: Vec<String> = console["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| format!("{} {}", text(&message["level"]), text(&message["text"])))
+            .collect();
+        assert_eq!(lines[..2], ["log hello {\"a\":1}", "warn careful"]);
+        assert!(lines.contains(&"info fetched".to_owned()), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("error Uncaught") && line.contains("boom")),
+            "{lines:?}"
+        );
+        assert_eq!(console["dropped"], 0);
+        assert_eq!(ok(&f, "page.console", json!({}))["messages"], json!([]));
+
+        // The requests: the page and what its script fetched.
+        let network = ok(&f, "page.network", json!({}));
+        let requests = network["requests"].as_array().unwrap();
+        let find = |suffix: &str| {
+            requests
+                .iter()
+                .find(|request| text(&request["url"]).ends_with(suffix))
+                .unwrap_or_else(|| panic!("no request for {suffix}: {requests:?}"))
+        };
+        let document = find("/tools");
+        assert_eq!(
+            (&document["method"], &document["status"], &document["mime"]),
+            (&json!("GET"), &json!(200), &json!("text/html"))
+        );
+        assert_eq!(find("/data.json")["mime"], "application/json");
+        ok(&f, "page.network", json!({ "clear": true }));
+        assert_eq!(ok(&f, "page.network", json!({}))["requests"], json!([]));
+
+        // Dialogs are dismissed unless the client says otherwise.
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        ok(&f, "page.click", json!({ "target": "#ask" }));
+        assert_eq!(
+            value("document.getElementById('out').textContent"),
+            "false|null"
+        );
+        let seen = ok(&f, "browser.dialogs", json!({ "clear": true }));
+        assert_eq!(
+            seen["dialogs"],
+            json!([
+                { "type": "confirm", "message": "Sure?", "answer": "dismissed" },
+                { "type": "prompt", "message": "Name?", "answer": "dismissed" },
+                { "type": "alert", "message": "done", "answer": "closed" },
+            ])
+        );
+        assert_eq!(seen["policy"], "The next dialogs are dismissed.");
+        ok(&f, "browser.dialogs", json!({ "accept": true }));
+        ok(&f, "page.click", json!({ "target": "#ask" }));
+        assert_eq!(
+            value("document.getElementById('out').textContent"),
+            "true|anon"
+        );
+        let policy = ok(
+            &f,
+            "browser.dialogs",
+            json!({ "accept": true, "text": "Ada", "clear": true }),
+        );
+        assert_eq!(
+            policy["policy"],
+            "The next dialogs are accepted; prompts are answered “Ada”."
+        );
+        ok(&f, "page.click", json!({ "target": "#ask" }));
+        assert_eq!(
+            value("document.getElementById('out').textContent"),
+            "true|Ada"
+        );
+        assert_eq!(
+            ok(&f, "browser.dialogs", json!({}))["dialogs"][1]["answer"],
+            "answered “Ada”"
+        );
+    }
+
+    #[gtk4::test]
+    fn the_pointer_scrolling_waiting_and_emulation_work() {
+        let server = site();
+        let tools = format!("{}/tools", server.base);
+        let f = Fixture::new();
+        ok(&f, "page.navigate", json!({ "url": tools }));
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+
+        assert_eq!(
+            text(&ok(&f, "page.hover", json!({ "target": "#over" }))["message"]),
+            "Moved the pointer over the paragraph “idle”."
+        );
+        assert_eq!(value("document.getElementById('over').textContent"), "over");
+        ok(&f, "page.hover", json!({ "target": "#twice" }));
+        assert_eq!(value("document.getElementById('over').textContent"), "out");
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.click",
+                    json!({ "target": "#twice", "double": true })
+                )["message"]
+            ),
+            "Double-clicked the paragraph “once”."
+        );
+        assert_eq!(
+            value("document.getElementById('twice').textContent"),
+            "twice"
+        );
+
+        let scrolled = ok(&f, "page.scroll", json!({ "dy": 500 }));
+        assert_eq!((&scrolled["x"], &scrolled["y"]), (&json!(0), &json!(500)));
+        assert_eq!(value("window.scrollY"), 500);
+        ok(&f, "page.scroll", json!({ "dy": -500 }));
+        assert!(
+            text(&ok(&f, "page.scroll", json!({ "dy": -10 }))["message"])
+                .starts_with("Could not scroll the page"),
+        );
+        assert_eq!(
+            ok(&f, "page.scroll", json!({ "target": "#box", "dy": 120 }))["y"],
+            120
+        );
+        ok(&f, "page.scroll", json!({ "target": "#end" }));
+        assert!(value("window.scrollY").as_f64().unwrap() > 1000.0);
+
+        // Waiting for a script.
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script": "setTimeout(() => { window.ready = 'yes'; }, 300)" }),
+        );
+        assert_eq!(
+            text(&ok(&f, "page.wait", json!({ "script": "window.ready" }))["message"]),
+            "The script returned a true value."
+        );
+        assert_eq!(
+            kind(
+                &f,
+                "page.wait",
+                json!({ "script": "window.never", "timeout_ms": 300 })
+            ),
+            ErrorKind::Timeout
+        );
+        assert_eq!(
+            kind(
+                &f,
+                "page.wait",
+                json!({ "script": "not.defined.here", "timeout_ms": 300 })
+            ),
+            ErrorKind::ScriptError
+        );
+
+        // What pages see of the device.
+        let before = ok(&f, "browser.emulate", json!({}));
+        assert!(
+            text(&before["user_agent"]).contains("AppleWebKit"),
+            "{before}"
+        );
+        // A size the test screen has room for: the same width, less height.
+        let (width, height) = (
+            before["width"].as_u64().unwrap(),
+            before["height"].as_u64().unwrap() - 60,
+        );
+        let emulated = ok(
+            &f,
+            "browser.emulate",
+            json!({ "width": width, "height": height, "user_agent": "Pocket/1.0", "color_scheme": "dark" }),
+        );
+        assert_eq!(
+            (
+                &emulated["width"],
+                &emulated["height"],
+                &emulated["color_scheme"]
+            ),
+            (&json!(width), &json!(height), &json!("dark"))
+        );
+        assert_eq!(
+            text(&emulated["message"]),
+            format!("The page area is {width} by {height} pixels.")
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(value("navigator.userAgent"), "Pocket/1.0");
+        assert_eq!(value("[innerWidth, innerHeight]"), json!([width, height]));
+        // A size no window can take is reported as it is.
+        let huge = ok(
+            &f,
+            "browser.emulate",
+            json!({ "width": 8000, "height": 8000 }),
+        );
+        assert!(
+            text(&huge["message"]).starts_with("The window could not take that size"),
+            "{huge}"
+        );
+        assert_eq!(
+            value("matchMedia('(prefers-color-scheme: dark)').matches"),
+            true
+        );
+        let restored = ok(
+            &f,
+            "browser.emulate",
+            json!({ "user_agent": "", "color_scheme": "system" }),
+        );
+        assert_eq!(restored["user_agent"], before["user_agent"]);
+    }
+
+    #[gtk4::test]
+    fn a_session_limited_to_hosts_loads_nothing_else() {
+        let server = site();
+        let f = Fixture::new();
+        let other = format!("http://localhost:{}/about", server.port());
+        ok(&f, "page.navigate", json!({ "url": other }));
+        f.browser
+            .agent
+            .hosts
+            .replace(Some(vec!["127.0.0.1".to_owned()]));
+        let tools = format!("{}/tools", server.base);
+        ok(&f, "page.navigate", json!({ "url": tools }));
+        let refused = run(&f, "page.navigate", json!({ "url": other })).unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::ForbiddenAddress);
+        assert_eq!(
+            refused.message,
+            "This automation session is limited to: 127.0.0.1."
+        );
+        assert_eq!(
+            kind(&f, "tabs.open", json!({ "url": other })),
+            ErrorKind::ForbiddenAddress
+        );
+        // A link of the page to another host goes nowhere either.
+        let before = server.requests_for("/about").len();
+        ok(&f, "page.click", json!({ "target": "#away" }));
+        assert_eq!(f.active().uri(), tools);
+        assert_eq!(server.requests_for("/about").len(), before);
+    }
+
+    #[gtk4::test]
+    fn a_page_is_printed_to_a_pdf() {
+        let server = site();
+        let f = Fixture::new();
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/", server.base) }),
+        );
+        let printed = ok(&f, "page.pdf", json!({}));
+        let pdf = base64::decode(text(&printed["pdf_base64"])).expect("base64");
+        assert_eq!(&pdf[..5], b"%PDF-");
+        assert_eq!(printed["bytes"], pdf.len());
+    }
+
+    #[test]
+    fn only_a_new_fragment_stays_in_the_document() {
+        let page = "https://a.example/page?x=1";
+        assert!(only_fragment_differs(
+            page,
+            "https://a.example/page?x=1#top"
+        ));
+        assert!(only_fragment_differs(
+            "https://a.example/page?x=1#top",
+            "https://a.example/page?x=1#end"
+        ));
+        for (shown, target) in [
+            (page, page),
+            ("https://a.example/page?x=1#top", page),
+            (
+                "https://a.example/page?x=1#top",
+                "https://a.example/page?x=1#top",
+            ),
+            (page, "https://a.example/other#top"),
+            (page, "https://b.example/page?x=1#top"),
+            ("bitter://newtab", "nonsense"),
+        ] {
+            assert!(!only_fragment_differs(shown, target), "{shown} {target}");
+        }
     }
 
     #[gtk4::test]

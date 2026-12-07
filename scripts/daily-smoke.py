@@ -723,6 +723,21 @@ def agent_automation(binary, directory, base, launcher):
         assert result("page.evaluate", script="document.title")["value"] == "Agent-Page"
         picture = base64.b64decode(result("page.screenshot")["png_base64"])
         assert picture.startswith(b"\x89PNG\r\n\x1a\n"), picture[:16]
+        # What the page did is recorded, and its dialogs are answered.
+        assert result("page.evaluate", script="(console.warn('careful'), confirm('Sure?'))")["value"] is False
+        assert [(d["type"], d["answer"]) for d in result("browser.dialogs")["dialogs"]] == [("confirm", "dismissed")]
+        requests = [(r["method"], r["url"], r["status"]) for r in result("page.network")["requests"]]
+        assert ("GET", page, 200) in requests, requests
+        # The console script runs from the next load on.
+        result("page.reload")
+        result("page.evaluate", script="console.warn('careful')")
+        eventually(lambda: {"level": "warn", "text": "careful"} in result("page.console")["messages"],
+                   "The console message was not recorded")
+        document = base64.b64decode(result("page.pdf")["pdf_base64"])
+        assert document.startswith(b"%PDF-"), document[:16]
+        size = result("browser.emulate", width=800, height=600)
+        assert (size["width"], size["height"]) == (800, 600), size
+        assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
         forbidden = call("page.navigate", url="bitter://history")
         assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
         results["control_socket"] = True

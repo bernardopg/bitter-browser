@@ -127,6 +127,8 @@ struct Browser {
     session_failed: Cell<bool>,
     /// Whether the system reports a network connection.
     online: Cell<bool>,
+    /// What automation keeps for the whole window.
+    agent: automation::AgentState,
     /// Messages shown as toasts, so tests can read them.
     #[cfg(test)]
     toasts: RefCell<Vec<String>>,
@@ -296,6 +298,7 @@ impl BitterWindow {
             history_failed: Cell::new(false),
             session_failed: Cell::new(false),
             online: Cell::new(gio::NetworkMonitor::default().is_network_available()),
+            agent: Default::default(),
             #[cfg(test)]
             toasts: Default::default(),
         });
@@ -347,6 +350,13 @@ impl BitterWindow {
         self.window.set_title(Some("Bitter Browser (automation)"));
         self.window.add_css_class("automated");
         self.notify("Automation is on: a program can control this window.");
+        self.browser.begin_automation();
+    }
+
+    /// Limits what an automation client may load to these hosts and
+    /// their subdomains.
+    pub fn limit_automation_to(&self, hosts: Vec<String>) {
+        self.browser.agent.hosts.replace(Some(hosts));
     }
 
     pub fn present(&self) {
@@ -1715,6 +1725,9 @@ impl Browser {
     }
 
     fn connect_view(self: &Rc<Self>, tab: &Rc<Tab>, view: &TabView) {
+        if self.agent.automated.get() {
+            self.agent_watch(view);
+        }
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_load_changed(move |web, event| {
@@ -2009,6 +2022,14 @@ impl Browser {
                 return false;
             };
             let request_uri = action.request().and_then(|request| request.uri());
+            if let Some(uri) = request_uri.as_deref()
+                && !browser.agent_may_load(uri)
+            {
+                tracing::warn!("Automation is limited to other hosts: refused a navigation");
+                browser.agent.refused.set(browser.agent.refused.get() + 1);
+                decision.ignore();
+                return true;
+            }
             if action.is_user_gesture()
                 && let Some(uri) = request_uri.as_deref()
                 && tab.uri() == InternalList::Bookmarks.page()
@@ -2050,6 +2071,7 @@ impl Browser {
                         if gesture {
                             browser.toast(refusal.message());
                         }
+                        browser.agent.refused.set(browser.agent.refused.get() + 1);
                         decision.ignore();
                         return true;
                     }

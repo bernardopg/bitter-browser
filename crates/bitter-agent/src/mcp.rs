@@ -313,6 +313,22 @@ fn tool_result(tool: &Tool, result: &Value) -> Value {
             "isError": false,
         });
     }
+    if let Some(pdf) = result.get("pdf_base64").and_then(Value::as_str) {
+        return json!({
+            "content": [
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "bitter-agent://page.pdf",
+                        "mimeType": "application/pdf",
+                        "blob": pdf,
+                    },
+                },
+                { "type": "text", "text": "The page as a PDF document." },
+            ],
+            "isError": false,
+        });
+    }
     let mut text = render(result);
     if tool.page_content {
         let source = result
@@ -351,6 +367,7 @@ mod tests {
             })),
             "page.click" => Ok(json!({ "message": format!("Clicked {}.", params["target"]) })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
+            "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
             "page.fill" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             _ => Ok(Value::Null),
         })
@@ -468,6 +485,26 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_is_an_embedded_resource() {
+        let browser = browser();
+        let mut server = Server::new(Options::default(), || {
+            Client::connect(browser.path(), "mcp")
+        });
+        let pdf = answer(
+            &mut server,
+            json!({ "id": 1, "method": "tools/call", "params": { "name": "browser_pdf" } }),
+        );
+        assert_eq!(
+            pdf["result"]["content"][0]["resource"],
+            json!({
+                "uri": "bitter-agent://page.pdf",
+                "mimeType": "application/pdf",
+                "blob": "JVBERg==",
+            })
+        );
+    }
+
+    #[test]
     fn tool_failures_are_results_and_protocol_mistakes_are_errors() {
         let browser = browser();
         let mut server = Server::new(Options::default(), || {
@@ -577,7 +614,10 @@ mod tests {
                 "browser_wait",
                 "browser_snapshot",
                 "browser_read",
-                "browser_screenshot"
+                "browser_screenshot",
+                "browser_pdf",
+                "browser_console",
+                "browser_network",
             ]
         );
         let refused = answer(
