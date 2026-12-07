@@ -85,14 +85,22 @@ stops the browser it started.
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
 | `snapshot` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html]` | The page's content. |
-| `eval SCRIPT` | Run JavaScript in the page and print its value as JSON. |
+| `eval SCRIPT [--isolated]` | Run JavaScript in the page and print its value as JSON. |
 | `click TARGET [--double]`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page] [-o FILE]` | Save a PNG of the page. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
-| `network [--clear]` | List the tab's requests with method, status, type and size. |
+| `network [--headers] [--clear]` | List the tab's requests with number, method, status, type, size and time. |
+| `body ID [-o FILE]` | Print or save the body of one response of the list. |
+| `har [-o FILE]` | Save the tab's network list as a HAR 1.2 file. |
+| `block [PATTERN...]` | Do not make requests whose address matches a pattern; without one, block nothing. |
+| `offline on\|off` | Cut pages off from the network, or connect them again. |
+| `mock [PATTERN] [--status N] [--content-type T] [--body TEXT] [--clear]` | Answer the page's own requests that match with a made-up response; without a pattern, list the rules. |
+| `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
+| `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
+| `cookies [--url URL]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. |
 | `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
 | `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system]` | Set the page area's size, the user agent and the color scheme; without options, report them. |
 
@@ -125,6 +133,21 @@ stops the browser it started.
   opener. A file chooser is cancelled at once and recorded with the
   dialogs. A download goes to the download directory under a safe, unique
   name, as for a person; `downloads` lists it.
+- **Patterns.** A pattern is an address with `*` for any text, such as
+  `*.png` or `https://api.example/v1/*`. It must match the whole address.
+- **What the network rules reach.** `block`, `offline` and `throttle` hold
+  for every load of every tab. `mock` and `headers` are the work of a
+  script in the page: they reach the page's own requests (`fetch` and
+  `XMLHttpRequest`), not the documents, images and style sheets the engine
+  loads itself. `headers` are also sent with the navigations you start
+  (`goto`, `open`).
+- **Throttling** sends the session's traffic through a small proxy of the
+  browser on loopback, which exists only while throttling is on. Each
+  connection waits `--latency-ms` before it starts, and data moves no
+  faster than `--kbps`.
+- **Scripts apart.** `eval --isolated` runs the script in a world of its
+  own: it sees the document, not the page's JavaScript objects, and the
+  page cannot interfere with it.
 - **Console and network.** A tab is recorded from the moment a program
   first works with it: requests at once, console messages from the next
   page load. Each list keeps the newest 500 entries.
@@ -219,16 +242,19 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
-`browser_emulate`.
+`browser_emulate`, `browser_body`, `browser_block`, `browser_offline`,
+`browser_mock`, `browser_headers`, `browser_throttle`, `browser_cookies`,
+`browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
-Tools are in four groups, and `--caps` chooses which ones are offered:
+Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, downloads |
+| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
 | `input` | click, fill, select-option, press, hover, scroll, dialogs |
 | `script` | eval |
+| `network` | block, offline, mock, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
 
 `--read-only` is the same as `--caps read`: the client can look at the tabs
 that are open, and change nothing.
@@ -289,7 +315,7 @@ from the same directory:
 | `page.wait` | `selector`, `text`, `script` or `network_idle`, `tab`, `timeout_ms` | `message` |
 | `page.snapshot` | `tab`, `max_chars` | `snapshot`, `truncated`, `tab`, `url`, `title` |
 | `page.read` | `format`, `tab`, `max_chars` | `content`, `format`, `truncated`, `tab`, `url`, `title` |
-| `page.evaluate` | `script`, `tab`, `timeout_ms` | `value`, `url` |
+| `page.evaluate` | `script`, `isolated`, `tab`, `timeout_ms` | `value`, `url` |
 | `page.click` | `target`, `double`, `tab` | `message`, `url`, `opened` |
 | `page.hover` | `target`, `tab` | `message`, `url` |
 | `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
@@ -297,8 +323,18 @@ from the same directory:
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
 | `page.screenshot` | `full_page`, `tab` | `png_base64`, `width`, `height` |
 | `page.pdf` | `tab` | `pdf_base64`, `bytes` |
-| `page.console` | `clear`, `tab` | `messages`: `level`, `text`; `dropped` |
-| `page.network` | `clear`, `tab` | `requests`: `method`, `url`, `status`, `mime`, `size`, `error`; `dropped` |
+| `page.console` | `clear`, `tab` | `messages`: `level`, `text`, `source`; `dropped` |
+| `page.network` | `headers`, `clear`, `tab` | `requests`: `id`, `method`, `url`, `status`, `mime`, `size`, `started_ms`, `duration_ms`, `error`, `request_headers`, `response_headers`; `dropped` |
+| `page.body` | `id`, `tab` | `base64`, `text` (when the body is text), `mime`, `size`, `url` |
+| `network.block` | `patterns` | `patterns`, `message` |
+| `network.offline` | `offline` | `offline`, `message` |
+| `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type` |
+| `network.headers` | `headers` (lines `Name: value`) or `clear` | `extra_headers` |
+| `network.throttle` | `latency_ms`, `kbps` | `message` |
+| `cookies.list` | `url` | `cookies`: `name`, `value`, `domain`, `path`, `secure`, `http_only`, `expires` |
+| `cookies.set` | `url`, `name`, `value`, `path`, `secure`, `http_only`, `max_age` | `message` |
+| `cookies.delete` | `name`, `url` | `deleted`, `message` |
+| `cookies.clear` | | `deleted`, `message` |
 | `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
 | `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme` | `width`, `height`, `user_agent`, `color_scheme`, `message` |
 
@@ -344,9 +380,17 @@ answered in order; several clients may be connected.
   answers them. Dialogs are answered by a rule set beforehand, not one by
   one. A download cannot be cancelled or given another destination by the
   client.
-- The network list has no headers, bodies or timing, and a request that
-  never connects may be missing from it. There is no request blocking or
-  mocking, no HAR export and no throttling.
+- The engine does not let the browser rewrite requests, so `mock` and
+  `headers` reach only the page's `fetch` and `XMLHttpRequest` calls (and
+  `headers` the navigations you start). A page can see and change the
+  script that does it. Requests cannot be changed in other ways, and a
+  request's own body is not recorded.
+- The network list shows the request headers the engine reports when a
+  request begins, a time from its start to its end, and no finer timing. A
+  request that never connects may be missing. A response body can be read
+  while its page is shown.
+- Throttling slows connections, not single requests on a connection that
+  is kept open, and it holds for the whole session.
 - The console is recorded by a script in the page, so a page can change
   what is reported, and messages before the first automated load of a tab
   are missing.

@@ -35,6 +35,7 @@ mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
 mod automation;
+mod automation_net;
 mod site_info;
 mod split;
 mod suggestions;
@@ -1643,6 +1644,11 @@ impl Browser {
     }
 
     fn navigate(&self, tab: &Tab, view: &TabView, uri: &str) {
+        self.navigate_with(tab, view, uri, &[]);
+    }
+
+    /// The same, with extra request headers for a web address.
+    fn navigate_with(&self, tab: &Tab, view: &TabView, uri: &str, headers: &[(String, String)]) {
         let html = match uri {
             HOME_URI if tab.private => Some(internal_pages::private_tab(&Look::current())),
             HOME_URI => Some(internal_pages::new_tab(
@@ -1676,8 +1682,16 @@ impl Browser {
         }
         if let Some(html) = html {
             view.web.load_html(&html, Some(uri));
-        } else {
+        } else if headers.is_empty() {
             view.web.load_uri(uri);
+        } else {
+            let request = webkit6::URIRequest::new(uri);
+            if let Some(list) = request.http_headers() {
+                for (name, value) in headers {
+                    list.replace(name, value);
+                }
+            }
+            view.web.load_request(&request);
         }
     }
 

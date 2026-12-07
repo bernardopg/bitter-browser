@@ -31,6 +31,8 @@ use webkit6::prelude::*;
 /// page, not the page's JavaScript objects.
 const WORLD: &str = "BitterAgent";
 const PAGE_SCRIPT: &str = include_str!("../automation/page.js");
+/// The script world of `eval --isolated`.
+const EVAL_WORLD: &str = "BitterAgentEval";
 
 /// How many characters of a tab's id a client sees.
 const SHORT_ID: usize = 8;
@@ -40,7 +42,7 @@ const LOAD_START: Duration = Duration::from_secs(10);
 /// How long a click or a key gets to start a navigation.
 const ACTION_START: Duration = Duration::from_millis(150);
 /// The largest picture sent to a client, in bytes of PNG.
-const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
 
 /// The script message handler the console script reports to.
 const CONSOLE_HANDLER: &str = "bitterAgentConsole";
@@ -67,6 +69,8 @@ pub(super) struct AgentState {
     own_user_agent: RefCell<Option<String>>,
     /// How many navigations of pages the browser refused.
     pub(super) refused: Cell<u64>,
+    /// What an automation client changed about the network.
+    pub(super) net: super::automation_net::NetState,
 }
 
 /// The name of the printer that writes PDF files, in the language GTK
@@ -100,16 +104,16 @@ fn file_printer() -> Option<String> {
         .clone()
 }
 
-fn failed(kind: ErrorKind, message: impl Into<String>) -> RpcError {
+pub(super) fn failed(kind: ErrorKind, message: impl Into<String>) -> RpcError {
     RpcError::new(kind, message)
 }
 
-async fn pause(duration: Duration) {
+pub(super) async fn pause(duration: Duration) {
     glib::timeout_future(duration).await;
 }
 
 /// Waits for `future`, but not longer than `timeout_ms`.
-async fn within<T: 'static>(
+pub(super) async fn within<T: 'static>(
     timeout_ms: u64,
     what: &str,
     future: impl Future<Output = T> + 'static,
@@ -232,6 +236,16 @@ async fn loaded(view: &TabView, start: Duration, timeout_ms: u64) -> Result<(), 
 /// Runs a script, an expression or a function, in the page's own world,
 /// as a page's script would run, and returns its value.
 async fn evaluate(view: &TabView, script: &str, timeout_ms: u64) -> Result<Value, RpcError> {
+    evaluate_in(view, script, None, timeout_ms).await
+}
+
+/// The same in a script world of its own when `world` names one.
+async fn evaluate_in(
+    view: &TabView,
+    script: &str,
+    world: Option<&str>,
+    timeout_ms: u64,
+) -> Result<Value, RpcError> {
     let body = format!(
         "let value = (\n{script}\n);\n\
          value = typeof value === 'function' ? await value() : await value;\n\
@@ -240,7 +254,7 @@ async fn evaluate(view: &TabView, script: &str, timeout_ms: u64) -> Result<Value
     );
     let call = view
         .web
-        .call_async_javascript_function_future(&body, None, None, None);
+        .call_async_javascript_function_future(&body, None, world, None);
     let value = within(timeout_ms, "The script", call)
         .await?
         .map_err(|error| {
@@ -378,6 +392,10 @@ impl Browser {
             &[],
         ));
 
+        // What the client changed about the network holds for this page.
+        self.agent_refilter(view);
+        self.agent_net_script(view, &log);
+
         // Console messages, from the next page load on.
         view.content
             .register_script_message_handler(CONSOLE_HANDLER, None);
@@ -401,6 +419,7 @@ impl Browser {
                 console.console.push(ConsoleMessage {
                     level: level.to_owned(),
                     text: clip(message["text"].as_str().unwrap_or("")),
+                    source: clip(message["source"].as_str().unwrap_or("")),
                 });
             });
 
@@ -408,7 +427,19 @@ impl Browser {
         let network = log.clone();
         view.web
             .connect_resource_load_started(move |_, resource, request| {
+                let headers = |list: Option<webkit6::soup::MessageHeaders>| {
+                    let mut pairs = Vec::new();
+                    if let Some(list) = list {
+                        list.foreach(|name, value| pairs.push((name.to_owned(), clip(value))));
+                    }
+                    pairs
+                };
+                let started = Instant::now();
                 let entry = Rc::new(RefCell::new(Request {
+                    id: network.next_id(),
+                    started_ms: network.created.elapsed().as_millis() as u64,
+                    request_headers: headers(request.http_headers()),
+                    resource: Some(resource.clone()),
                     method: request
                         .http_method()
                         .map_or_else(|| "GET".to_owned(), |method| method.to_string()),
@@ -428,12 +459,14 @@ impl Browser {
                     }
                 };
                 let also_ended = ended.clone();
-                let answered = |resource: &webkit6::WebResource, entry: &RefCell<Request>| {
+                let answered = move |resource: &webkit6::WebResource, entry: &RefCell<Request>| {
+                    let mut entry = entry.borrow_mut();
+                    entry.duration_ms = Some(started.elapsed().as_millis() as u64);
                     if let Some(response) = resource.response() {
-                        let mut entry = entry.borrow_mut();
                         entry.status = response.status_code();
                         entry.mime = response.mime_type().map(Into::into).unwrap_or_default();
                         entry.size = response.content_length();
+                        entry.response_headers = headers(response.http_headers());
                     }
                 };
                 let finished = entry.clone();
@@ -551,7 +584,7 @@ impl Browser {
     }
 
     /// Every tab with its workspace, in display order.
-    fn all_tabs(&self) -> Vec<(WorkspaceId, Rc<Tab>)> {
+    pub(super) fn all_tabs(&self) -> Vec<(WorkspaceId, Rc<Tab>)> {
         let all = self.workspaces.borrow();
         WorkspaceId::ALL
             .into_iter()
@@ -606,7 +639,7 @@ impl Browser {
 
     /// The web page of a tab, for reading and input. The browser's own
     /// pages are refused.
-    async fn agent_page(
+    pub(super) async fn agent_page(
         self: &Rc<Self>,
         id: Option<&str>,
     ) -> Result<(Rc<Tab>, Rc<TabView>), RpcError> {
@@ -654,7 +687,8 @@ impl Browser {
                 .web
                 .uri()
                 .is_some_and(|shown| only_fragment_differs(&shown, url));
-        self.navigate(tab, &view, url);
+        let headers = self.agent.net.extra_headers.borrow().clone();
+        self.navigate_with(tab, &view, url, &headers);
         let start = if same_document {
             ACTION_START
         } else {
@@ -934,10 +968,12 @@ impl Browser {
             Call::Evaluate {
                 tab,
                 script,
+                isolated,
                 timeout_ms,
             } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
-                let value = evaluate(&view, &script, timeout_ms).await?;
+                let world = isolated.then_some(EVAL_WORLD);
+                let value = evaluate_in(&view, &script, world, timeout_ms).await?;
                 Ok(json!({ "value": value, "url": tab.uri() }))
             }
             Call::Click {
@@ -1040,32 +1076,66 @@ impl Browser {
                 let (messages, dropped) = self.agent_watch(&view).console.list(clear);
                 let messages: Vec<Value> = messages
                     .into_iter()
-                    .map(|message| json!({ "level": message.level, "text": message.text }))
+                    .map(|message| {
+                        let mut entry = json!({ "level": message.level, "text": message.text });
+                        if !message.source.is_empty() {
+                            entry["source"] = json!(message.source);
+                        }
+                        entry
+                    })
                     .collect();
                 Ok(json!({ "messages": messages, "dropped": dropped, "url": tab.uri() }))
             }
-            Call::Network { tab, clear } => {
+            Call::Network {
+                tab,
+                clear,
+                headers,
+            } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 let (requests, dropped) = self.agent_watch(&view).network.list(clear);
+                let pairs = |list: &[(String, String)]| -> Value {
+                    list.iter()
+                        .map(|(name, value)| json!([name, value]))
+                        .collect()
+                };
                 let requests: Vec<Value> = requests
                     .into_iter()
                     .map(|request| {
                         let request = request.borrow();
                         let mut entry = json!({
+                            "id": request.id,
                             "method": request.method,
                             "url": request.url,
                             "status": request.status,
                             "mime": request.mime,
                             "size": request.size,
+                            "started_ms": request.started_ms,
                         });
+                        if let Some(duration) = request.duration_ms {
+                            entry["duration_ms"] = json!(duration);
+                        }
                         if let Some(error) = &request.error {
                             entry["error"] = json!(error);
+                        }
+                        if headers {
+                            entry["request_headers"] = pairs(&request.request_headers);
+                            entry["response_headers"] = pairs(&request.response_headers);
                         }
                         entry
                     })
                     .collect();
                 Ok(json!({ "requests": requests, "dropped": dropped, "url": tab.uri() }))
             }
+            call @ (Call::Body { .. }
+            | Call::Block { .. }
+            | Call::Offline { .. }
+            | Call::Mock { .. }
+            | Call::ExtraHeaders { .. }
+            | Call::Throttle { .. }
+            | Call::CookiesList { .. }
+            | Call::CookieSet { .. }
+            | Call::CookieDelete { .. }
+            | Call::CookiesClear) => self.automate_network(call).await,
             Call::Dialogs { policy, clear } => {
                 if let Some(policy) = policy {
                     self.agent.dialog_policy.replace(policy);
@@ -1314,7 +1384,7 @@ impl Browser {
 }
 
 /// A new directory of the user alone, for a file the engine writes.
-fn tempfile_dir() -> std::io::Result<std::path::PathBuf> {
+pub(super) fn tempfile_dir() -> std::io::Result<std::path::PathBuf> {
     let base = glib::user_runtime_dir();
     let name = format!("bitter-agent-print-{}", uuid::Uuid::new_v4());
     let folder = if base.is_dir() {
@@ -1377,6 +1447,24 @@ setTimeout(() => { throw new Error("boom"); }, 0);</script>
 <div id="box" style="height: 80px; overflow: auto"><div style="height: 900px">tall</div></div>
 <div style="height: 3000px"></div><p id="end">The end</p>"#;
 
+    const NET: &str = r#"<h1>Net</h1><script src="/lib.js"></script>
+<script>console.log("from the page");
+window.report = async (path) => {
+  try {
+    const answer = await fetch(path);
+    return answer.status + "|" + (await answer.text()) + "|" + (answer.headers.get("content-type") || "");
+  } catch (problem) {
+    return "failed|" + problem.message;
+  }
+};
+window.xhr = (path) => new Promise((resolve) => {
+  const request = new XMLHttpRequest();
+  request.open("GET", path);
+  request.onload = () => resolve(request.status + "|" + request.responseText);
+  request.onerror = () => resolve("error");
+  request.send();
+});</script>"#;
+
     fn site() -> Server {
         Server::start(|head| {
             let target = head.split(' ').nth(1).unwrap_or("/");
@@ -1387,6 +1475,13 @@ setTimeout(() => { throw new Error("boom"); }, 0);</script>
                 .to_owned();
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
+                "/net" => page("Net", &[], NET),
+                "/lib.js" => {
+                    crate::test_support::response("text/javascript", &[], "window.lib = 1;")
+                }
+                "/echo" => {
+                    crate::test_support::response("text/plain", &[], &head.to_ascii_lowercase())
+                }
                 "/slow.json" => {
                     std::thread::sleep(Duration::from_millis(900));
                     crate::test_support::response("application/json", &[], "{}")
@@ -1990,6 +2085,278 @@ setTimeout(() => { throw new Error("boom"); }, 0);</script>
             ok(&f, "browser.downloads", json!({}))["downloads"],
             json!([])
         );
+    }
+
+    #[gtk4::test]
+    fn scripts_run_apart_and_requests_show_their_details() {
+        let server = site();
+        let net = format!("{}/net", server.base);
+        let f = Fixture::new();
+        load(&f, "page.navigate", json!({ "url": net }));
+        let eval = |script: &str, isolated: bool| {
+            ok(
+                &f,
+                "page.evaluate",
+                json!({ "script": script, "isolated": isolated }),
+            )["value"]
+                .clone()
+        };
+        // An isolated script shares the document, not the page's objects.
+        assert_eq!(eval("typeof window.lib", false), "number");
+        assert_eq!(eval("typeof window.lib", true), "undefined");
+        assert_eq!(
+            eval("document.querySelector('h1').textContent", true),
+            "Net"
+        );
+
+        // A console message says where the page wrote it.
+        assert!(wait_until(Duration::from_secs(10), || {
+            !ok(&f, "page.console", json!({}))["messages"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        }));
+        let console = ok(&f, "page.console", json!({}));
+        let message = &console["messages"][0];
+        assert_eq!(message["text"], "from the page");
+        let source = text(&message["source"]);
+        assert!(source.starts_with(&net), "{source}");
+        assert!(source[net.len()..].starts_with(":2:"), "{source}");
+
+        // Requests have a number, a time and, when asked, their headers.
+        let plain = ok(&f, "page.network", json!({}));
+        assert!(plain["requests"][0].get("response_headers").is_none());
+        let network = ok(&f, "page.network", json!({ "headers": true }));
+        let requests = network["requests"].as_array().unwrap();
+        let library = requests
+            .iter()
+            .find(|request| text(&request["url"]).ends_with("/lib.js"))
+            .expect("the script was requested");
+        assert!(library["id"].as_u64().unwrap() >= 1);
+        assert!(library["duration_ms"].is_u64() && library["started_ms"].is_u64());
+        let has = |list: &Value, name: &str, value: &str| {
+            list.as_array().unwrap().iter().any(|header| {
+                text(&header[0]).eq_ignore_ascii_case(name) && text(&header[1]).contains(value)
+            })
+        };
+        assert!(
+            has(
+                &library["response_headers"],
+                "content-type",
+                "text/javascript"
+            ),
+            "{library}"
+        );
+        assert!(has(
+            &library["response_headers"],
+            "cache-control",
+            "no-store"
+        ));
+        // The body of a response, while its page is shown.
+        let body = ok(&f, "page.body", json!({ "id": library["id"] }));
+        assert_eq!(body["text"], "window.lib = 1;");
+        assert_eq!(body["size"], 15);
+        assert_eq!(
+            base64::decode(text(&body["base64"])).as_deref(),
+            Some(&b"window.lib = 1;"[..])
+        );
+        assert_eq!(
+            kind(&f, "page.body", json!({ "id": 99_999 })),
+            ErrorKind::NoSuchElement
+        );
+    }
+
+    #[gtk4::test]
+    fn requests_are_blocked_mocked_and_given_headers() {
+        let server = site();
+        let net = format!("{}/net", server.base);
+        let f = Fixture::new();
+        load(&f, "page.navigate", json!({ "url": net }));
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+
+        // Blocking holds for the loads the engine makes itself.
+        let blocked = ok(&f, "network.block", json!({ "patterns": ["*/lib.js"] }));
+        assert_eq!(
+            text(&blocked["message"]),
+            "Blocking requests that match 1 pattern(s)."
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(eval("typeof window.lib"), "undefined");
+        assert_eq!(
+            text(&ok(&f, "network.block", json!({}))["message"]),
+            "No address is blocked."
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(eval("typeof window.lib"), "number");
+
+        // A made-up answer for the page's own requests.
+        let rules = ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/api/user", "body": "{\"name\":\"Ada\"}" }),
+        );
+        assert_eq!(
+            rules["rules"],
+            json!([{ "pattern": "*/api/user", "status": 200, "content_type": "application/json" }])
+        );
+        assert_eq!(
+            eval("window.report('/api/user')"),
+            "200|{\"name\":\"Ada\"}|application/json"
+        );
+        assert_eq!(eval("window.xhr('/api/user')"), "200|{\"name\":\"Ada\"}");
+        // A new rule for the same pattern replaces the old one, and the
+        // rules hold after the page loads again.
+        ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/api/user", "status": 503, "content_type": "text/plain", "body": "down" }),
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(eval("window.report('/api/user')"), "503|down|text/plain");
+        assert_eq!(
+            ok(&f, "network.mock", json!({}))["rules"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            ok(&f, "network.mock", json!({ "clear": true }))["rules"],
+            json!([])
+        );
+        assert!(text(&eval("window.report('/api/user')")).starts_with("200|<!doctype html>"));
+
+        // Extra headers go with the page's requests and the client's
+        // navigations.
+        let set = ok(
+            &f,
+            "network.headers",
+            json!({ "headers": ["X-Agent: yes"] }),
+        );
+        assert_eq!(set["extra_headers"], json!([["X-Agent", "yes"]]));
+        assert!(text(&eval("window.report('/echo')")).contains("x-agent: yes"));
+        assert!(text(&eval("window.xhr('/echo')")).contains("x-agent: yes"));
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/echo", server.base) }),
+        );
+        assert!(text(&eval("document.body.innerText")).contains("x-agent: yes"));
+        assert_eq!(
+            ok(&f, "network.headers", json!({}))["extra_headers"],
+            json!([["X-Agent", "yes"]])
+        );
+        ok(&f, "network.headers", json!({ "clear": true }));
+        load(&f, "page.navigate", json!({ "url": net }));
+        assert!(!text(&eval("window.report('/echo')")).contains("x-agent"));
+
+        // Offline: nothing loads, and the page is told.
+        ok(&f, "network.offline", json!({ "offline": true }));
+        assert_eq!(eval("navigator.onLine"), false);
+        assert_eq!(eval("window.report('/echo')"), "failed|Load failed");
+        assert_eq!(eval("window.xhr('/echo')"), "error");
+        assert_eq!(
+            kind(
+                &f,
+                "page.navigate",
+                json!({ "url": format!("{}/about", server.base) })
+            ),
+            ErrorKind::NavigationFailed
+        );
+        ok(&f, "network.offline", json!({ "offline": false }));
+        assert_eq!(
+            load(&f, "page.navigate", json!({ "url": net }))["title"],
+            "Net"
+        );
+        assert_eq!(eval("navigator.onLine"), true);
+        assert!(text(&eval("window.report('/echo')")).starts_with("200|"));
+    }
+
+    #[gtk4::test]
+    fn cookies_are_listed_set_and_deleted_and_the_network_slowed_down() {
+        let server = site();
+        let net = format!("{}/net", server.base);
+        let f = Fixture::new();
+        load(&f, "page.navigate", json!({ "url": net }));
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+
+        assert_eq!(ok(&f, "cookies.list", json!({}))["cookies"], json!([]));
+        ok(
+            &f,
+            "cookies.set",
+            json!({ "url": net, "name": "seen", "value": "yes" }),
+        );
+        ok(
+            &f,
+            "cookies.set",
+            json!({ "url": net, "name": "sid", "value": "1", "http_only": true, "max_age": 600 }),
+        );
+        let cookies = ok(&f, "cookies.list", json!({ "url": net }));
+        let mut names: Vec<(&str, &str, bool)> = cookies["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cookie| {
+                (
+                    text(&cookie["name"]),
+                    text(&cookie["value"]),
+                    cookie["http_only"] == true,
+                )
+            })
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, [("seen", "yes", false), ("sid", "1", true)]);
+        assert_eq!(cookies["cookies"][0]["domain"], "127.0.0.1");
+        // The page sees the cookie that scripts may read, and the server
+        // gets both.
+        assert_eq!(eval("document.cookie"), "seen=yes");
+        let sent = eval("window.report('/echo')");
+        assert!(
+            text(&sent).contains("seen=yes") && text(&sent).contains("sid=1"),
+            "{sent}"
+        );
+        assert_eq!(
+            ok(&f, "cookies.delete", json!({ "name": "seen" }))["deleted"],
+            1
+        );
+        assert_eq!(eval("document.cookie"), "");
+        assert_eq!(
+            ok(&f, "cookies.delete", json!({ "name": "seen", "url": net }))["deleted"],
+            0
+        );
+        assert_eq!(ok(&f, "cookies.clear", json!({}))["deleted"], 1);
+        assert_eq!(ok(&f, "cookies.list", json!({}))["cookies"], json!([]));
+
+        // Throttling: every connection waits.
+        let slowed = ok(&f, "network.throttle", json!({ "latency_ms": 500 }));
+        assert_eq!(
+            text(&slowed["message"]),
+            "Each connection waits 500 ms, with no speed limit."
+        );
+        let began = Instant::now();
+        assert_eq!(load(&f, "page.reload", json!({}))["title"], "Net");
+        assert!(
+            began.elapsed() >= Duration::from_millis(500),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "network.throttle",
+                    json!({ "latency_ms": 0, "kbps": 64 })
+                )["message"]
+            ),
+            "Each connection waits 0 ms, with at most 64 kbit/s."
+        );
+        assert_eq!(
+            text(&ok(&f, "network.throttle", json!({}))["message"]),
+            "The network is not slowed down."
+        );
+        assert_eq!(load(&f, "page.reload", json!({}))["title"], "Net");
     }
 
     #[gtk4::test]

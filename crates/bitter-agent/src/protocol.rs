@@ -353,6 +353,68 @@ pub enum ColorScheme {
     System,
 }
 
+/// A made-up answer for requests that match a pattern.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockRule {
+    /// The address, with `*` for any run of characters.
+    pub pattern: String,
+    pub status: u16,
+    pub content_type: String,
+    pub body: String,
+}
+
+/// A cookie to store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cookie {
+    /// The address the cookie belongs to: it gives the domain, and the
+    /// path when none is given.
+    pub url: String,
+    pub name: String,
+    pub value: String,
+    pub path: Option<String>,
+    pub secure: bool,
+    pub http_only: bool,
+    /// Seconds to live; without it the cookie lasts for the session.
+    pub max_age: Option<u64>,
+}
+
+/// The most patterns, mock rules or extra headers of one kind.
+pub const MAX_RULES: usize = 100;
+/// The longest body of a mock rule, in bytes.
+pub const MAX_MOCK_BODY: usize = 256 * 1024;
+/// The slowest and fastest throttling: latency in milliseconds and
+/// kilobits per second.
+pub const MAX_LATENCY_MS: u64 = 60_000;
+pub const MAX_KBPS: u64 = 1_000_000;
+
+/// Checks a header name and value: a name of token characters and a
+/// value of one line.
+pub fn valid_header(name: &str, value: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        && !value.chars().any(|c| c.is_control())
+        && value.len() <= 4096
+}
+
+/// Turns a pattern with `*` wildcards into a regular expression of the
+/// kind content filters and JavaScript both understand.
+pub fn pattern_to_regex(pattern: &str) -> String {
+    let mut regex = String::new();
+    for c in pattern.chars() {
+        match c {
+            '*' => regex.push_str(".*"),
+            '.' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' | '|' | '\\' | '/' => {
+                regex.push('\\');
+                regex.push(c);
+            }
+            _ => regex.push(c),
+        }
+    }
+    regex
+}
+
 /// The largest viewport side `browser.emulate` accepts, in pixels.
 pub const MAX_VIEWPORT: u64 = 8192;
 /// The farthest `page.scroll` moves in one call, in pixels.
@@ -441,6 +503,9 @@ pub enum Call {
     Evaluate {
         tab: Option<String>,
         script: String,
+        /// Run apart from the page's own scripts: the document is shared,
+        /// the JavaScript objects are not.
+        isolated: bool,
         timeout_ms: u64,
     },
     Click {
@@ -487,7 +552,50 @@ pub enum Call {
     Network {
         tab: Option<String>,
         clear: bool,
+        /// Include the request and response headers.
+        headers: bool,
     },
+    /// The body of one response of the network list.
+    Body {
+        tab: Option<String>,
+        id: u64,
+    },
+    /// Requests whose address matches a pattern are not made. An empty
+    /// list ends the blocking.
+    Block {
+        patterns: Vec<String>,
+    },
+    Offline {
+        offline: bool,
+    },
+    /// Answers the page's own requests (fetch and XMLHttpRequest) that
+    /// match a pattern without asking the network. Without a rule, the
+    /// rules are listed; `clear` removes them.
+    Mock {
+        rule: Option<MockRule>,
+        clear: bool,
+    },
+    /// Headers added to the client's own navigations and to the page's
+    /// fetch and XMLHttpRequest calls. `None` lists them.
+    ExtraHeaders {
+        headers: Option<Vec<(String, String)>>,
+    },
+    /// Slows the network down. Zero for both ends it.
+    Throttle {
+        latency_ms: u64,
+        kbps: u64,
+    },
+    CookiesList {
+        url: Option<String>,
+    },
+    CookieSet {
+        cookie: Cookie,
+    },
+    CookieDelete {
+        name: String,
+        url: Option<String>,
+    },
+    CookiesClear,
     /// Lists the dialogs pages opened, and sets how the next ones are
     /// answered when `policy` is given.
     Dialogs {
@@ -579,6 +687,51 @@ impl Params<'_> {
                 "`workspace` must be main or second, not “{other}”."
             ))),
         }
+    }
+
+    /// A number that may be zero, 0 when absent.
+    fn amount(&self, name: &str, max: u64) -> Result<u64, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(0),
+            Some(value) => match value.as_u64() {
+                Some(number) if number <= max => Ok(number),
+                _ => Err(RpcError::invalid(format!(
+                    "`{name}` must be a whole number from 0 to {max}."
+                ))),
+            },
+        }
+    }
+
+    /// A list of texts, or one text.
+    fn texts(&self, name: &str) -> Result<Option<Vec<String>>, RpcError> {
+        let wrong = || RpcError::invalid(format!("`{name}` must be a list of texts."));
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(one)) => Ok(Some(vec![one.clone()])),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned).ok_or_else(wrong))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Some),
+            Some(_) => Err(wrong()),
+        }
+    }
+
+    fn pattern(&self, name: &str) -> Result<String, RpcError> {
+        let pattern = self.required(name)?;
+        if pattern.trim().is_empty() || pattern.len() > 2048 {
+            return Err(RpcError::invalid(format!(
+                "`{name}` must be an address pattern such as https://example.org/api/*."
+            )));
+        }
+        Ok(pattern)
+    }
+
+    /// An `http:` or `https:` address, when one is given.
+    fn optional_address(&self, name: &str) -> Result<Option<String>, RpcError> {
+        self.text(name)?
+            .map(|url| allowed_address(&url))
+            .transpose()
     }
 
     fn timeout(&self) -> Result<u64, RpcError> {
@@ -714,6 +867,7 @@ impl Call {
                 Self::Evaluate {
                     tab: p.tab()?,
                     script,
+                    isolated: p.flag("isolated")?,
                     timeout_ms: p.timeout()?,
                 }
             }
@@ -780,7 +934,147 @@ impl Call {
             "page.network" => Self::Network {
                 tab: p.tab()?,
                 clear: p.flag("clear")?,
+                headers: p.flag("headers")?,
             },
+            "page.body" => Self::Body {
+                tab: p.tab()?,
+                id: p.0.get("id").and_then(Value::as_u64).ok_or_else(|| {
+                    RpcError::invalid(
+                        "`id` is required: the number of a request in the network list.",
+                    )
+                })?,
+            },
+            "network.block" => {
+                let patterns = p.texts("patterns")?.unwrap_or_default();
+                if patterns.len() > MAX_RULES
+                    || patterns
+                        .iter()
+                        .any(|pattern| pattern.trim().is_empty() || pattern.len() > 2048)
+                {
+                    return Err(RpcError::invalid(format!(
+                        "`patterns` takes at most {MAX_RULES} address patterns, none of them empty."
+                    )));
+                }
+                Self::Block { patterns }
+            }
+            "network.offline" => Self::Offline {
+                offline: p
+                    .optional_flag("offline")?
+                    .ok_or_else(|| RpcError::invalid("`offline` is required: true or false."))?,
+            },
+            "network.mock" => {
+                let clear = p.flag("clear")?;
+                let rule = match p.text("pattern")? {
+                    None => None,
+                    Some(_) => {
+                        let body = p.text("body")?.unwrap_or_default();
+                        if body.len() > MAX_MOCK_BODY {
+                            return Err(RpcError::invalid(format!(
+                                "`body` may have at most {MAX_MOCK_BODY} bytes."
+                            )));
+                        }
+                        let status = p.number("status", 200, 599)?;
+                        if status < 200 {
+                            return Err(RpcError::invalid("`status` must be from 200 to 599."));
+                        }
+                        let content_type = p
+                            .text("content_type")?
+                            .unwrap_or_else(|| "application/json".to_owned());
+                        if !valid_header("content-type", &content_type) {
+                            return Err(RpcError::invalid("`content_type` must be one line."));
+                        }
+                        Some(MockRule {
+                            pattern: p.pattern("pattern")?,
+                            status: status as u16,
+                            content_type,
+                            body,
+                        })
+                    }
+                };
+                if clear && rule.is_some() {
+                    return Err(RpcError::invalid("Give a rule or `clear`, not both."));
+                }
+                Self::Mock { rule, clear }
+            }
+            "network.headers" => {
+                let headers = match (p.texts("headers")?, p.flag("clear")?) {
+                    (Some(_), true) => {
+                        return Err(RpcError::invalid("Give `headers` or `clear`, not both."));
+                    }
+                    (None, true) => Some(Vec::new()),
+                    (None, false) => None,
+                    (Some(lines), false) => {
+                        let mut headers = Vec::new();
+                        for line in lines {
+                            let parsed = line
+                                .split_once(':')
+                                .map(|(name, value)| {
+                                    (name.trim().to_owned(), value.trim().to_owned())
+                                })
+                                .filter(|(name, value)| valid_header(name, value));
+                            let Some(header) = parsed else {
+                                return Err(RpcError::invalid(format!(
+                                    "“{line}” is not a header. Write it as Name: value."
+                                )));
+                            };
+                            headers.push(header);
+                        }
+                        if headers.len() > MAX_RULES {
+                            return Err(RpcError::invalid(format!(
+                                "At most {MAX_RULES} headers can be set."
+                            )));
+                        }
+                        Some(headers)
+                    }
+                };
+                Self::ExtraHeaders { headers }
+            }
+            "network.throttle" => Self::Throttle {
+                latency_ms: p.amount("latency_ms", MAX_LATENCY_MS)?,
+                kbps: p.amount("kbps", MAX_KBPS)?,
+            },
+            "cookies.list" => Self::CookiesList {
+                url: p.optional_address("url")?,
+            },
+            "cookies.set" => {
+                let name = p.required("name")?;
+                let value = p.text("value")?.unwrap_or_default();
+                let bad = |text: &str| {
+                    text.chars().any(|c| c.is_control() || c == ';') || text.len() > 4096
+                };
+                if name.is_empty() || name.contains('=') || bad(&name) || bad(&value) {
+                    return Err(RpcError::invalid(
+                        "A cookie needs a `name` without = or ;, and a `value` of one line without ;.",
+                    ));
+                }
+                let path = p.text("path")?;
+                if path
+                    .as_deref()
+                    .is_some_and(|path| !path.starts_with('/') || bad(path))
+                {
+                    return Err(RpcError::invalid("`path` must start with /."));
+                }
+                let max_age = match p.amount("max_age", 400 * 24 * 3600)? {
+                    0 => None,
+                    seconds => Some(seconds),
+                };
+                Self::CookieSet {
+                    cookie: Cookie {
+                        url: p.address()?,
+                        name,
+                        value,
+                        path,
+                        secure: p.flag("secure")?,
+                        http_only: p.flag("http_only")?,
+                        max_age,
+                    },
+                }
+            }
+            "cookies.delete" => Self::CookieDelete {
+                name: p.required("name")?,
+                url: p.optional_address("url")?,
+            },
+            "cookies.clear" => Self::CookiesClear,
             "browser.dialogs" => {
                 let (accept, text) = (p.optional_flag("accept")?, p.text("text")?);
                 let policy = match (accept, text) {
@@ -1130,6 +1424,7 @@ mod tests {
             Ok(Call::Evaluate {
                 tab: None,
                 script: "1 + 1".to_owned(),
+                isolated: false,
                 timeout_ms: DEFAULT_TIMEOUT_MS,
             })
         );
@@ -1229,7 +1524,8 @@ mod tests {
             call("page.network", json!({})),
             Ok(Call::Network {
                 tab: None,
-                clear: false
+                clear: false,
+                headers: false
             })
         );
         assert_eq!(
@@ -1359,6 +1655,207 @@ mod tests {
             )),
             ErrorKind::InvalidParams
         );
+    }
+
+    #[test]
+    fn network_rules_and_cookies_read_their_parameters() {
+        assert_eq!(
+            call("page.evaluate", json!({ "script": "1", "isolated": true })),
+            Ok(Call::Evaluate {
+                tab: None,
+                script: "1".to_owned(),
+                isolated: true,
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+            })
+        );
+        assert_eq!(
+            call("page.network", json!({ "headers": true })),
+            Ok(Call::Network {
+                tab: None,
+                clear: false,
+                headers: true
+            })
+        );
+        assert_eq!(
+            call("page.body", json!({ "id": 7 })),
+            Ok(Call::Body { tab: None, id: 7 })
+        );
+        assert_eq!(
+            call(
+                "network.block",
+                json!({ "patterns": ["*.png", "https://ads.example/*"] })
+            ),
+            Ok(Call::Block {
+                patterns: vec!["*.png".to_owned(), "https://ads.example/*".to_owned()]
+            })
+        );
+        assert_eq!(
+            call("network.block", json!({ "patterns": "*.png" })),
+            Ok(Call::Block {
+                patterns: vec!["*.png".to_owned()]
+            })
+        );
+        assert_eq!(
+            call("network.block", json!({})),
+            Ok(Call::Block { patterns: vec![] })
+        );
+        assert_eq!(
+            call("network.offline", json!({ "offline": true })),
+            Ok(Call::Offline { offline: true })
+        );
+        assert_eq!(
+            call(
+                "network.mock",
+                json!({ "pattern": "*/api/user", "body": "{}" })
+            ),
+            Ok(Call::Mock {
+                rule: Some(MockRule {
+                    pattern: "*/api/user".to_owned(),
+                    status: 200,
+                    content_type: "application/json".to_owned(),
+                    body: "{}".to_owned(),
+                }),
+                clear: false,
+            })
+        );
+        assert_eq!(
+            call("network.mock", json!({ "clear": true })),
+            Ok(Call::Mock {
+                rule: None,
+                clear: true
+            })
+        );
+        assert_eq!(
+            call(
+                "network.headers",
+                json!({ "headers": ["X-Test: 1", "Accept-Language:  pt-BR "] })
+            ),
+            Ok(Call::ExtraHeaders {
+                headers: Some(vec![
+                    ("X-Test".to_owned(), "1".to_owned()),
+                    ("Accept-Language".to_owned(), "pt-BR".to_owned()),
+                ])
+            })
+        );
+        assert_eq!(
+            call("network.headers", json!({})),
+            Ok(Call::ExtraHeaders { headers: None })
+        );
+        assert_eq!(
+            call("network.headers", json!({ "clear": true })),
+            Ok(Call::ExtraHeaders {
+                headers: Some(vec![])
+            })
+        );
+        assert_eq!(
+            call(
+                "network.throttle",
+                json!({ "latency_ms": 200, "kbps": 400 })
+            ),
+            Ok(Call::Throttle {
+                latency_ms: 200,
+                kbps: 400
+            })
+        );
+        assert_eq!(
+            call("network.throttle", json!({})),
+            Ok(Call::Throttle {
+                latency_ms: 0,
+                kbps: 0
+            })
+        );
+        assert_eq!(
+            call("cookies.list", json!({ "url": "https://a.example/x" })),
+            Ok(Call::CookiesList {
+                url: Some("https://a.example/x".to_owned())
+            })
+        );
+        assert_eq!(
+            call(
+                "cookies.set",
+                json!({ "url": "https://a.example/", "name": "sid", "value": "1", "path": "/app",
+                        "secure": true, "http_only": true, "max_age": 60 })
+            ),
+            Ok(Call::CookieSet {
+                cookie: Cookie {
+                    url: "https://a.example/".to_owned(),
+                    name: "sid".to_owned(),
+                    value: "1".to_owned(),
+                    path: Some("/app".to_owned()),
+                    secure: true,
+                    http_only: true,
+                    max_age: Some(60),
+                }
+            })
+        );
+        assert_eq!(
+            call("cookies.delete", json!({ "name": "sid" })),
+            Ok(Call::CookieDelete {
+                name: "sid".to_owned(),
+                url: None
+            })
+        );
+        assert_eq!(call("cookies.clear", json!({})), Ok(Call::CookiesClear));
+        for (method, params) in [
+            ("page.body", json!({})),
+            ("network.block", json!({ "patterns": [1] })),
+            ("network.block", json!({ "patterns": [""] })),
+            ("network.block", json!({ "patterns": 3 })),
+            ("network.offline", json!({})),
+            ("network.mock", json!({ "pattern": " " })),
+            ("network.mock", json!({ "pattern": "*", "status": 99 })),
+            ("network.mock", json!({ "pattern": "*", "clear": true })),
+            (
+                "network.mock",
+                json!({ "pattern": "*", "content_type": "a\nb" }),
+            ),
+            ("network.headers", json!({ "headers": ["no colon"] })),
+            ("network.headers", json!({ "headers": ["Bad Name: x"] })),
+            (
+                "network.headers",
+                json!({ "headers": ["X: 1"], "clear": true }),
+            ),
+            ("network.throttle", json!({ "kbps": -1 })),
+            ("network.throttle", json!({ "latency_ms": 60_001 })),
+            (
+                "cookies.set",
+                json!({ "url": "https://a.example/", "name": "a=b" }),
+            ),
+            (
+                "cookies.set",
+                json!({ "url": "https://a.example/", "name": "a", "value": "x;y" }),
+            ),
+            (
+                "cookies.set",
+                json!({ "url": "https://a.example/", "name": "a", "path": "app" }),
+            ),
+            ("cookies.set", json!({ "name": "a" })),
+        ] {
+            assert_eq!(
+                kind(call(method, params.clone())),
+                ErrorKind::InvalidParams,
+                "{method} {params}"
+            );
+        }
+        assert_eq!(
+            kind(call("cookies.list", json!({ "url": "file:///etc" }))),
+            ErrorKind::ForbiddenAddress
+        );
+    }
+
+    #[test]
+    fn patterns_become_regular_expressions() {
+        assert_eq!(pattern_to_regex("*.png"), ".*\\.png");
+        assert_eq!(
+            pattern_to_regex("https://a.example/api/*?x=1"),
+            "https:\\/\\/a\\.example\\/api\\/.*\\?x=1"
+        );
+        assert_eq!(
+            pattern_to_regex("a+b(c)[d]{e}^$|\\"),
+            "a\\+b\\(c\\)\\[d\\]\\{e\\}\\^\\$\\|\\\\"
+        );
+        assert!(valid_header("X-Test", "a b"));
+        assert!(!valid_header("", "x") && !valid_header("X Y", "x") && !valid_header("X", "a\rb"));
     }
 
     #[test]

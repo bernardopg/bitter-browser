@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
+pub mod throttle;
+
 /// The answer to one call.
 pub type Answer = Pin<Box<dyn Future<Output = Result<Value, RpcError>>>>;
 /// Runs the calls: the window.

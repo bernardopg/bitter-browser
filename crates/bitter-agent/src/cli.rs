@@ -22,6 +22,32 @@ pub const EXIT_UNREACHABLE: i32 = 3;
 
 /// The file a screenshot goes to when no other is named.
 pub const DEFAULT_SCREENSHOT: &str = "bitter-screenshot.png";
+/// The file a HAR document goes to when no other is named.
+pub const DEFAULT_HAR: &str = "bitter-network.har";
+
+/// Seconds since the Unix epoch as an ISO 8601 text in UTC.
+fn iso_time(seconds: u64) -> String {
+    let days = seconds / 86_400;
+    let (hour, minute, second) = (seconds % 86_400 / 3600, seconds % 3600 / 60, seconds % 60);
+    // Days to a date, in the proleptic Gregorian calendar (Howard
+    // Hinnant's algorithm).
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 /// The file a PDF goes to when no other is named.
 pub const DEFAULT_PDF: &str = "bitter-page.pdf";
 
@@ -103,6 +129,7 @@ pub fn help() -> String {
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]\n                         \
          Serve the Model Context Protocol on standard input and output\n\n\
+         har [-o FILE]          Save the network list of the tab as a HAR file\n\n\
          Tabs and pages:\n",
     );
     for tool in TOOLS {
@@ -111,8 +138,8 @@ pub fn help() -> String {
     text.push_str(
         "\nOptions:\n  \
          --json                 Print the result as JSON\n  \
-         -o, --output FILE      Where `screenshot` and `pdf` write their file\n\n\
-         Tool groups for --caps: read, navigate, input, script.\n\
+         -o, --output FILE      Where `screenshot`, `pdf`, `har` and `body` write their file\n\n\
+         Tool groups for --caps: read, navigate, input, script, network.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
          3 no browser could be reached.\n",
     );
@@ -283,6 +310,59 @@ impl Session<'_, '_> {
             }
             "fetch" => self.fetch(words),
             "mcp" => self.mcp(words),
+            "har" => {
+                let output = take_value(&mut words, &["--output", "-o"])?
+                    .unwrap_or_else(|| DEFAULT_HAR.to_owned());
+                let tool = find("network").expect("the tool exists");
+                let mut arguments = tool.arguments(&words).map_err(Failure::usage)?;
+                arguments["headers"] = json!(true);
+                let network = self.connect()?.call(tool.method, arguments)?;
+                let started = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_secs());
+                let document = crate::har::document(&network, &iso_time(started));
+                let count = document["log"]["entries"].as_array().map_or(0, Vec::len);
+                std::fs::write(&output, format!("{document:#}\n")).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("{output} could not be written: {error}"),
+                })?;
+                self.print(&json!({
+                    "message": format!("Saved {output} ({count} requests)."),
+                    "path": output,
+                    "requests": count,
+                }))
+            }
+            "body"
+                if words
+                    .iter()
+                    .any(|word| word == "-o" || word.starts_with("--output")) =>
+            {
+                let output = take_value(&mut words, &["--output", "-o"])?
+                    .ok_or_else(|| Failure::usage("-o needs a value."))?;
+                let tool = find("body").expect("the tool exists");
+                let arguments = tool.arguments(&words).map_err(Failure::usage)?;
+                let result = self.connect()?.call(tool.method, arguments)?;
+                let bytes = result
+                    .get("base64")
+                    .and_then(Value::as_str)
+                    .and_then(base64::decode)
+                    .ok_or_else(|| Failure {
+                        code: EXIT_FAILED,
+                        kind: "internal",
+                        message: "The browser sent no body.".to_owned(),
+                    })?;
+                std::fs::write(&output, &bytes).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("{output} could not be written: {error}"),
+                })?;
+                self.print(&json!({
+                    "message": format!("Saved {output} ({} bytes).", bytes.len()),
+                    "path": output,
+                    "bytes": bytes.len(),
+                }))
+            }
             "screenshot" | "pdf" => {
                 let (default, field, what) = if command == "pdf" {
                     (DEFAULT_PDF, "pdf_base64", "document")
@@ -401,7 +481,7 @@ impl Session<'_, '_> {
                     let group = Group::parse(name).ok_or_else(|| {
                         Failure::usage(format!(
                             "“{name}” is not a tool group. The groups are: read, navigate, input, \
-                             script."
+                             script, network."
                         ))
                     })?;
                     if !groups.contains(&group) {
@@ -524,6 +604,13 @@ mod tests {
             "page.click" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             "page.screenshot" if params["full_page"] == true => Ok(json!({ "width": 1 })),
             "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
+            "page.network" => Ok(json!({ "requests": [
+                { "id": 1, "method": "GET", "url": "https://a.example/", "status": 200,
+                  "mime": "text/html", "size": 3, "started_ms": 1, "duration_ms": 2,
+                  "headers_given": params["headers"] },
+            ] })),
+            "page.body" if params["id"] == 9 => Ok(json!({ "size": 0 })),
+            "page.body" => Ok(json!({ "base64": "aGk=", "text": "hi", "size": 2 })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
             _ => Ok(json!({ "message": "ok" })),
         })
@@ -704,6 +791,53 @@ mod tests {
         let (status, _, errors) = agent(&browser, "screenshot -o");
         assert_eq!(status, EXIT_USAGE);
         assert!(errors.contains("-o needs a value"), "{errors}");
+    }
+
+    #[test]
+    fn the_network_list_is_saved_as_har_and_a_body_as_a_file() {
+        let browser = browser();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("net.har");
+        let (status, output, _) = agent(&browser, &format!("har -o {}", file.display()));
+        assert_eq!(status, 0);
+        assert_eq!(output, format!("Saved {} (1 requests).\n", file.display()));
+        let har: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            har["log"]["entries"][0]["request"]["url"],
+            "https://a.example/"
+        );
+        assert!(
+            har["log"]["entries"][0]["startedDateTime"]
+                .as_str()
+                .unwrap()
+                .ends_with('Z')
+        );
+        // The list is asked for with its headers.
+        assert_eq!(browser.calls()[0].1, json!({ "headers": true }));
+        assert_eq!(
+            agent(&browser, "har -o /nonexistent/dir/x.har").0,
+            EXIT_FAILED
+        );
+
+        assert_eq!(agent(&browser, "body 1").1, "hi\n");
+        let saved = folder.path().join("body.bin");
+        let (status, output, _) = agent(&browser, &format!("body 1 -o {}", saved.display()));
+        assert_eq!(
+            (status, output),
+            (0, format!("Saved {} (2 bytes).\n", saved.display()))
+        );
+        assert_eq!(std::fs::read(&saved).unwrap(), b"hi");
+        let (status, _, errors) = agent(&browser, &format!("body 9 -o {}", saved.display()));
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("sent no body"), "{errors}");
+        assert_eq!(
+            agent(&browser, "body 1 -o /nonexistent/dir/b").0,
+            EXIT_FAILED
+        );
+
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_time(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(iso_time(1_796_601_600 + 3661), "2026-12-07T01:01:01Z");
     }
 
     #[test]
