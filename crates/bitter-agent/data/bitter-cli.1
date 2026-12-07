@@ -82,7 +82,7 @@ Print the page to a PDF file.
 \fBconsole [\-\-clear] [\-\-tab TAB]\fR
 List what the page wrote to its console and the errors its scripts did not catch, since the tab came under automation.
 .TP
-\fBnetwork [\-\-headers] [\-\-clear] [\-\-tab TAB]\fR
+\fBnetwork [\-\-headers] [\-\-values] [\-\-clear] [\-\-tab TAB]\fR
 List the requests the tab made, with their number, method, status, type, size and time. The number names a request for `body`.
 .TP
 \fBbody ID [\-\-tab TAB]\fR
@@ -188,8 +188,8 @@ Add headers to the navigations you start and to the page's fetch and XMLHttpRequ
 \fBthrottle [\-\-latency\-ms LATENCY_MS] [\-\-kbps KBPS]\fR
 Slow the network down: a delay for each connection and a limit on the speed. Without options, the network is as fast as it is.
 .TP
-\fBcookies [\-\-url URL]\fR
-List the cookies of the automation profile, or those sent to one address.
+\fBcookies [\-\-url URL] [\-\-values]\fR
+List the cookies of the automation profile, or those sent to one address, without their values: a value often signs the person in.
 .TP
 \fBset\-cookie URL NAME [VALUE] [\-\-path PATH] [\-\-secure] [\-\-http\-only] [\-\-max\-age MAX_AGE]\fR
 Store a cookie for the site of an address.

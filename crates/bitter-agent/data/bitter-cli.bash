@@ -62,14 +62,14 @@ _bitter_cli() {
         scroll) options="--target --dx --dy --tab"; words="" ;;
         pdf) options="--tab --output"; words="" ;;
         console) options="--clear --tab"; words="" ;;
-        network) options="--headers --clear --tab"; words="" ;;
+        network) options="--headers --values --clear --tab"; words="" ;;
         body) options="--tab --output"; words="" ;;
         block) options=""; words="" ;;
         offline) options=""; words="on off" ;;
         mock) options="--status --content-type --body --clear"; words="" ;;
         headers) options="--clear"; words="" ;;
         throttle) options="--latency-ms --kbps"; words="" ;;
-        cookies) options="--url"; words="" ;;
+        cookies) options="--url --values"; words="" ;;
         set-cookie) options="--path --secure --http-only --max-age"; words="" ;;
         delete-cookie) options="--url"; words="" ;;
         clear-cookies) options=""; words="" ;;
