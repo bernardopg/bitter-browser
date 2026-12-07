@@ -141,6 +141,7 @@ where
                 browser: browser_binary(),
                 start_wait: std::time::Duration::from_secs(30),
                 http_limit: None,
+                attach_wait: std::time::Duration::from_secs(120),
                 input: &mut input,
                 output: &mut std::io::stdout(),
                 errors: &mut std::io::stderr(),

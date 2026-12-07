@@ -65,6 +65,14 @@ pub static COMMANDS: &[Command] = &[
         words: &[],
     },
     Command {
+        name: "attach",
+        usage: "attach",
+        summary: "Ask the person, in the browser window that is open, to let this program \
+                  control it. Commands then take --attached.",
+        options: &[],
+        words: &[],
+    },
+    Command {
         name: "state",
         usage: "state save FILE | load FILE",
         summary: "Save the cookies and the local storage of the open sites to a file for you \
@@ -142,7 +150,7 @@ pub static COMMANDS: &[Command] = &[
 ];
 
 /// The options every command takes.
-const GLOBAL_OPTIONS: &[&str] = &["--json", "--session"];
+const GLOBAL_OPTIONS: &[&str] = &["--json", "--session", "--attached"];
 
 /// The shells that have a completion script.
 pub const SHELLS: [&str; 3] = ["bash", "zsh", "fish"];
@@ -389,7 +397,8 @@ pub fn man_page() -> String {
          [\\fIURL\\fR...]\n\
          .br\n\
          .B bitter\\-cli agent\n\
-         [\\fB\\-\\-session\\fR \\fINAME\\fR] \\fICOMMAND\\fR [\\fIARGUMENTS\\fR] [\\fB\\-\\-json\\fR]\n\
+         [\\fB\\-\\-session\\fR \\fINAME\\fR | \\fB\\-\\-attached\\fR] \\fICOMMAND\\fR [\\fIARGUMENTS\\fR] \
+         [\\fB\\-\\-json\\fR]\n\
          .SH DESCRIPTION\n\
          Without \\fBagent\\fR, \\fBbitter\\-cli\\fR opens Bitter Browser, with the addresses \
          given.\n\
@@ -427,6 +436,10 @@ pub fn man_page() -> String {
          \\fB\\-\\-session\\fR \\fINAME\\fR\n\
          Work with the session of this name: a browser of its own, with its own profile, \
          beside the others. A name has 1 to 32 letters, digits, \\- and _.\n\
+         .TP\n\
+         \\fB\\-\\-attached\\fR\n\
+         Work with the browser window whose person allowed it after \\fBattach\\fR: their \
+         own window, with the profile that is open in it.\n\
          .TP\n\
          \\fB\\-o\\fR, \\fB\\-\\-output\\fR \\fIFILE\\fR\n\
          Where \\fBscreenshot\\fR, \\fBpdf\\fR, \\fBhar\\fR, \\fBbody\\fR and \\fBtrace stop\\fR \

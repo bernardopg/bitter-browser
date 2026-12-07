@@ -16,7 +16,7 @@ _bitter_cli() {
         esac
     done
     if [[ -z $command ]]; then
-        COMPREPLY=($(compgen -W "start stop status sessions state fetch mcp har completions man reference help tabs open select close goto back forward reload stop-loading workspace downloads wait snapshot extract read eval click fill select-option press screenshot type drag fill-form upload hover scroll pdf console network body block offline mock headers throttle cookies set-cookie delete-cookie clear-cookies permissions perf memory audit trace dialogs emulate --json --session" -- "$cur"))
+        COMPREPLY=($(compgen -W "start stop status sessions attach state fetch mcp har completions man reference help tabs open select close goto back forward reload stop-loading workspace downloads wait snapshot extract read eval click fill select-option press screenshot type drag fill-form upload hover scroll pdf console network body block offline mock headers throttle cookies set-cookie delete-cookie clear-cookies permissions perf memory audit trace dialogs emulate --json --session --attached" -- "$cur"))
         return
     fi
     case $command in
@@ -24,6 +24,7 @@ _bitter_cli() {
         stop) options=""; words="" ;;
         status) options=""; words="" ;;
         sessions) options=""; words="" ;;
+        attach) options=""; words="" ;;
         state) options=""; words="save load" ;;
         fetch) options="--dump --max-chars --timeout-ms"; words="" ;;
         mcp) options="--read-only --caps --no-start --own --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
@@ -81,7 +82,7 @@ _bitter_cli() {
         emulate) options="--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages"; words="" ;;
     esac
     if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W "$options --json --session" -- "$cur"))
+        COMPREPLY=($(compgen -W "$options --json --session --attached" -- "$cur"))
     elif [[ -n $words ]]; then
         COMPREPLY=($(compgen -W "$words" -- "$cur"))
     else

@@ -7,7 +7,7 @@ bitter\-cli \- open Bitter Browser, and drive it from scripts and AI agents
 [\fIURL\fR...]
 .br
 .B bitter\-cli agent
-[\fB\-\-session\fR \fINAME\fR] \fICOMMAND\fR [\fIARGUMENTS\fR] [\fB\-\-json\fR]
+[\fB\-\-session\fR \fINAME\fR | \fB\-\-attached\fR] \fICOMMAND\fR [\fIARGUMENTS\fR] [\fB\-\-json\fR]
 .SH DESCRIPTION
 Without \fBagent\fR, \fBbitter\-cli\fR opens Bitter Browser, with the addresses given.
 .PP
@@ -26,6 +26,9 @@ Say whether it runs, with its version, profile and tab count.
 .TP
 \fBsessions\fR
 List the sessions that have a browser.
+.TP
+\fBattach\fR
+Ask the person, in the browser window that is open, to let this program control it. Commands then take \-\-attached.
 .TP
 \fBstate save FILE | load FILE\fR
 Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.
@@ -203,6 +206,9 @@ Print the result as JSON, and an error as a JSON object with its kind and messag
 .TP
 \fB\-\-session\fR \fINAME\fR
 Work with the session of this name: a browser of its own, with its own profile, beside the others. A name has 1 to 32 letters, digits, \- and _.
+.TP
+\fB\-\-attached\fR
+Work with the browser window whose person allowed it after \fBattach\fR: their own window, with the profile that is open in it.
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fIFILE\fR
 Where \fBscreenshot\fR, \fBpdf\fR, \fBhar\fR, \fBbody\fR and \fBtrace stop\fR write.

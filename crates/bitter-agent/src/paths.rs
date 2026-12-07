@@ -47,6 +47,12 @@ pub fn control_dir(
         .map(|cache| cache.join("bitter-browser").join("run"))
 }
 
+/// The directory below the control directory of a window the person let
+/// a program control: a browser that was not started with automation.
+pub const ATTACHED_DIR: &str = "attached";
+/// The file in it that says the person refused the last request.
+pub const REFUSED_NAME: &str = "refused";
+
 /// The directory below the control directory that holds one directory
 /// per named session.
 pub const SESSIONS_DIR: &str = "sessions";
