@@ -303,8 +303,9 @@ function inFrame(target) {
 
 // Runs an operation on an element of a frame of another site, in that
 // frame.
-async function forward(operation, input, { frame, target }) {
-  const answer = await askFrame(frame, operation, { ...input, target });
+// Runs an operation in a frame of another site and returns its result.
+async function callFrame(frame, operation, input) {
+  const answer = await askFrame(frame, operation, input);
   let parsed;
   try {
     parsed = JSON.parse(answer);
@@ -314,7 +315,11 @@ async function forward(operation, input, { frame, target }) {
   if (parsed.error) {
     throw new Failure(parsed.error.kind, parsed.error.message);
   }
-  const result = parsed.ok;
+  return parsed.ok;
+}
+
+async function forward(operation, input, { frame, target }) {
+  const result = await callFrame(frame, operation, { ...input, target });
   if (result && typeof result === "object") {
     // A link followed inside the frame loads the frame, not this page.
     delete result.navigates;
@@ -357,6 +362,9 @@ function resolve(target) {
     }
     return element;
   }
+  if (target.text !== undefined) {
+    return byText(target.text);
+  }
   let element;
   try {
     element = document.querySelector(target.selector);
@@ -367,6 +375,64 @@ function resolve(target) {
     throw new Failure("no_such_element", `No element matches “${target.selector}”.`);
   }
   return element;
+}
+
+// The element a person would call by this text: a link, a button or a
+// field whose name is the text, else one whose name contains it. Names
+// are compared without regard to case. More than one match is an error
+// that lists them, so the client can choose by reference.
+function byText(wanted) {
+  const text = clean(wanted).toLowerCase();
+  const exact = [];
+  const partial = [];
+  const visit = (root) => {
+    for (const element of root.querySelectorAll("*")) {
+      if (element.shadowRoot) {
+        visit(element.shadowRoot);
+      }
+      if (element.tagName.toUpperCase() === "IFRAME") {
+        try {
+          if (element.contentDocument?.body) {
+            visit(element.contentDocument);
+          }
+        } catch {
+          // Another site's frame: its elements have references.
+        }
+        continue;
+      }
+      const role = roleOf(element);
+      if (!role || !USABLE.has(role) || isHidden(element)) {
+        continue;
+      }
+      const name = clean(nameOf(element, role)).toLowerCase();
+      if (name === text) {
+        exact.push(element);
+      } else if (name.includes(text)) {
+        partial.push(element);
+      }
+    }
+  };
+  if (text && document.body) {
+    visit(document);
+  }
+  const found = exact.length ? exact : partial;
+  if (found.length === 1) {
+    return found[0];
+  }
+  if (!found.length) {
+    throw new Failure(
+      "no_such_element",
+      `No link, button or field is named “${clip(clean(wanted), 80)}”. Take a snapshot to see the names.`,
+    );
+  }
+  const listed = found
+    .slice(0, 5)
+    .map((element) => `${describe(element)} [ref=${referenceOf(element)}]`)
+    .join(", ");
+  throw new Failure(
+    "no_such_element",
+    `${found.length} elements are named “${clip(clean(wanted), 80)}”: ${listed}. Use a reference.`,
+  );
 }
 
 function isVisible(element) {
@@ -828,7 +894,7 @@ function hasBlockChild(element) {
     return (
       BLOCKS.has(tag) ||
       /^H[1-6]$/.test(tag) ||
-      ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "LI"].includes(tag)
+      ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "LI", "IFRAME"].includes(tag)
     );
   });
 }
@@ -881,6 +947,15 @@ function table(element) {
 // Returns the Markdown blocks of an element.
 function blocks(element) {
   const tag = element.tagName.toUpperCase();
+  if (tag === "IFRAME" && !isHidden(element)) {
+    // A frame's content is part of what the page says.
+    if (isForeign(element)) {
+      const said = frameContent.get(element);
+      return said ? [said] : [];
+    }
+    const inner = element.contentDocument.body;
+    return inner ? blocks(inner) : [];
+  }
   if (UNREAD.has(tag) || isHidden(element) || (mainOnly && isAround(element))) {
     return [];
   }
@@ -954,7 +1029,7 @@ function blocksOfNodes(nodes) {
       const isBlock =
         BLOCKS.has(tag) ||
         /^H[1-6]$/.test(tag) ||
-        ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "SLOT"].includes(tag) ||
+        ["UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "SLOT", "IFRAME"].includes(tag) ||
         child.shadowRoot ||
         hasBlockChild(child);
       if (isBlock) {
@@ -1051,13 +1126,58 @@ function mainContent() {
   }
 }
 
-function read({ format, max_chars, offset, main }) {
+// What the frames of other sites said when asked to read themselves.
+let frameContent = new Map();
+
+async function read({ format, max_chars, offset, main, depth }) {
   const root = main ? mainContent() : document.body;
+  frameContent = new Map();
+  // The HTML of a frame is another document: only text and Markdown
+  // take the frames in.
+  if (format !== "html" && root && (depth || 0) < MAX_FRAME_DEPTH) {
+    await Promise.all(
+      foreignFrames(root).map(async (frame) => {
+        try {
+          const said = await callFrame(frame, "read", {
+            format,
+            max_chars: 2000000,
+            offset: 0,
+            main: false,
+            depth: (depth || 0) + 1,
+          });
+          if (said.content) {
+            frameContent.set(frame, said.content);
+          }
+        } catch {
+          // A frame that does not answer has nothing to add.
+        }
+      }),
+    );
+  }
   let content = "";
   if (format === "html") {
     content = (main ? root : document.documentElement)?.outerHTML || "";
   } else if (format === "text") {
-    content = (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    // The page's own text, then what its frames say: the engine's text
+    // of a page leaves its frames out.
+    const parts = [(root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim()];
+    const inner = (scope) => {
+      for (const frame of scope.querySelectorAll("iframe")) {
+        if (isHidden(frame)) {
+          continue;
+        }
+        if (isForeign(frame)) {
+          parts.push(frameContent.get(frame) || "");
+        } else if (frame.contentDocument.body) {
+          parts.push(frame.contentDocument.body.innerText.replace(/\n{3,}/g, "\n\n").trim());
+          inner(frame.contentDocument);
+        }
+      }
+    };
+    if (root) {
+      inner(root);
+    }
+    content = parts.filter(Boolean).join("\n\n");
   } else {
     mainOnly = Boolean(main);
     try {
@@ -1283,15 +1403,63 @@ function missingOf(schema, value, path, out) {
   }
 }
 
-function extract({ schema }) {
+// The value of a property that names a frame: read inside that frame.
+async function extractInFrame(property, name, problems) {
+  const { frame: selector, ...inside } = property;
+  let frame;
+  try {
+    frame = document.querySelector(selector);
+  } catch {
+    throw new Failure("invalid_params", `“${selector}” is not a CSS selector.`);
+  }
+  if (!frame || frame.tagName.toUpperCase() !== "IFRAME") {
+    problems.push(`${name}: no frame matches “${clip(String(selector), 80)}”`);
+    return null;
+  }
+  // Inside the frame the value is the one property of an object.
+  const wrapped = { type: "object", properties: { [name]: inside } };
+  if (!isForeign(frame)) {
+    const found = [];
+    const value = extractValue(wrapped, frame.contentDocument, null, "", found);
+    problems.push(...found);
+    return value[name];
+  }
+  let result;
+  try {
+    result = await callFrame(frame, "extract", { schema: wrapped });
+  } catch (problem) {
+    problems.push(`${name}: ${problem.message}`);
+    return null;
+  }
+  problems.push(...(result.problems || []));
+  return result.value?.[name] ?? null;
+}
+
+async function extract({ schema }) {
   if (!typesOf(schema).includes("object") && !typesOf(schema).includes("array")) {
     throw new Error("The schema must describe an object or an array.");
   }
   const problems = [];
   let value;
   try {
-    value = extractValue(schema, document, null, "", problems);
+    // Properties that name a frame are read there; the rest here.
+    const here = { ...schema, properties: {} };
+    const framed = [];
+    for (const [name, property] of Object.entries(schema.properties || {})) {
+      if (property && typeof property.frame === "string") {
+        framed.push([name, property]);
+      } else {
+        here.properties[name] = property;
+      }
+    }
+    value = extractValue(here, document, null, "", problems);
+    for (const [name, property] of framed) {
+      value[name] = await extractInFrame(property, name, problems);
+    }
   } catch (error) {
+    if (error instanceof Failure) {
+      throw error;
+    }
     if (error instanceof DOMException && error.name === "SyntaxError") {
       throw new Error(`A selector in the schema is not valid CSS: ${error.message}`);
     }
@@ -1774,9 +1942,14 @@ function drag({ from, to }) {
   return { message: `Dragged the ${what} to the ${where}.` };
 }
 
-function fillForm({ fields }) {
-  fields.forEach(([target, value], index) => {
+async function fillForm({ fields }) {
+  for (const [index, [target, value]] of fields.entries()) {
     try {
+      const framed = inFrame(target);
+      if (framed) {
+        await callFrame(framed.frame, "fill_form", { fields: [[framed.target, value]] });
+        continue;
+      }
       const element = resolve(target);
       const tag = element.tagName.toUpperCase();
       const kind = (element.getAttribute("type") || "").toLowerCase();
@@ -1791,13 +1964,15 @@ function fillForm({ fields }) {
         fill({ target, value });
       }
     } catch (problem) {
-      const name = target.ref || target.selector;
+      const name = target.ref || target.selector || target.text;
+      // A frame names the field as it knows it: once is enough.
+      const message = String(problem.message).replace(/^Field 1 \([^)]*\): /, "");
       throw new Failure(
         problem.kind || "script_error",
-        `Field ${index + 1} (${name}): ${problem.message}`,
+        `Field ${index + 1} (${name}): ${message}`,
       );
     }
-  });
+  }
   return { message: `Filled ${fields.length} fields.`, filled: fields.length };
 }
 
@@ -2259,14 +2434,24 @@ try {
   try {
     const given = JSON.parse(input);
     const framed = inFrame(given.target);
-    if (!framed && [given.from, given.to, ...(given.fields || []).map((field) => field.target)].some(inFrame)) {
-      throw new Failure(
-        "invalid_params",
-        "This command does not reach into a frame of another site. Use click, fill, " +
-          "select-option, type or press on the frame's elements, one at a time.",
-      );
+    const [from, to] = [inFrame(given.from), inFrame(given.to)];
+    if (from || to) {
+      // A drag inside one frame is that frame's; from one document to
+      // another there is nothing a script can drag.
+      if (!from || !to || from.frame !== to.frame) {
+        throw new Failure(
+          "invalid_params",
+          "A drag by script stays inside one document: both ends must be in the same frame.",
+        );
+      }
+      result = await callFrame(from.frame, operation, {
+        ...given,
+        from: from.target,
+        to: to.target,
+      });
+    } else {
+      result = framed ? await forward(operation, given, framed) : await run(given);
     }
-    result = framed ? await forward(operation, given, framed) : await run(given);
   } finally {
     removeEventListener("click", note, true);
     removeEventListener("submit", note, true);

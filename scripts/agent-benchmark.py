@@ -102,9 +102,11 @@ class Pages(BaseHTTPRequestHandler):
 class Server:
     """An MCP server on standard input and output."""
 
-    def __init__(self, command, env):
+    def __init__(self, command, env, directory):
+        # In a directory of its own: some servers write files where they
+        # are started.
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, env=env, text=True)
+                                        stderr=subprocess.DEVNULL, env=env, text=True, cwd=directory)
         self.next = 0
 
     def request(self, method, params=None, timeout=180):
@@ -179,9 +181,9 @@ def text_of(result):
     return "".join(part.get("text", "") for part in result.get("content", []))
 
 
-def measure(profile, command, base, rounds, env):
+def measure(profile, command, base, rounds, env, directory):
     started = time.monotonic()
-    server = Server(command, env)
+    server = Server(command, env, directory)
     try:
         server.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                       "clientInfo": {"name": "agent-benchmark", "version": "1"}})
@@ -281,7 +283,7 @@ def main():
             # reached, and none is left.
             env = os.environ | {"BITTER_AGENT_DIR": control}
             print(f"Measuring {name}: {' '.join(command)}", file=sys.stderr)
-            results[name] = measure(profile, command, base, args.rounds, env)
+            results[name] = measure(profile, command, base, args.rounds, env, control)
     print(json.dumps(results, indent=2) if args.json else table(results))
 
 

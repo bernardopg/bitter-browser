@@ -168,9 +168,13 @@ stops the browser it started.
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
   the one `tabs` prints; its first four characters are enough.
 - **Targets.** `TARGET` is an element reference from the last `snapshot`,
-  such as `e12`, a CSS selector, or a place in the page area as `x,y` in
-  CSS pixels. `ref=e12` and `css=em` say which one is
-  meant when a selector looks like a reference.
+  such as `e12`, a CSS selector, a place in the page area as `x,y` in
+  CSS pixels, or `text=NAME`: the link, button or field a person would
+  call by that name (`click "text=Sign in"`). The whole name is looked for
+  first, without regard to case, then a part of it. When more than one
+  element has the name, the error lists them with their references.
+  `ref=e12` and `css=em` say which one is meant when a selector looks like
+  a reference.
 - **References.** An element keeps its reference while it stays in the page.
   After a navigation, take a new snapshot.
 - **Waiting.** `goto`, `open`, `back`, `forward` and `reload` return when the
@@ -471,8 +475,16 @@ Elements a person can use carry a reference. Hidden elements are left out.
 A frame of the same site is part of the tree. A frame of another site is
 too, and says so: its line carries `[frame=f1]`, and the references of its
 elements start with that name, such as `[ref=f1.e3]`. They work with
-`click`, `fill`, `select-option`, `type`, `press`, `hover` and `scroll`
-like any other reference.
+`click`, `fill`, `fill-form`, `select-option`, `type`, `press`, `hover`
+and `scroll` like any other reference.
+
+`read` as Markdown or text takes the content of frames in, of the same
+site and of others. `extract` reads inside a frame when a property names
+it with `frame`, a CSS selector of the `iframe` element:
+
+```json
+{ "properties": { "total": { "type": "number", "selector": ".total", "frame": "#checkout" } } }
+```
 
 ```text
 - iframe "Pay" [ref=e1] [src=https://pay.example/form] [frame=f1]
@@ -704,7 +716,24 @@ stops it when the browser ends, also after a crash.
   has the size GTK gives it (about 800×700), which `emulate --width
   --height` can change only in part. Install Xvfb where pages must get
   real input or an exact size.
-- Pages are drawn without a graphics card.
+- **Graphics.** Pages are drawn without a graphics card. WebGL and
+  video decoding fall back to software or are not available, as the
+  engine decides.
+- **Pictures.** PNG screenshots are written by GTK itself and work
+  everywhere. JPEG and WebP use the system's picture library, whose
+  encoders run in a sandbox of their own on newer systems; where that
+  cannot be made, the browser says so and asks for PNG. A trace then keeps
+  its pictures as PNG.
+- **Clipboard.** The private display has a clipboard of its own. Nothing
+  is shared with the clipboard of your desktop, in either direction.
+- **Sound and video.** Not tested in headless mode. Nothing is played to
+  a person; whether a page gets a working audio device depends on the
+  sound server the process can reach.
+- **Portals.** File choosers are never shown (a client gives files with
+  `upload`), and downloads go to the download directory, so no portal is
+  needed. Sites are refused the permissions that would open one.
+- **Time zone.** Set when the browser starts (`--timezone`): the engine's
+  processes read it once.
 - The web process sandbox stays on.
 
 Broadway is made to show applications in a web browser, and its daemon
@@ -712,6 +741,19 @@ normally listens on a TCP port of every network address, where anyone
 could see and use the window. The browser gives that side a Unix socket
 in a directory of your user alone instead, so the daemon opens no TCP
 port, and removes the socket when it ends.
+
+### In the Flatpak package
+
+The Flatpak runtime has no Xvfb, so headless mode uses the Broadway
+display there. It was run on 2026-12-07 inside the sandbox of the runtime
+the package uses (`org.gnome.Platform` 51), with no display socket: the
+browser started, opened a loopback page, read it, clicked, took a PNG
+screenshot, recorded a trace and printed a PDF, with its control directory
+in `$XDG_RUNTIME_DIR/app/<application id>/bitter-browser`. A JPEG
+screenshot was refused there with the advice to ask for PNG: the picture
+library could not start its encoder in that sandbox. The run used a build
+of this repository inside the runtime's sandbox, not the published
+package, whose own sandbox may let that encoder start.
 
 ### In a container
 
@@ -913,10 +955,12 @@ answered in order; several clients may be connected.
   Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-- `read` and `extract` do not go into frames of other sites; `snapshot`
-  does, and its references work with the input commands. `drag` and
-  `fill-form` do not reach into such a frame. A page that was open before
-  automation began shows its frames of other sites after its next load.
+- `read --format html` is the page's own document, without its frames.
+  `text=NAME` does not look into frames of other sites: use the
+  references of a snapshot there. A drag by script stays inside one
+  document; in headless mode with real input it crosses frames. A page
+  that was open before automation began shows its frames of other sites
+  after its next load.
 - The storage state holds cookies, local storage and session storage, not
   IndexedDB, and only the storage of sites open in a tab.
 - A window you let a program into has no real input (it is on your
@@ -927,9 +971,10 @@ answered in order; several clients may be connected.
   resource subscriptions there.
 - The path of the control socket can have at most 107 bytes: a long
   `BITTER_AGENT_DIR` or session name is refused with that reason.
-- Headless mode without Xvfb has no real input and no exact window size. The
-  control directory inside Flatpak follows Flatpak's layout but has not
-  been tested there.
+- Headless mode without Xvfb has no real input and no exact window size.
+- The published Flatpak package itself was not run headless, only a
+  build inside its runtime's sandbox; reaching a browser inside Flatpak
+  from a program outside it was not tested.
 
 ## Verification
 

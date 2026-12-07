@@ -73,3 +73,7 @@ __pycache__/
 /.env.*
 !/.env.example
 lcov.info
+
+# Files that reference MCP servers write where they are started
+# (scripts/agent-benchmark.py now starts them in a temporary directory).
+/.playwright-mcp/
