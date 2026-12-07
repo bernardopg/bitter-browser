@@ -1,12 +1,12 @@
 {
   "tolerance": 1.0,
-  "workspace": 92.2,
+  "workspace": 92.7,
   "crates": {
     "bitter-adblock": 99.8,
     "bitter-agent": 98.6,
     "bitter-cli": 96.0,
     "bitter-core": 99.5,
-    "bitter-ui": 88.0
+    "bitter-ui": 88.2
   },
   "exclude": {
     "crates/bitter-ui/src/main.rs": "Process entry point: five lines that start the GTK application. The smoke test runs it; a unit test cannot.",
