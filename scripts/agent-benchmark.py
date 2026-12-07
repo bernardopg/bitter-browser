@@ -20,6 +20,7 @@ served by this script on 127.0.0.1 and nothing else is loaded.
 import argparse
 import json
 import os
+import re
 import shlex
 import statistics
 import subprocess
@@ -54,7 +55,8 @@ PROFILES = {
         "snapshot": ("browser_snapshot", lambda: {"max_chars": 2_000_000}),
         "evaluate": ("browser_eval", lambda script: {"script": script}),
         "screenshot": ("browser_screenshot", lambda: {}),
-        "click": ("browser_click", lambda: {"target": "#go"}),
+        "click": ("browser_click", lambda ref: {"target": ref}),
+        "button": r'button "Send" \[ref=([\w.]+)\]',
     },
     "playwright": {
         "command": "npx -y @playwright/mcp@latest --headless --isolated",
@@ -62,7 +64,8 @@ PROFILES = {
         "snapshot": ("browser_snapshot", lambda: {}),
         "evaluate": ("browser_evaluate", lambda script: {"function": f"() => ({script})"}),
         "screenshot": ("browser_take_screenshot", lambda: {}),
-        "click": ("browser_evaluate", lambda: {"function": "() => document.getElementById('go').click()"}),
+        "click": ("browser_click", lambda ref: {"element": "Send button", "ref": ref, "target": ref}),
+        "button": r'button "Send" \[ref=([\w.]+)\]',
     },
     "chrome-devtools": {
         "command": "npx -y chrome-devtools-mcp@latest --headless --isolated",
@@ -71,8 +74,8 @@ PROFILES = {
         "snapshot": ("take_snapshot", lambda: {"pageId": 1}),
         "evaluate": ("evaluate_script", lambda script: {"pageId": 1, "function": f"() => ({script})"}),
         "screenshot": ("take_screenshot", lambda: {"pageId": 1}),
-        "click": ("evaluate_script",
-                  lambda: {"pageId": 1, "function": "() => { document.getElementById('go').click(); }"}),
+        "click": ("click", lambda ref: {"pageId": 1, "uid": ref}),
+        "button": r'uid=(\S+) button "Send"',
     },
 }
 
@@ -212,7 +215,12 @@ def measure(profile, command, base, rounds, env):
                 took, _ = timed("screenshot")
                 times["screenshot"].append(took)
             timed("navigate", f"{base}/form")
-            took, _ = timed("click")
+            # Each server clicks the button by the reference of its own
+            # snapshot, with its own click tool.
+            _, seen = timed("snapshot")
+            found = re.search(profile["button"], text_of(seen))
+            assert found, f"No reference of the button in the snapshot: {text_of(seen)[:400]}"
+            took, _ = timed("click", found.group(1))
             times["click"].append(took)
             _, title = timed("evaluate", "document.title")
             assert "Sent" in text_of(title), text_of(title)

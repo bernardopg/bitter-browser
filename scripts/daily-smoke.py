@@ -116,6 +116,8 @@ F9 = 0xFFC6
 F12 = 0xFFC9
 F5 = 0xFFC2
 F6 = 0xFFC3
+TAB = 0xFF09
+RETURN = 0xFF0D
 CONTROL_L = 0xFFE3
 
 
@@ -241,6 +243,10 @@ class Fixture(BaseHTTPRequestHandler):
             body = POPUP_CHILD
         elif self.path == "/blocking-probe":
             body = BLOCKING_PAGE
+        elif self.path == "/framed":
+            # The same server by another name is another site to the engine.
+            port = self.headers.get("Host", "").rsplit(":", 1)[-1]
+            body = f'<h1>Outer</h1><iframe title="Inner" src="http://localhost:{port}/agent-page"></iframe>'
         elif self.path == "/home":
             body = """<a href="/background" style="position:absolute; top:10px; left:10px">Open in background</a>
 <a href="/target" target="_blank" style="position:absolute; top:60px; left:10px">Open in a new tab</a>"""
@@ -794,6 +800,16 @@ def agent_automation(binary, directory, base, launcher):
             assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
         refused = call("browser.permissions", allow="location")
         assert refused["error"]["data"]["kind"] == "unauthorized", refused
+        # A frame of another site is part of the snapshot, with references
+        # of its own, and of what the page says.
+        assert result("page.navigate", url=f"{base}/framed")["title"] == "Framed"
+        eventually(lambda: "[frame=f1]" in result("page.snapshot")["snapshot"],
+                   "The frame of another site was not read")
+        framed = result("page.snapshot")["snapshot"]
+        assert "- paragraph: Local browsing fixture" in framed, framed
+        said = result("page.read")["content"]
+        assert said == "# Outer\n\nLocal browsing fixture", repr(said)
+        assert result("page.navigate", url=page)["title"] == "Agent-Page"
         results["control_socket"] = True
 
         if launcher:
@@ -913,6 +929,50 @@ def agent_automation(binary, directory, base, launcher):
             process.kill()
             process.wait()
     return results
+
+
+def attached_window(binary, directory, base, launcher):
+    """A program controls a person's own window only after they allow it there."""
+    browser = Browser(binary, directory, None)
+    browser.env["BITTER_AGENT_DIR"] = str(directory / "control")
+    page = f"{base}/attach-page"
+
+    def attach():
+        return subprocess.Popen([launcher, "agent", "attach"], env=browser.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def agent(*words):
+        return subprocess.run([launcher, "agent", "--attached", *words], env=browser.env,
+                              capture_output=True, text=True, timeout=60)
+
+    try:
+        browser.start()
+        browser.enter(page)
+        eventually(lambda: browser.matching_history(page, "Attach-Page"), "The page did not load")
+        # The answer the Enter key gives is to refuse.
+        asking = attach()
+        time.sleep(2.5)
+        browser.plain_key(RETURN)
+        assert asking.wait(timeout=30) == 1 and "refused" in asking.stderr.read(), "Enter did not refuse"
+        assert agent("tabs").returncode == 3
+        # Allowed, the program sees the person's tabs; its stop ends its
+        # control and leaves the browser open.
+        asking = attach()
+        time.sleep(2.5)
+        browser.plain_key(TAB)
+        time.sleep(0.3)
+        browser.plain_key(RETURN)
+        assert asking.wait(timeout=30) == 0, asking.stderr.read()
+        listed = agent("tabs")
+        assert listed.returncode == 0 and page in listed.stdout, (listed.stdout, listed.stderr)
+        assert "window stays open" in agent("stop").stdout
+        time.sleep(1.0)
+        assert browser.process.poll() is None, "The browser ended with the program's control"
+        assert agent("tabs").returncode == 3
+        assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+    finally:
+        browser.stop()
+    return {"asked_in_the_window": True, "refused_by_default": True, "stop_leaves_the_browser": True}
 
 
 def tab_paths(session, workspace):
@@ -1654,6 +1714,8 @@ def main():
             cli = launcher or Path(args.binary).with_name("bitter-cli")
             print(json.dumps(agent_automation(args.binary, directory / "agent", base,
                                               cli if Path(cli).is_file() else None)), flush=True)
+            if Path(cli).is_file():
+                print(json.dumps(attached_window(args.binary, directory / "attach", base, cli)), flush=True)
             if args.benchmark_samples:
                 print(json.dumps(benchmark(args.binary, directory, base, args.benchmark_samples), indent=2))
             assert "panicked" not in browser.log.read_text(), browser.log.read_text()

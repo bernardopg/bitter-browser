@@ -60,11 +60,13 @@ Nothing else is loaded.
   this script measures the call and does not look into what else it does.
   Bitter Browser's `eval` returns the value, and its `click` waits a
   moment to see whether the click started a navigation.
-- **The click is not the same click.** Bitter Browser is driven through
-  its `click` tool, which in headless mode is a real pointer click. The
-  reference servers click through a snapshot reference; the script cannot
-  know that reference without reading each server's snapshot format, so
-  it clicks them with an evaluated script instead.
+- **The click rows above are older than the script.** When these numbers
+  were taken, the reference servers were clicked with an evaluated
+  script. The script now has every server click the button by the
+  reference of its own snapshot, with its own click tool, which is the
+  fair comparison. Run it for numbers of that kind; a run of one round on
+  a busy machine on 2026-12-07 confirmed that all three profiles work
+  that way, and is no measurement.
 - **The start includes `npx`.** The reference servers are started with
   `npx`, which looks the package up before it runs (from the local cache
   here). Their first page would be faster from an installed copy.
