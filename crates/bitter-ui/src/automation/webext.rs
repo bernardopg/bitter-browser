@@ -34,13 +34,24 @@ pub struct WebExtension {
 }
 
 /// The rules file for the extension: a line for each header and mock.
-pub fn rules_text(headers: &[(String, String)], mocks: &[MockRule]) -> String {
+pub fn rules_text(
+    headers: &[(String, String)],
+    mocks: &[MockRule],
+    redirects: &[(String, String)],
+) -> String {
     let mut text = String::new();
     // A tab or a line end would break the format; neither belongs in a
     // header or a pattern.
     let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
     for (name, value) in headers {
         text.push_str(&format!("H\t{}\t{}\n", clean(name), clean(value)));
+    }
+    for (pattern, to) in redirects {
+        text.push_str(&format!(
+            "R\t{}\t^{}$\n",
+            clean(to),
+            clean(&pattern_to_regex(pattern))
+        ));
     }
     for (index, mock) in mocks.iter().enumerate() {
         text.push_str(&format!(
@@ -61,7 +72,7 @@ impl WebExtension {
         // when something removed them.
         if let Some(installed) = INSTALLED.with(|installed| installed.borrow().clone()) {
             installed.write_library()?;
-            installed.write_rules(&[], &[])?;
+            installed.write_rules(&[], &[], &[])?;
             installed.mocks.borrow_mut().clear();
             return Ok(installed);
         }
@@ -71,7 +82,7 @@ impl WebExtension {
             mocks: RefCell::default(),
         });
         extension.write_library()?;
-        extension.write_rules(&[], &[])?;
+        extension.write_rules(&[], &[], &[])?;
 
         let folder = directory.to_string_lossy().into_owned();
         let rules = extension.rules_path().to_string_lossy().into_owned();
@@ -144,11 +155,16 @@ impl WebExtension {
         self.directory.join(RULES_NAME)
     }
 
-    fn write_rules(&self, headers: &[(String, String)], mocks: &[MockRule]) -> Result<(), String> {
+    fn write_rules(
+        &self,
+        headers: &[(String, String)],
+        mocks: &[MockRule],
+        redirects: &[(String, String)],
+    ) -> Result<(), String> {
         // Written beside and moved over: the web process never reads half
         // a file.
         let fresh = self.directory.join(format!("{RULES_NAME}.new"));
-        std::fs::write(&fresh, rules_text(headers, mocks))
+        std::fs::write(&fresh, rules_text(headers, mocks, redirects))
             .and_then(|()| std::fs::rename(&fresh, self.rules_path()))
             .map_err(|error| format!("The rules of the extension could not be written: {error}"))
     }
@@ -158,9 +174,10 @@ impl WebExtension {
         &self,
         headers: &[(String, String)],
         mocks: &[MockRule],
+        redirects: &[(String, String)],
     ) -> Result<(), String> {
         self.mocks.replace(mocks.to_vec());
-        self.write_rules(headers, mocks)
+        self.write_rules(headers, mocks, redirects)
     }
 }
 
@@ -176,11 +193,23 @@ mod tests {
             content_type: "text/plain".to_owned(),
             body: "x".to_owned(),
         };
-        assert_eq!(rules_text(&[], &[]), "");
+        assert_eq!(rules_text(&[], &[], &[]), "");
+        assert_eq!(
+            rules_text(
+                &[],
+                &[],
+                &[(
+                    "https://cdn.example/*".to_owned(),
+                    "http://127.0.0.1:9/a\tb".to_owned()
+                )]
+            ),
+            "R\thttp://127.0.0.1:9/a b\t^https:\\/\\/cdn\\.example\\/.*$\n"
+        );
         assert_eq!(
             rules_text(
                 &[("X-Agent".to_owned(), "a\tb".to_owned())],
-                &[mock("*/api/user"), mock("https://a.example/x.png")]
+                &[mock("*/api/user"), mock("https://a.example/x.png")],
+                &[]
             ),
             "H\tX-Agent\ta b\nM\t0\t^.*\\/api\\/user$\nM\t1\t^https:\\/\\/a\\.example\\/x\\.png$\n"
         );

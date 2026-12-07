@@ -50,6 +50,7 @@ commands=(
     'block:Block requests'
     'offline:Offline mode'
     'mock:Mock responses'
+    'redirect:Redirect requests'
     'headers:Extra request headers'
     'throttle:Throttle the network'
     'cookies:List cookies'
@@ -133,6 +134,7 @@ case $command in
     block) options=(); choices=() ;;
     offline) options=(); choices=(on off) ;;
     mock) options=(--status --content-type --body --clear); choices=() ;;
+    redirect) options=(--clear); choices=() ;;
     headers) options=(--clear); choices=() ;;
     throttle) options=(--latency-ms --kbps); choices=() ;;
     cookies) options=(--url --values); choices=() ;;

@@ -539,7 +539,7 @@ impl Browser {
         }
     }
 
-    fn agent_check_host(&self, url: &str) -> Result<(), RpcError> {
+    pub(super) fn agent_check_host(&self, url: &str) -> Result<(), RpcError> {
         // Local files and the browser's own pages are the person's: a
         // client opens them only when the person granted it.
         for (scheme, grant, what) in [
@@ -1544,6 +1544,7 @@ impl Browser {
             | Call::Block { .. }
             | Call::Offline { .. }
             | Call::Mock { .. }
+            | Call::Redirect { .. }
             | Call::ExtraHeaders { .. }
             | Call::Throttle { .. }
             | Call::CookiesList { .. }
@@ -1961,6 +1962,11 @@ document.addEventListener("mouseup", (event) => {
                     "<button id=ask onclick=\"Notification.requestPermission().then((answer) => { document.getElementById('out').textContent = answer; })\">Ask</button><p id=out></p>",
                 ),
                 "/input" => page("Input", &[], INPUT),
+                "/other.js" => crate::test_support::response(
+                    "text/javascript",
+                    &[],
+                    "window.lib = 'from elsewhere';",
+                ),
                 "/lib.js" => crate::test_support::response(
                     "text/javascript",
                     &["X-Auth-Token: s3cret-value"],
@@ -3414,6 +3420,97 @@ document.addEventListener("mouseup", (event) => {
         load(&f, "page.reload", json!({}));
         let last = server.requests_for("/site.css").pop().unwrap();
         assert_eq!(crate::test_support::header(&last, "x-agent"), None);
+
+        // A request is sent on to another address: the script the engine
+        // loads itself comes from somewhere else.
+        let sent = ok(
+            &f,
+            "network.redirect",
+            json!({ "pattern": "*/lib.js", "to": format!("{}/other.js", server.base) }),
+        );
+        assert_eq!(sent["reach"], "every request");
+        assert_eq!(
+            sent["redirects"],
+            json!([{ "pattern": "*/lib.js", "to": format!("{}/other.js", server.base) }])
+        );
+        let before = server.requests_for("/lib.js").len();
+        load(&f, "page.reload", json!({}));
+        assert_eq!(eval("window.lib"), "from elsewhere");
+        assert_eq!(server.requests_for("/lib.js").len(), before);
+        // The page's own requests follow the rule too.
+        ok(
+            &f,
+            "network.redirect",
+            json!({ "pattern": "*/data.json", "to": format!("{}/echo", server.base) }),
+        );
+        assert!(
+            eval("fetch('/data.json').then((answer) => answer.text())")
+                .as_str()
+                .unwrap()
+                .starts_with("get /echo "),
+        );
+        assert_eq!(
+            ok(&f, "network.redirect", json!({}))["redirects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        ok(&f, "network.redirect", json!({ "clear": true }));
+        load(&f, "page.reload", json!({}));
+        assert_eq!(eval("window.lib"), 1);
+    }
+
+    #[gtk4::test]
+    fn requests_are_sent_on_by_script_and_within_the_limits_of_the_session() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/net", server.base) }),
+        );
+        // Without the extension, the page's own requests are sent on.
+        let sent = ok(
+            &f,
+            "network.redirect",
+            json!({ "pattern": "*/data.json", "to": format!("{}/echo", server.base) }),
+        );
+        assert_eq!(sent["reach"], "fetch and XMLHttpRequest");
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        assert!(
+            eval("report('/data.json')")
+                .as_str()
+                .unwrap()
+                .starts_with("200|get /echo "),
+        );
+        assert!(
+            eval("xhr('/data.json')")
+                .as_str()
+                .unwrap()
+                .starts_with("200|get /echo ")
+        );
+        ok(&f, "network.redirect", json!({ "clear": true }));
+        assert_eq!(eval("report('/data.json')"), "200|{}|application/json");
+
+        // Where a session may not load from, requests are not sent on to.
+        f.browser
+            .agent
+            .blocked_hosts
+            .replace(vec!["blocked.example".to_owned()]);
+        assert_eq!(
+            kind(
+                &f,
+                "network.redirect",
+                json!({ "pattern": "*/data.json", "to": "https://blocked.example/x" })
+            ),
+            ErrorKind::ForbiddenAddress
+        );
+        assert_eq!(
+            ok(&f, "network.redirect", json!({}))["redirects"],
+            json!([])
+        );
     }
 
     #[gtk4::test]

@@ -37,6 +37,8 @@ pub(super) struct NetState {
     blocked: RefCell<Vec<String>>,
     offline: Cell<bool>,
     mocks: RefCell<Vec<MockRule>>,
+    /// Patterns and the addresses their requests are sent to instead.
+    redirects: RefCell<Vec<(String, String)>>,
     pub(super) extra_headers: RefCell<Vec<(String, String)>>,
     /// The compiled filter of `blocked` and `offline`.
     filter: RefCell<Option<webkit6::UserContentFilter>>,
@@ -91,7 +93,12 @@ impl Browser {
         // With the extension, the script only tells pages about offline
         // mode; the extension does the rest for every request.
         if self.agent.net.extension.borrow().is_some() {
-            return json!({ "mocks": [], "headers": [], "offline": self.agent.net.offline.get() });
+            return json!({
+                "mocks": [],
+                "headers": [],
+                "redirects": [],
+                "offline": self.agent.net.offline.get(),
+            });
         }
         let mocks: Vec<Value> = self
             .agent
@@ -116,7 +123,20 @@ impl Browser {
             .iter()
             .map(|(name, value)| json!([name, value]))
             .collect();
-        json!({ "mocks": mocks, "headers": headers, "offline": self.agent.net.offline.get() })
+        let redirects: Vec<Value> = self
+            .agent
+            .net
+            .redirects
+            .borrow()
+            .iter()
+            .map(|(pattern, to)| json!([pattern_to_regex(pattern), to]))
+            .collect();
+        json!({
+            "mocks": mocks,
+            "headers": headers,
+            "redirects": redirects,
+            "offline": self.agent.net.offline.get(),
+        })
     }
 
     fn net_is_plain(&self) -> bool {
@@ -124,7 +144,10 @@ impl Browser {
         if net.extension.borrow().is_some() {
             return !net.offline.get();
         }
-        net.mocks.borrow().is_empty() && net.extra_headers.borrow().is_empty() && !net.offline.get()
+        net.mocks.borrow().is_empty()
+            && net.extra_headers.borrow().is_empty()
+            && net.redirects.borrow().is_empty()
+            && !net.offline.get()
     }
 
     /// Gives the mock rules and extra headers to whatever applies them.
@@ -132,7 +155,11 @@ impl Browser {
         let net = &self.agent.net;
         if let Some(extension) = net.extension.borrow().as_ref() {
             return extension
-                .set_rules(&net.extra_headers.borrow(), &net.mocks.borrow())
+                .set_rules(
+                    &net.extra_headers.borrow(),
+                    &net.mocks.borrow(),
+                    &net.redirects.borrow(),
+                )
                 .map_err(|reason| failed(ErrorKind::Internal, reason));
         }
         self.refresh_net_scripts();
@@ -390,6 +417,44 @@ impl Browser {
                     .collect();
                 Ok(json!({
                     "rules": rules,
+                    "reach": if net.extension.borrow().is_some() {
+                        "every request"
+                    } else {
+                        "fetch and XMLHttpRequest"
+                    },
+                }))
+            }
+            Call::Redirect { rule, clear } => {
+                if clear {
+                    net.redirects.borrow_mut().clear();
+                }
+                let added = rule.is_some();
+                if let Some((pattern, to)) = rule {
+                    // The limits of the session hold for where requests
+                    // are sent on to.
+                    self.agent_check_host(&to)?;
+                    let mut redirects = net.redirects.borrow_mut();
+                    // A new rule for a pattern replaces the old one.
+                    redirects.retain(|(old, _)| *old != pattern);
+                    if redirects.len() >= bitter_agent::protocol::MAX_RULES {
+                        return Err(failed(
+                            ErrorKind::InvalidParams,
+                            "There are too many redirect rules. Clear them first.",
+                        ));
+                    }
+                    redirects.push((pattern, to));
+                }
+                if clear || added {
+                    self.apply_net_rules()?;
+                }
+                let rules: Vec<Value> = net
+                    .redirects
+                    .borrow()
+                    .iter()
+                    .map(|(pattern, to)| json!({ "pattern": pattern, "to": to }))
+                    .collect();
+                Ok(json!({
+                    "redirects": rules,
                     "reach": if net.extension.borrow().is_some() {
                         "every request"
                     } else {
