@@ -10,22 +10,24 @@ before you quote one.
 ## Result
 
 Measured on 2026-12-07 on a laptop with a 12th Gen Intel Core i7-1255U
-(12 threads), Arch Linux, five rounds per server.
+(12 threads), Arch Linux, five rounds per server. The machine was doing
+other work at the time (load average 6 to 10), so every number here is
+higher than on an idle machine.
 
 | Measure | Bitter Browser | Playwright MCP | Chrome DevTools MCP |
 | --- | ---: | ---: | ---: |
 | Tools offered | 47 | 25 | 33 |
-| First page, with the start (ms) | 697 | 4324 | 4485 |
-| Navigate, median (ms) | 65.7 | 47.3 | 122.2 |
-| Snapshot, median (ms) | 10.2 | 9.4 | 11.8 |
-| Evaluate, median (ms) | 1.0 | 506.6 | 206.1 |
-| Screenshot, median (ms) | 25.5 | 40.8 | 51.9 |
-| Click, median (ms) | 407.5 | 506.2 | 205.9 |
+| First page, with the start (ms) | 950 | 4537 | 7357 |
+| Navigate, median (ms) | 66.9 | 69.0 | 132.5 |
+| Snapshot, median (ms) | 12.8 | 14.4 | 16.4 |
+| Evaluate, median (ms) | 1.5 | 509.3 | 207.5 |
+| Screenshot, median (ms) | 49.7 | 53.7 | 83.6 |
+| Click, median (ms) | 412.9 | 570.5 | 251.3 |
 | Snapshot of the form (characters) | 466 | 459 | 433 |
 | Snapshot of the article (characters) | 27728 | 28918 | 28094 |
 | Snapshot of the table (characters) | 255686 | 392175 | 188377 |
-| Memory at the end (MiB, proportional) | 814 | 933 | 1038 |
-| Processes | 13 | 12 | 12 |
+| Memory at the end (MiB, proportional) | 776 | 813 | 1035 |
+| Processes | 10 | 12 | 12 |
 
 Versions: Bitter Browser from this repository (release build, WebKitGTK
 2.54.4, headless on its private display); `@playwright/mcp` 0.0.86 with
@@ -60,13 +62,11 @@ Nothing else is loaded.
   this script measures the call and does not look into what else it does.
   Bitter Browser's `eval` returns the value, and its `click` waits a
   moment to see whether the click started a navigation.
-- **The click rows above are older than the script.** When these numbers
-  were taken, the reference servers were clicked with an evaluated
-  script. The script now has every server click the button by the
-  reference of its own snapshot, with its own click tool, which is the
-  fair comparison. Run it for numbers of that kind; a run of one round on
-  a busy machine on 2026-12-07 confirmed that all three profiles work
-  that way, and is no measurement.
+- **A click waits.** Every server clicks the button by the reference of
+  its own snapshot, with its own click tool. Each then waits in its own
+  way to see what the click did: Bitter Browser for a moment, to learn
+  whether a navigation began. Most of each number in that row is that
+  wait, not the click.
 - **The start includes `npx`.** The reference servers are started with
   `npx`, which looks the package up before it runs (from the local cache
   here). Their first page would be faster from an installed copy.
