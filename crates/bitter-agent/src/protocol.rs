@@ -30,6 +30,10 @@ pub const DEFAULT_MAX_CHARS: usize = 100_000;
 
 /// The most characters `page.read` and `page.snapshot` return at all.
 pub const MAX_CHARS: usize = 2_000_000;
+/// The farthest place in a page's text a client may go on from.
+pub const MAX_OFFSET: usize = 100_000_000;
+/// The longest schema of an extract.
+pub const MAX_SCHEMA_BYTES: usize = 64 * 1024;
 
 /// Why a call failed, as a stable name a program can act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -517,11 +521,21 @@ pub enum Call {
     Snapshot {
         tab: Option<String>,
         max_chars: usize,
+        /// Where to go on from: the `next_offset` of the answer before.
+        offset: usize,
     },
     Read {
         tab: Option<String>,
         format: Format,
         max_chars: usize,
+        offset: usize,
+        /// Only the main content: without navigation, sidebars and footers.
+        main: bool,
+    },
+    /// Values of the page, named and typed by a JSON schema.
+    Extract {
+        tab: Option<String>,
+        schema: Value,
     },
     Evaluate {
         tab: Option<String>,
@@ -845,6 +859,32 @@ impl Params<'_> {
             .map(|number| number as usize)
     }
 
+    fn offset(&self) -> Result<usize, RpcError> {
+        self.amount("offset", MAX_OFFSET as u64)
+            .map(|number| number as usize)
+    }
+
+    /// A JSON schema, as an object or as the text of one.
+    fn schema(&self) -> Result<Value, RpcError> {
+        let schema = match self.0.get("schema") {
+            Some(Value::String(text)) => serde_json::from_str(text)
+                .map_err(|error| RpcError::invalid(format!("`schema` is not JSON: {error}.")))?,
+            Some(other) => other.clone(),
+            None => Value::Null,
+        };
+        if !schema.is_object() {
+            return Err(RpcError::invalid(
+                "`schema` is required: a JSON schema object, or its text.",
+            ));
+        }
+        if schema.to_string().len() > MAX_SCHEMA_BYTES {
+            return Err(RpcError::invalid(format!(
+                "`schema` is longer than {MAX_SCHEMA_BYTES} bytes."
+            )));
+        }
+        Ok(schema)
+    }
+
     fn tab(&self) -> Result<Option<String>, RpcError> {
         self.text("tab")
     }
@@ -953,6 +993,11 @@ impl Call {
             "page.snapshot" => Self::Snapshot {
                 tab: p.tab()?,
                 max_chars: p.max_chars()?,
+                offset: p.offset()?,
+            },
+            "page.extract" => Self::Extract {
+                tab: p.tab()?,
+                schema: p.schema()?,
             },
             "page.read" => Self::Read {
                 tab: p.tab()?,
@@ -967,6 +1012,8 @@ impl Call {
                     }
                 },
                 max_chars: p.max_chars()?,
+                offset: p.offset()?,
+                main: p.flag("main")?,
             },
             "page.evaluate" => {
                 let script = p.required("script")?;
@@ -1768,14 +1815,48 @@ mod tests {
             Ok(Call::Snapshot {
                 tab: None,
                 max_chars: DEFAULT_MAX_CHARS,
+                offset: 0,
             })
         );
         assert_eq!(
-            call("page.read", json!({ "format": "text", "max_chars": 10 })),
+            call("page.snapshot", json!({ "offset": 500 })),
+            Ok(Call::Snapshot {
+                tab: None,
+                max_chars: DEFAULT_MAX_CHARS,
+                offset: 500,
+            })
+        );
+        let schema = json!({ "type": "object", "properties": { "title": { "type": "string" } } });
+        for given in [schema.clone(), json!(schema.to_string())] {
+            assert_eq!(
+                call("page.extract", json!({ "schema": given })),
+                Ok(Call::Extract {
+                    tab: None,
+                    schema: schema.clone(),
+                })
+            );
+        }
+        for wrong in [
+            json!({}),
+            json!({ "schema": "{" }),
+            json!({ "schema": [1] }),
+            json!({ "schema": { "description": "x".repeat(MAX_SCHEMA_BYTES) } }),
+            json!({ "schema": {}, "tab": 1 }),
+        ] {
+            assert!(call("page.extract", wrong).is_err());
+        }
+        assert!(call("page.read", json!({ "offset": MAX_OFFSET + 1 })).is_err());
+        assert_eq!(
+            call(
+                "page.read",
+                json!({ "format": "text", "max_chars": 10, "offset": 3, "main": true })
+            ),
             Ok(Call::Read {
                 tab: None,
                 format: Format::Text,
                 max_chars: 10,
+                offset: 3,
+                main: true,
             })
         );
         assert_eq!(

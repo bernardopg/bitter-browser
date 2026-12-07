@@ -412,16 +412,24 @@ function renderEntries(list, depth, lines) {
   }
 }
 
-// Cuts text at a line end, so no line is shown in half.
-function limit(text, maxChars) {
+// Cuts text at a line end, so no line is shown in half. A cut answer says
+// where the next part starts, for a call with that `offset`.
+function limit(whole, maxChars, offset = 0) {
+  const text = whole.slice(offset);
   if (text.length <= maxChars) {
     return { text, truncated: false };
   }
   const cut = text.lastIndexOf("\n", maxChars);
-  return { text: text.slice(0, cut > 0 ? cut : maxChars).trimEnd(), truncated: true };
+  const end = cut > 0 ? cut : maxChars;
+  return {
+    text: text.slice(0, end).trimEnd(),
+    truncated: true,
+    next_offset: offset + end + (cut > 0 ? 1 : 0),
+    total_chars: whole.length,
+  };
 }
 
-function snapshot({ max_chars }) {
+function snapshot({ max_chars, offset }) {
   for (const [reference, element] of state.references) {
     if (!element.isConnected) {
       state.references.delete(reference);
@@ -431,8 +439,8 @@ function snapshot({ max_chars }) {
   if (document.body) {
     renderEntries(childEntries(document.body), 0, lines);
   }
-  const { text, truncated } = limit(lines.join("\n"), max_chars);
-  return { snapshot: text || "- text: (the page is empty)", truncated };
+  const { text, ...rest } = limit(lines.join("\n"), max_chars, offset);
+  return { snapshot: text || (offset ? "" : "- text: (the page is empty)"), ...rest };
 }
 
 // ---- Reading -------------------------------------------------------------
@@ -557,7 +565,7 @@ function table(element) {
 // Returns the Markdown blocks of an element.
 function blocks(element) {
   const tag = element.tagName.toUpperCase();
-  if (UNREAD.has(tag) || isHidden(element)) {
+  if (UNREAD.has(tag) || isHidden(element) || (mainOnly && isAround(element))) {
     return [];
   }
   const heading = /^H([1-6])$/.exec(tag);
@@ -645,17 +653,337 @@ function blocksOfNodes(nodes) {
   return out;
 }
 
-function read({ format, max_chars }) {
+// ---- Main content --------------------------------------------------------
+
+// Set while a page is read without what surrounds its content.
+let mainOnly = false;
+
+const AROUND_TAGS = new Set(["NAV", "ASIDE", "FOOTER", "HEADER"]);
+const AROUND_ROLES = new Set([
+  "navigation",
+  "banner",
+  "contentinfo",
+  "complementary",
+  "search",
+  "dialog",
+  "alertdialog",
+]);
+
+// Whether an element is navigation, a sidebar, a banner or a footer. A
+// header or footer inside an article belongs to the article.
+function isAround(element) {
+  const role = element.getAttribute("role");
+  if (role && AROUND_ROLES.has(role)) {
+    return true;
+  }
+  const tag = element.tagName.toUpperCase();
+  if (tag === "NAV" || tag === "ASIDE") {
+    return true;
+  }
+  return AROUND_TAGS.has(tag) && !element.closest("article, main, [role=main]");
+}
+
+// The length of an element's text outside links and surroundings.
+function contentLength(element) {
+  let length = 0;
+  for (const paragraph of element.querySelectorAll("p, pre, li, blockquote, td")) {
+    if (paragraph.closest("nav, aside, footer, [role=navigation], [role=complementary]")) {
+      continue;
+    }
+    let text = clean(paragraph.textContent).length;
+    for (const link of paragraph.querySelectorAll("a")) {
+      text -= clean(link.textContent).length;
+    }
+    length += Math.max(text, 0);
+  }
+  return length;
+}
+
+// The element that holds the page's main content: the one the page names,
+// else the smallest element that still has most of the page's text.
+function mainContent() {
+  const body = document.body;
+  if (!body) {
+    return null;
+  }
+  const named = [...document.querySelectorAll("main, [role=main]")].filter(
+    (element) => !isHidden(element),
+  );
+  if (named.length === 1) {
+    return named[0];
+  }
+  const articles = [...document.querySelectorAll("article")].filter(
+    (element) => !isHidden(element) && !element.parentElement?.closest("article"),
+  );
+  if (articles.length === 1) {
+    return articles[0];
+  }
+  const whole = contentLength(body);
+  let best = body;
+  for (;;) {
+    let next = null;
+    for (const child of best.children) {
+      if (!isHidden(child) && !isAround(child) && contentLength(child) >= whole * 0.7) {
+        next = child;
+        break;
+      }
+    }
+    if (!next) {
+      return best;
+    }
+    best = next;
+  }
+}
+
+function read({ format, max_chars, offset, main }) {
+  const root = main ? mainContent() : document.body;
   let content = "";
   if (format === "html") {
-    content = document.documentElement?.outerHTML || "";
+    content = (main ? root : document.documentElement)?.outerHTML || "";
   } else if (format === "text") {
-    content = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    content = (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
   } else {
-    content = document.body ? blocks(document.body).join("\n\n") : "";
+    mainOnly = Boolean(main);
+    try {
+      content = root ? blocks(root).join("\n\n") : "";
+    } finally {
+      mainOnly = false;
+    }
   }
-  const { text, truncated } = limit(content, max_chars);
-  return { format, content: text, truncated };
+  const { text, ...rest } = limit(content, max_chars, offset);
+  return { format, content: text, ...rest };
+}
+
+// ---- Extract -------------------------------------------------------------
+
+const MAX_EXTRACT_ITEMS = 500;
+
+function typesOf(schema) {
+  const type = schema?.type;
+  if (Array.isArray(type)) {
+    return type;
+  }
+  if (type) {
+    return [type];
+  }
+  return schema?.properties ? ["object"] : schema?.items ? ["array"] : ["string"];
+}
+
+// The page's structured data: every JSON-LD object, flattened.
+function structuredData() {
+  const found = [];
+  const add = (value) => {
+    if (Array.isArray(value)) {
+      value.forEach(add);
+    } else if (value && typeof value === "object") {
+      found.push(value);
+      add(value["@graph"]);
+    }
+  };
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      add(JSON.parse(script.textContent));
+    } catch {
+      // A page with broken structured data has none.
+    }
+  }
+  return found;
+}
+
+function rawOf(element, schema) {
+  const attribute = schema.attribute;
+  if (attribute) {
+    const raw = element.getAttribute(attribute);
+    if (raw !== null && ["href", "src", "action", "poster"].includes(attribute)) {
+      try {
+        return new URL(raw, document.baseURI).href;
+      } catch {
+        return raw;
+      }
+    }
+    return raw;
+  }
+  const tag = element.tagName.toUpperCase();
+  if (tag === "INPUT" && element.type === "password") {
+    return null;
+  }
+  if (tag === "META") {
+    return element.getAttribute("content");
+  }
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return element.type === "checkbox" || element.type === "radio"
+      ? String(element.checked)
+      : element.value;
+  }
+  if (tag === "IMG") {
+    return element.currentSrc || element.src || element.alt;
+  }
+  if (tag === "TIME" && element.dateTime) {
+    return element.dateTime;
+  }
+  return clean(element.textContent);
+}
+
+// A value the page names without a selector: structured data, an
+// `itemprop`, then a meta tag.
+function named(scope, name) {
+  if (scope === document) {
+    for (const data of structuredData()) {
+      const value = data[name];
+      if (value !== undefined && value !== null && typeof value !== "object") {
+        return String(value);
+      }
+    }
+  }
+  const escaped = CSS.escape(name);
+  const marked = scope.querySelector(`[itemprop="${escaped}"]`);
+  if (marked) {
+    return (
+      marked.getAttribute("content") ||
+      marked.getAttribute("datetime") ||
+      marked.getAttribute("href") ||
+      clean(marked.textContent)
+    );
+  }
+  if (scope !== document) {
+    return null;
+  }
+  if (name === "title") {
+    return document.title || null;
+  }
+  if (name === "url") {
+    return location.href;
+  }
+  const meta = document.querySelector(
+    `meta[name="${escaped}"], meta[property="og:${escaped}"], meta[property="${escaped}"]`,
+  );
+  return meta ? meta.getAttribute("content") : null;
+}
+
+function convert(raw, schema, path, problems) {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const types = typesOf(schema);
+  const text = String(raw).trim();
+  let value = text;
+  if (types.includes("number") || types.includes("integer")) {
+    // The first number in the text, with either decimal mark.
+    const match = /-?\d[\d.,\u00a0 ]*/.exec(text);
+    let digits = match ? match[0].replace(/[\u00a0 ]/g, "").replace(/[.,]+$/, "") : "";
+    const comma = digits.lastIndexOf(",");
+    const dot = digits.lastIndexOf(".");
+    if (comma > dot) {
+      // A comma followed by three digits and no dot groups thousands.
+      digits =
+        dot < 0 && /,\d{3}$/.test(digits) && !/^-?0,/.test(digits)
+          ? digits.replace(/,/g, "")
+          : digits.replace(/\./g, "").replace(",", ".");
+    } else {
+      digits = digits.replace(/,/g, "");
+    }
+    const number = Number(digits);
+    if (!digits || !Number.isFinite(number)) {
+      problems.push(`${path}: “${clip(text, 40)}” is not a number`);
+      return null;
+    }
+    value = types.includes("integer") ? Math.trunc(number) : number;
+  } else if (types.includes("boolean")) {
+    if (/^(true|yes|on|1|checked)$/i.test(text)) {
+      value = true;
+    } else if (/^(false|no|off|0|)$/i.test(text)) {
+      value = false;
+    } else {
+      value = true;
+    }
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    const same = schema.enum.find(
+      (choice) => String(choice).toLowerCase() === String(value).toLowerCase(),
+    );
+    if (same === undefined) {
+      problems.push(`${path}: “${clip(text, 40)}” is not one of the allowed values`);
+      return null;
+    }
+    value = same;
+  }
+  return value;
+}
+
+function extractValue(schema, scope, name, path, problems) {
+  const types = typesOf(schema);
+  const within = scope === document ? document : scope;
+  if (types.includes("array")) {
+    const items = schema.items || {};
+    if (!schema.selector) {
+      problems.push(`${path}: an array needs a selector`);
+      return [];
+    }
+    const matched = [...within.querySelectorAll(schema.selector)].slice(0, MAX_EXTRACT_ITEMS);
+    return matched.map((element, index) => {
+      const at = `${path}[${index}]`;
+      if (typesOf(items).includes("object")) {
+        return extractValue(items, element, null, at, problems);
+      }
+      const inner = items.selector ? element.querySelector(items.selector) : element;
+      return inner ? convert(rawOf(inner, items), items, at, problems) : null;
+    });
+  }
+  if (types.includes("object")) {
+    const inner = schema.selector ? within.querySelector(schema.selector) : scope;
+    const result = {};
+    for (const [key, property] of Object.entries(schema.properties || {})) {
+      result[key] = inner
+        ? extractValue(property || {}, inner, key, path ? `${path}.${key}` : key, problems)
+        : null;
+    }
+    return result;
+  }
+  let raw = null;
+  if (schema.selector) {
+    const element = within.querySelector(schema.selector);
+    raw = element ? rawOf(element, schema) : null;
+  } else if (schema.attribute && scope !== document) {
+    raw = rawOf(scope, schema);
+  } else if (name) {
+    raw = named(scope, name);
+  }
+  return convert(raw, schema, path, problems);
+}
+
+function missingOf(schema, value, path, out) {
+  if (value === null || value === undefined) {
+    out.push(path || "(the whole value)");
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => missingOf(schema.items || {}, item, `${path}[${index}]`, out));
+    return;
+  }
+  if (typeof value === "object") {
+    for (const [key, property] of Object.entries(schema.properties || {})) {
+      missingOf(property || {}, value[key], path ? `${path}.${key}` : key, out);
+    }
+  }
+}
+
+function extract({ schema }) {
+  if (!typesOf(schema).includes("object") && !typesOf(schema).includes("array")) {
+    throw new Error("The schema must describe an object or an array.");
+  }
+  const problems = [];
+  let value;
+  try {
+    value = extractValue(schema, document, null, "", problems);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "SyntaxError") {
+      throw new Error(`A selector in the schema is not valid CSS: ${error.message}`);
+    }
+    throw error;
+  }
+  const missing = [];
+  missingOf(schema, value, "", missing);
+  return { value, missing: missing.slice(0, 100), problems: problems.slice(0, 100) };
 }
 
 function check({ selector, text }) {
@@ -1334,6 +1662,7 @@ function audit() {
 const operations = {
   snapshot,
   read,
+  extract,
   check,
   click,
   hover,

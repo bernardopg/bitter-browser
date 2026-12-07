@@ -2,8 +2,8 @@
 //! for the MCP server, so both offer the same things with the same words.
 
 use crate::protocol::{
-    DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_KBPS, MAX_LATENCY_MS, MAX_SCROLL,
-    MAX_TIMEOUT_MS, MAX_VIEWPORT,
+    DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_KBPS, MAX_LATENCY_MS, MAX_OFFSET,
+    MAX_SCROLL, MAX_TIMEOUT_MS, MAX_VIEWPORT,
 };
 use serde_json::{Map, Value, json};
 
@@ -151,6 +151,14 @@ const MAX: Param = Param {
     required: false,
     positional: false,
     help: "The most characters to return. The default is 100000.",
+    choices: &[],
+};
+const OFFSET: Param = Param {
+    name: "offset",
+    kind: Kind::Amount(MAX_OFFSET as u64),
+    required: false,
+    positional: false,
+    help: "Where to go on from in a long page: the next_offset of the answer before.",
     choices: &[],
 };
 const TARGET: Param = text(
@@ -343,7 +351,30 @@ pub static TOOLS: &[Tool] = &[
         summary: "Describe the page as a tree of headings, text, links and form fields. \
                   Elements that can be used carry a reference such as [ref=e12] for \
                   `click`, `fill`, `select-option` and `press`.",
-        params: &[TAB, MAX],
+        params: &[TAB, MAX, OFFSET],
+        page_content: true,
+    },
+    Tool {
+        name: "extract",
+        method: "page.extract",
+        group: Group::Read,
+        title: "Extract values",
+        summary: "Read named values from the page into the shape of a JSON schema. \
+                  A property says where its value is with `selector` (CSS) and, for \
+                  something other than the text, `attribute`; an array takes one item \
+                  per element its `selector` matches, and its items look inside that \
+                  element. Without a selector, a property is looked for by name in the \
+                  page's structured data, `itemprop` attributes and meta tags. Values \
+                  are converted to the schema's types; what is not found is null.",
+        params: &[
+            text(
+                "schema",
+                true,
+                true,
+                "The JSON schema, as text: an object with `properties`.",
+            ),
+            TAB,
+        ],
         page_content: true,
     },
     Tool {
@@ -361,8 +392,13 @@ pub static TOOLS: &[Tool] = &[
                 help: "markdown (the default), text or html.",
                 choices: &["markdown", "text", "html"],
             },
+            flag(
+                "main",
+                "Only the main content: without navigation, sidebars, banners and footers.",
+            ),
             TAB,
             MAX,
+            OFFSET,
         ],
         page_content: true,
     },
@@ -1014,6 +1050,9 @@ impl Tool {
         // `accept` true or false.
         for param in self.params.iter().filter(|param| param.name != "dismiss") {
             let mut schema = match param.kind {
+                // A schema is JSON: an MCP client gives the object itself,
+                // the command line its text.
+                Kind::Text if param.name == "schema" => json!({ "type": "object" }),
                 Kind::Text => json!({ "type": "string" }),
                 Kind::Number(max) => json!({ "type": "integer", "minimum": 1, "maximum": max }),
                 Kind::Signed(limit) => {
@@ -1444,7 +1483,14 @@ pub fn render(result: &Value) -> String {
     if let Some(content) = field("snapshot").or_else(|| field("content")) {
         let mut text = content.to_owned();
         if result["truncated"] == true {
-            text.push_str("\n[The page is longer. Ask for more with a larger max_chars.]");
+            match result["next_offset"].as_u64() {
+                Some(next) => {
+                    text.push_str(&format!(
+                        "\n[The page is longer. Go on with offset {next}.]"
+                    ));
+                }
+                None => text.push_str("\n[The page is longer. Ask for more with offset.]"),
+            }
         }
         return text;
     }
@@ -1757,6 +1803,22 @@ Allowed: location."
         assert!(error("goto", "https://a.example --timeout-ms soon").contains("whole number"));
         assert!(error("goto", "https://a.example --timeout-ms 0").contains("from 1 to 300000"));
         assert!(error("read", "--format pdf").contains("one of: markdown, text, html"));
+        assert_eq!(
+            find("read")
+                .unwrap()
+                .arguments(&words("--main --offset 40")),
+            Ok(json!({ "main": true, "offset": 40 }))
+        );
+        assert_eq!(
+            find("extract")
+                .unwrap()
+                .arguments(&words(r#"{"type":"object"}"#)),
+            Ok(json!({ "schema": r#"{"type":"object"}"# }))
+        );
+        assert_eq!(
+            find("extract").unwrap().input_schema()["properties"]["schema"]["type"],
+            "object"
+        );
         assert!(error("screenshot", "--full-page=yes").contains("takes no value"));
         assert!(error("scroll", "--dy far").contains("from -1000000 to 1000000"));
         assert!(error("offline", "maybe").contains("takes on or off"));
@@ -1786,7 +1848,11 @@ Allowed: location."
             "- heading \"A\""
         );
         assert!(
-            render(&json!({ "content": "# A", "truncated": true })).ends_with("larger max_chars.]")
+            render(&json!({ "content": "# A", "truncated": true })).ends_with("more with offset.]")
+        );
+        assert!(
+            render(&json!({ "content": "# A", "truncated": true, "next_offset": 3 }))
+                .ends_with("Go on with offset 3.]")
         );
         assert_eq!(render(&json!({ "value": { "a": 1 } })), "{\n  \"a\": 1\n}");
         assert_eq!(render(&json!({ "value": null })), "null");

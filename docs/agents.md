@@ -119,8 +119,9 @@ stops the browser it started.
 | `downloads [--cancel]` | List the downloads with their file, source and state; `--cancel` stops those under way. |
 | `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
-| `snapshot` | The page as a tree of headings, text, links and form fields. |
-| `read [--format markdown\|text\|html]` | The page's content. |
+| `snapshot [--offset N]` | The page as a tree of headings, text, links and form fields. |
+| `read [--format markdown\|text\|html] [--main] [--offset N]` | The page's content, or only its main content. |
+| `extract SCHEMA` | Named values of the page, in the shape and types of a JSON schema. |
 | `eval SCRIPT [--isolated]` | Run JavaScript in the page and print its value as JSON. |
 | `click TARGET [--double]`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
 | `type TEXT [--target TARGET]` | Type text key by key into an element, or where the focus is. |
@@ -160,8 +161,51 @@ stops the browser it started.
   page has loaded. `click` and `press` also wait when they started a
   navigation. `--timeout-ms` sets the limit (30000 by default, at most
   300000).
-- **Size.** `snapshot` and `read` return at most 100000 characters, cut at a
-  line end; `--max-chars` raises the limit to at most 2000000.
+- **Size and parts.** `snapshot` and `read` return at most 100000
+  characters, cut at a line end; `--max-chars` changes the limit, to at
+  most 2000000. A cut answer says so and gives `next_offset`; the same
+  command with `--offset` set to it returns the next part, and
+  `total_chars` is the length of the whole. The page can change between
+  two parts: take them without acting on the page in between.
+- **Main content.** `read --main` leaves out what surrounds the content:
+  navigation, sidebars, banners, footers and dialogs. It reads the
+  element the page marks as `main` or its one `article`; on a page
+  without either, the smallest element that still holds most of the
+  page's paragraph text. This is a guess on pages that do not say what
+  their content is: check with a plain `read` when something is missing.
+- **Extract.** `extract SCHEMA` fills a JSON schema from the page, without
+  a language model. The schema is an object (or an array) whose
+  properties say where their value is:
+
+  ```sh
+  bitter-cli agent extract '{
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" },
+      "offers": {
+        "type": "array", "selector": "li.offer",
+        "items": { "type": "object", "properties": {
+          "name":  { "type": "string", "selector": ".name" },
+          "price": { "type": "number", "selector": ".price" },
+          "link":  { "type": "string", "selector": "a", "attribute": "href" }
+        } }
+      }
+    }
+  }'
+  ```
+
+  `selector` is a CSS selector, looked up inside the enclosing item;
+  `attribute` takes an attribute instead of the text (addresses come back
+  absolute). An array takes one item per element its `selector` matches,
+  at most 500. A property without a selector is looked for by its name
+  in the page's JSON-LD data, in `itemprop` attributes and in meta tags
+  (`name`, `og:name`); `title` and `url` are the page's own. Values are
+  converted to the schema's `type` (`string`, `number`, `integer`,
+  `boolean`) and checked against `enum`. A number is the first one in the
+  text, with either decimal mark (`R$ 1.234,50` is 1234.5). What is not
+  found is `null` and listed in `missing`; what does not fit its type is
+  `null` and explained in `problems`. Password fields are never read.
+  Properties are read in the order of their names.
 - **Scripts.** `eval` takes an expression (`document.title`) or a function
   (`() => location.href`), which may be async. The value must be JSON.
 - **Keys.** `press` takes a key name as in `KeyboardEvent.key` (`Enter`,
@@ -336,7 +380,7 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_tabs`, `browser_open`, `browser_select`, `browser_close`,
 `browser_workspace`, `browser_goto`, `browser_back`, `browser_forward`,
 `browser_reload`, `browser_stop`, `browser_downloads`,
-`browser_wait`, `browser_snapshot`, `browser_read`, `browser_eval`,
+`browser_wait`, `browser_snapshot`, `browser_read`, `browser_extract`, `browser_eval`,
 `browser_click`, `browser_fill`, `browser_fill_form`, `browser_type`,
 `browser_upload`, `browser_drag`, `browser_select_option`, `browser_press`,
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
@@ -351,7 +395,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads, trace, perf, memory, audit |
+| `read` | tabs, wait, snapshot, read, extract, screenshot, pdf, console, network, body, downloads, trace, perf, memory, audit |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
@@ -417,8 +461,9 @@ from the same directory:
 | `page.back`, `page.forward`, `page.reload` | `tab`, `timeout_ms` | `tab`, `url`, `title` |
 | `page.stop` | `tab` | `message`, `tab`, `url` |
 | `page.wait` | `selector`, `text`, `script` or `network_idle`, `tab`, `timeout_ms` | `message` |
-| `page.snapshot` | `tab`, `max_chars` | `snapshot`, `truncated`, `tab`, `url`, `title` |
-| `page.read` | `format`, `tab`, `max_chars` | `content`, `format`, `truncated`, `tab`, `url`, `title` |
+| `page.snapshot` | `tab`, `max_chars`, `offset` | `snapshot`, `truncated`, `next_offset`, `total_chars`, `tab`, `url`, `title` |
+| `page.read` | `format`, `main`, `tab`, `max_chars`, `offset` | `content`, `format`, `truncated`, `next_offset`, `total_chars`, `tab`, `url`, `title` |
+| `page.extract` | `schema` (an object or its text), `tab` | `value`, `missing`, `problems`, `tab`, `url`, `title` |
 | `page.evaluate` | `script`, `isolated`, `tab`, `timeout_ms` | `value`, `url` |
 | `page.click` | `target`, `double`, `tab` | `message`, `url`, `opened` |
 | `page.hover` | `target`, `tab` | `message`, `url` |
