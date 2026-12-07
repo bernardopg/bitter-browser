@@ -356,6 +356,12 @@ impl BitterWindow {
         self.browser.begin_automation();
     }
 
+    /// Gives the window the web process extension, so network rules of a
+    /// client hold for every request.
+    pub fn use_web_extension(&self, extension: Rc<crate::automation::webext::WebExtension>) {
+        self.browser.agent.net.extension.replace(Some(extension));
+    }
+
     /// Says how input reaches pages: as real input when the display is
     /// the browser's own, and which folder uploads may come from.
     pub fn configure_automation_input(

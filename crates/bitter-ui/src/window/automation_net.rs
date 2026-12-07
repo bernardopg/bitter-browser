@@ -43,6 +43,10 @@ pub(super) struct NetState {
     /// Where the engine keeps the compiled filter.
     store: RefCell<Option<(webkit6::UserContentFilterStore, PathBuf)>>,
     throttle: RefCell<Option<Throttle>>,
+    /// The web process extension, when it could be installed. With it,
+    /// mock rules and extra headers hold for every request; without it
+    /// they are the work of a script in the page.
+    pub(super) extension: RefCell<Option<Rc<crate::automation::webext::WebExtension>>>,
 }
 
 impl Drop for NetState {
@@ -84,6 +88,11 @@ fn engine(error: glib::Error) -> RpcError {
 impl Browser {
     /// The page script's view of the rules, as JSON.
     fn net_config(&self) -> Value {
+        // With the extension, the script only tells pages about offline
+        // mode; the extension does the rest for every request.
+        if self.agent.net.extension.borrow().is_some() {
+            return json!({ "mocks": [], "headers": [], "offline": self.agent.net.offline.get() });
+        }
         let mocks: Vec<Value> = self
             .agent
             .net
@@ -112,7 +121,22 @@ impl Browser {
 
     fn net_is_plain(&self) -> bool {
         let net = &self.agent.net;
+        if net.extension.borrow().is_some() {
+            return !net.offline.get();
+        }
         net.mocks.borrow().is_empty() && net.extra_headers.borrow().is_empty() && !net.offline.get()
+    }
+
+    /// Gives the mock rules and extra headers to whatever applies them.
+    fn apply_net_rules(self: &Rc<Self>) -> Result<(), RpcError> {
+        let net = &self.agent.net;
+        if let Some(extension) = net.extension.borrow().as_ref() {
+            return extension
+                .set_rules(&net.extra_headers.borrow(), &net.mocks.borrow())
+                .map_err(|reason| failed(ErrorKind::Internal, reason));
+        }
+        self.refresh_net_scripts();
+        Ok(())
     }
 
     /// Gives a page the script of the mock rules and extra headers, for
@@ -347,7 +371,7 @@ impl Browser {
                     mocks.push(rule);
                 }
                 if clear || added {
-                    self.refresh_net_scripts();
+                    self.apply_net_rules()?;
                 }
                 let rules: Vec<Value> = net
                     .mocks
@@ -361,12 +385,19 @@ impl Browser {
                         })
                     })
                     .collect();
-                Ok(json!({ "rules": rules }))
+                Ok(json!({
+                    "rules": rules,
+                    "reach": if net.extension.borrow().is_some() {
+                        "every request"
+                    } else {
+                        "fetch and XMLHttpRequest"
+                    },
+                }))
             }
             Call::ExtraHeaders { headers } => {
                 if let Some(headers) = headers {
                     net.extra_headers.replace(headers);
-                    self.refresh_net_scripts();
+                    self.apply_net_rules()?;
                 }
                 let listed: Vec<Value> = net
                     .extra_headers
