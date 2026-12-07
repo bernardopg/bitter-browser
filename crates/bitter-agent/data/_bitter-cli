@@ -128,14 +128,14 @@ case $command in
     scroll) options=(--target --dx --dy --tab); choices=() ;;
     pdf) options=(--tab --output); choices=() ;;
     console) options=(--clear --tab); choices=() ;;
-    network) options=(--headers --clear --tab); choices=() ;;
+    network) options=(--headers --values --clear --tab); choices=() ;;
     body) options=(--tab --output); choices=() ;;
     block) options=(); choices=() ;;
     offline) options=(); choices=(on off) ;;
     mock) options=(--status --content-type --body --clear); choices=() ;;
     headers) options=(--clear); choices=() ;;
     throttle) options=(--latency-ms --kbps); choices=() ;;
-    cookies) options=(--url); choices=() ;;
+    cookies) options=(--url --values); choices=() ;;
     set-cookie) options=(--path --secure --http-only --max-age); choices=() ;;
     delete-cookie) options=(--url); choices=() ;;
     clear-cookies) options=(); choices=() ;;

@@ -445,9 +445,22 @@ impl Browser {
                     "message": format!("Each connection waits {latency_ms} ms, with {speed}."),
                 }))
             }
-            Call::CookiesList { url } => {
+            Call::CookiesList { url, values } => {
                 let mut cookies = self.cookies(url.as_deref()).await?;
-                let listed: Vec<Value> = cookies.iter_mut().map(cookie_json).collect();
+                let listed: Vec<Value> = cookies
+                    .iter_mut()
+                    .map(|cookie| {
+                        let mut listed = cookie_json(cookie);
+                        if !values && let Some(listed) = listed.as_object_mut() {
+                            let length = listed
+                                .remove("value")
+                                .and_then(|value| value.as_str().map(|text| text.chars().count()))
+                                .unwrap_or(0);
+                            listed.insert("value_length".to_owned(), json!(length));
+                        }
+                        listed
+                    })
+                    .collect();
                 Ok(json!({ "cookies": listed }))
             }
             Call::CookieSet { cookie } => {
