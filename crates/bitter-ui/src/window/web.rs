@@ -391,6 +391,8 @@ impl Browser {
         let state = (self.blocker.revision(), blocked);
         if view.filter_state.replace(Some(state)) != Some(state) {
             self.blocker.apply(&view.content, blocked);
+            // The filter of an automation client's own rules stays.
+            self.agent_refilter(view);
         }
     }
 

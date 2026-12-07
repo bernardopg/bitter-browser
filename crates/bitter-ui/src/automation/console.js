@@ -22,10 +22,19 @@
       return String(value);
     }
   };
-  const send = (level, values) => {
+  // Where the caller of a console method is: the frame after this script's
+  // own, as "address:line:column".
+  const caller = () => {
+    const frames = String(new Error().stack || "").split("\n");
+    // The frames of this script itself are named "user-script".
+    const frame =
+      frames.find((line) => /:\d+:\d+\)?$/.test(line) && !line.includes("user-script:")) || "";
+    return frame.replace(/^.*@/, "").replace(/^\s*at\s+(.*\()?/, "").replace(/\)$/, "");
+  };
+  const send = (level, values, source) => {
     try {
       const text = values.map(show).join(" ").slice(0, 4000);
-      handler.postMessage(JSON.stringify({ level, text }));
+      handler.postMessage(JSON.stringify({ level, text, source: source ?? caller() }));
     } catch {
       // The console must keep working when the report cannot be sent.
     }
@@ -39,9 +48,10 @@
   }
   addEventListener("error", (event) => {
     const where = event.filename ? ` (${event.filename}:${event.lineno})` : "";
-    send("error", [`Uncaught ${event.message}${where}`]);
+    const source = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : "";
+    send("error", [`Uncaught ${event.message}${where}`], source);
   });
   addEventListener("unhandledrejection", (event) => {
-    send("error", [`Unhandled rejection: ${show(event.reason?.message ?? event.reason)}`]);
+    send("error", [`Unhandled rejection: ${show(event.reason?.message ?? event.reason)}`], "");
   });
 })();

@@ -738,6 +738,21 @@ def agent_automation(binary, directory, base, launcher):
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
+        # Network rules: a mock for the page's own request, a cookie, and
+        # the headers of the list.
+        result("network.mock", pattern="*/api/thing", body='{"ok":true}')
+        assert result("page.evaluate", script="fetch('/api/thing').then(r => r.json())")["value"] == {"ok": True}
+        result("network.mock", clear=True)
+        result("cookies.set", url=page, name="smoke", value="1")
+        assert result("page.evaluate", script="document.cookie")["value"] == "smoke=1"
+        assert result("cookies.clear")["deleted"] == 1
+        listed = result("page.network", headers=True)["requests"]
+        assert any(r["response_headers"] for r in listed), listed
+        result("network.throttle", latency_ms=300)
+        began = time.monotonic()
+        result("page.reload")
+        assert time.monotonic() - began >= 0.3
+        result("network.throttle")
         # A download lands in the download directory and is listed.
         result("page.evaluate", script="(location.href = '/download', 1)")
         eventually(lambda: [d["state"] for d in result("browser.downloads")["downloads"]] == ["finished"],

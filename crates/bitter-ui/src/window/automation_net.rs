@@ -1,0 +1,516 @@
+//! What an automation client may change about the network, and read from
+//! it: blocked addresses, offline mode, made-up answers, extra headers,
+//! throttling, cookies and response bodies.
+//!
+//! The engine gives the browser no way to rewrite requests. Blocking and
+//! offline mode use a content filter, which holds for every load.
+//! Throttling sends the traffic through a small proxy of the browser's
+//! own. Made-up answers and extra headers are the work of a script in the
+//! page, so they reach only the page's own requests (fetch and
+//! XMLHttpRequest); extra headers are also put on the navigations the
+//! client starts.
+
+use super::Browser;
+use super::automation::{MAX_SCREENSHOT_BYTES, failed, tempfile_dir, within};
+use crate::automation::throttle::Throttle;
+use crate::preferences;
+use crate::webview::agent_log::AgentLog;
+use crate::webview::tab::TabView;
+use bitter_agent::base64;
+use bitter_agent::protocol::{
+    Call, Cookie, DEFAULT_TIMEOUT_MS, ErrorKind, MockRule, RpcError, pattern_to_regex,
+};
+use gtk4::glib;
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use webkit6::prelude::*;
+
+/// The name of the content filter of a client's own rules.
+const FILTER_ID: &str = "bitter-agent";
+const NET_SCRIPT: &str = include_str!("../automation/net.js");
+
+/// What a client changed about the network, for the whole window.
+#[derive(Default)]
+pub(super) struct NetState {
+    blocked: RefCell<Vec<String>>,
+    offline: Cell<bool>,
+    mocks: RefCell<Vec<MockRule>>,
+    pub(super) extra_headers: RefCell<Vec<(String, String)>>,
+    /// The compiled filter of `blocked` and `offline`.
+    filter: RefCell<Option<webkit6::UserContentFilter>>,
+    /// Where the engine keeps the compiled filter.
+    store: RefCell<Option<(webkit6::UserContentFilterStore, PathBuf)>>,
+    throttle: RefCell<Option<Throttle>>,
+}
+
+impl Drop for NetState {
+    fn drop(&mut self) {
+        if let Some((_, folder)) = self.store.borrow_mut().take() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
+/// The content filter rules that block `patterns`, or everything.
+fn filter_rules(patterns: &[String], offline: bool) -> Value {
+    let block = |regex: String| json!({ "trigger": { "url-filter": regex }, "action": { "type": "block" } });
+    if offline {
+        return json!([block(".*".to_owned())]);
+    }
+    patterns
+        .iter()
+        .map(|pattern| block(format!("^{}$", pattern_to_regex(pattern))))
+        .collect()
+}
+
+fn cookie_json(cookie: &mut webkit6::soup::Cookie) -> Value {
+    json!({
+        "name": cookie.name().map(String::from),
+        "value": cookie.value().map(String::from),
+        "domain": cookie.domain().map(String::from),
+        "path": cookie.path().map(String::from),
+        "secure": cookie.is_secure(),
+        "http_only": cookie.is_http_only(),
+        "expires": cookie.expires().map(|time| time.to_unix()),
+    })
+}
+
+fn engine(error: glib::Error) -> RpcError {
+    failed(ErrorKind::Internal, error.message().to_owned())
+}
+
+impl Browser {
+    /// The page script's view of the rules, as JSON.
+    fn net_config(&self) -> Value {
+        let mocks: Vec<Value> = self
+            .agent
+            .net
+            .mocks
+            .borrow()
+            .iter()
+            .map(|rule| {
+                json!({
+                    "regex": pattern_to_regex(&rule.pattern),
+                    "status": rule.status,
+                    "content_type": rule.content_type,
+                    "body": rule.body,
+                })
+            })
+            .collect();
+        let headers: Vec<Value> = self
+            .agent
+            .net
+            .extra_headers
+            .borrow()
+            .iter()
+            .map(|(name, value)| json!([name, value]))
+            .collect();
+        json!({ "mocks": mocks, "headers": headers, "offline": self.agent.net.offline.get() })
+    }
+
+    fn net_is_plain(&self) -> bool {
+        let net = &self.agent.net;
+        net.mocks.borrow().is_empty() && net.extra_headers.borrow().is_empty() && !net.offline.get()
+    }
+
+    /// Gives a page the script of the mock rules and extra headers, for
+    /// its next loads and for the document it shows now. A page that
+    /// never needed the script does not get one.
+    pub(super) fn agent_net_script(&self, view: &TabView, log: &AgentLog) {
+        let had = log.net_script.borrow_mut().take();
+        if had.is_none() && self.net_is_plain() {
+            return;
+        }
+        if let Some(old) = had {
+            view.content.remove_script(&old);
+        }
+        let source = NET_SCRIPT.replace("__CONFIG__", &self.net_config().to_string());
+        let script = webkit6::UserScript::new(
+            &source,
+            webkit6::UserContentInjectedFrames::AllFrames,
+            webkit6::UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        );
+        view.content.add_script(&script);
+        log.net_script.replace(Some(script));
+        view.web
+            .evaluate_javascript(&source, None, None, gtk4::gio::Cancellable::NONE, |_| {});
+    }
+
+    /// Puts the filter of the client's rules on a page, after anything
+    /// replaced the page's filters.
+    pub(super) fn agent_refilter(&self, view: &TabView) {
+        view.content.remove_filter_by_id(FILTER_ID);
+        if let Some(filter) = self.agent.net.filter.borrow().as_ref() {
+            view.content.add_filter(filter);
+        }
+    }
+
+    fn watched_views(&self) -> Vec<Rc<TabView>> {
+        self.all_tabs()
+            .into_iter()
+            .filter_map(|(_, tab)| tab.view())
+            .collect()
+    }
+
+    /// Compiles the blocking rules and gives them to every page.
+    async fn rebuild_filter(self: &Rc<Self>) -> Result<(), RpcError> {
+        let net = &self.agent.net;
+        let rules = filter_rules(&net.blocked.borrow(), net.offline.get());
+        let filter = if rules.as_array().is_some_and(Vec::is_empty) {
+            None
+        } else {
+            if net.store.borrow().is_none() {
+                let folder = tempfile_dir().map_err(|error| {
+                    failed(
+                        ErrorKind::Internal,
+                        format!("The filter could not be stored: {error}"),
+                    )
+                })?;
+                let store = webkit6::UserContentFilterStore::new(&folder.to_string_lossy());
+                net.store.replace(Some((store, folder)));
+            }
+            let store = net.store.borrow().as_ref().map(|(store, _)| store.clone());
+            let store = store.expect("made above");
+            let bytes = glib::Bytes::from_owned(rules.to_string().into_bytes());
+            let compiled = within(
+                DEFAULT_TIMEOUT_MS,
+                "Compiling the filter",
+                store.save_future(FILTER_ID, &bytes),
+            )
+            .await?
+            .map_err(|error| {
+                failed(
+                    ErrorKind::InvalidParams,
+                    format!(
+                        "The engine does not accept one of the patterns: {}",
+                        error.message()
+                    ),
+                )
+            })?;
+            Some(compiled)
+        };
+        net.filter.replace(filter);
+        for view in self.watched_views() {
+            self.agent_refilter(&view);
+        }
+        Ok(())
+    }
+
+    fn refresh_net_scripts(self: &Rc<Self>) {
+        for view in self.watched_views() {
+            let log = self.agent_watch(&view);
+            self.agent_net_script(&view, &log);
+        }
+    }
+
+    fn cookie_manager(&self) -> Result<webkit6::CookieManager, RpcError> {
+        self.network
+            .cookie_manager()
+            .ok_or_else(|| failed(ErrorKind::Internal, "This session keeps no cookies."))
+    }
+
+    async fn cookies(&self, url: Option<&str>) -> Result<Vec<webkit6::soup::Cookie>, RpcError> {
+        let manager = self.cookie_manager()?;
+        let found = match url {
+            Some(url) => {
+                within(
+                    DEFAULT_TIMEOUT_MS,
+                    "Reading the cookies",
+                    manager.cookies_future(url),
+                )
+                .await?
+            }
+            None => {
+                within(
+                    DEFAULT_TIMEOUT_MS,
+                    "Reading the cookies",
+                    manager.all_cookies_future(),
+                )
+                .await?
+            }
+        };
+        found.map_err(engine)
+    }
+
+    /// Runs a call about the network or the cookies.
+    pub(super) async fn automate_network(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
+        let net = &self.agent.net;
+        match call {
+            Call::Body { tab, id } => {
+                let (_, view) = self.agent_page(tab.as_deref()).await?;
+                let (requests, _) = self.agent_watch(&view).network.list(false);
+                let entry = requests
+                    .into_iter()
+                    .find(|request| request.borrow().id == id)
+                    .ok_or_else(|| {
+                        failed(
+                            ErrorKind::NoSuchElement,
+                            format!("The network list of this tab has no request {id}."),
+                        )
+                    })?;
+                let (resource, mime, url) = {
+                    let entry = entry.borrow();
+                    (
+                        entry.resource.clone(),
+                        entry.mime.clone(),
+                        entry.url.clone(),
+                    )
+                };
+                let resource = resource
+                    .ok_or_else(|| failed(ErrorKind::Internal, "The request has no body."))?;
+                let bytes = within(
+                    DEFAULT_TIMEOUT_MS,
+                    "Reading the body",
+                    resource.data_future(),
+                )
+                .await?
+                .map_err(|error| {
+                    failed(
+                        ErrorKind::NoSuchElement,
+                        format!(
+                            "The engine no longer has the body of request {id} ({}). Bodies \
+                                 can be read while their page is shown.",
+                            error.message()
+                        ),
+                    )
+                })?;
+                if bytes.len() > MAX_SCREENSHOT_BYTES {
+                    return Err(failed(
+                        ErrorKind::TooLarge,
+                        "The body is too large to send.",
+                    ));
+                }
+                let mut result = json!({
+                    "id": id,
+                    "url": url,
+                    "mime": mime,
+                    "size": bytes.len(),
+                    "base64": base64::encode(&bytes),
+                });
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    result["text"] = json!(text);
+                } else {
+                    result["message"] = json!(format!(
+                        "A body of {} bytes that is not text ({mime}). Save it with -o.",
+                        bytes.len()
+                    ));
+                }
+                Ok(result)
+            }
+            Call::Block { patterns } => {
+                let before = net.blocked.replace(patterns.clone());
+                if let Err(error) = self.rebuild_filter().await {
+                    net.blocked.replace(before);
+                    let _ = self.rebuild_filter().await;
+                    return Err(error);
+                }
+                Ok(json!({
+                    "patterns": patterns,
+                    "message": match patterns.len() {
+                        0 => "No address is blocked.".to_owned(),
+                        count => format!("Blocking requests that match {count} pattern(s)."),
+                    },
+                }))
+            }
+            Call::Offline { offline } => {
+                net.offline.set(offline);
+                self.rebuild_filter().await?;
+                self.refresh_net_scripts();
+                Ok(json!({
+                    "offline": offline,
+                    "message": if offline {
+                        "Pages are cut off from the network."
+                    } else {
+                        "Pages reach the network again."
+                    },
+                }))
+            }
+            Call::Mock { rule, clear } => {
+                if clear {
+                    net.mocks.borrow_mut().clear();
+                }
+                let added = rule.is_some();
+                if let Some(rule) = rule {
+                    let mut mocks = net.mocks.borrow_mut();
+                    // A new rule for a pattern replaces the old one.
+                    mocks.retain(|old| old.pattern != rule.pattern);
+                    if mocks.len() >= bitter_agent::protocol::MAX_RULES {
+                        return Err(failed(
+                            ErrorKind::InvalidParams,
+                            "There are too many mock rules. Clear them first.",
+                        ));
+                    }
+                    mocks.push(rule);
+                }
+                if clear || added {
+                    self.refresh_net_scripts();
+                }
+                let rules: Vec<Value> = net
+                    .mocks
+                    .borrow()
+                    .iter()
+                    .map(|rule| {
+                        json!({
+                            "pattern": rule.pattern,
+                            "status": rule.status,
+                            "content_type": rule.content_type,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "rules": rules }))
+            }
+            Call::ExtraHeaders { headers } => {
+                if let Some(headers) = headers {
+                    net.extra_headers.replace(headers);
+                    self.refresh_net_scripts();
+                }
+                let listed: Vec<Value> = net
+                    .extra_headers
+                    .borrow()
+                    .iter()
+                    .map(|(name, value)| json!([name, value]))
+                    .collect();
+                Ok(json!({ "extra_headers": listed }))
+            }
+            Call::Throttle { latency_ms, kbps } => {
+                if latency_ms == 0 && kbps == 0 {
+                    if net.throttle.borrow_mut().take().is_some() {
+                        self.apply_network_preferences(
+                            &self.network,
+                            preferences::current(&self.preferences),
+                        );
+                    }
+                    return Ok(json!({ "message": "The network is not slowed down." }));
+                }
+                if net.throttle.borrow().is_none() {
+                    let proxy = Throttle::start().map_err(|error| {
+                        failed(
+                            ErrorKind::Internal,
+                            format!("The throttling proxy could not start: {error}"),
+                        )
+                    })?;
+                    let settings = webkit6::NetworkProxySettings::new(Some(&proxy.address()), &[]);
+                    self.network
+                        .set_proxy_settings(webkit6::NetworkProxyMode::Custom, Some(&settings));
+                    net.throttle.replace(Some(proxy));
+                }
+                if let Some(proxy) = net.throttle.borrow().as_ref() {
+                    proxy.set(latency_ms, kbps);
+                }
+                let speed = match kbps {
+                    0 => "no speed limit".to_owned(),
+                    kbps => format!("at most {kbps} kbit/s"),
+                };
+                Ok(json!({
+                    "latency_ms": latency_ms,
+                    "kbps": kbps,
+                    "message": format!("Each connection waits {latency_ms} ms, with {speed}."),
+                }))
+            }
+            Call::CookiesList { url } => {
+                let mut cookies = self.cookies(url.as_deref()).await?;
+                let listed: Vec<Value> = cookies.iter_mut().map(cookie_json).collect();
+                Ok(json!({ "cookies": listed }))
+            }
+            Call::CookieSet { cookie } => {
+                let Cookie {
+                    url,
+                    name,
+                    value,
+                    path,
+                    secure,
+                    http_only,
+                    max_age,
+                } = cookie;
+                let address = url::Url::parse(&url)
+                    .map_err(|_| failed(ErrorKind::InvalidParams, "`url` is not an address."))?;
+                let host = address.host_str().unwrap_or_default();
+                let mut made = webkit6::soup::Cookie::new(
+                    &name,
+                    &value,
+                    host,
+                    path.as_deref().unwrap_or("/"),
+                    max_age.map_or(-1, |seconds| seconds as i32),
+                );
+                made.set_secure(secure);
+                made.set_http_only(http_only);
+                within(
+                    DEFAULT_TIMEOUT_MS,
+                    "Storing the cookie",
+                    self.cookie_manager()?.add_cookie_future(&made),
+                )
+                .await?
+                .map_err(engine)?;
+                Ok(json!({ "message": format!("Stored the cookie {name} for {host}.") }))
+            }
+            Call::CookieDelete { name, url } => {
+                let manager = self.cookie_manager()?;
+                let mut deleted = 0;
+                for mut cookie in self.cookies(url.as_deref()).await? {
+                    if cookie.name().as_deref() == Some(name.as_str()) {
+                        within(
+                            DEFAULT_TIMEOUT_MS,
+                            "Deleting the cookie",
+                            manager.delete_cookie_future(&cookie),
+                        )
+                        .await?
+                        .map_err(engine)?;
+                        deleted += 1;
+                    }
+                }
+                Ok(json!({
+                    "deleted": deleted,
+                    "message": format!("Deleted {deleted} cookie(s) named {name}."),
+                }))
+            }
+            Call::CookiesClear => {
+                let manager = self.cookie_manager()?;
+                let cookies = self.cookies(None).await?;
+                let count = cookies.len();
+                for cookie in cookies {
+                    within(
+                        DEFAULT_TIMEOUT_MS,
+                        "Deleting the cookie",
+                        manager.delete_cookie_future(&cookie),
+                    )
+                    .await?
+                    .map_err(engine)?;
+                }
+                Ok(json!({
+                    "deleted": count,
+                    "message": format!("Deleted {count} cookie(s)."),
+                }))
+            }
+            _ => Err(failed(ErrorKind::Internal, "Not a network call.")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocking_rules_become_a_content_filter() {
+        assert_eq!(filter_rules(&[], false), json!([]));
+        assert_eq!(
+            filter_rules(
+                &["*.png".to_owned(), "https://ads.example/*".to_owned()],
+                false
+            ),
+            json!([
+                { "trigger": { "url-filter": "^.*\\.png$" }, "action": { "type": "block" } },
+                { "trigger": { "url-filter": "^https:\\/\\/ads\\.example\\/.*$" },
+                  "action": { "type": "block" } },
+            ])
+        );
+        assert_eq!(
+            filter_rules(&["*.png".to_owned()], true),
+            json!([{ "trigger": { "url-filter": ".*" }, "action": { "type": "block" } }])
+        );
+    }
+}

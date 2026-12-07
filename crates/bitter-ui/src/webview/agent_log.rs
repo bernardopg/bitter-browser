@@ -55,11 +55,23 @@ impl<T: Clone> Buffer<T> {
 pub struct ConsoleMessage {
     pub level: String,
     pub text: String,
+    /// Where the page's code wrote it: address, line and column.
+    pub source: String,
 }
 
 /// One request of the page.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Request {
+    /// The request's number in its tab, for asking for its body.
+    pub id: u64,
+    /// Milliseconds from the start of the log to the start of the request.
+    pub started_ms: u64,
+    /// How long it took, once it has ended.
+    pub duration_ms: Option<u64>,
+    pub request_headers: Vec<(String, String)>,
+    pub response_headers: Vec<(String, String)>,
+    /// The engine's object, to read the body from while the page lives.
+    pub resource: Option<webkit6::WebResource>,
     pub method: String,
     pub url: String,
     /// The HTTP status, 0 while there is no response.
@@ -72,7 +84,6 @@ pub struct Request {
 }
 
 /// The log of one page.
-#[derive(Default)]
 pub struct AgentLog {
     pub console: Buffer<ConsoleMessage>,
     pub network: Buffer<Rc<RefCell<Request>>>,
@@ -80,9 +91,33 @@ pub struct AgentLog {
     pub in_flight: Cell<u32>,
     /// When a request last began or ended.
     pub last_activity: Cell<Option<std::time::Instant>>,
+    /// When the log began.
+    pub created: std::time::Instant,
+    next_id: Cell<u64>,
+    /// The script of the mock rules and extra headers given to this page.
+    pub net_script: RefCell<Option<webkit6::UserScript>>,
+}
+
+impl Default for AgentLog {
+    fn default() -> Self {
+        Self {
+            console: Buffer::default(),
+            network: Buffer::default(),
+            in_flight: Cell::new(0),
+            last_activity: Cell::new(None),
+            created: std::time::Instant::now(),
+            next_id: Cell::new(1),
+            net_script: RefCell::new(None),
+        }
+    }
 }
 
 impl AgentLog {
+    /// The number of the next request.
+    pub fn next_id(&self) -> u64 {
+        self.next_id.replace(self.next_id.get() + 1)
+    }
+
     /// A request began.
     pub fn began(&self) {
         self.in_flight.set(self.in_flight.get() + 1);
@@ -133,6 +168,7 @@ mod tests {
     #[test]
     fn the_network_is_idle_some_time_after_the_last_request() {
         let log = AgentLog::default();
+        assert_eq!((log.next_id(), log.next_id()), (1, 2));
         let quiet = std::time::Duration::from_millis(30);
         assert!(log.idle_for(quiet));
         log.began();

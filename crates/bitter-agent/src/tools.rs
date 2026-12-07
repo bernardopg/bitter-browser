@@ -2,7 +2,8 @@
 //! for the MCP server, so both offer the same things with the same words.
 
 use crate::protocol::{
-    DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_SCROLL, MAX_TIMEOUT_MS, MAX_VIEWPORT,
+    DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_KBPS, MAX_LATENCY_MS, MAX_SCROLL,
+    MAX_TIMEOUT_MS, MAX_VIEWPORT,
 };
 use serde_json::{Map, Value, json};
 
@@ -18,10 +19,18 @@ pub enum Group {
     Input,
     /// Runs a script in the page.
     Script,
+    /// Changes what the network gives pages, and reads and writes cookies.
+    Network,
 }
 
 impl Group {
-    pub const ALL: [Self; 4] = [Self::Read, Self::Navigate, Self::Input, Self::Script];
+    pub const ALL: [Self; 5] = [
+        Self::Read,
+        Self::Navigate,
+        Self::Input,
+        Self::Script,
+        Self::Network,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -29,6 +38,7 @@ impl Group {
             Self::Navigate => "navigate",
             Self::Input => "input",
             Self::Script => "script",
+            Self::Network => "network",
         }
     }
 
@@ -45,6 +55,12 @@ pub enum Kind {
     Number(u64),
     /// A whole number from minus the limit to the limit.
     Signed(i64),
+    /// A whole number from 0 to the limit.
+    Amount(u64),
+    /// `on` or `off` on the command line, true or false in the protocol.
+    Switch,
+    /// Several texts: every word given by position.
+    List,
     Flag,
 }
 
@@ -350,6 +366,10 @@ pub static TOOLS: &[Tool] = &[
                 true,
                 "An expression such as `document.title`, or a function such as `() => location.href`.",
             ),
+            flag(
+                "isolated",
+                "Run apart from the page's own scripts: the document is shared, the JavaScript objects are not.",
+            ),
             TAB,
             TIMEOUT,
         ],
@@ -490,9 +510,201 @@ pub static TOOLS: &[Tool] = &[
         method: "page.network",
         group: Group::Read,
         title: "Network requests",
-        summary: "List the requests the tab made, with method, status, type and size.",
-        params: &[CLEAR, TAB],
+        summary: "List the requests the tab made, with their number, method, status, type, \
+                  size and time. The number names a request for `body`.",
+        params: &[
+            flag("headers", "Include the request and response headers."),
+            CLEAR,
+            TAB,
+        ],
         page_content: true,
+    },
+    Tool {
+        name: "body",
+        method: "page.body",
+        group: Group::Read,
+        title: "Response body",
+        summary: "Return the body of one response of the network list.",
+        params: &[
+            Param {
+                name: "id",
+                kind: Kind::Amount(u64::MAX),
+                required: true,
+                positional: true,
+                help: "The number of the request, from `network`.",
+                choices: &[],
+            },
+            TAB,
+        ],
+        page_content: true,
+    },
+    Tool {
+        name: "block",
+        method: "network.block",
+        group: Group::Network,
+        title: "Block requests",
+        summary: "Do not make requests whose address matches one of the patterns (`*` \
+                  stands for any text). The list replaces the one before; without a \
+                  pattern nothing is blocked any more.",
+        params: &[Param {
+            name: "patterns",
+            kind: Kind::List,
+            required: false,
+            positional: true,
+            help: "Address patterns such as *.png or https://ads.example/*.",
+            choices: &[],
+        }],
+        page_content: false,
+    },
+    Tool {
+        name: "offline",
+        method: "network.offline",
+        group: Group::Network,
+        title: "Offline mode",
+        summary: "Cut pages off from the network, or connect them again.",
+        params: &[Param {
+            name: "offline",
+            kind: Kind::Switch,
+            required: true,
+            positional: true,
+            help: "on to cut the network off, off to connect it again.",
+            choices: &[],
+        }],
+        page_content: false,
+    },
+    Tool {
+        name: "mock",
+        method: "network.mock",
+        group: Group::Network,
+        title: "Mock responses",
+        summary: "Answer the page's own requests (fetch and XMLHttpRequest) that match a \
+                  pattern with a made-up response, without asking the network. Without a \
+                  pattern, list the rules.",
+        params: &[
+            text(
+                "pattern",
+                false,
+                true,
+                "The address pattern, such as */api/user.",
+            ),
+            number(
+                "status",
+                Kind::Number(599),
+                "The HTTP status. The default is 200.",
+            ),
+            text(
+                "content_type",
+                false,
+                false,
+                "The Content-Type. The default is application/json.",
+            ),
+            text("body", false, false, "The body of the response."),
+            flag("clear", "Remove every rule."),
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "headers",
+        method: "network.headers",
+        group: Group::Network,
+        title: "Extra request headers",
+        summary: "Add headers to the navigations you start and to the page's fetch and \
+                  XMLHttpRequest calls. The list replaces the one before; without a header, \
+                  list them.",
+        params: &[
+            Param {
+                name: "headers",
+                kind: Kind::List,
+                required: false,
+                positional: true,
+                help: "Headers written as 'Name: value'.",
+                choices: &[],
+            },
+            flag("clear", "Remove every extra header."),
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "throttle",
+        method: "network.throttle",
+        group: Group::Network,
+        title: "Throttle the network",
+        summary: "Slow the network down: a delay for each connection and a limit on the \
+                  speed. Without options, the network is as fast as it is.",
+        params: &[
+            number(
+                "latency_ms",
+                Kind::Amount(MAX_LATENCY_MS),
+                "Milliseconds each connection waits before it starts.",
+            ),
+            number(
+                "kbps",
+                Kind::Amount(MAX_KBPS),
+                "The speed limit in kilobits per second.",
+            ),
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "cookies",
+        method: "cookies.list",
+        group: Group::Network,
+        title: "List cookies",
+        summary: "List the cookies of the automation profile, or those sent to one address.",
+        params: &[text(
+            "url",
+            false,
+            false,
+            "Only the cookies sent to this address.",
+        )],
+        page_content: true,
+    },
+    Tool {
+        name: "set-cookie",
+        method: "cookies.set",
+        group: Group::Network,
+        title: "Set a cookie",
+        summary: "Store a cookie for the site of an address.",
+        params: &[
+            URL,
+            text("name", true, true, "The cookie's name."),
+            text("value", false, true, "The cookie's value."),
+            text("path", false, false, "The path. The default is /."),
+            flag("secure", "Send it over HTTPS only."),
+            flag("http_only", "Hide it from the page's scripts."),
+            number(
+                "max_age",
+                Kind::Amount(400 * 24 * 3600),
+                "Seconds to live. Without it, until the browser closes.",
+            ),
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "delete-cookie",
+        method: "cookies.delete",
+        group: Group::Network,
+        title: "Delete a cookie",
+        summary: "Delete the cookies with a name, everywhere or for one address.",
+        params: &[
+            text("name", true, true, "The cookie's name."),
+            text(
+                "url",
+                false,
+                false,
+                "Only the cookies sent to this address.",
+            ),
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "clear-cookies",
+        method: "cookies.clear",
+        group: Group::Network,
+        title: "Clear cookies",
+        summary: "Delete every cookie of the automation profile.",
+        params: &[],
+        page_content: false,
     },
     Tool {
         name: "dialogs",
@@ -582,7 +794,9 @@ impl Tool {
                 Kind::Signed(limit) => {
                     json!({ "type": "integer", "minimum": -limit, "maximum": limit })
                 }
-                Kind::Flag => json!({ "type": "boolean" }),
+                Kind::Amount(max) => json!({ "type": "integer", "minimum": 0, "maximum": max }),
+                Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
+                Kind::Flag | Kind::Switch => json!({ "type": "boolean" }),
             };
             schema["description"] = json!(param.help);
             if !param.choices.is_empty() {
@@ -608,7 +822,13 @@ impl Tool {
     pub fn usage(&self) -> String {
         let mut usage = self.name.to_owned();
         for param in self.params.iter().filter(|param| param.positional) {
-            usage.push_str(&format!(" {}", param.name.to_uppercase()));
+            let name = param.name.to_uppercase();
+            usage.push_str(&match (param.kind, param.required) {
+                (Kind::Switch, _) => " on|off".to_owned(),
+                (Kind::List, _) => format!(" [{name}...]"),
+                (_, true) => format!(" {name}"),
+                (_, false) => format!(" [{name}]"),
+            });
         }
         for param in self.params.iter().filter(|param| !param.positional) {
             match param.kind {
@@ -660,10 +880,26 @@ impl Tool {
                 arguments.insert(param.name.to_owned(), value);
                 continue;
             }
+            // A list takes every word that is left.
+            if let Some(list) = self
+                .params
+                .iter()
+                .find(|param| param.positional && param.kind == Kind::List)
+                && arguments.contains_key(list.name)
+            {
+                if let Some(Value::Array(items)) = arguments.get_mut(list.name) {
+                    items.push(Value::from(word.as_str()));
+                }
+                continue;
+            }
             let param = positional
                 .next()
                 .ok_or_else(|| format!("`{}` does not take “{word}”.", self.name))?;
-            arguments.insert(param.name.to_owned(), self.value(param, word)?);
+            let value = match param.kind {
+                Kind::List => json!([word]),
+                _ => self.value(param, word)?,
+            };
+            arguments.insert(param.name.to_owned(), value);
         }
         // `--dismiss` is the command line's way to say `accept: false`.
         if let Some(dismiss) = arguments.remove("dismiss") {
@@ -708,6 +944,19 @@ impl Tool {
                         param.option()
                     )
                 }),
+            Kind::Amount(max) => word
+                .parse::<u64>()
+                .ok()
+                .filter(|number| *number <= max)
+                .map(Value::from)
+                .ok_or_else(|| {
+                    format!("{} must be a whole number from 0 to {max}.", param.option())
+                }),
+            Kind::Switch => match word {
+                "on" => Ok(Value::Bool(true)),
+                "off" => Ok(Value::Bool(false)),
+                _ => Err(format!("`{}` takes on or off, not “{word}”.", self.name)),
+            },
             _ if !param.choices.is_empty() && !param.choices.contains(&word) => Err(format!(
                 "{} must be one of: {}.",
                 param.option(),
@@ -776,17 +1025,74 @@ pub fn render(result: &Value) -> String {
             (Some(status), _) if status > 0 => status.to_string(),
             _ => "pending".to_owned(),
         };
-        format!(
-            "{} {}  {}  {}",
+        let number = entry["id"]
+            .as_u64()
+            .map(|id| format!("#{id} "))
+            .unwrap_or_default();
+        let time = entry["duration_ms"]
+            .as_u64()
+            .map(|ms| format!("  {ms} ms"))
+            .unwrap_or_default();
+        let mut line = format!(
+            "{number}{} {}  {}  {}{time}",
             word(entry, "method"),
             word(entry, "url"),
             status,
             word(entry, "mime"),
         )
         .trim_end()
-        .to_owned()
+        .to_owned();
+        for (title, name) in [(">", "request_headers"), ("<", "response_headers")] {
+            for header in entry[name].as_array().into_iter().flatten() {
+                line.push_str(&format!(
+                    "\n    {title} {}: {}",
+                    header[0].as_str().unwrap_or(""),
+                    header[1].as_str().unwrap_or("")
+                ));
+            }
+        }
+        line
     }) {
         return text;
+    }
+    if let Some(text) = lines("cookies", "There are no cookies.", &|entry| {
+        let mut line = format!(
+            "{}={}  {}{}",
+            word(entry, "name"),
+            word(entry, "value"),
+            word(entry, "domain"),
+            word(entry, "path")
+        );
+        for (name, mark) in [("secure", "secure"), ("http_only", "http-only")] {
+            if entry[name] == true {
+                line.push_str(&format!("  {mark}"));
+            }
+        }
+        line
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("rules", "There are no mock rules.", &|entry| {
+        format!(
+            "{}  {}  {}",
+            word(entry, "pattern"),
+            entry["status"],
+            word(entry, "content_type")
+        )
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("extra_headers", "No extra headers are set.", &|entry| {
+        format!(
+            "{}: {}",
+            entry[0].as_str().unwrap_or(""),
+            entry[1].as_str().unwrap_or("")
+        )
+    }) {
+        return text;
+    }
+    if let Some(body) = field("text") {
+        return body.to_owned();
     }
     if let Some(text) = lines("downloads", "Nothing was downloaded.", &|entry| {
         format!(
@@ -914,6 +1220,12 @@ mod tests {
         assert_eq!(schema["required"], json!(["target", "value"]));
         let schema = find("screenshot").unwrap().input_schema();
         assert_eq!(schema["properties"]["full_page"]["type"], "boolean");
+        let schema = find("block").unwrap().input_schema();
+        assert_eq!(schema["properties"]["patterns"]["items"]["type"], "string");
+        let schema = find("offline").unwrap().input_schema();
+        assert_eq!(schema["properties"]["offline"]["type"], "boolean");
+        let schema = find("throttle").unwrap().input_schema();
+        assert_eq!(schema["properties"]["kbps"]["minimum"], 0);
         let schema = find("scroll").unwrap().input_schema();
         assert_eq!(schema["properties"]["dy"]["minimum"], -1_000_000);
         let schema = find("dialogs").unwrap().input_schema();
@@ -959,6 +1271,28 @@ mod tests {
             Ok(json!({ "target": "e1", "double": true }))
         );
         assert_eq!(
+            arguments("block", "*.png https://ads.example/*"),
+            Ok(json!({ "patterns": ["*.png", "https://ads.example/*"] }))
+        );
+        assert_eq!(arguments("block", ""), Ok(json!({})));
+        assert_eq!(arguments("offline", "on"), Ok(json!({ "offline": true })));
+        assert_eq!(arguments("offline", "off"), Ok(json!({ "offline": false })));
+        assert_eq!(
+            arguments("throttle", "--latency-ms 0 --kbps 256"),
+            Ok(json!({ "latency_ms": 0, "kbps": 256 }))
+        );
+        assert_eq!(
+            arguments(
+                "set-cookie",
+                "https://a.example/ sid 1 --http-only --max-age 60"
+            ),
+            Ok(
+                json!({ "url": "https://a.example/", "name": "sid", "value": "1",
+                       "http_only": true, "max_age": 60 })
+            )
+        );
+        assert_eq!(arguments("body", "12"), Ok(json!({ "id": 12 })));
+        assert_eq!(
             arguments("workspace", "second"),
             Ok(json!({ "workspace": "second" }))
         );
@@ -997,6 +1331,11 @@ mod tests {
         assert!(error("read", "--format pdf").contains("one of: markdown, text, html"));
         assert!(error("screenshot", "--full-page=yes").contains("takes no value"));
         assert!(error("scroll", "--dy far").contains("from -1000000 to 1000000"));
+        assert!(error("offline", "maybe").contains("takes on or off"));
+        assert!(error("throttle", "--kbps fast").contains("from 0 to"));
+        assert_eq!(find("block").unwrap().usage(), "block [PATTERNS...]");
+        assert_eq!(find("offline").unwrap().usage(), "offline on|off");
+        assert_eq!(find("workspace").unwrap().usage(), "workspace [WORKSPACE]");
         assert!(error("dialogs", "--accept --dismiss").contains("not both"));
         assert_eq!(
             find("press").unwrap().usage(),
@@ -1051,6 +1390,36 @@ mod tests {
             "finished  /d/a.zip  https://a.example/a.zip"
         );
         assert_eq!(render(&json!({ "requests": [] })), "No requests were made.");
+        assert_eq!(
+            render(&json!({ "requests": [{
+                "id": 4, "method": "GET", "url": "https://a.example/", "status": 200,
+                "mime": "text/html", "duration_ms": 12,
+                "request_headers": [["Accept", "*/*"]], "response_headers": [["Server", "x"]],
+            }] })),
+            "#4 GET https://a.example/  200  text/html  12 ms\n    > Accept: */*\n    < Server: x"
+        );
+        assert_eq!(render(&json!({ "cookies": [] })), "There are no cookies.");
+        assert_eq!(
+            render(&json!({ "cookies": [{
+                "name": "sid", "value": "1", "domain": "a.example", "path": "/",
+                "secure": true, "http_only": true,
+            }] })),
+            "sid=1  a.example/  secure  http-only"
+        );
+        assert_eq!(
+            render(&json!({ "rules": [
+                { "pattern": "*/api", "status": 200, "content_type": "application/json" },
+            ] })),
+            "*/api  200  application/json"
+        );
+        assert_eq!(
+            render(&json!({ "extra_headers": [["X-Test", "1"]] })),
+            "X-Test: 1"
+        );
+        assert_eq!(
+            render(&json!({ "text": "{\"a\":1}", "size": 7 })),
+            "{\"a\":1}"
+        );
         assert_eq!(
             render(&json!({ "requests": [
                 { "method": "GET", "url": "https://a.example/", "status": 200, "mime": "text/html" },
