@@ -2402,6 +2402,123 @@ document.addEventListener("mouseup", (event) => {
             kind(&f, "page.drag", json!({ "from": "f1.e1", "to": "#after" })),
             ErrorKind::InvalidParams
         );
+
+        // The page's content takes its frames in, where they are.
+        let markdown = ok(&f, "page.read", json!({}));
+        assert_eq!(
+            text(&markdown["content"]),
+            "# Outer\n\nInner text\n\npaid 4111\n\nquiet\n\nDeepest text\n\nAfter the frame"
+        );
+        let plain = ok(&f, "page.read", json!({ "format": "text" }));
+        let plain = text(&plain["content"]);
+        assert!(plain.starts_with("Outer"), "{plain}");
+        for part in ["After the frame", "Inner text", "paid 4111", "Deepest text"] {
+            assert!(plain.contains(part), "{part} in {plain}");
+        }
+        // HTML is the page's own document.
+        let html = ok(&f, "page.read", json!({ "format": "html" }));
+        assert!(!text(&html["content"]).contains("Inner text"));
+
+        // A value is read inside the frame a property names, whatever
+        // site that frame is of.
+        let extracted = ok(
+            &f,
+            "page.extract",
+            json!({ "schema": { "type": "object", "properties": {
+                "heading": { "type": "string", "selector": "h1" },
+                "state": { "type": "string", "selector": "#out", "frame": "#pay" },
+                "card": { "type": "integer", "selector": "#card", "frame": "#pay" },
+                "nowhere": { "type": "string", "selector": "p", "frame": "#after" },
+                "absent": { "type": "string", "selector": "#none", "frame": "#pay" }
+            } } }),
+        );
+        assert_eq!(
+            extracted["value"],
+            json!({ "heading": "Outer", "state": "paid 4111", "card": 4111,
+                    "nowhere": null, "absent": null })
+        );
+        assert_eq!(
+            extracted["problems"],
+            json!(["nowhere: no frame matches “#after”"])
+        );
+
+        // A form is filled across the page and its frame in one call.
+        let filled = ok(&f, "page.fill_form", json!({ "fields": ["f1.e1", "5500"] }));
+        assert_eq!(filled["filled"], 1);
+        let wrong = run(&f, "page.fill_form", json!({ "fields": ["f1.e77", "x"] })).unwrap_err();
+        assert_eq!(wrong.kind, ErrorKind::NoSuchElement);
+        assert!(
+            wrong.message.starts_with("Field 1 (f1.e77): "),
+            "{}",
+            wrong.message
+        );
+        assert!(
+            !wrong.message.contains("Field 1 (e77)"),
+            "{}",
+            wrong.message
+        );
+        // An element is also named by the text a person sees, in the
+        // page; in a frame of another site by its reference.
+        ok(&f, "page.click", json!({ "target": "f1.e2" }));
+        let after = ok(&f, "page.snapshot", json!({}));
+        assert!(text(&after["snapshot"]).contains("paid 5500"), "{after}");
+    }
+
+    #[gtk4::test]
+    fn elements_are_named_by_the_text_a_person_sees() {
+        let server = site();
+        let f = Fixture::new();
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/", server.base) }),
+        );
+        // The whole name, without regard to case.
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.fill",
+                    json!({ "target": "text=search", "value": "pears" })
+                )["message"]
+            ),
+            "Filled the textbox “Search”."
+        );
+        assert_eq!(
+            ok(
+                &f,
+                "page.evaluate",
+                json!({ "script": "document.querySelector('input').value" })
+            )["value"],
+            "pears"
+        );
+        // A part of the name, when nothing has the whole.
+        ok(&f, "page.click", json!({ "target": "text=Lat" }));
+        assert_eq!(
+            text(&ok(&f, "page.wait", json!({ "selector": "#done" }))["message"]),
+            "An element matches “#done”."
+        );
+        // No match, and more than one, say what to do.
+        let none = run(&f, "page.click", json!({ "target": "text=Checkout" })).unwrap_err();
+        assert_eq!(none.kind, ErrorKind::NoSuchElement);
+        assert!(
+            none.message.contains("is named “Checkout”"),
+            "{}",
+            none.message
+        );
+        let several = run(&f, "page.click", json!({ "target": "text=S" })).unwrap_err();
+        assert_eq!(several.kind, ErrorKind::NoSuchElement);
+        assert!(
+            several.message.contains("elements are named “S”")
+                && several.message.contains("[ref=e"),
+            "{}",
+            several.message
+        );
+        // Text that is not a control is not a target.
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "text=Apples" })),
+            ErrorKind::NoSuchElement
+        );
     }
 
     /// A page that hides orders for an agent and links to what a client
