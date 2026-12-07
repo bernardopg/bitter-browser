@@ -122,7 +122,7 @@ stops the browser it started.
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. With `--own`, the browser it starts ends with it; with `--exclusive`, the browser accepts no other client meanwhile. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
 | `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
 | `tabs` | List the open tabs with their ids. |
@@ -348,8 +348,10 @@ stops the browser it started.
   profile; the next automated start removes what such browsers left.
 - **An owner.** `start --owner PID` ends the browser when the process with
   that id ends, so a script that crashes leaves no browser behind
-  (`--owner $$` in a shell script). `mcp --own` does the same for the
-  browser an MCP server starts: it ends with the server.
+  (`--owner $$` in a shell script). The browser an MCP server starts ends
+  with the server, without being asked: `mcp --keep` leaves it running.
+  A browser that was running before the server started is never ended by
+  it.
 - **Storage state.** `state save FILE` writes the cookies of the session
   and the local storage of the sites that are open in a tab to a JSON
   file; `state load FILE` puts them into a session, for example a
@@ -412,6 +414,18 @@ client a browser of its own instead.
 When the browser stops, it closes every connection: a client that waits
 for an answer gets a connection error at once (exit status 3 of the
 command line).
+
+One profile has one browser: a second browser that is started for the
+same session is refused, so two programs never write the same profile.
+
+What clients did is recorded in `agent-audit.log` in the control
+directory, for its owner only: one line for each connection and each
+call, with the time (seconds since 1970), the client's name, the method
+and how it ended, separated by tabs. Parameters and results are never
+recorded: they hold addresses, typed text and page content. The file
+starts again at 4 MiB and keeps the one before as `agent-audit.log.1`.
+The control directory is often in the runtime directory, which is
+cleared when you log out: copy the file if you need it longer.
 
 ### What a snapshot looks like
 
