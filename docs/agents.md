@@ -25,6 +25,13 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
   directory only you can enter. The browser checks that the client runs as
   the same user and that it presents the session's token, a random value
   written to a file only you can read. A new token is made at each start.
+- **Optionally, some hosts only.** `--hosts example.org,localhost` limits
+  the session to these hosts and their subdomains: the client cannot open
+  another one, and a link or a redirect of a page to another one is not
+  followed. Subresources of a page (images, scripts) are not limited.
+- **Dialogs do not wait.** `alert`, `confirm` and `prompt` dialogs of a page
+  are answered at once (dismissed, unless the client chose otherwise) and
+  recorded, so a page cannot stall a session nobody watches.
 - **Visible.** A window under automation has a colored line around it, the
   title "Bitter Browser (automation)" and a message when it opens.
 - **A log without content.** The browser logs the name of each call
@@ -63,21 +70,28 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless]` | Start the browser with automation on, or report that one is running. |
+| `start [--headless] [--hosts LIST]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads. |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--no-start]` | Serve MCP on standard input and output. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]` | Serve MCP on standard input and output. |
 | `tabs` | List the open tabs with their ids. |
 | `open URL [--background]` | Open an address in a new tab and wait for the page. |
 | `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
-| `wait [--selector CSS] [--text TEXT]` | Wait for an element, a text, or (with neither) the load. |
+| `wait [--selector CSS] [--text TEXT] [--script JS]` | Wait for an element, a text, a script that returns a true value, or (with none) the load. |
 | `snapshot` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html]` | The page's content. |
 | `eval SCRIPT` | Run JavaScript in the page and print its value as JSON. |
-| `click TARGET`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
+| `click TARGET [--double]`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
+| `hover TARGET` | Move the pointer over an element. |
+| `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page] [-o FILE]` | Save a PNG of the page. |
+| `pdf [-o FILE]` | Print the page to a PDF file. |
+| `console [--clear]` | List the page's console messages and uncaught errors. |
+| `network [--clear]` | List the tab's requests with method, status, type and size. |
+| `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
+| `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system]` | Set the page area's size, the user agent and the color scheme; without options, report them. |
 
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
   the one `tabs` prints; its first four characters are enough.
@@ -97,6 +111,18 @@ stops the browser it started.
 - **Keys.** `press` takes a key name as in `KeyboardEvent.key` (`Enter`,
   `Tab`, `Escape`, `ArrowDown`, `Backspace`, one character), with modifiers
   as in `Control+a` or `Shift+Tab`.
+- **Navigation after input.** When a click or a key follows a link or sends
+  a form, the call returns after the new page has loaded. A navigation that
+  a script of the page starts is noticed only when it begins within a
+  moment; use `wait` after such a click.
+- **Console and network.** A tab is recorded from the moment a program
+  first works with it: requests at once, console messages from the next
+  page load. Each list keeps the newest 500 entries.
+- **Emulation.** The size is that of the page area; the window grows or
+  shrinks around it. A window cannot be narrower than its sidebar and
+  toolbar allow (about 600 pixels) or larger than the screen (1440×900 in
+  headless mode); the answer says the size that was reached. The user
+  agent and the color scheme apply to every tab.
 - **Output.** Text for people; `--json` prints the result as one JSON line
   (and failures as `{"error": {"kind": …, "message": …}}`).
 - **Exit status.** 0 done; 1 the browser refused or failed the command; 2
@@ -178,16 +204,19 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_tabs`, `browser_open`, `browser_select`, `browser_close`,
 `browser_goto`, `browser_back`, `browser_forward`, `browser_reload`,
 `browser_wait`, `browser_snapshot`, `browser_read`, `browser_eval`,
-`browser_click`, `browser_fill`, `browser_select_option`, `browser_press`
-and `browser_screenshot` (which returns an image).
+`browser_click`, `browser_fill`, `browser_select_option`, `browser_press`,
+`browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
+image), `browser_pdf` (which returns the document as an embedded resource),
+`browser_console`, `browser_network`, `browser_dialogs` and
+`browser_emulate`.
 
 Tools are in four groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot |
-| `navigate` | open, select, close, goto, back, forward, reload |
-| `input` | click, fill, select-option, press |
+| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network |
+| `navigate` | open, select, close, goto, back, forward, reload, emulate |
+| `input` | click, fill, select-option, press, hover, scroll, dialogs |
 | `script` | eval |
 
 `--read-only` is the same as `--caps read`: the client can look at the tabs
@@ -243,14 +272,21 @@ from the same directory:
 | `tabs.select`, `tabs.close` | `tab` | `message` |
 | `page.navigate` | `url`, `tab`, `timeout_ms` | `tab`, `url`, `title` |
 | `page.back`, `page.forward`, `page.reload` | `tab`, `timeout_ms` | `tab`, `url`, `title` |
-| `page.wait` | `selector` or `text`, `tab`, `timeout_ms` | `message` |
+| `page.wait` | `selector`, `text` or `script`, `tab`, `timeout_ms` | `message` |
 | `page.snapshot` | `tab`, `max_chars` | `snapshot`, `truncated`, `tab`, `url`, `title` |
 | `page.read` | `format`, `tab`, `max_chars` | `content`, `format`, `truncated`, `tab`, `url`, `title` |
 | `page.evaluate` | `script`, `tab`, `timeout_ms` | `value`, `url` |
-| `page.click` | `target`, `tab` | `message`, `url` |
+| `page.click` | `target`, `double`, `tab` | `message`, `url` |
+| `page.hover` | `target`, `tab` | `message`, `url` |
+| `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
 | `page.screenshot` | `full_page`, `tab` | `png_base64`, `width`, `height` |
+| `page.pdf` | `tab` | `pdf_base64`, `bytes` |
+| `page.console` | `clear`, `tab` | `messages`: `level`, `text`; `dropped` |
+| `page.network` | `clear`, `tab` | `requests`: `method`, `url`, `status`, `mime`, `size`, `error`; `dropped` |
+| `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
+| `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme` | `width`, `height`, `user_agent`, `color_scheme`, `message` |
 
 An error has the JSON-RPC `code` and `message`, and its kind in
 `error.data.kind`: `parse_error`, `invalid_request`, `unknown_method`,
@@ -287,13 +323,20 @@ answered in order; several clients may be connected.
 
 - Input events are synthesized, so `event.isTrusted` is false and a page
   that requires a real gesture (opening a pop-up, entering full screen,
-  starting sound) does not accept them. There is no hover, drag, scroll or
-  file upload yet.
-- No handling of `alert`, `confirm` and `prompt` dialogs, downloads, file
-  choosers or permission questions: they appear in the window and wait for
-  a person. In headless mode nobody answers them.
-- No console messages, network log, request blocking, PDF output, device
-  emulation or performance traces.
+  starting sound) does not accept them. `hover` reaches the page's scripts,
+  not CSS `:hover`. There is no drag and no file upload yet.
+- Downloads, file choosers and permission questions are not handled: they
+  appear in the window and wait for a person. In headless mode nobody
+  answers them. Dialogs are answered by a rule set beforehand, not one by
+  one.
+- The network list has no headers, bodies or timing, and a request that
+  never connects may be missing from it. There is no request blocking or
+  mocking, no HAR export and no throttling.
+- The console is recorded by a script in the page, so a page can change
+  what is reported, and messages before the first automated load of a tab
+  are missing.
+- No performance traces, and no emulation of touch, geolocation, locale or
+  time zone. The window cannot be narrower than about 600 pixels.
 - Frames of other sites are not read.
 - One automation profile (`Agent`), kept between runs. There are no
   temporary profiles and no saved storage state.
@@ -310,7 +353,10 @@ answered in order; several clients may be connected.
   stand-in browser on a real socket.
 - `crates/bitter-ui`: tests of the control socket (token, other protocol
   versions, broken and oversized requests) and browser tests that run every
-  call on loopback pages (`window/automation.rs`).
+  call on loopback pages (`window/automation.rs`): console, network,
+  dialogs, pointer, scrolling, waiting, emulation, the host limit and PDF
+  among them. They were run in a loop on a fully loaded machine while the
+  waiting for page loads was made reliable.
 - `scripts/daily-smoke.py`: starts `bitter-ui --automation --headless`,
   speaks the protocol from Python, then uses `bitter-cli agent` and its MCP
   server against the same browser, and checks that quitting removes the

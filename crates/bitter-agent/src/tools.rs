@@ -1,7 +1,9 @@
 //! The tools an automation client has: one list for the command line and
 //! for the MCP server, so both offer the same things with the same words.
 
-use crate::protocol::{DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_TIMEOUT_MS};
+use crate::protocol::{
+    DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, MAX_CHARS, MAX_SCROLL, MAX_TIMEOUT_MS, MAX_VIEWPORT,
+};
 use serde_json::{Map, Value, json};
 
 /// What a tool does to the browser. An MCP server can offer some groups
@@ -41,6 +43,8 @@ pub enum Kind {
     Text,
     /// A whole number from 1 to the limit.
     Number(u64),
+    /// A whole number from minus the limit to the limit.
+    Signed(i64),
     Flag,
 }
 
@@ -66,6 +70,30 @@ const fn text(name: &'static str, required: bool, positional: bool, help: &'stat
         choices: &[],
     }
 }
+
+const fn flag(name: &'static str, help: &'static str) -> Param {
+    Param {
+        name,
+        kind: Kind::Flag,
+        required: false,
+        positional: false,
+        help,
+        choices: &[],
+    }
+}
+
+const fn number(name: &'static str, kind: Kind, help: &'static str) -> Param {
+    Param {
+        name,
+        kind,
+        required: false,
+        positional: false,
+        help,
+        choices: &[],
+    }
+}
+
+const CLEAR: Param = flag("clear", "Forget the entries after listing them.");
 
 const TAB: Param = text(
     "tab",
@@ -206,8 +234,8 @@ pub static TOOLS: &[Tool] = &[
         method: "page.wait",
         group: Group::Read,
         title: "Wait",
-        summary: "Wait until an element matches a selector, the page shows a text, \
-                  or (with neither) the page has loaded.",
+        summary: "Wait until an element matches a selector, the page shows a text, a \
+                  script returns a true value, or (with none of them) the page has loaded.",
         params: &[
             text(
                 "selector",
@@ -216,6 +244,12 @@ pub static TOOLS: &[Tool] = &[
                 "A CSS selector that must match an element.",
             ),
             text("text", false, false, "A text the page must show."),
+            text(
+                "script",
+                false,
+                false,
+                "An expression or a function that must return a true value.",
+            ),
             TAB,
             TIMEOUT,
         ],
@@ -277,7 +311,11 @@ pub static TOOLS: &[Tool] = &[
         group: Group::Input,
         title: "Click",
         summary: "Click an element.",
-        params: &[TARGET, TAB],
+        params: &[
+            TARGET,
+            flag("double", "Click twice, as a double click."),
+            TAB,
+        ],
         page_content: false,
     },
     Tool {
@@ -345,6 +383,123 @@ pub static TOOLS: &[Tool] = &[
         ],
         page_content: false,
     },
+    Tool {
+        name: "hover",
+        method: "page.hover",
+        group: Group::Input,
+        title: "Hover",
+        summary: "Move the pointer over an element, as far as the page's scripts can tell.",
+        params: &[TARGET, TAB],
+        page_content: false,
+    },
+    Tool {
+        name: "scroll",
+        method: "page.scroll",
+        group: Group::Input,
+        title: "Scroll",
+        summary: "Bring an element into view, or scroll the page (or the element) by a \
+                  number of pixels.",
+        params: &[
+            text(
+                "target",
+                false,
+                false,
+                "The element to bring into view, or to scroll when --dx or --dy is given.",
+            ),
+            number(
+                "dx",
+                Kind::Signed(MAX_SCROLL),
+                "Pixels to the right; negative to the left.",
+            ),
+            number("dy", Kind::Signed(MAX_SCROLL), "Pixels down; negative up."),
+            TAB,
+        ],
+        page_content: false,
+    },
+    Tool {
+        name: "pdf",
+        method: "page.pdf",
+        group: Group::Read,
+        title: "Save as PDF",
+        summary: "Print the page to a PDF file.",
+        params: &[TAB],
+        page_content: false,
+    },
+    Tool {
+        name: "console",
+        method: "page.console",
+        group: Group::Read,
+        title: "Console messages",
+        summary: "List what the page wrote to its console and the errors its scripts did \
+                  not catch, since the tab came under automation.",
+        params: &[CLEAR, TAB],
+        page_content: true,
+    },
+    Tool {
+        name: "network",
+        method: "page.network",
+        group: Group::Read,
+        title: "Network requests",
+        summary: "List the requests the tab made, with method, status, type and size.",
+        params: &[CLEAR, TAB],
+        page_content: true,
+    },
+    Tool {
+        name: "dialogs",
+        method: "browser.dialogs",
+        group: Group::Input,
+        title: "Page dialogs",
+        summary: "List the alert, confirm and prompt dialogs pages opened and how they were \
+                  answered. With --accept or --dismiss, set how the next ones are answered; \
+                  without a choice they are dismissed.",
+        params: &[
+            flag("accept", "Answer the next dialogs with OK."),
+            flag("dismiss", "Answer the next dialogs with Cancel."),
+            text(
+                "text",
+                false,
+                false,
+                "What to type in a prompt that is accepted.",
+            ),
+            CLEAR,
+        ],
+        page_content: true,
+    },
+    Tool {
+        name: "emulate",
+        method: "browser.emulate",
+        group: Group::Navigate,
+        title: "Emulate a device",
+        summary: "Set the size of the page area, the user agent and the color scheme that \
+                  pages see. Without options, report the current ones.",
+        params: &[
+            number(
+                "width",
+                Kind::Number(MAX_VIEWPORT),
+                "The width of the page area in pixels.",
+            ),
+            number(
+                "height",
+                Kind::Number(MAX_VIEWPORT),
+                "The height of the page area in pixels.",
+            ),
+            text(
+                "user_agent",
+                false,
+                false,
+                "The user agent to send. An empty text restores the browser's own.",
+            ),
+            Param {
+                name: "color_scheme",
+                kind: Kind::Text,
+                required: false,
+                positional: false,
+                help: "light, dark or system.",
+                choices: &["light", "dark", "system"],
+            },
+        ],
+        page_content: false,
+    },
 ];
 
 /// The tool with this command line name.
@@ -368,10 +523,15 @@ impl Tool {
     /// The JSON Schema of the tool's arguments.
     pub fn input_schema(&self) -> Value {
         let mut properties = Map::new();
-        for param in self.params {
+        // `dismiss` exists on the command line only: the protocol has
+        // `accept` true or false.
+        for param in self.params.iter().filter(|param| param.name != "dismiss") {
             let mut schema = match param.kind {
                 Kind::Text => json!({ "type": "string" }),
                 Kind::Number(max) => json!({ "type": "integer", "minimum": 1, "maximum": max }),
+                Kind::Signed(limit) => {
+                    json!({ "type": "integer", "minimum": -limit, "maximum": limit })
+                }
                 Kind::Flag => json!({ "type": "boolean" }),
             };
             schema["description"] = json!(param.help);
@@ -455,6 +615,15 @@ impl Tool {
                 .ok_or_else(|| format!("`{}` does not take “{word}”.", self.name))?;
             arguments.insert(param.name.to_owned(), self.value(param, word)?);
         }
+        // `--dismiss` is the command line's way to say `accept: false`.
+        if let Some(dismiss) = arguments.remove("dismiss") {
+            if arguments.contains_key("accept") {
+                return Err("Give --accept or --dismiss, not both.".to_owned());
+            }
+            if dismiss == Value::Bool(true) {
+                arguments.insert("accept".to_owned(), Value::Bool(false));
+            }
+        }
         for param in self.params.iter().filter(|param| param.required) {
             if !arguments.contains_key(param.name) {
                 return Err(format!(
@@ -477,6 +646,17 @@ impl Tool {
                 .map(Value::from)
                 .ok_or_else(|| {
                     format!("{} must be a whole number from 1 to {max}.", param.option())
+                }),
+            Kind::Signed(limit) => word
+                .parse::<i64>()
+                .ok()
+                .filter(|number| (-limit..=limit).contains(number))
+                .map(Value::from)
+                .ok_or_else(|| {
+                    format!(
+                        "{} must be a whole number from -{limit} to {limit}.",
+                        param.option()
+                    )
                 }),
             _ if !param.choices.is_empty() && !param.choices.contains(&word) => Err(format!(
                 "{} must be one of: {}.",
@@ -511,6 +691,62 @@ pub fn render(result: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n");
+    }
+    let lines = |name: &str, empty: &str, line: &dyn Fn(&Value) -> String| {
+        result.get(name).and_then(Value::as_array).map(|entries| {
+            let mut text = if entries.is_empty() {
+                empty.to_owned()
+            } else {
+                entries.iter().map(line).collect::<Vec<_>>().join("\n")
+            };
+            if let Some(dropped) = result["dropped"].as_u64().filter(|dropped| *dropped > 0) {
+                text.push_str(&format!("\n[{dropped} older entries were dropped.]"));
+            }
+            if let Some(policy) = field("policy") {
+                text.push_str(&format!("\n{policy}"));
+            }
+            text
+        })
+    };
+    let word = |entry: &Value, name: &str| {
+        entry
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    if let Some(text) = lines("messages", "The console is empty.", &|entry| {
+        format!("[{}] {}", word(entry, "level"), word(entry, "text"))
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("requests", "No requests were made.", &|entry| {
+        let status = match (entry["status"].as_u64(), entry["error"].as_str()) {
+            (_, Some(error)) => format!("failed: {error}"),
+            (Some(status), _) if status > 0 => status.to_string(),
+            _ => "pending".to_owned(),
+        };
+        format!(
+            "{} {}  {}  {}",
+            word(entry, "method"),
+            word(entry, "url"),
+            status,
+            word(entry, "mime"),
+        )
+        .trim_end()
+        .to_owned()
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("dialogs", "No dialogs were opened.", &|entry| {
+        format!(
+            "{} “{}”: {}",
+            word(entry, "type"),
+            word(entry, "message"),
+            word(entry, "answer")
+        )
+    }) {
+        return text;
     }
     if let Some(content) = field("snapshot").or_else(|| field("content")) {
         let mut text = content.to_owned();
@@ -575,6 +811,24 @@ mod tests {
     }
 
     #[test]
+    fn parameters_are_described_by_small_helpers() {
+        // The tool list calls these while compiling; here they run.
+        let name = text("name", true, true, "A name.");
+        assert_eq!(
+            (name.kind, name.required, name.positional, name.option()),
+            (Kind::Text, true, true, "--name".to_owned())
+        );
+        let loud = flag("be_loud", "Louder.");
+        assert_eq!(
+            (loud.kind, loud.required, loud.option()),
+            (Kind::Flag, false, "--be-loud".to_owned())
+        );
+        let count = number("count", Kind::Signed(9), "How many.");
+        assert_eq!((count.kind, count.help), (Kind::Signed(9), "How many."));
+        assert!(count.choices.is_empty() && !count.positional);
+    }
+
+    #[test]
     fn groups_have_names() {
         for group in Group::ALL {
             assert_eq!(Group::parse(group.name()), Some(group));
@@ -598,6 +852,11 @@ mod tests {
         assert_eq!(schema["required"], json!(["target", "value"]));
         let schema = find("screenshot").unwrap().input_schema();
         assert_eq!(schema["properties"]["full_page"]["type"], "boolean");
+        let schema = find("scroll").unwrap().input_schema();
+        assert_eq!(schema["properties"]["dy"]["minimum"], -1_000_000);
+        let schema = find("dialogs").unwrap().input_schema();
+        assert!(schema["properties"].get("dismiss").is_none());
+        assert_eq!(schema["properties"]["accept"]["type"], "boolean");
     }
 
     #[test]
@@ -629,6 +888,26 @@ mod tests {
             arguments("screenshot", "--full-page"),
             Ok(json!({ "full_page": true }))
         );
+        assert_eq!(
+            arguments("scroll", "--dy -300 --dx=12 --target main"),
+            Ok(json!({ "dy": -300, "dx": 12, "target": "main" }))
+        );
+        assert_eq!(
+            arguments("click", "e1 --double"),
+            Ok(json!({ "target": "e1", "double": true }))
+        );
+        assert_eq!(
+            arguments("dialogs", "--accept --text yes"),
+            Ok(json!({ "accept": true, "text": "yes" }))
+        );
+        assert_eq!(
+            arguments("dialogs", "--dismiss --clear"),
+            Ok(json!({ "accept": false, "clear": true }))
+        );
+        assert_eq!(
+            arguments("emulate", "--width 390 --height 844 --color-scheme dark"),
+            Ok(json!({ "width": 390, "height": 844, "color_scheme": "dark" }))
+        );
     }
 
     #[test]
@@ -647,6 +926,8 @@ mod tests {
         assert!(error("goto", "https://a.example --timeout-ms 0").contains("from 1 to 300000"));
         assert!(error("read", "--format pdf").contains("one of: markdown, text, html"));
         assert!(error("screenshot", "--full-page=yes").contains("takes no value"));
+        assert!(error("scroll", "--dy far").contains("from -1000000 to 1000000"));
+        assert!(error("dialogs", "--accept --dismiss").contains("not both"));
         assert_eq!(
             find("press").unwrap().usage(),
             "press KEY [--target TARGET] [--tab TAB]"
@@ -682,5 +963,32 @@ mod tests {
             "  https://one.example/"
         );
         assert_eq!(render(&json!({ "width": 2 })), "{\n  \"width\": 2\n}");
+        assert_eq!(render(&json!({ "messages": [] })), "The console is empty.");
+        assert_eq!(
+            render(&json!({ "dropped": 3, "messages": [
+                { "level": "error", "text": "boom" }, { "level": "log", "text": "hi" },
+            ] })),
+            "[error] boom\n[log] hi\n[3 older entries were dropped.]"
+        );
+        assert_eq!(render(&json!({ "requests": [] })), "No requests were made.");
+        assert_eq!(
+            render(&json!({ "requests": [
+                { "method": "GET", "url": "https://a.example/", "status": 200, "mime": "text/html" },
+                { "method": "GET", "url": "https://a.example/x", "status": 0, "error": "refused" },
+                { "method": "POST", "url": "https://a.example/y", "status": 0 },
+            ] })),
+            "GET https://a.example/  200  text/html\nGET https://a.example/x  failed: refused\n\
+             POST https://a.example/y  pending"
+        );
+        assert_eq!(
+            render(&json!({ "dialogs": [], "policy": "The next dialogs are dismissed." })),
+            "No dialogs were opened.\nThe next dialogs are dismissed."
+        );
+        assert_eq!(
+            render(&json!({ "dialogs": [
+                { "type": "confirm", "message": "Sure?", "answer": "dismissed" },
+            ] })),
+            "confirm “Sure?”: dismissed"
+        );
     }
 }

@@ -705,8 +705,10 @@ function pointer(element, type, at) {
   );
 }
 
-function click({ target }) {
+function click({ target, double }) {
   const element = resolve(target);
+  // Named before the click: the page may change it.
+  const what = describe(element);
   const at = prepare(element);
   const top = element.ownerDocument.elementFromPoint(at.x, at.y);
   const related = (other) =>
@@ -728,7 +730,59 @@ function click({ target }) {
   // click() also runs what a click does: following a link, sending a
   // form, changing a check box.
   element.click();
-  return { message: `Clicked the ${describe(element)}.` };
+  if (double) {
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      pointer(element, type, at);
+    }
+    element.click();
+    pointer(element, "dblclick", at);
+    return { message: `Double-clicked the ${what}.` };
+  }
+  return { message: `Clicked the ${what}.` };
+}
+
+// The element the pointer was last moved over, to tell it when it leaves.
+let hovered = state.hovered || null;
+
+function hover({ target }) {
+  const element = resolve(target);
+  const at = prepare(element);
+  if (hovered && hovered !== element && hovered.isConnected) {
+    const from = { ...at, view: hovered.ownerDocument.defaultView };
+    pointer(hovered, "pointerout", from);
+    pointer(hovered, "mouseout", from);
+    hovered.dispatchEvent(new from.view.MouseEvent("mouseleave", { view: from.view }));
+  }
+  const what = describe(element);
+  state.hovered = hovered = element;
+  for (const type of ["pointerover", "mouseover", "pointermove", "mousemove"]) {
+    pointer(element, type, at);
+  }
+  element.dispatchEvent(
+    new at.view.MouseEvent("mouseenter", { view: at.view, clientX: at.x, clientY: at.y }),
+  );
+  return { message: `Moved the pointer over the ${what}.` };
+}
+
+function scroll({ target, dx, dy }) {
+  const element = target ? resolve(target) : null;
+  if (element && dx === 0 && dy === 0) {
+    element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    return { message: `Brought the ${describe(element)} into view.` };
+  }
+  const box = element || document.scrollingElement || document.documentElement;
+  const before = [box.scrollLeft, box.scrollTop];
+  box.scrollBy({ left: dx, top: dy, behavior: "instant" });
+  const moved = [box.scrollLeft - before[0], box.scrollTop - before[1]];
+  const what = element ? `the ${describe(element)}` : "the page";
+  return {
+    message:
+      moved[0] === 0 && moved[1] === 0
+        ? `Could not scroll ${what} further that way.`
+        : `Scrolled ${what} by ${moved[0]} and ${moved[1]} pixels, to ${box.scrollLeft}, ${box.scrollTop}.`,
+    x: box.scrollLeft,
+    y: box.scrollTop,
+  };
 }
 
 function setValue(element, value) {
@@ -947,14 +1001,72 @@ function press({ key, target }) {
 
 // ---- Dispatch ------------------------------------------------------------
 
-const operations = { snapshot, read, check, click, fill, select_option: selectOption, press };
+const operations = {
+  snapshot,
+  read,
+  check,
+  click,
+  hover,
+  scroll,
+  fill,
+  select_option: selectOption,
+  press,
+};
+
+// Whether a click or a form submission, as it ended, loads another page.
+// The browser then waits for that page instead of guessing.
+function leavesThePage(event) {
+  if (event.defaultPrevented) {
+    return false;
+  }
+  if (event.type === "submit") {
+    const form = event.target;
+    const action = String(form.action || "");
+    return form.target !== "_blank" && !action.startsWith("javascript:");
+  }
+  const link = event
+    .composedPath()
+    .find((node) => node.tagName?.toUpperCase() === "A" && node.hasAttribute("href"));
+  if (!link || link.target === "_blank" || link.hasAttribute("download")) {
+    return false;
+  }
+  let target;
+  try {
+    target = new URL(link.href, document.baseURI);
+  } catch {
+    return false;
+  }
+  if (!["http:", "https:"].includes(target.protocol)) {
+    return false;
+  }
+  const here = new URL(location.href);
+  const samePage =
+    target.origin === here.origin &&
+    target.pathname === here.pathname &&
+    target.search === here.search;
+  return !(samePage && target.hash);
+}
 
 try {
   const run = operations[operation];
   if (!run) {
     throw new Failure("internal", `The page script has no operation “${operation}”.`);
   }
-  return JSON.stringify({ ok: await run(JSON.parse(input)) });
+  const seen = [];
+  const note = (event) => seen.push(event);
+  addEventListener("click", note, true);
+  addEventListener("submit", note, true);
+  let result;
+  try {
+    result = await run(JSON.parse(input));
+  } finally {
+    removeEventListener("click", note, true);
+    removeEventListener("submit", note, true);
+  }
+  if (result && typeof result === "object" && seen.some(leavesThePage)) {
+    result.navigates = true;
+  }
+  return JSON.stringify({ ok: result });
 } catch (problem) {
   const kind = problem instanceof Failure ? problem.kind : "script_error";
   return JSON.stringify({ error: { kind, message: String(problem.message || problem) } });

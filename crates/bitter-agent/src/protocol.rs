@@ -312,7 +312,33 @@ pub enum Condition {
     Selector(String),
     /// The page shows the text.
     Text(String),
+    /// The script, an expression or a function, returns a true value.
+    Script(String),
 }
+
+/// How the browser answers the dialogs a page opens (`alert`, `confirm`,
+/// `prompt`), since nobody may be there to answer them.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct DialogPolicy {
+    /// Answer OK instead of Cancel.
+    pub accept: bool,
+    /// What to type in a `prompt` that is accepted. Without it, the
+    /// prompt's own default text.
+    pub text: Option<String>,
+}
+
+/// The color scheme pages are told the person prefers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorScheme {
+    Light,
+    Dark,
+    System,
+}
+
+/// The largest viewport side `browser.emulate` accepts, in pixels.
+pub const MAX_VIEWPORT: u64 = 8192;
+/// The farthest `page.scroll` moves in one call, in pixels.
+pub const MAX_SCROLL: i64 = 1_000_000;
 
 /// What `page.read` returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,6 +419,17 @@ pub enum Call {
     Click {
         tab: Option<String>,
         target: Target,
+        double: bool,
+    },
+    Hover {
+        tab: Option<String>,
+        target: Target,
+    },
+    Scroll {
+        tab: Option<String>,
+        target: Option<Target>,
+        dx: i64,
+        dy: i64,
     },
     Fill {
         tab: Option<String>,
@@ -412,6 +449,29 @@ pub enum Call {
     Screenshot {
         tab: Option<String>,
         full_page: bool,
+    },
+    Pdf {
+        tab: Option<String>,
+    },
+    Console {
+        tab: Option<String>,
+        clear: bool,
+    },
+    Network {
+        tab: Option<String>,
+        clear: bool,
+    },
+    /// Lists the dialogs pages opened, and sets how the next ones are
+    /// answered when `policy` is given.
+    Dialogs {
+        policy: Option<DialogPolicy>,
+        clear: bool,
+    },
+    Emulate {
+        width: Option<u32>,
+        height: Option<u32>,
+        user_agent: Option<String>,
+        color_scheme: Option<ColorScheme>,
     },
 }
 
@@ -451,6 +511,35 @@ impl Params<'_> {
                     "`{name}` must be a whole number from 1 to {max}."
                 ))),
             },
+        }
+    }
+
+    /// A whole number that may be negative, 0 when absent.
+    fn signed(&self, name: &str, limit: i64) -> Result<i64, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(0),
+            Some(value) => match value.as_i64() {
+                Some(number) if (-limit..=limit).contains(&number) => Ok(number),
+                _ => Err(RpcError::invalid(format!(
+                    "`{name}` must be a whole number from -{limit} to {limit}."
+                ))),
+            },
+        }
+    }
+
+    fn optional_flag(&self, name: &str) -> Result<Option<bool>, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => self.flag(name).map(Some),
+        }
+    }
+
+    fn side(&self, name: &str) -> Result<Option<u32>, RpcError> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => self
+                .number(name, 1, MAX_VIEWPORT)
+                .map(|number| Some(number as u32)),
         }
     }
 
@@ -521,20 +610,32 @@ impl Call {
                 timeout_ms: p.timeout()?,
             },
             "page.wait" => {
-                let condition = match (p.text("selector")?, p.text("text")?) {
-                    (Some(_), Some(_)) => {
-                        return Err(RpcError::invalid("Give `selector` or `text`, not both."));
-                    }
-                    (Some(selector), None) if !selector.trim().is_empty() => {
-                        Condition::Selector(selector)
-                    }
-                    (None, Some(text)) if !text.is_empty() => Condition::Text(text),
-                    (None, None) => Condition::Load,
-                    _ => {
+                let given = [
+                    p.text("selector")?.map(Condition::Selector),
+                    p.text("text")?.map(Condition::Text),
+                    p.text("script")?.map(Condition::Script),
+                ];
+                let mut given = given.into_iter().flatten();
+                let condition = match (given.next(), given.next()) {
+                    (_, Some(_)) => {
                         return Err(RpcError::invalid(
-                            "`selector` and `text` must not be empty.",
+                            "Give one of `selector`, `text` and `script`, not more.",
                         ));
                     }
+                    (None, _) => Condition::Load,
+                    (
+                        Some(
+                            Condition::Selector(value)
+                            | Condition::Text(value)
+                            | Condition::Script(value),
+                        ),
+                        _,
+                    ) if value.trim().is_empty() => {
+                        return Err(RpcError::invalid(
+                            "`selector`, `text` and `script` must not be empty.",
+                        ));
+                    }
+                    (Some(condition), _) => condition,
                 };
                 Self::Wait {
                     tab: p.tab()?,
@@ -574,7 +675,30 @@ impl Call {
             "page.click" => Self::Click {
                 tab: p.tab()?,
                 target: p.target()?,
+                double: p.flag("double")?,
             },
+            "page.hover" => Self::Hover {
+                tab: p.tab()?,
+                target: p.target()?,
+            },
+            "page.scroll" => {
+                let target = p
+                    .text("target")?
+                    .map(|target| Target::parse(&target))
+                    .transpose()?;
+                let (dx, dy) = (p.signed("dx", MAX_SCROLL)?, p.signed("dy", MAX_SCROLL)?);
+                if target.is_none() && dx == 0 && dy == 0 {
+                    return Err(RpcError::invalid(
+                        "Give `target` to bring an element into view, or `dx` and `dy` in pixels.",
+                    ));
+                }
+                Self::Scroll {
+                    tab: p.tab()?,
+                    target,
+                    dx,
+                    dy,
+                }
+            }
             "page.fill" => Self::Fill {
                 tab: p.tab()?,
                 target: p.target()?,
@@ -603,6 +727,63 @@ impl Call {
                 tab: p.tab()?,
                 full_page: p.flag("full_page")?,
             },
+            "page.pdf" => Self::Pdf { tab: p.tab()? },
+            "page.console" => Self::Console {
+                tab: p.tab()?,
+                clear: p.flag("clear")?,
+            },
+            "page.network" => Self::Network {
+                tab: p.tab()?,
+                clear: p.flag("clear")?,
+            },
+            "browser.dialogs" => {
+                let (accept, text) = (p.optional_flag("accept")?, p.text("text")?);
+                let policy = match (accept, text) {
+                    (None, None) => None,
+                    (None | Some(false), Some(_)) => {
+                        return Err(RpcError::invalid(
+                            "`text` answers a prompt that is accepted: give `accept` true with it.",
+                        ));
+                    }
+                    (Some(accept), text) => Some(DialogPolicy { accept, text }),
+                };
+                Self::Dialogs {
+                    policy,
+                    clear: p.flag("clear")?,
+                }
+            }
+            "browser.emulate" => {
+                let color_scheme = match p.text("color_scheme")?.as_deref() {
+                    None => None,
+                    Some("light") => Some(ColorScheme::Light),
+                    Some("dark") => Some(ColorScheme::Dark),
+                    Some("system") => Some(ColorScheme::System),
+                    Some(other) => {
+                        return Err(RpcError::invalid(format!(
+                            "`color_scheme` must be light, dark or system, not “{other}”."
+                        )));
+                    }
+                };
+                let (width, height) = (p.side("width")?, p.side("height")?);
+                if width.is_some() != height.is_some() {
+                    return Err(RpcError::invalid("Give `width` and `height` together."));
+                }
+                let user_agent = p.text("user_agent")?;
+                if user_agent
+                    .as_deref()
+                    .is_some_and(|agent| agent.chars().any(char::is_control) || agent.len() > 512)
+                {
+                    return Err(RpcError::invalid(
+                        "`user_agent` must be one line of at most 512 characters.",
+                    ));
+                }
+                Self::Emulate {
+                    width,
+                    height,
+                    user_agent,
+                    color_scheme,
+                }
+            }
             other => {
                 return Err(RpcError::new(
                     ErrorKind::UnknownMethod,
@@ -639,9 +820,84 @@ pub fn allowed_address(text: &str) -> Result<String, RpcError> {
     }
 }
 
+/// Whether `host` is one of `hosts` or a subdomain of one.
+pub fn host_allowed(hosts: &[String], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    hosts.iter().any(|allowed| {
+        host == *allowed
+            || host
+                .strip_suffix(allowed.as_str())
+                .is_some_and(|rest| rest.ends_with('.'))
+    })
+}
+
+/// Reads a list of hosts such as `example.org, localhost`. Returns the
+/// entry that is not a host name when there is one.
+pub fn parse_hosts(list: &str) -> Result<Vec<String>, String> {
+    let mut hosts = Vec::new();
+    for entry in list
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let host = entry.trim_end_matches('.').to_ascii_lowercase();
+        let valid = !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+            && !host.starts_with('.')
+            && (!host.contains(':') || host.starts_with('['));
+        if !valid {
+            return Err(format!(
+                "“{entry}” is not a host name. Give names such as example.org, without a scheme or a path."
+            ));
+        }
+        hosts.push(host);
+    }
+    if hosts.is_empty() {
+        return Err("The list of hosts is empty.".to_owned());
+    }
+    Ok(hosts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_hosts_limits_automation_to_them_and_their_subdomains() {
+        let hosts = parse_hosts(" Example.org, localhost ,[::1],").unwrap();
+        assert_eq!(hosts, ["example.org", "localhost", "[::1]"]);
+        for allowed in [
+            "example.org",
+            "EXAMPLE.org.",
+            "docs.example.org",
+            "a.b.example.org",
+            "localhost",
+        ] {
+            assert!(host_allowed(&hosts, allowed), "{allowed}");
+        }
+        for refused in [
+            "notexample.org",
+            "example.org.evil.test",
+            "org",
+            "127.0.0.1",
+            "",
+        ] {
+            assert!(!host_allowed(&hosts, refused), "{refused}");
+        }
+        for broken in [
+            "",
+            " , ",
+            "https://example.org",
+            "example.org/path",
+            ".example.org",
+            "a b",
+            "127.0.0.1:8080",
+        ] {
+            assert!(parse_hosts(broken).is_err(), "{broken}");
+        }
+    }
 
     fn call(method: &str, params: Value) -> Result<Call, RpcError> {
         Call::parse(method, &params)
@@ -836,6 +1092,7 @@ mod tests {
             Ok(Call::Click {
                 tab: None,
                 target: Target::Reference("e4".to_owned()),
+                double: false,
             })
         );
         assert_eq!(
@@ -875,6 +1132,135 @@ mod tests {
     }
 
     #[test]
+    fn the_second_set_of_calls_reads_its_parameters() {
+        assert_eq!(
+            call("page.click", json!({ "target": "a", "double": true })),
+            Ok(Call::Click {
+                tab: None,
+                target: Target::Selector("a".to_owned()),
+                double: true,
+            })
+        );
+        assert_eq!(
+            call("page.hover", json!({ "target": "e1" })),
+            Ok(Call::Hover {
+                tab: None,
+                target: Target::Reference("e1".to_owned()),
+            })
+        );
+        assert_eq!(
+            call("page.scroll", json!({ "dy": -300, "dx": 5 })),
+            Ok(Call::Scroll {
+                tab: None,
+                target: None,
+                dx: 5,
+                dy: -300,
+            })
+        );
+        assert_eq!(
+            call("page.scroll", json!({ "target": "#end" })),
+            Ok(Call::Scroll {
+                tab: None,
+                target: Some(Target::Selector("#end".to_owned())),
+                dx: 0,
+                dy: 0,
+            })
+        );
+        assert_eq!(
+            call("page.pdf", json!({ "tab": "abcd" })),
+            Ok(Call::Pdf {
+                tab: Some("abcd".to_owned())
+            })
+        );
+        assert_eq!(
+            call("page.console", json!({ "clear": true })),
+            Ok(Call::Console {
+                tab: None,
+                clear: true
+            })
+        );
+        assert_eq!(
+            call("page.network", json!({})),
+            Ok(Call::Network {
+                tab: None,
+                clear: false
+            })
+        );
+        assert_eq!(
+            call("browser.dialogs", json!({})),
+            Ok(Call::Dialogs {
+                policy: None,
+                clear: false
+            })
+        );
+        assert_eq!(
+            call(
+                "browser.dialogs",
+                json!({ "accept": true, "text": "yes", "clear": true })
+            ),
+            Ok(Call::Dialogs {
+                policy: Some(DialogPolicy {
+                    accept: true,
+                    text: Some("yes".to_owned())
+                }),
+                clear: true
+            })
+        );
+        assert_eq!(
+            call("browser.dialogs", json!({ "accept": false })),
+            Ok(Call::Dialogs {
+                policy: Some(DialogPolicy::default()),
+                clear: false
+            })
+        );
+        assert_eq!(
+            call(
+                "browser.emulate",
+                json!({ "width": 390, "height": 844, "user_agent": "Phone", "color_scheme": "dark" })
+            ),
+            Ok(Call::Emulate {
+                width: Some(390),
+                height: Some(844),
+                user_agent: Some("Phone".to_owned()),
+                color_scheme: Some(ColorScheme::Dark),
+            })
+        );
+        for (scheme, expected) in [
+            ("light", ColorScheme::Light),
+            ("system", ColorScheme::System),
+        ] {
+            assert_eq!(
+                call("browser.emulate", json!({ "color_scheme": scheme })),
+                Ok(Call::Emulate {
+                    width: None,
+                    height: None,
+                    user_agent: None,
+                    color_scheme: Some(expected),
+                })
+            );
+        }
+        for (method, params) in [
+            ("page.scroll", json!({})),
+            ("page.scroll", json!({ "dy": 1.5 })),
+            ("page.scroll", json!({ "dy": 1_000_001 })),
+            ("browser.dialogs", json!({ "text": "x" })),
+            ("browser.dialogs", json!({ "accept": false, "text": "x" })),
+            ("browser.dialogs", json!({ "accept": "yes" })),
+            ("browser.emulate", json!({ "width": 800 })),
+            ("browser.emulate", json!({ "width": 0, "height": 10 })),
+            ("browser.emulate", json!({ "width": 9000, "height": 10 })),
+            ("browser.emulate", json!({ "color_scheme": "sepia" })),
+            ("browser.emulate", json!({ "user_agent": "a\nb" })),
+        ] {
+            assert_eq!(
+                kind(call(method, params.clone())),
+                ErrorKind::InvalidParams,
+                "{method} {params}"
+            );
+        }
+    }
+
+    #[test]
     fn waiting_takes_a_selector_a_text_or_the_load() {
         let condition = |params: Value| match call("page.wait", params) {
             Ok(Call::Wait { condition, .. }) => condition,
@@ -889,10 +1275,16 @@ mod tests {
             condition(json!({ "text": "Saved" })),
             Condition::Text("Saved".to_owned())
         );
+        assert_eq!(
+            condition(json!({ "script": "window.ready" })),
+            Condition::Script("window.ready".to_owned())
+        );
         for params in [
             json!({ "selector": "a", "text": "b" }),
+            json!({ "text": "a", "script": "b" }),
             json!({ "selector": " " }),
             json!({ "text": "" }),
+            json!({ "script": "" }),
         ] {
             assert_eq!(kind(call("page.wait", params)), ErrorKind::InvalidParams);
         }

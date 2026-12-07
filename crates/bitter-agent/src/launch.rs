@@ -16,6 +16,8 @@ pub struct Launch<'a> {
     pub directory: &'a Path,
     /// Start without a window.
     pub headless: bool,
+    /// The hosts the session is limited to, as the person wrote them.
+    pub hosts: Option<&'a str>,
     /// How long a started browser may take to answer.
     pub wait: Duration,
     /// The name this client gives itself.
@@ -47,6 +49,9 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     command.arg("--automation");
     if launch.headless {
         command.arg("--headless");
+    }
+    if let Some(hosts) = launch.hosts {
+        command.arg("--automation-hosts").arg(hosts);
     }
     let mut child = command
         .env(DIRECTORY_ENV, launch.directory)
@@ -130,6 +135,7 @@ mod tests {
             browser,
             directory,
             headless: true,
+            hosts: Some("example.org"),
             wait: Duration::from_millis(wait),
             client: "test",
         }
@@ -167,7 +173,10 @@ mod tests {
             std::fs::read_to_string(directory.join("started"))
                 .unwrap()
                 .trim(),
-            format!("--automation --headless {}", directory.display())
+            format!(
+                "--automation --headless --automation-hosts example.org {}",
+                directory.display()
+            )
         );
         drop(fake.join().unwrap());
     }
