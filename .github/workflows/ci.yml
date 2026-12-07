@@ -71,6 +71,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  mcp-inspector:
+    # The MCP server against the reference client. It fetches the Inspector
+    # from npm, so it is not a required check: a registry that is down must
+    # not stop a merge.
+    name: MCP Inspector
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev dbus xvfb xauth
+      - name: Install Rust
+        run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Build
+        run: cargo build -p bitter-ui -p bitter-cli --locked
+      - name: Run the MCP Inspector against the server
+        run: scripts/headless-session.sh -- timeout 600s scripts/mcp-inspector-check.sh target/debug/bitter-cli
+
   flatpak-sources:
     name: Flatpak sources
     runs-on: ubuntu-26.04

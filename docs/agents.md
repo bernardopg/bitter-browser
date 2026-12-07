@@ -672,18 +672,19 @@ claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
 
 ### Checked with the MCP Inspector
 
-The server was run against the official
+`scripts/mcp-inspector-check.sh` runs the server against the reference
+client of the official
 [MCP Inspector](https://github.com/modelcontextprotocol/inspector) in its
-command line mode on 2026-12-07, which uses the reference client: the
-handshake, `tools/list`, `tools/call`, `resources/list`, `resources/read`,
-`prompts/list` and `prompts/get` over standard input and output, and
-`tools/list` over HTTP with the token. To repeat it:
+command line mode: `tools/list`, `tools/call`, `resources/list`,
+`resources/read`, `prompts/list` and `prompts/get` over standard input and
+output, and `tools/list` and `tools/call` over HTTP with the token, all
+against a real headless browser. Continuous integration runs it for every
+pull request as the job *MCP Inspector*; it is not a required check,
+because it fetches the Inspector from npm.
 
 ```sh
-bitter-cli agent start --headless
-npx @modelcontextprotocol/inspector --cli bitter-cli agent mcp --no-start --method tools/list
-npx @modelcontextprotocol/inspector --cli bitter-cli agent mcp --no-start \
-  --method tools/call --tool-name browser_tabs
+cargo build -p bitter-ui -p bitter-cli --locked
+scripts/headless-session.sh -- scripts/mcp-inspector-check.sh target/debug/bitter-cli
 ```
 
 Programs that start an MCP server often give it only a few environment
