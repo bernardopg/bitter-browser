@@ -34,6 +34,7 @@ use webkit6::prelude::*;
 mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
+mod automation;
 mod site_info;
 mod split;
 mod suggestions;
@@ -330,6 +331,22 @@ impl BitterWindow {
             });
         }
         Self { window, browser }
+    }
+
+    /// Runs the calls of an automation client on this window.
+    pub fn automation_handler(&self) -> crate::automation::Handler {
+        let browser = self.browser.clone();
+        Rc::new(move |call| {
+            let browser = browser.clone();
+            Box::pin(async move { browser.automate(call).await })
+        })
+    }
+
+    /// Shows that a program can control this window.
+    pub fn mark_automated(&self) {
+        self.window.set_title(Some("Bitter Browser (automation)"));
+        self.window.add_css_class("automated");
+        self.notify("Automation is on: a program can control this window.");
     }
 
     pub fn present(&self) {

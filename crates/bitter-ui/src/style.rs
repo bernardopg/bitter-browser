@@ -187,6 +187,11 @@ const APP_CSS: &str = r#"
   opacity: 0.72;
 }
 
+/* A window that a program can control: a line all around says so. */
+window.automated {
+    box-shadow: inset 0 0 0 2px @warning_color;
+}
+
 /* A tab shown in the split view: an accent bar on its leading edge. */
 .tab-item.split {
   box-shadow: inset 3px 0 0 0 alpha(@accent_bg_color, 0.75);

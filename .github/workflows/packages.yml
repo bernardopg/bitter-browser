@@ -337,7 +337,7 @@ jobs:
       - name: Drive the installed browser
         run: |
           scripts/headless-session.sh --screen 1440x1000x24 -- \
-            timeout 180s python3 scripts/daily-smoke.py /usr/bin/bitter-ui
+            timeout 300s python3 scripts/daily-smoke.py /usr/bin/bitter-ui
 
   result:
     name: Packages result

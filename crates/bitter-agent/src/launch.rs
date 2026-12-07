@@ -1,0 +1,221 @@
+//! Starts a browser with automation on when none is running.
+
+use crate::client::{Client, ClientError};
+use crate::paths::{self, DIRECTORY_ENV, LOG_NAME};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How to reach or start the browser.
+#[derive(Clone, Debug)]
+pub struct Launch<'a> {
+    /// The `bitter-ui` binary.
+    pub browser: &'a Path,
+    /// The control directory.
+    pub directory: &'a Path,
+    /// Start without a window.
+    pub headless: bool,
+    /// How long a started browser may take to answer.
+    pub wait: Duration,
+    /// The name this client gives itself.
+    pub client: &'a str,
+}
+
+/// Connects to the running browser, or starts one and connects to it.
+/// Returns the connection and whether a browser was started.
+pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> {
+    match Client::connect(launch.directory, launch.client) {
+        Ok(client) => return Ok((client, false)),
+        Err(ClientError::NotRunning(_)) => {}
+        Err(other) => return Err(other),
+    }
+    let failed = |reason: String| ClientError::NotRunning(reason);
+    paths::prepare_dir(launch.directory).map_err(|error| {
+        failed(format!(
+            "The control directory {} cannot be used: {error}",
+            launch.directory.display()
+        ))
+    })?;
+    let log_path = launch.directory.join(LOG_NAME);
+    let log = std::fs::File::create(&log_path)
+        .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
+    let output = log
+        .try_clone()
+        .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
+    let mut command = Command::new(launch.browser);
+    command.arg("--automation");
+    if launch.headless {
+        command.arg("--headless");
+    }
+    let mut child = command
+        .env(DIRECTORY_ENV, launch.directory)
+        .stdin(Stdio::null())
+        .stdout(output)
+        .stderr(log)
+        // Its own process group: Ctrl+C in the terminal that started it
+        // stops this command, not the browser.
+        .process_group(0)
+        .spawn()
+        .map_err(|error| {
+            failed(format!(
+                "The browser {} could not be started: {error}",
+                launch.browser.display()
+            ))
+        })?;
+
+    let started = Instant::now();
+    loop {
+        match Client::connect(launch.directory, launch.client) {
+            Ok(client) => {
+                // Collect the exit status when the browser ends, so it
+                // does not stay as a defunct process of a long-lived
+                // client such as the MCP server.
+                std::thread::spawn(move || child.wait());
+                return Ok((client, true));
+            }
+            Err(ClientError::NotRunning(_)) => {}
+            Err(other) => return Err(other),
+        }
+        let exited = child.try_wait().ok().flatten();
+        if exited.is_some() || started.elapsed() >= launch.wait {
+            let said = std::fs::read_to_string(&log_path).unwrap_or_default();
+            let said = last_lines(&said, 5);
+            let what = match exited {
+                Some(status) => format!("The browser stopped while starting ({status})."),
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    format!(
+                        "The browser did not accept automation within {} seconds.",
+                        launch.wait.as_secs()
+                    )
+                }
+            };
+            return Err(failed(if said.is_empty() {
+                what
+            } else {
+                format!("{what} It said:\n{said}")
+            }));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(count)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::testing::FakeBrowser;
+    use serde_json::Value;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    fn script(directory: &Path, body: &str) -> PathBuf {
+        let path = directory.join("fake-browser");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn launch<'a>(browser: &'a Path, directory: &'a Path, wait: u64) -> Launch<'a> {
+        Launch {
+            browser,
+            directory,
+            headless: true,
+            wait: Duration::from_millis(wait),
+            client: "test",
+        }
+    }
+
+    #[test]
+    fn a_running_browser_is_used_as_it_is() {
+        let browser = FakeBrowser::start(|_, _| Ok(Value::Null));
+        let (_client, started) =
+            connect_or_start(&launch(Path::new("/nonexistent"), browser.path(), 100)).unwrap();
+        assert!(!started);
+    }
+
+    #[test]
+    fn a_browser_is_started_with_automation_and_waited_for() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        // The stand-in records how it was started, then stays alive.
+        let binary = script(
+            root.path(),
+            "echo \"$@ $BITTER_AGENT_DIR\" > \"$BITTER_AGENT_DIR/started\"\nexec sleep 5",
+        );
+        let marker = directory.join("started");
+        let control = directory.clone();
+        let fake = std::thread::spawn(move || {
+            while !marker.exists() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            FakeBrowser::start_in(&control, |_, _| Ok(Value::Null))
+        });
+        let (mut client, started) = connect_or_start(&launch(&binary, &directory, 10_000)).unwrap();
+        assert!(started);
+        assert!(client.call("tabs.list", Value::Null).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(directory.join("started"))
+                .unwrap()
+                .trim(),
+            format!("--automation --headless {}", directory.display())
+        );
+        drop(fake.join().unwrap());
+    }
+
+    #[test]
+    fn a_browser_that_does_not_come_up_is_explained() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        let failing = script(
+            root.path(),
+            "echo 'one' >&2\necho 'No display.' >&2\nexit 3",
+        );
+        let error = connect_or_start(&launch(&failing, &directory, 5_000)).unwrap_err();
+        let text = error.to_string();
+        assert!(matches!(error, ClientError::NotRunning(_)));
+        assert!(text.contains("stopped while starting"), "{text}");
+        assert!(text.ends_with("one\nNo display."), "{text}");
+
+        let silent = script(root.path(), "exec sleep 30");
+        let text = connect_or_start(&launch(&silent, &directory, 300))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            text,
+            "The browser did not accept automation within 0 seconds."
+        );
+
+        let text = connect_or_start(&launch(
+            Path::new("/nonexistent/bitter-ui"),
+            &directory,
+            300,
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(text.contains("could not be started"), "{text}");
+
+        // A control directory that cannot be made.
+        let file = root.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let text = connect_or_start(&launch(&silent, &file.join("control"), 300))
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("cannot be used"), "{text}");
+    }
+
+    #[test]
+    fn the_last_lines_skip_blank_ones() {
+        assert_eq!(last_lines("a\n\nb\nc\n", 2), "b\nc");
+        assert_eq!(last_lines("", 2), "");
+    }
+}

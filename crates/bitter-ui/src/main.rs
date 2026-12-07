@@ -1,4 +1,5 @@
 mod app;
+mod automation;
 mod chrome;
 mod command_palette;
 mod commands;
@@ -7,6 +8,7 @@ mod default_browser;
 mod dialogs;
 mod downloads;
 mod find_bar;
+mod headless;
 mod https_only;
 mod inspect;
 mod internal_pages;
@@ -30,6 +32,19 @@ use app::BitterApp;
 
 fn main() -> gtk4::glib::ExitCode {
     tracing_subscriber::fmt::init();
+
+    // Before GTK looks for a display.
+    let _display = if std::env::args().any(|argument| argument == "--headless") {
+        match headless::enter() {
+            Ok(display) => Some(display),
+            Err(reason) => {
+                eprintln!("bitter-ui: {reason}");
+                return gtk4::glib::ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
 
     let app = BitterApp::new();
     app.run()

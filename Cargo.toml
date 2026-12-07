@@ -3,7 +3,8 @@ members = [
     "crates/bitter-core",
     "crates/bitter-adblock",
     "crates/bitter-ui",
-    "crates/bitter-cli"
+    "crates/bitter-cli",
+    "crates/bitter-agent"
 ]
 resolver = "2"
 

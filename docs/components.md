@@ -10,6 +10,7 @@ The [support contract](support.md) defines the release targets.
 | `bitter-core` | Profile startup and locking, SQLite history/bookmarks, settings, sessions and site records | Maintain. Schema changes require migration and recovery tests. |
 | `bitter-ui` | Desktop application, address bar, tab/workspace sidebar, native preferences and dialogs, generated history/bookmarks pages, WebKit signals | Maintain. Verify UI changes against the real browser. |
 | `bitter-cli` | Installed launcher and argument handling. Delegates to the desktop application's profile and running instance | Maintain the single-profile launcher. Track its invocation contract in CLI-01. |
+| `bitter-agent` | Automation without GTK: control protocol, client, launcher, `bitter-cli agent` command line and MCP server. The browser's side is in `bitter-ui` (`automation.rs`, `window/automation.rs`, `automation/page.js`) | Maintain. A protocol change raises `PROTOCOL_VERSION`; new tools go in the one tool list. Track in AGT-01 to AGT-14. |
 | `bitter-adblock` | Converts supported filter-list rules for WebKit. Browser owns list download, cache and installation | Maintain the supported rule subset. NET-02 owns lifecycle and offline tests. |
 
 ## Runtime and dependencies

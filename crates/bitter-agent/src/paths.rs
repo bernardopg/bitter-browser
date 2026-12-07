@@ -1,0 +1,198 @@
+//! Where the control socket and the session token are, and how the token
+//! is made and checked.
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+/// The socket's file name in the control directory.
+pub const SOCKET_NAME: &str = "agent.sock";
+/// The token's file name in the control directory.
+pub const TOKEN_NAME: &str = "agent.token";
+/// The file that receives what the started browser writes to its error
+/// output.
+pub const LOG_NAME: &str = "agent.log";
+
+/// Overrides the control directory, for tests and for more than one
+/// automation session on a machine.
+pub const DIRECTORY_ENV: &str = "BITTER_AGENT_DIR";
+
+/// The directory with the socket and the token: `BITTER_AGENT_DIR`, else
+/// `bitter-browser` in the runtime directory, else in the cache directory
+/// (a container often has no runtime directory). Inside Flatpak, where
+/// each start of the application has a runtime directory of its own, it
+/// is in the part that all of them share: `app/<application id>`.
+pub fn control_dir(
+    explicit: Option<OsString>,
+    runtime: Option<OsString>,
+    flatpak_id: Option<OsString>,
+    cache: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    let absolute =
+        |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
+    if let Some(directory) = absolute(explicit) {
+        return Some(directory);
+    }
+    if let Some(runtime) = absolute(runtime) {
+        let shared = match flatpak_id.filter(|id| !id.is_empty()) {
+            Some(id) => runtime.join("app").join(id),
+            None => runtime,
+        };
+        return Some(shared.join("bitter-browser"));
+    }
+    absolute(cache)
+        .or_else(|| absolute(home).map(|home| home.join(".cache")))
+        .map(|cache| cache.join("bitter-browser").join("run"))
+}
+
+/// The control directory of this process's environment.
+pub fn control_dir_from_environment() -> Option<PathBuf> {
+    control_dir(
+        std::env::var_os(DIRECTORY_ENV),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        std::env::var_os("FLATPAK_ID"),
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+    )
+}
+
+/// Creates the control directory for its owner only. A directory that
+/// others can enter is refused: the token inside it is the key to the
+/// browser.
+pub fn prepare_dir(directory: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)?;
+    let mode = std::fs::metadata(directory)?.permissions().mode();
+    if mode & 0o077 != 0 {
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// A new random token: 64 hexadecimal digits.
+pub fn new_token() -> std::io::Result<String> {
+    let mut bytes = [0u8; 32];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Writes the token for its owner only, replacing an earlier one.
+pub fn write_token(directory: &Path, token: &str) -> std::io::Result<()> {
+    let path = directory.join(TOKEN_NAME);
+    // A leftover file may have other permissions: start from a new one.
+    match std::fs::remove_file(&path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    file.write_all(token.as_bytes())
+}
+
+/// Reads the token a browser wrote.
+pub fn read_token(directory: &Path) -> std::io::Result<String> {
+    Ok(std::fs::read_to_string(directory.join(TOKEN_NAME))?
+        .trim()
+        .to_owned())
+}
+
+/// Compares two tokens without stopping at the first difference.
+pub fn same_token(expected: &str, given: &str) -> bool {
+    let (expected, given) = (expected.as_bytes(), given.as_bytes());
+    let mut difference = expected.len() ^ given.len();
+    for (index, byte) in given.iter().enumerate() {
+        difference |= usize::from(byte ^ expected.get(index).copied().unwrap_or(0));
+    }
+    difference == 0 && !expected.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(text: &str) -> Option<OsString> {
+        Some(OsString::from(text))
+    }
+
+    #[test]
+    fn the_control_directory_follows_the_environment() {
+        assert_eq!(
+            control_dir(os("/x/agent"), os("/run/user/1"), None, os("/c"), os("/h")),
+            Some(PathBuf::from("/x/agent"))
+        );
+        assert_eq!(
+            control_dir(None, os("/run/user/1"), None, os("/c"), os("/h")),
+            Some(PathBuf::from("/run/user/1/bitter-browser"))
+        );
+        // Inside Flatpak, the part of the runtime directory that every
+        // start of the application shares.
+        assert_eq!(
+            control_dir(None, os("/run/user/1"), os("org.example.App"), None, None),
+            Some(PathBuf::from(
+                "/run/user/1/app/org.example.App/bitter-browser"
+            ))
+        );
+        assert_eq!(
+            control_dir(None, os("/run/user/1"), os(""), None, None),
+            Some(PathBuf::from("/run/user/1/bitter-browser"))
+        );
+        assert_eq!(
+            control_dir(None, None, None, os("/c"), os("/h")),
+            Some(PathBuf::from("/c/bitter-browser/run"))
+        );
+        assert_eq!(
+            control_dir(None, None, None, None, os("/h")),
+            Some(PathBuf::from("/h/.cache/bitter-browser/run"))
+        );
+        // Relative values are not trusted.
+        assert_eq!(
+            control_dir(os("agent"), os("run"), None, os("cache"), os("/h")),
+            Some(PathBuf::from("/h/.cache/bitter-browser/run"))
+        );
+        assert_eq!(control_dir(None, None, None, None, None), None);
+        assert!(control_dir_from_environment().is_some());
+    }
+
+    #[test]
+    fn the_directory_and_the_token_are_for_the_owner_only() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("a").join("control");
+        prepare_dir(&directory).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&directory), 0o700);
+        // A directory left open by something else is closed again.
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        prepare_dir(&directory).unwrap();
+        assert_eq!(mode(&directory), 0o700);
+
+        let token = new_token().unwrap();
+        assert_eq!(token.len(), 64);
+        assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(token, new_token().unwrap());
+        write_token(&directory, &token).unwrap();
+        assert_eq!(mode(&directory.join(TOKEN_NAME)), 0o600);
+        assert_eq!(read_token(&directory).unwrap(), token);
+        // A second session replaces the token.
+        write_token(&directory, "other").unwrap();
+        assert_eq!(read_token(&directory).unwrap(), "other");
+        assert!(read_token(root.path()).is_err());
+        assert!(write_token(&root.path().join("missing"), "x").is_err());
+    }
+
+    #[test]
+    fn tokens_match_only_when_equal_and_not_empty() {
+        assert!(same_token("abc", "abc"));
+        assert!(!same_token("abc", "abd"));
+        assert!(!same_token("abc", "ab"));
+        assert!(!same_token("abc", "abcd"));
+        assert!(!same_token("", ""));
+        assert!(!same_token("abc", ""));
+    }
+}

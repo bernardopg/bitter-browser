@@ -69,6 +69,19 @@ fn dirs_cache() -> Option<PathBuf> {
     xdg("XDG_CACHE_HOME", ".cache")
 }
 
+/// The profile an automation client drives. It is made at the first use
+/// and is separate from the person's own profiles.
+pub const AGENT_PROFILE: &str = "Agent";
+
+/// How this browser was asked to accept automation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Automation {
+    /// Where the control socket and the session token go.
+    pub directory: PathBuf,
+    /// Whether the browser runs on a display of its own.
+    pub headless: bool,
+}
+
 /// The profile whose window is open.
 struct Current {
     entry: ProfileEntry,
@@ -89,6 +102,10 @@ pub struct Session {
     current: RefCell<Option<Current>>,
     /// The profile asked for with `--profile`, for the first window.
     requested: RefCell<Option<String>>,
+    /// Set when the browser was started with `--automation`.
+    automation: RefCell<Option<Automation>>,
+    /// The control socket, while a window accepts automation.
+    control: RefCell<Option<crate::automation::Server>>,
     failed: Rc<Cell<bool>>,
     /// The window that asks for a password or a protection, for tests.
     #[cfg(test)]
@@ -114,6 +131,8 @@ impl Session {
             registry: RefCell::new(None),
             current: RefCell::new(None),
             requested: RefCell::new(None),
+            automation: RefCell::new(None),
+            control: RefCell::new(None),
             failed,
             #[cfg(test)]
             gate: RefCell::new(None),
@@ -129,6 +148,12 @@ impl Session {
         self.failures
             .borrow_mut()
             .push((heading.to_owned(), detail.to_owned()));
+        if self.automation.borrow().is_some() {
+            // Nobody watches this session: say why and end, instead of
+            // showing a window that waits for a person.
+            eprintln!("bitter-ui: {heading}: {detail}");
+            return;
+        }
         startup_error(&self.app, heading, detail);
     }
 
@@ -150,7 +175,31 @@ impl Session {
                 }
             }
         }
-        let requested = self.requested.borrow_mut().take();
+        let mut requested = self.requested.borrow_mut().take();
+        if self.automation.borrow().is_some() {
+            // Automation never touches the person's profiles.
+            let problem = {
+                // A first start: the list of profiles has no directory yet.
+                let _ = std::os::unix::fs::DirBuilderExt::mode(
+                    std::fs::DirBuilder::new().recursive(true),
+                    0o700,
+                )
+                .create(self.roots.config_root());
+                let mut registry = self.registry.borrow_mut();
+                let registry = registry.as_mut().expect("the list was read");
+                match registry.find_by_name(AGENT_PROFILE) {
+                    Some(_) => None,
+                    None => registry.create(AGENT_PROFILE).err(),
+                }
+            };
+            if let Some(error) = problem {
+                return self.fail(
+                    "The profile for automation could not be made",
+                    &error.to_string(),
+                );
+            }
+            requested = Some(AGENT_PROFILE.to_owned());
+        }
         let id = {
             let registry = self.registry.borrow();
             let registry = registry.as_ref().expect("the list was read");
@@ -187,6 +236,8 @@ impl Session {
 
     /// Closes the open window and releases its profile.
     fn close_current(&self) -> Option<(ProfileEntry, Key)> {
+        // The socket goes first: its calls work on the window.
+        self.control.take();
         let current = self.current.borrow_mut().take()?;
         current.window.close();
         drop(current.paths);
@@ -357,6 +408,34 @@ impl Session {
             );
         }
         let entry = self.entry(&entry.id).unwrap_or_else(|| entry.clone());
+        let automation = self.automation.borrow().clone();
+        if let Some(automation) = automation {
+            window.mark_automated();
+            let details = crate::automation::Details {
+                profile: entry.name.clone(),
+                headless: automation.headless,
+            };
+            match crate::automation::Server::start(
+                &automation.directory,
+                details,
+                window.automation_handler(),
+            ) {
+                Ok(server) => {
+                    self.control.replace(Some(server));
+                }
+                Err(reason) => {
+                    self.current.replace(Some(Current {
+                        entry,
+                        key,
+                        window,
+                        paths,
+                    }));
+                    self.close_current();
+                    self.fail("Automation could not be turned on", &reason);
+                    return Ok(());
+                }
+            }
+        }
         self.current.replace(Some(Current {
             entry,
             key,
@@ -364,6 +443,12 @@ impl Session {
             paths,
         }));
         Ok(())
+    }
+
+    /// Whether a control socket is open, for tests.
+    #[cfg(test)]
+    fn accepts_automation(&self) -> bool {
+        self.control.borrow().is_some()
     }
 
     fn notify(&self, message: &str) {
@@ -589,13 +674,31 @@ impl BitterApp {
             "Print part of a profile as JSON and exit (session, history, bookmarks, zoom, downloads, site-settings, config, profiles)",
             Some("WHAT"),
         );
+        app.add_main_option(
+            "automation",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            "Accept commands from bitter-cli agent and its MCP server, in the profile Agent",
+            None,
+        );
+        app.add_main_option(
+            "headless",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            "With --automation: run without a window on this screen (needs Xvfb)",
+            None,
+        );
         app.set_option_context_parameter_string(Some("[URL…]"));
         app.set_option_context_summary(Some(
             "Open web addresses in Bitter Browser. Addresses go to the running window when there is one.",
         ));
         let requested = Rc::new(RefCell::new(None::<String>));
         let wanted = requested.clone();
-        app.connect_handle_local_options(move |_, options| {
+        let automation = Rc::new(RefCell::new(None::<Automation>));
+        let automated = automation.clone();
+        app.connect_handle_local_options(move |app, options| {
             if options.contains("version") {
                 println!("Bitter Browser {}", env!("CARGO_PKG_VERSION"));
                 return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
@@ -621,6 +724,24 @@ impl BitterApp {
                     }
                 });
             }
+            match automation_request(
+                options.contains("automation"),
+                options.contains("headless"),
+                profile.as_deref(),
+                bitter_agent::paths::control_dir_from_environment(),
+            ) {
+                Ok(Some(request)) => {
+                    // Its own instance: addresses of the person's browser
+                    // never arrive here, and its commands never there.
+                    app.set_flags(app.flags() | gio::ApplicationFlags::NON_UNIQUE);
+                    automated.replace(Some(request));
+                }
+                Ok(None) => {}
+                Err(reason) => {
+                    eprintln!("bitter-ui: {reason}");
+                    return std::ops::ControlFlow::Break(glib::ExitCode::from(2));
+                }
+            }
             if let Some(profile) = profile {
                 wanted.replace(Some(profile));
             }
@@ -643,7 +764,14 @@ impl BitterApp {
         app.add_action(&quit);
 
         let failure = startup_failed.clone();
-        let session: RefCell<Option<Rc<Session>>> = RefCell::new(None);
+        let session: Rc<RefCell<Option<Rc<Session>>>> = Rc::default();
+        let ending = session.clone();
+        app.connect_shutdown(move |_| {
+            // Removes the control socket and the session token.
+            if let Some(session) = ending.borrow().as_ref() {
+                session.control.take();
+            }
+        });
         app.connect_activate(move |app| {
             if let Some(window) = app.active_window() {
                 window.present();
@@ -662,13 +790,15 @@ impl BitterApp {
                         }
                     };
                     let keys = Box::new(SystemKeys::new(&roots.config_root()));
-                    let running = Session::new(
-                        app,
-                        roots,
-                        keys,
-                        profile_session::KeyStorage::from_environment(),
-                        failure.clone(),
-                    );
+                    let automation = automation.borrow_mut().take();
+                    let storage = match automation {
+                        // No keyring question in a session nobody watches:
+                        // the key of the automation profile is a file.
+                        Some(_) => profile_session::KeyStorage::File,
+                        None => profile_session::KeyStorage::from_environment(),
+                    };
+                    let running = Session::new(app, roots, keys, storage, failure.clone());
+                    running.automation.replace(automation);
                     running.requested.replace(requested.borrow_mut().take());
                     session.replace(Some(running.clone()));
                     running
@@ -707,6 +837,37 @@ impl BitterApp {
             code
         }
     }
+}
+
+/// What `--automation` and `--headless` ask for, or why they cannot be
+/// honored.
+fn automation_request(
+    automation: bool,
+    headless: bool,
+    profile: Option<&str>,
+    directory: Option<PathBuf>,
+) -> Result<Option<Automation>, String> {
+    if !automation {
+        return if headless {
+            Err("--headless works with --automation only.".to_owned())
+        } else {
+            Ok(None)
+        };
+    }
+    if profile.is_some() {
+        return Err(format!(
+            "--automation always uses the profile “{AGENT_PROFILE}”; it cannot be combined with \
+             --profile."
+        ));
+    }
+    let directory = directory.ok_or(
+        "--automation needs a place for its control socket: set XDG_RUNTIME_DIR, HOME or \
+         BITTER_AGENT_DIR.",
+    )?;
+    Ok(Some(Automation {
+        directory,
+        headless,
+    }))
 }
 
 fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
@@ -808,6 +969,88 @@ mod tests {
             gate.window.destroy();
         }
         settle();
+    }
+
+    #[test]
+    fn automation_is_asked_for_with_its_own_options() {
+        let directory = || Some(PathBuf::from("/run/user/1/bitter-browser"));
+        assert_eq!(
+            automation_request(false, false, Some("Work"), None),
+            Ok(None)
+        );
+        assert_eq!(
+            automation_request(true, true, None, directory()),
+            Ok(Some(Automation {
+                directory: PathBuf::from("/run/user/1/bitter-browser"),
+                headless: true,
+            }))
+        );
+        let refused = |automation, headless, profile, directory| {
+            automation_request(automation, headless, profile, directory).expect_err("refused")
+        };
+        assert!(refused(false, true, None, directory()).contains("--automation only"));
+        assert!(refused(true, false, Some("Work"), directory()).contains("“Agent”"));
+        assert!(refused(true, false, None, None).contains("BITTER_AGENT_DIR"));
+    }
+
+    #[gtk4::test]
+    fn automation_opens_its_own_profile_and_a_control_socket() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let control = setup.roots.cache().join("control");
+        let automated = |setup: &Setup| {
+            let session = setup.session();
+            session.automation.replace(Some(Automation {
+                directory: control.clone(),
+                headless: false,
+            }));
+            session
+        };
+        // A first start: there is no list of profiles yet.
+        let session = automated(&setup);
+        session.start();
+        assert!(!setup.failed.get(), "{:?}", session.failures.borrow());
+        let agent = setup
+            .registry()
+            .find_by_name(AGENT_PROFILE)
+            .expect("made")
+            .id
+            .clone();
+        assert_eq!(current_id(&session), Some(agent.clone()));
+        assert_ne!(agent, DEFAULT_PROFILE);
+        assert!(session.accepts_automation());
+        assert!(control.join(bitter_agent::paths::SOCKET_NAME).exists());
+        {
+            let current = session.current.borrow();
+            let window = &current.as_ref().unwrap().window;
+            assert_eq!(
+                window.shown_messages(),
+                ["Automation is on: a program can control this window."]
+            );
+            assert_eq!(window.profile_label().as_deref(), Some(AGENT_PROFILE));
+        }
+
+        // A second browser in the same place is refused, without a window.
+        let other = Setup::new(MemoryKeys::working());
+        let second = automated(&other);
+        second.start();
+        assert!(other.failed.get());
+        assert_eq!(
+            second.failures.borrow()[0].0,
+            "Automation could not be turned on"
+        );
+        assert_eq!(current_id(&second), None);
+        assert!(!second.accepts_automation());
+        quit(second);
+
+        // Closing the window closes the socket; the profile is used again.
+        quit(session);
+        assert!(!control.join(bitter_agent::paths::SOCKET_NAME).exists());
+        let session = automated(&setup);
+        session.start();
+        assert_eq!(current_id(&session), Some(agent));
+        assert_eq!(setup.registry().profiles().len(), 2);
+        quit(session);
     }
 
     #[gtk4::test]

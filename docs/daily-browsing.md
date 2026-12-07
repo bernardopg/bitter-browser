@@ -398,6 +398,9 @@ bitter-cli --version
 xdg-settings set default-web-browser br.com.bebitterbebetter.browser.Bitter.desktop
 ```
 
+`bitter-cli agent` drives a separate browser for scripts and AI agents; see
+[Automation](agents.md).
+
 `bitter-cli` is a small launcher installed next to `bitter-ui`. It accepts
 `-h`/`--help` and `-v`/`--version`, rejects unknown options with exit code 2,
 and passes every other argument to `bitter-ui` (everything after `--` is

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drive the native GTK/WebKit browser against a loopback HTTP fixture."""
 import argparse
+import base64
 import ctypes
 import ctypes.util
 import json
@@ -9,6 +10,7 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import tempfile
 import threading
@@ -661,6 +663,111 @@ def split_view(binary, directory, base, screenshots):
     finally:
         browser.stop()
     return {"split_view_saved_and_restored": True, "split_pane_follows_keyboard_and_pointer": True}
+
+
+def agent_automation(binary, directory, base, launcher):
+    """A program drives a headless browser through the control socket.
+
+    The harness speaks the control protocol itself, so this checks the
+    browser binary alone. With a launcher it also checks the command line
+    and the MCP server against the same browser."""
+    browser = Browser(binary, directory, None)
+    control = directory / "control"
+    env = browser.env | {"BITTER_AGENT_DIR": str(control)}
+    page = f"{base}/agent-page"
+    with browser.log.open("ab") as log:
+        process = subprocess.Popen([binary, "--automation", "--headless"], env=env, stdout=log, stderr=log)
+
+    def ready():
+        status = process.poll()
+        assert status is None, f"Browser exited {status}\n{browser.log.read_text()}"
+        return (control / "agent.sock").exists() and (control / "agent.token").exists()
+
+    def connect(token):
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.settimeout(60)
+        connection.connect(str(control / "agent.sock"))
+        stream = connection.makefile("rw", encoding="utf-8", newline="\n")
+        calls = iter(range(1, 1000))
+
+        def call(method, **params):
+            stream.write(json.dumps({"jsonrpc": "2.0", "id": next(calls), "method": method, "params": params}) + "\n")
+            stream.flush()
+            line = stream.readline()
+            assert line, f"The browser closed the connection during {method}"
+            return json.loads(line)
+
+        hello = call("session.hello", token=token, client="smoke", protocol=1)
+        return call, hello
+
+    results = {}
+    try:
+        eventually(ready, "The browser did not open its control socket", timeout=40)
+        assert stat.S_IMODE((control / "agent.token").stat().st_mode) == 0o600
+        assert stat.S_IMODE(control.stat().st_mode) == 0o700
+        _, refused = connect("0" * 64)
+        assert refused["error"]["data"]["kind"] == "unauthorized", refused
+        call, hello = connect((control / "agent.token").read_text())
+        assert hello["result"]["profile"] == "Agent" and hello["result"]["headless"] is True, hello
+
+        def result(method, **params):
+            answer = call(method, **params)
+            assert "result" in answer, (method, answer)
+            return answer["result"]
+
+        landed = result("page.navigate", url=page)
+        assert (landed["url"], landed["title"]) == (page, "Agent-Page"), landed
+        snapshot = result("page.snapshot")["snapshot"]
+        assert snapshot == "- paragraph: Local browsing fixture", snapshot
+        assert result("page.read")["content"] == "Local browsing fixture"
+        assert result("page.evaluate", script="document.title")["value"] == "Agent-Page"
+        picture = base64.b64decode(result("page.screenshot")["png_base64"])
+        assert picture.startswith(b"\x89PNG\r\n\x1a\n"), picture[:16]
+        forbidden = call("page.navigate", url="bitter://history")
+        assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
+        results["control_socket"] = True
+
+        if launcher:
+            def agent(*words, text=None):
+                done = subprocess.run([launcher, "agent", *words], env=env, input=text, capture_output=True,
+                                      text=True, timeout=60)
+                assert done.returncode == 0, (words, done.stdout, done.stderr)
+                return done.stdout
+
+            tabs = json.loads(agent("tabs", "--json"))["tabs"]
+            assert [tab["url"] for tab in tabs] == [page], tabs
+            assert agent("read", "--format", "text").strip() == "Local browsing fixture"
+            requests = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                            "clientInfo": {"name": "smoke", "version": "1"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": {"name": "browser_read", "arguments": {"format": "text"}}},
+            ]
+            answers = [json.loads(line) for line in agent(
+                "mcp", "--no-start", text="".join(json.dumps(request) + "\n" for request in requests)).splitlines()]
+            assert [answer["id"] for answer in answers] == [1, 2, 3], answers
+            assert answers[0]["result"]["serverInfo"]["name"] == "bitter-browser", answers[0]
+            assert any(tool["name"] == "browser_snapshot" for tool in answers[1]["result"]["tools"])
+            read = answers[2]["result"]
+            assert read["isError"] is False and read["content"][0]["text"].endswith("Local browsing fixture"), read
+            results["command_line_and_mcp"] = True
+
+        # The person's profile was never opened: only the list names it.
+        profiles = {entry["name"]: entry["protection"] for entry in browser.document("profiles")}
+        assert profiles == {"Default": None, "Agent": "key_file"}, profiles
+        assert result("browser.quit")["message"] == "The browser is closing."
+        assert process.wait(timeout=20) == 0, browser.log.read_text()
+        assert not (control / "agent.sock").exists() and not (control / "agent.token").exists()
+        assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+        results["quit_removes_the_socket"] = True
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    return results
 
 
 def tab_paths(session, workspace):
@@ -1396,6 +1503,9 @@ def main():
                                                   args.screenshots)), flush=True)
             print(json.dumps(split_view(args.binary, directory / "split", base,
                                         args.screenshots)), flush=True)
+            cli = launcher or Path(args.binary).with_name("bitter-cli")
+            print(json.dumps(agent_automation(args.binary, directory / "agent", base,
+                                              cli if Path(cli).is_file() else None)), flush=True)
             if args.benchmark_samples:
                 print(json.dumps(benchmark(args.binary, directory, base, args.benchmark_samples), indent=2))
             assert "panicked" not in browser.log.read_text(), browser.log.read_text()

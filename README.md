@@ -44,6 +44,7 @@ workspaces, and the interface follows the GNOME design language.
 | **Navigation feedback** | Loading progress, Stop, and native error pages with *Try Again*. |
 | **Tab control** | Reopen closed tabs, reorder from the keyboard, open links in the background, site icons. |
 | **Split view** | Two tabs side by side with a divider you can drag (Ctrl+Alt+S, or **Open in Split View** in a tab's menu); the pane in use drives the toolbar, and the pair is restored with the session. |
+| **Automation** | Scripts and AI agents drive a separate `Agent` profile through `bitter-cli agent`: tabs, page snapshots with element references, Markdown, input, screenshots, a headless mode and an MCP server ([guide](docs/agents.md)) |
 | **Memory saver** | Unload tabs by hand or after an idle time you choose; they load again with their history, and pages with typed text, sound or calls stay loaded. |
 | **Downloads** | Saved to your downloads folder under safe, unique names, or where you choose, with progress, cancel and open. |
 | **Layout and Zen Mode** | Comfortable, Compact and Ultra Compact densities, a sidebar and toolbar that hide until you point at the window edge (Ctrl+Alt+Z for both), and optional toolbar buttons. |
@@ -171,6 +172,7 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | [Agent instructions](AGENTS.md) | Checks, tokensave, Headroom memory, branch cleanup and release check records |
 | [Navigation policy](docs/navigation-policy.md) | Which addresses load, and who may ask for them |
 | [Backup, export and import](docs/backup.md) | Moving bookmarks and history between browsers and computers |
+| [Automation](docs/agents.md) | Driving the browser from scripts and AI agents: commands, MCP server, headless mode, protocol and limits |
 | [Roadmap](TASKS.md) | Production readiness plan |
 
 ## Contributing
