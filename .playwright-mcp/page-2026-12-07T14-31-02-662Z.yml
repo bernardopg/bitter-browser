@@ -1,0 +1,13 @@
+- main [ref=f4e2]:
+  - heading "Sign up" [level=1] [ref=f4e3]
+  - generic [ref=f4e4]:
+    - generic [ref=f4e5]:
+      - text: Name
+      - textbox "Name" [ref=f4e6]
+    - generic [ref=f4e7]:
+      - text: Mail
+      - textbox "Mail" [ref=f4e8]
+    - combobox [ref=f4e9]:
+      - option "Free" [selected]
+      - option "Paid"
+    - button "Send" [ref=f4e10]
