@@ -743,6 +743,13 @@ def agent_automation(binary, directory, base, launcher):
         assert base64.b64decode(heading["image_base64"]).startswith(b"\xff\xd8\xff"), heading["mime"]
         steps = result("browser.trace", action="stop")["steps"]
         assert [step["call"] for step in steps] == ["Screenshot"] and steps[0]["outcome"] == "ok", steps
+        measured = result("page.performance", reload=True)
+        times = {metric["name"]: metric["value"] for metric in measured["metrics"]}
+        assert times["Load"] and times["Load"] > 0 and times["Requests"] >= 1, times
+        results["not_measured_by_this_engine"] = measured["not_measured"]
+        memory = result("browser.memory")
+        assert memory["total_kb"] > 10_000 and len(memory["processes"]) >= 2, memory
+        assert [problem["rule"] for problem in result("page.audit")["problems"]] == ["document-language"]
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]

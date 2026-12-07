@@ -130,6 +130,9 @@ stops the browser it started.
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page \| --target TARGET] [--format png\|jpeg\|webp] [--quality N] [-o FILE]` | Save a picture of the page, of the whole document or of one element. |
+| `perf [--reload]` | Measure how the page loaded: first byte, paints, load, and the slowest and largest requests. |
+| `memory` | The memory of the browser and its web and network processes, and the tab counts. |
+| `audit` | Check the page for common accessibility problems. |
 | `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
@@ -230,6 +233,20 @@ stops the browser it started.
     through `matchMedia`.
 
   All of them apply to every tab.
+- **Performance.** `perf` reads what the engine measured for the page that
+  is shown; `perf --reload` loads the page again without the cache first
+  and waits for the network to be idle. It reports time to first byte,
+  first and largest contentful paint (with the element), DOM content
+  loaded, load, the number and size of requests, the number of elements,
+  and the five slowest and five largest requests. A metric the engine
+  does not measure is listed as not measured, never as zero. Combine it
+  with `throttle` to measure a slow network.
+- **Audit.** `audit` uses the same roles and names as `snapshot`. It
+  reports a missing page language or title, images, fields, buttons,
+  links and frames without a name, repeated ids, skipped heading levels
+  and positive `tabindex` values. Each problem carries an element
+  reference. It is a set of checks, not a conformance statement: it does
+  not measure contrast, and passing it does not make a page accessible.
 - **Pictures.** `screenshot --target` cuts the picture to one element.
   JPEG and WebP take `--quality`; WebP needs the system's
   `webp-pixbuf-loader`.
@@ -325,7 +342,8 @@ The tools have the names of the commands with a `browser_` prefix:
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
-`browser_emulate`, `browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
+`browser_emulate`, `browser_perf`, `browser_memory`, `browser_audit`,
+`browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
 `browser_mock`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
@@ -333,7 +351,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads, trace |
+| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, body, downloads, trace, perf, memory, audit |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
@@ -412,6 +430,9 @@ from the same directory:
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
 | `page.screenshot` | `full_page` or `target`, `format`, `quality`, `tab` | `image_base64`, `mime`, `width`, `height` (and `png_base64` for PNG) |
+| `page.performance` | `reload`, `tab`, `timeout_ms` | `metrics`: `name`, `value`, `unit`, `about`; `slowest`, `largest`, `not_measured` |
+| `browser.memory` | | `processes`: `pid`, `name`, `rss_kb`; `total_kb`, `tabs`, `loaded_tabs` |
+| `page.audit` | `tab` | `problems`: `rule`, `message`, `ref`; `checked` |
 | `browser.trace` | `action`: `start` or `stop` | `message`, or `steps`: `at_ms`, `call`, `outcome`, `url`, `image_base64` |
 | `page.pdf` | `tab` | `pdf_base64`, `bytes` |
 | `page.console` | `clear`, `tab` | `messages`: `level`, `text`, `source`; `dropped` |
@@ -506,6 +527,14 @@ answered in order; several clients may be connected.
   sheets and the engine's own behavior (touch events, `pointer: coarse`)
   do not change. The window cannot be narrower than about 600 pixels.
 - A trace is a list of pictures, not a video.
+- Performance comes from the page's own timing entries. With WebKitGTK
+  2.54 that excludes what Chrome's trace offers and WebKit does not:
+  cumulative layout shift, long tasks and interaction to next paint; a CPU
+  profile, flame chart or call tree; CPU throttling; render-blocking and
+  third-party analysis; and layout, paint and style recalculation costs.
+  Network throttling exists (`throttle`).
+- Memory is the resident memory of the browser's processes as the kernel
+  reports it, not a heap snapshot.
 - Frames of other sites are not read.
 - One automation profile (`Agent`), kept between runs. There are no
   temporary profiles and no saved storage state.

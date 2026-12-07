@@ -1184,6 +1184,151 @@ function upload({ target, files }) {
   return { message: `Gave ${names} to the ${describe(element)}.` };
 }
 
+// ---- Measuring and checking ------------------------------------------------
+
+// The entries of one kind the engine kept, or null when it does not
+// measure that kind.
+function entriesOf(type) {
+  if (!PerformanceObserver.supportedEntryTypes?.includes(type)) {
+    return null;
+  }
+  return new Promise((found) => {
+    const seen = [];
+    const observer = new PerformanceObserver((list) => seen.push(...list.getEntries()));
+    try {
+      observer.observe({ type, buffered: true });
+    } catch {
+      found(null);
+      return;
+    }
+    // Buffered entries arrive in the next task.
+    setTimeout(() => {
+      seen.push(...observer.takeRecords());
+      observer.disconnect();
+      found(seen);
+    }, 60);
+  });
+}
+
+async function measure() {
+  const round = (value) => (typeof value === "number" ? Math.round(value * 10) / 10 : null);
+  const navigation = performance.getEntriesByType("navigation")[0];
+  const paints = performance.getEntriesByType("paint");
+  const paint = (name) => round(paints.find((entry) => entry.name === name)?.startTime);
+  const [largest, shifts, tasks] = await Promise.all([
+    entriesOf("largest-contentful-paint"),
+    entriesOf("layout-shift"),
+    entriesOf("longtask"),
+  ]);
+  const lcp = largest?.at(-1);
+  const resources = performance.getEntriesByType("resource");
+  const bytes = (entry) => entry.transferSize || entry.encodedBodySize || 0;
+  const row = (entry) => ({
+    url: clip(entry.name, 300),
+    duration_ms: Math.round(entry.duration),
+    bytes: bytes(entry),
+  });
+  const top = (order) => [...resources].sort(order).slice(0, 5).map(row);
+  const metrics = [
+    { name: "Time to first byte", value: round(navigation?.responseStart), unit: "ms" },
+    { name: "First contentful paint", value: paint("first-contentful-paint"), unit: "ms" },
+    {
+      name: "Largest contentful paint",
+      value: largest === null ? null : round(lcp?.startTime ?? null),
+      unit: "ms",
+      about: lcp?.element ? describe(lcp.element) : "",
+    },
+    {
+      name: "Cumulative layout shift",
+      value:
+        shifts === null
+          ? null
+          : round(
+              shifts.filter((entry) => !entry.hadRecentInput).reduce((sum, entry) => sum + entry.value, 0) *
+                100,
+            ) / 100,
+      unit: "",
+    },
+    {
+      name: "Long tasks",
+      value: tasks === null ? null : tasks.length,
+      unit: "",
+      about: tasks?.length ? `${Math.round(tasks.reduce((sum, entry) => sum + entry.duration, 0))} ms in all` : "",
+    },
+    { name: "DOM content loaded", value: round(navigation?.domContentLoadedEventEnd), unit: "ms" },
+    { name: "Load", value: round(navigation?.loadEventEnd || null), unit: "ms" },
+    { name: "Requests", value: resources.length + (navigation ? 1 : 0), unit: "" },
+    {
+      name: "Transferred",
+      value: resources.reduce((sum, entry) => sum + bytes(entry), navigation ? bytes(navigation) : 0),
+      unit: "bytes",
+    },
+    { name: "Elements", value: document.getElementsByTagName("*").length, unit: "" },
+  ];
+  return {
+    metrics,
+    slowest: top((a, b) => b.duration - a.duration),
+    largest: top((a, b) => bytes(b) - bytes(a)).filter((entry) => entry.bytes > 0),
+    not_measured: metrics.filter((metric) => metric.value === null).map((metric) => metric.name),
+  };
+}
+
+// Checks the page for common accessibility problems, with the roles and
+// names the snapshot uses.
+function audit() {
+  const problems = [];
+  const report = (rule, message, element) => {
+    if (problems.length < 100) {
+      problems.push({ rule, message, ref: element ? referenceOf(element) : "" });
+    }
+  };
+  if (!clean(document.documentElement.getAttribute("lang"))) {
+    report("document-language", "The page names no language (the lang attribute of html).");
+  }
+  if (!clean(document.title)) {
+    report("document-title", "The page has no title.");
+  }
+  const ids = new Map();
+  let level = 0;
+  for (const element of document.querySelectorAll("*")) {
+    if (isHidden(element)) {
+      continue;
+    }
+    const tag = element.tagName.toUpperCase();
+    const role = roleOf(element);
+    const what = describe(element);
+    if (element.id) {
+      if (ids.has(element.id)) {
+        report("duplicate-id", `The id “${element.id}” is used more than once.`, element);
+      }
+      ids.set(element.id, element);
+    }
+    if (tag === "IMG" && !element.hasAttribute("alt") && role === "img" && !nameOf(element, role)) {
+      report("image-alt", "The image has no text alternative (alt).", element);
+    } else if (
+      ["textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "slider"].includes(role) &&
+      !nameOf(element, role)
+    ) {
+      report("field-name", `The ${role} has no label.`, element);
+    } else if ((role === "button" || role === "link") && !nameOf(element, role)) {
+      report(`${role}-name`, `The ${role} has no text or label.`, element);
+    } else if (tag === "IFRAME" && !nameOf(element, role)) {
+      report("frame-title", "The frame has no title.", element);
+    }
+    if (role === "heading") {
+      const now = Number(element.getAttribute("aria-level") || tag.slice(1)) || 0;
+      if (level && now > level + 1) {
+        report("heading-order", `The ${what} skips from level ${level} to level ${now}.`, element);
+      }
+      level = now || level;
+    }
+    if (element.tabIndex > 0) {
+      report("tab-order", `The ${what} has a positive tabindex, which changes the tab order.`, element);
+    }
+  }
+  return { problems, checked: document.querySelectorAll("*").length };
+}
+
 // ---- Dispatch ------------------------------------------------------------
 
 const operations = {
@@ -1201,6 +1346,8 @@ const operations = {
   fill_form: fillForm,
   upload,
   locate,
+  measure,
+  audit,
   rect,
   outcome,
   focus,

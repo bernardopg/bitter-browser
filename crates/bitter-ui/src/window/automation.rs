@@ -50,7 +50,7 @@ const CONSOLE_HANDLER: &str = "bitterAgentConsole";
 /// messages and uncaught errors to the browser.
 const CONSOLE_SCRIPT: &str = include_str!("../automation/console.js");
 /// How long no request may be under way for the network to count as idle.
-const NETWORK_QUIET: Duration = Duration::from_millis(500);
+pub(super) const NETWORK_QUIET: Duration = Duration::from_millis(500);
 /// How many answered dialogs the window remembers.
 const MAX_DIALOGS: usize = 100;
 
@@ -200,7 +200,7 @@ pub(super) async fn within<T: 'static>(
 
 /// Watches the loads of a page from the moment it is made, so a load
 /// asked for right after is told apart from one that was under way.
-struct LoadWatch {
+pub(super) struct LoadWatch {
     web: webkit6::WebView,
     handler: Option<glib::SignalHandlerId>,
     /// Whether a load began since the watch was made.
@@ -300,7 +300,11 @@ impl Drop for LoadWatch {
 }
 
 /// Waits until the page of `view` has loaded.
-async fn loaded(view: &TabView, start: Duration, timeout_ms: u64) -> Result<(), RpcError> {
+pub(super) async fn loaded(
+    view: &TabView,
+    start: Duration,
+    timeout_ms: u64,
+) -> Result<(), RpcError> {
     LoadWatch::new(view).wait(start, timeout_ms).await
 }
 
@@ -791,12 +795,12 @@ impl Browser {
         Ok((tab, view))
     }
 
-    fn describe(&self, tab: &Tab) -> Value {
+    pub(super) fn describe(&self, tab: &Tab) -> Value {
         json!({ "tab": short(&tab.id), "url": tab.uri(), "title": tab.title() })
     }
 
     /// The tab after its page loaded, or why the page did not load.
-    fn landed(&self, tab: &Tab, view: &TabView) -> Result<Value, RpcError> {
+    pub(super) fn landed(&self, tab: &Tab, view: &TabView) -> Result<Value, RpcError> {
         if view.failed.get() {
             return Err(failed(
                 ErrorKind::NavigationFailed,
@@ -853,6 +857,18 @@ impl Browser {
     async fn automate_call(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         match call {
             Call::Trace { start } => self.trace(start),
+            Call::Performance {
+                tab,
+                reload,
+                timeout_ms,
+            } => self.performance(tab, reload, timeout_ms).await,
+            Call::Memory => Ok(self.memory()),
+            Call::Audit { tab } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let mut result = page_call(&view, "audit", json!({}), DEFAULT_TIMEOUT_MS).await?;
+                merge(&mut result, self.describe(&tab));
+                Ok(result)
+            }
             Call::Hello { .. } => Err(failed(
                 ErrorKind::InvalidRequest,
                 "This connection has said hello already.",
@@ -1702,6 +1718,13 @@ document.addEventListener("mouseup", (event) => {
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
                 "/net" => page("Net", &[], NET),
+                "/flawed" => crate::test_support::response(
+                    "text/html; charset=utf-8",
+                    &[],
+                    "<!doctype html><h1>Top</h1><h3 id=dup>Skipped</h3><img src=/pixel.png>\
+                     <img src=/pixel.png alt=''><input id=dup><button></button><a href=/about></a>\
+                     <p tabindex=3>first</p><label>Named <input></label><button>Fine</button>",
+                ),
                 "/ask" => page(
                     "Ask",
                     &[],
@@ -3403,6 +3426,102 @@ document.addEventListener("mouseup", (event) => {
         let listed = trace.to_string();
         assert!(!listed.contains("secret words"));
         assert!(!f.browser.tracing());
+    }
+
+    #[gtk4::test]
+    fn a_page_is_measured_and_checked() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/styled", server.base) }),
+        );
+        let before = server.requests_for("/site.css").len();
+        let measured = ok(&f, "page.performance", json!({ "reload": true }));
+        // The reload asked the server again.
+        assert!(server.requests_for("/site.css").len() > before);
+        assert_eq!(measured["title"], "Styled");
+        let metric = |name: &str| {
+            measured["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|metric| metric["name"] == name)
+                .unwrap_or_else(|| panic!("no metric {name}: {measured}"))
+                .clone()
+        };
+        assert!(metric("Time to first byte")["value"].as_f64().unwrap() >= 0.0);
+        assert!(metric("Load")["value"].as_f64().unwrap() > 0.0);
+        assert_eq!(metric("Requests")["value"], 4);
+        assert!(metric("Elements")["value"].as_u64().unwrap() >= 6);
+        let slowest = measured["slowest"].as_array().unwrap();
+        assert_eq!(slowest.len(), 3);
+        assert!(
+            slowest
+                .iter()
+                .any(|entry| text(&entry["url"]).ends_with("/lib.js"))
+        );
+        // What this engine does not measure is named, not left out.
+        for name in measured["not_measured"].as_array().unwrap() {
+            assert_eq!(metric(text(name))["value"], Value::Null);
+        }
+        let again = ok(&f, "page.performance", json!({}));
+        assert_eq!(again["metrics"].as_array().unwrap().len(), 10);
+
+        let memory = ok(&f, "browser.memory", json!({}));
+        let processes = memory["processes"].as_array().unwrap();
+        assert_eq!(processes[0]["pid"], std::process::id());
+        assert!(processes.len() >= 2, "{memory}");
+        assert!(memory["total_kb"].as_u64().unwrap() > 10_000);
+        assert_eq!(
+            (&memory["tabs"], &memory["loaded_tabs"]),
+            (&json!(1), &json!(1))
+        );
+
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/flawed", server.base) }),
+        );
+        let audit = ok(&f, "page.audit", json!({}));
+        let rules: Vec<&str> = audit["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|problem| text(&problem["rule"]))
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                "document-language",
+                "document-title",
+                "heading-order",
+                "image-alt",
+                "duplicate-id",
+                "field-name",
+                "button-name",
+                "link-name",
+                "tab-order",
+            ]
+        );
+        // A problem names its element, which can then be used.
+        let button = audit["problems"][6]["ref"].clone();
+        assert_eq!(
+            text(&ok(&f, "page.click", json!({ "target": button }))["message"]),
+            "Clicked the button."
+        );
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/", server.base) }),
+        );
+        let clean = ok(&f, "page.audit", json!({}));
+        assert_eq!(
+            clean["problems"],
+            json!([{ "rule": "document-language", "ref": "",
+                     "message": "The page names no language (the lang attribute of html)." }])
+        );
     }
 
     #[gtk4::test]
