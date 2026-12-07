@@ -316,9 +316,16 @@ impl Target {
     }
 }
 
+/// Whether `text` is an element reference: `e12`, or with the frames of
+/// other sites it is in, `f1.e12` and `f1.f2.e12`.
 fn is_reference(text: &str) -> bool {
-    text.strip_prefix('e')
-        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+    let number = |text: &str, letter: char| {
+        text.strip_prefix(letter)
+            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut parts: Vec<&str> = text.split('.').collect();
+    let element = parts.pop().unwrap_or("");
+    number(element, 'e') && parts.len() <= 8 && parts.iter().all(|frame| number(frame, 'f'))
 }
 
 /// What `page.wait` waits for.
@@ -1861,6 +1868,30 @@ mod tests {
         // An error of an unknown kind is still an error.
         let (_, outcome) = parse_response(r#"{"id":1,"error":{"code":99}}"#).unwrap();
         assert_eq!(outcome.unwrap_err().kind, ErrorKind::Internal);
+    }
+
+    #[test]
+    fn references_name_elements_also_inside_frames_of_other_sites() {
+        for reference in ["e1", "e120", "f1.e3", "f12.f2.e7", "ref=f1.e3"] {
+            assert!(
+                matches!(Target::parse(reference), Ok(Target::Reference(_))),
+                "{reference}"
+            );
+        }
+        assert_eq!(
+            Target::parse("ref=f1.e3"),
+            Ok(Target::Reference("f1.e3".to_owned()))
+        );
+        // What only looks like one is a selector.
+        for selector in ["e", "f1", "f1.e", "e1.e2", "f.e1", "x1.e1", "f1..e1", "e1."] {
+            assert!(
+                matches!(Target::parse(selector), Ok(Target::Selector(_))),
+                "{selector}"
+            );
+        }
+        assert!(Target::parse("ref=f1.x").is_err());
+        let deep = format!("{}e1", "f1.".repeat(9));
+        assert!(matches!(Target::parse(&deep), Ok(Target::Selector(_))));
     }
 
     #[test]

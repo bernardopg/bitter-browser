@@ -367,6 +367,30 @@ async fn evaluate_in(
     Ok(serde_json::from_str(value.to_str().as_str()).unwrap_or(Value::Null))
 }
 
+/// The secret with which the page script of one document asks the page
+/// script of a frame of another site: random, new for each browser, and
+/// known to no page.
+fn frame_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    // Without random bytes there is no key, and frames of other sites
+    // are not read.
+    KEY.get_or_init(|| bitter_agent::paths::new_token().unwrap_or_default())
+}
+
+/// The page script as a user script of frames: a frame of another site
+/// runs the operations itself when the document above it asks.
+fn frame_script() -> String {
+    format!(
+        "(() => {{\n\
+         if (window === window.top) {{ return; }}\n\
+         const run = async (operation, input, key) => {{\n{PAGE_SCRIPT}\n}};\n\
+         globalThis.__bitterAgentRun = run;\n\
+         run(\"listen\", \"{{}}\", {});\n\
+         }})();",
+        Value::String(frame_key().to_owned())
+    )
+}
+
 /// Runs one operation of the page script and returns its result.
 pub(super) async fn page_call(
     view: &TabView,
@@ -377,6 +401,7 @@ pub(super) async fn page_call(
     let arguments = glib::VariantDict::new(None);
     arguments.insert("operation", operation);
     arguments.insert("input", input.to_string());
+    arguments.insert("key", frame_key());
     let call = view.web.call_async_javascript_function_future(
         PAGE_SCRIPT,
         Some(&arguments.end()),
@@ -574,6 +599,16 @@ impl Browser {
         view.content.add_script(&webkit6::UserScript::for_world(
             "",
             webkit6::UserContentInjectedFrames::TopFrame,
+            webkit6::UserScriptInjectionTime::Start,
+            WORLD,
+            &[],
+            &[],
+        ));
+        // In frames, the page script itself, so the frames of other
+        // sites can be read and used.
+        view.content.add_script(&webkit6::UserScript::for_world(
+            &frame_script(),
+            webkit6::UserContentInjectedFrames::AllFrames,
             webkit6::UserScriptInjectionTime::Start,
             WORLD,
             &[],
@@ -1797,6 +1832,9 @@ document.addEventListener("mouseup", (event) => {
                 .to_owned();
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
+                "/outer" => page("Outer", &[], &OUTER.replace("PORT", &port)),
+                "/inner" => page("Inner", &[], &INNER.replace("PORT", &port)),
+                "/innermost" => page("Innermost", &[], "<p>Deepest text</p>"),
                 "/net" => page("Net", &[], NET),
                 "/hostile" => {
                     crate::test_support::response("text/html; charset=utf-8", &[], HOSTILE)
@@ -2209,6 +2247,151 @@ document.addEventListener("mouseup", (event) => {
         assert!(
             message(json!({ "properties": { "a": { "selector": "p[" } } }))
                 .contains("not valid CSS")
+        );
+    }
+
+    /// A page of one site with a frame of another: the same server by
+    /// another name is another site to the engine. The page listens for
+    /// messages, as a page would that wants to read what its frame says.
+    const OUTER: &str = r#"<h1>Outer</h1>
+<iframe id="pay" title="Pay" src="http://localhost:PORT/inner" width="400" height="200"></iframe>
+<p id="after">After the frame</p>
+<script>window.heard = []; addEventListener("message", (event) => heard.push(JSON.stringify(event.data)));</script>"#;
+
+    /// The page in the frame. It shows whether a message reached its own
+    /// scripts, and it has a frame of the first site in turn.
+    const INNER: &str = r#"<p>Inner text</p>
+<input id="card" aria-label="Card"><button id="send" onclick="document.getElementById('out').textContent = 'paid ' + document.getElementById('card').value">Send</button>
+<p id="out">unpaid</p><p id="heard">quiet</p>
+<iframe title="Deep" src="http://127.0.0.1:PORT/innermost"></iframe>
+<script>addEventListener("message", () => { document.getElementById("heard").textContent = "heard a message"; });</script>"#;
+
+    #[gtk4::test]
+    fn frames_of_other_sites_are_read_and_used_and_nothing_leaks_to_pages() {
+        let server = site();
+        let f = Fixture::new();
+        // The frame's script is given to pages from the first call on.
+        ok(&f, "tabs.list", json!({}));
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/outer", server.base) }),
+        );
+        let wanted = format!(
+            "- heading \"Outer\" [level=1]\n\
+             - iframe \"Pay\" [ref=e1] [src=http://localhost:{port}/inner] [frame=f1]\n  \
+               - paragraph: Inner text\n  \
+               - textbox \"Card\" [ref=f1.e1]\n  \
+               - button \"Send\" [ref=f1.e2]\n  \
+               - paragraph: unpaid\n  \
+               - paragraph: quiet\n  \
+               - iframe \"Deep\" [ref=f1.e3] [src=http://127.0.0.1:{port}/innermost] \
+                 [frame=f1.f1]\n    \
+                 - paragraph: Deepest text\n\
+             - paragraph: After the frame",
+            port = server.port()
+        );
+        // The frame may still be loading when the page's load ends.
+        let mut snapshot = String::new();
+        assert!(
+            crate::test_support::wait_until(Duration::from_secs(10), || {
+                snapshot = text(&ok(&f, "page.snapshot", json!({}))["snapshot"]).to_owned();
+                snapshot == wanted
+            }),
+            "{snapshot}"
+        );
+
+        // Its elements are used by their references, in the frame.
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.fill",
+                    json!({ "target": "f1.e1", "value": "4111" })
+                )["message"]
+            ),
+            "Filled the textbox “Card”."
+        );
+        ok(&f, "page.click", json!({ "target": "f1.e2" }));
+        let after = ok(&f, "page.snapshot", json!({}));
+        let after = text(&after["snapshot"]);
+        assert!(after.contains("- paragraph: paid 4111"), "{after}");
+        assert!(
+            after.contains("textbox \"Card\" [ref=f1.e1]: 4111"),
+            "{after}"
+        );
+        // A place in the frame is given as the page sees it.
+        let frame = ok(
+            &f,
+            "page.evaluate",
+            json!({ "script":
+            "(() => { const box = document.getElementById('pay').getBoundingClientRect(); \
+             return [box.left, box.top, box.right, box.bottom]; })()" }),
+        );
+        let frame: Vec<f64> = frame["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|side| side.as_f64().unwrap())
+            .collect();
+        let located = Rc::new(RefCell::new(None));
+        let (slot, view) = (located.clone(), f.active().view().unwrap());
+        glib::spawn_future_local(async move {
+            let place = page_call(
+                &view,
+                "locate",
+                json!({ "target": { "ref": "f1.e2" }, "covered": false }),
+                DEFAULT_TIMEOUT_MS,
+            )
+            .await;
+            *slot.borrow_mut() = Some(place);
+        });
+        assert!(wait_until(Duration::from_secs(20), || located
+            .borrow()
+            .is_some()));
+        let place = located.borrow_mut().take().unwrap().unwrap();
+        let (x, y) = (place["x"].as_f64().unwrap(), place["y"].as_f64().unwrap());
+        assert!(
+            frame[0] < x && x < frame[2] && frame[1] < y && y < frame[3],
+            "{place} in {frame:?}"
+        );
+
+        // Neither page heard anything: not the one around the frame, not
+        // the one in it.
+        assert_eq!(
+            ok(&f, "page.evaluate", json!({ "script": "window.heard" }))["value"],
+            json!([])
+        );
+        assert!(after.contains("- paragraph: quiet"), "{after}");
+        // The page around the frame cannot ask the frame as the browser
+        // does: it has no token, and a guess gets silence.
+        let asked = ok(
+            &f,
+            "page.evaluate",
+            json!({ "script":
+            "() => new Promise((done) => { \
+               const frame = document.getElementById('pay').contentWindow; \
+               const channel = new MessageChannel(); \
+               channel.port1.onmessage = (event) => done('answered: ' + String(event.data).slice(0, 40)); \
+               frame.postMessage({ bitterAgent: 'call', token: 'f'.repeat(64), operation: 'snapshot', \
+                 input: '{}' }, '*', [channel.port2]); \
+               setTimeout(() => done('silence'), 600); })" }),
+        );
+        assert_eq!(asked["value"], "silence");
+
+        // What does not exist says so, and commands with two targets do
+        // not reach into a frame.
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "f1.e99" })),
+            ErrorKind::NoSuchElement
+        );
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "f9.e1" })),
+            ErrorKind::NoSuchElement
+        );
+        assert_eq!(
+            kind(&f, "page.drag", json!({ "from": "f1.e1", "to": "#after" })),
+            ErrorKind::InvalidParams
         );
     }
 

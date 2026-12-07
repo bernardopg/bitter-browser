@@ -1,8 +1,13 @@
 // The page side of automation. The browser runs this file as the body of
-// an async function in its own script world ("BitterAgent"), with two
-// arguments: `operation` (a name) and `input` (a JSON string). The world
-// shares the document with the page but not its JavaScript objects, so the
-// page cannot see or change anything here.
+// an async function in its own script world ("BitterAgent"), with three
+// arguments: `operation` (a name), `input` (a JSON string) and `key` (a
+// secret of the browser, for frames of other sites). The world shares the
+// document with the page but not its JavaScript objects, so the page
+// cannot see or change anything here.
+//
+// In a frame the same file is a user script: the top document cannot
+// reach into a frame of another site, so that frame runs the operations
+// itself when the document above it asks (see "Frames of other sites").
 //
 // The function returns a JSON string: {"ok": result} or
 // {"error": {"kind": ..., "message": ...}} with a kind of the control
@@ -12,6 +17,10 @@ const state = (globalThis.__bitterAgent ||= {
   next: 1,
   references: new Map(),
   byElement: new WeakMap(),
+  // The frames of other sites of the last snapshot: "f1" and so on.
+  nextFrame: 1,
+  frames: new Map(),
+  frameNames: new WeakMap(),
 });
 
 class Failure extends Error {
@@ -24,6 +33,303 @@ class Failure extends Error {
 const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
 const clip = (text, length) =>
   text.length > length ? text.slice(0, length - 1) + "…" : text;
+
+// ---- Frames of other sites -----------------------------------------------
+//
+// A document cannot read a frame of another site. Such a frame runs this
+// file too, and answers when the document above it asks. Three things
+// keep that from becoming a way around the browser's own separation of
+// sites:
+//
+// - The frame answers only a request that carries a token made from the
+//   browser's secret and the frame's own origin. Page scripts have neither
+//   the secret nor a way to read this script world.
+// - The token is sent with the frame's origin as the only allowed
+//   receiver, so a frame that claims another origin never gets that
+//   origin's token.
+// - Answers travel through a message port that only this script world
+//   holds, never through a message to a window, which page scripts hear.
+
+// SHA-256 of a text, as hexadecimal digits. The engine's own
+// implementation (crypto.subtle) exists only on secure pages.
+function sha256(text) {
+  const rotate = (value, by) => (value >>> by) | (value << (32 - by));
+  // The constants: the first bits of the square and cube roots of the
+  // first primes.
+  const hash = [];
+  const round = [];
+  for (let candidate = 2; round.length < 64; candidate += 1) {
+    let prime = true;
+    for (let divisor = 2; divisor * divisor <= candidate; divisor += 1) {
+      if (candidate % divisor === 0) {
+        prime = false;
+        break;
+      }
+    }
+    if (prime) {
+      const fraction = (root) => ((root - Math.floor(root)) * 2 ** 32) >>> 0;
+      if (hash.length < 8) {
+        hash.push(fraction(Math.sqrt(candidate)));
+      }
+      round.push(fraction(Math.cbrt(candidate)));
+    }
+  }
+  const bytes = [...new TextEncoder().encode(text)];
+  const bits = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) {
+    bytes.push(0);
+  }
+  for (let shift = 56; shift >= 0; shift -= 8) {
+    bytes.push(shift >= 32 ? Math.floor(bits / 2 ** shift) & 0xff : (bits >>> shift) & 0xff);
+  }
+  for (let start = 0; start < bytes.length; start += 64) {
+    const words = [];
+    for (let index = 0; index < 64; index += 1) {
+      if (index < 16) {
+        const at = start + index * 4;
+        words.push(
+          ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0,
+        );
+      } else {
+        const early = words[index - 15];
+        const late = words[index - 2];
+        const first = rotate(early, 7) ^ rotate(early, 18) ^ (early >>> 3);
+        const second = rotate(late, 17) ^ rotate(late, 19) ^ (late >>> 10);
+        words.push((words[index - 16] + first + words[index - 7] + second) >>> 0);
+      }
+    }
+    let [a, b, c, d, e, f, g, h] = hash;
+    for (let index = 0; index < 64; index += 1) {
+      const mixed = rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25);
+      const choice = (e & f) ^ (~e & g);
+      const one = (h + mixed + choice + round[index] + words[index]) >>> 0;
+      const turned = rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22);
+      const majority = (a & b) ^ (a & c) ^ (b & c);
+      const two = (turned + majority) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + one) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (one + two) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((value, index) => {
+      hash[index] = (hash[index] + value) >>> 0;
+    });
+  }
+  return hash.map((value) => value.toString(16).padStart(8, "0")).join("");
+}
+
+function frameToken(origin) {
+  return sha256(`${key}\n${origin}\n${key}`);
+}
+
+// How long a frame may take to answer.
+const FRAME_WAIT = 2000;
+// How deep frames of other sites are followed into one another.
+const MAX_FRAME_DEPTH = 3;
+
+// Whether a frame's document is out of reach from here.
+function isForeign(frame) {
+  try {
+    return !frame.contentDocument;
+  } catch {
+    return true;
+  }
+}
+
+// Asks a frame of another site to run an operation. Resolves with the
+// frame's answer, or with nothing when it does not answer.
+function askFrame(frame, operation, input) {
+  return new Promise((resolve) => {
+    const inner = frame.contentWindow;
+    if (!inner || !key) {
+      resolve(null);
+      return;
+    }
+    const timer = setTimeout(() => resolve(null), FRAME_WAIT);
+    const hello = new MessageChannel();
+    hello.port1.onmessage = (greeting) => {
+      const origin = greeting.data?.origin;
+      if (typeof origin !== "string" || !/^https?:\/\/[^/]+$/.test(origin)) {
+        clearTimeout(timer);
+        resolve(null);
+        return;
+      }
+      const call = new MessageChannel();
+      call.port1.onmessage = (answer) => {
+        clearTimeout(timer);
+        resolve(typeof answer.data === "string" ? answer.data : null);
+      };
+      try {
+        inner.postMessage(
+          {
+            bitterAgent: "call",
+            token: frameToken(origin),
+            operation,
+            input: JSON.stringify(input),
+          },
+          origin,
+          [call.port2],
+        );
+      } catch {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    };
+    inner.postMessage({ bitterAgent: "hello" }, "*", [hello.port2]);
+  });
+}
+
+// In a frame: answers the document above. Called once, when the frame's
+// document starts.
+function listen() {
+  if (state.listens || window === window.top) {
+    return {};
+  }
+  state.listens = true;
+  addEventListener(
+    "message",
+    (event) => {
+      const data = event.data;
+      const port = event.ports?.[0];
+      if (!data || typeof data.bitterAgent !== "string" || !port) {
+        return;
+      }
+      // The page's own scripts do not hear these messages.
+      event.stopImmediatePropagation();
+      if (event.source !== window.parent) {
+        return;
+      }
+      if (data.bitterAgent === "hello") {
+        port.postMessage({ origin: location.origin });
+      } else if (data.bitterAgent === "call" && data.token === frameToken(location.origin)) {
+        globalThis
+          .__bitterAgentRun(String(data.operation), String(data.input), key)
+          .then((answer) => port.postMessage(answer));
+      }
+    },
+    true,
+  );
+  return {};
+}
+
+// The name of a frame of another site in references: "f1" and so on.
+function frameName(frame) {
+  let name = state.frameNames.get(frame);
+  if (!name) {
+    name = "f" + state.nextFrame++;
+    state.frameNames.set(frame, name);
+    state.frames.set(name, frame);
+  }
+  return name;
+}
+
+// Every frame of another site below `root`, through frames of this site
+// and open shadow roots.
+function foreignFrames(root, found = []) {
+  for (const element of root.querySelectorAll("*")) {
+    if (element.shadowRoot) {
+      foreignFrames(element.shadowRoot, found);
+    }
+    if (element.tagName.toUpperCase() !== "IFRAME" || isHidden(element)) {
+      continue;
+    }
+    if (isForeign(element)) {
+      found.push(element);
+    } else if (element.contentDocument.body) {
+      foreignFrames(element.contentDocument, found);
+    }
+  }
+  return found;
+}
+
+// The lines of the snapshots of the frames of other sites, by frame.
+let frameLines = new Map();
+
+async function readFrames(depth) {
+  frameLines = new Map();
+  for (const [name, frame] of state.frames) {
+    if (!frame.isConnected) {
+      state.frames.delete(name);
+    }
+  }
+  if (depth >= MAX_FRAME_DEPTH || !document.body) {
+    return;
+  }
+  await Promise.all(
+    foreignFrames(document).map(async (frame) => {
+      const name = frameName(frame);
+      const answer = await askFrame(frame, "snapshot", {
+        max_chars: 2000000,
+        offset: 0,
+        depth: depth + 1,
+      });
+      let text;
+      try {
+        text = JSON.parse(answer).ok.snapshot;
+      } catch {
+        return;
+      }
+      // The frame's references, as this document names them.
+      const lines = String(text)
+        .replace(/\[(ref|frame)=((?:f\d+\.)*[ef]\d+)\]/g, `[$1=${name}.$2]`)
+        .split("\n")
+        .filter((line) => line !== "- text: (the page is empty)");
+      frameLines.set(frame, lines);
+    }),
+  );
+}
+
+// The frame a target names, and the target inside it: "f1.e3" is the
+// element e3 of the frame f1.
+function inFrame(target) {
+  const match = /^(f\d+)\.(.+)$/.exec(target?.ref || "");
+  if (!match) {
+    return null;
+  }
+  const frame = state.frames.get(match[1]);
+  if (!frame || !frame.isConnected) {
+    throw new Failure(
+      "no_such_element",
+      `The frame ${match[1]} is not in the page any more. Take a new snapshot.`,
+    );
+  }
+  return { frame, target: { ref: match[2] } };
+}
+
+// Runs an operation on an element of a frame of another site, in that
+// frame.
+async function forward(operation, input, { frame, target }) {
+  const answer = await askFrame(frame, operation, { ...input, target });
+  let parsed;
+  try {
+    parsed = JSON.parse(answer);
+  } catch {
+    throw new Failure("no_such_element", "The frame did not answer. Take a new snapshot.");
+  }
+  if (parsed.error) {
+    throw new Failure(parsed.error.kind, parsed.error.message);
+  }
+  const result = parsed.ok;
+  if (result && typeof result === "object") {
+    // A link followed inside the frame loads the frame, not this page.
+    delete result.navigates;
+    // A place in the frame, as this document sees it.
+    if (typeof result.x === "number" && typeof result.y === "number") {
+      const box = frame.getBoundingClientRect();
+      result.x += box.left + frame.clientLeft;
+      result.y += box.top + frame.clientTop;
+      if (typeof result.viewport === "number") {
+        result.viewport = innerWidth;
+      }
+    }
+  }
+  return result;
+}
 
 // ---- Elements ------------------------------------------------------------
 
@@ -356,11 +662,16 @@ function entries(node) {
         children: [],
       }));
     } else if (tag === "IFRAME") {
-      try {
-        const inner = element.contentDocument?.body;
+      if (isForeign(element)) {
+        // Another site's frame: what it said about itself, if it did.
+        const lines = frameLines.get(element);
+        if (lines) {
+          line += ` [frame=${frameName(element)}]`;
+          children = lines.length ? [{ raw: lines }] : [];
+        }
+      } else {
+        const inner = element.contentDocument.body;
         children = inner ? childEntries(inner) : [];
-      } catch {
-        // Another site's frame cannot be read from here.
       }
     }
     return [{ line, children }];
@@ -403,7 +714,11 @@ function childEntries(element) {
 function renderEntries(list, depth, lines) {
   const indent = "  ".repeat(depth);
   for (const entry of list) {
-    if (entry.text !== undefined) {
+    if (entry.raw) {
+      for (const line of entry.raw) {
+        lines.push(indent + line);
+      }
+    } else if (entry.text !== undefined) {
       lines.push(`${indent}- text: ${clip(entry.text, 2000)}`);
     } else {
       lines.push(`${indent}- ${entry.line}`);
@@ -429,12 +744,13 @@ function limit(whole, maxChars, offset = 0) {
   };
 }
 
-function snapshot({ max_chars, offset }) {
+async function snapshot({ max_chars, offset, depth }) {
   for (const [reference, element] of state.references) {
     if (!element.isConnected) {
       state.references.delete(reference);
     }
   }
+  await readFrames(depth || 0);
   const lines = [];
   if (document.body) {
     renderEntries(childEntries(document.body), 0, lines);
@@ -1688,6 +2004,7 @@ function storage({ items }) {
 
 const operations = {
   snapshot,
+  listen,
   read,
   storage,
   extract,
@@ -1777,7 +2094,16 @@ try {
   addEventListener("submit", note, true);
   let result;
   try {
-    result = await run(JSON.parse(input));
+    const given = JSON.parse(input);
+    const framed = inFrame(given.target);
+    if (!framed && [given.from, given.to, ...(given.fields || []).map((field) => field.target)].some(inFrame)) {
+      throw new Failure(
+        "invalid_params",
+        "This command does not reach into a frame of another site. Use click, fill, " +
+          "select-option, type or press on the frame's elements, one at a time.",
+      );
+    }
+    result = framed ? await forward(operation, given, framed) : await run(given);
   } finally {
     removeEventListener("click", note, true);
     removeEventListener("submit", note, true);
