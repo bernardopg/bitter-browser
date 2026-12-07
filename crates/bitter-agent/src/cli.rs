@@ -122,6 +122,8 @@ pub struct Environment<'a> {
     pub browser: PathBuf,
     /// How long a started browser may take to answer.
     pub start_wait: Duration,
+    /// How long `attach` waits for the person's answer.
+    pub attach_wait: Duration,
     /// How many HTTP connections `mcp --http` serves before it ends;
     /// without a limit, for as long as the process runs. For tests.
     pub http_limit: Option<usize>,
@@ -206,6 +208,8 @@ pub fn help() -> String {
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
          sessions               List the sessions that have a browser\n  \
+         attach                 Ask the person, in the browser window that is open, to let\n                         \
+         this program control it; then use --attached\n  \
          completions bash|zsh|fish\n                         \
          Print the completion script of a shell\n  \
          man | reference        Print the manual page, or the tool reference in Markdown\n  \
@@ -233,6 +237,7 @@ pub fn help() -> String {
          --json                 Print the result as JSON\n  \
          --session NAME         Work with the session of this name: a browser of its own,\n                         \
          with its own profile, beside the others\n  \
+         --attached             Work with the window the person let this program control\n  \
          -o, --output FILE      Where `screenshot`, `pdf`, `har` and `body` write their file\n\n\
          Tool groups for --caps: read, navigate, input, script, network.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
@@ -385,6 +390,8 @@ struct Session<'a, 'b> {
     json: bool,
     /// The named session the command is for, when one was given.
     name: Option<String>,
+    /// The command is for the window the person let a program control.
+    attached: bool,
 }
 
 impl Session<'_, '_> {
@@ -392,6 +399,7 @@ impl Session<'_, '_> {
     fn directory(&self) -> Result<PathBuf, Failure> {
         let base = self.base()?;
         Ok(match &self.name {
+            _ if self.attached => base.join(crate::paths::ATTACHED_DIR),
             Some(name) => crate::paths::session_dir(&base, name),
             None => base,
         })
@@ -496,6 +504,83 @@ impl Session<'_, '_> {
         }
     }
 
+    /// Asks the person, in the browser window that is open, to let this
+    /// program control it, and waits for their answer.
+    fn attach(&mut self) -> Result<(), Failure> {
+        let directory = self.base()?.join(crate::paths::ATTACHED_DIR);
+        let name = "bitter-cli agent";
+        if Client::connect(&directory, name).is_ok() {
+            return self.print(&json!({
+                "attached": true,
+                "message": "This window accepts automation already. Use --attached with the \
+                            commands.",
+            }));
+        }
+        let refused = directory.join(crate::paths::REFUSED_NAME);
+        let _ = std::fs::remove_file(&refused);
+        let asked = std::process::Command::new(&self.env.browser)
+            .arg("--request-automation")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .output()
+            .map_err(|error| Failure {
+                code: EXIT_UNREACHABLE,
+                kind: "not_running",
+                message: format!(
+                    "The browser {} could not be started: {error}",
+                    self.env.browser.display()
+                ),
+            })?;
+        if !asked.status.success() {
+            // The browser's own words, among what its libraries print.
+            let output = String::from_utf8_lossy(&asked.stderr);
+            let said = output
+                .lines()
+                .rev()
+                .find_map(|line| line.strip_prefix("bitter-ui: "))
+                .unwrap_or("")
+                .trim();
+            return Err(Failure {
+                code: EXIT_UNREACHABLE,
+                kind: "not_running",
+                message: if said.is_empty() {
+                    "No Bitter Browser window could be asked.".to_owned()
+                } else {
+                    said.to_owned()
+                },
+            });
+        }
+        let started = std::time::Instant::now();
+        loop {
+            if Client::connect(&directory, name).is_ok() {
+                return self.print(&json!({
+                    "attached": true,
+                    "message": "The window accepts automation, with the profile that is open \
+                                in it. Use --attached with the commands; `--attached stop` ends it.",
+                }));
+            }
+            if refused.exists() {
+                let _ = std::fs::remove_file(&refused);
+                return Err(Failure {
+                    code: EXIT_FAILED,
+                    kind: "unauthorized",
+                    message: "The person refused: the window stays theirs alone.".to_owned(),
+                });
+            }
+            if started.elapsed() >= self.env.attach_wait {
+                return Err(Failure {
+                    code: EXIT_FAILED,
+                    kind: "timeout",
+                    message: format!(
+                        "Nobody answered the question in the browser window within {} seconds.",
+                        self.env.attach_wait.as_secs()
+                    ),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     /// Lists the sessions and says which of them have a browser.
     fn sessions(&mut self) -> Result<(), Failure> {
         let base = self.base()?;
@@ -560,6 +645,11 @@ impl Session<'_, '_> {
     }
 
     fn run(&mut self, command: &str, mut words: Vec<String>) -> Result<(), Failure> {
+        if self.attached && matches!(command, "start" | "fetch") {
+            return Err(Failure::usage(format!(
+                "`{command}` starts a browser of its own: it does not go with --attached."
+            )));
+        }
         match command {
             "help" | "--help" | "-h" => {
                 write!(self.env.output, "{}", help())?;
@@ -623,6 +713,10 @@ impl Session<'_, '_> {
             "sessions" => {
                 nothing_left(command, &words)?;
                 self.sessions()
+            }
+            "attach" => {
+                nothing_left(command, &words)?;
+                self.attach()
             }
             "completions" => {
                 let script = match words.as_slice() {
@@ -831,7 +925,8 @@ impl Session<'_, '_> {
 
     fn mcp(&mut self, mut words: Vec<String>) -> Result<(), Failure> {
         let headless = take_flag(&mut words, "--headless");
-        let no_start = take_flag(&mut words, "--no-start");
+        // A window the person let this program into is used as it is.
+        let no_start = take_flag(&mut words, "--no-start") || self.attached;
         let own = take_flag(&mut words, "--own");
         let exclusive = take_flag(&mut words, "--exclusive");
         let http = take_value(&mut words, &["--http"])?
@@ -962,12 +1057,26 @@ pub fn run(args: &[String], env: &mut Environment) -> i32 {
         );
         return EXIT_USAGE;
     }
+    let attached = take_flag(&mut words, "--attached");
+    if attached && name.is_some() {
+        let _ = writeln!(
+            env.errors,
+            "bitter-cli agent: --attached is the window you were let into, --session a browser \
+             of its own: give one of them."
+        );
+        return EXIT_USAGE;
+    }
     if words.is_empty() {
         let _ = write!(env.errors, "{}", help());
         return EXIT_USAGE;
     }
     let command = words.remove(0);
-    let mut session = Session { env, json, name };
+    let mut session = Session {
+        env,
+        json,
+        name,
+        attached,
+    };
     match session.run(&command, words) {
         Ok(()) => EXIT_OK,
         Err(failure) => {
@@ -1006,6 +1115,7 @@ mod tests {
                 directory: directory.map(Path::to_owned),
                 browser: browser.to_owned(),
                 start_wait: Duration::from_millis(400),
+                attach_wait: Duration::from_millis(600),
                 http_limit: Some(0),
                 input: &mut input,
                 output: &mut output,
@@ -1132,6 +1242,11 @@ mod tests {
             "--session",
             "--session a/b tabs",
             "sessions now",
+            "attach now",
+            "--attached --session shop tabs",
+            "--attached start",
+            "--attached mcp --own",
+            "--attached fetch https://a.example/",
             "completions",
             "completions powershell",
             "man page",
@@ -1468,6 +1583,96 @@ mod tests {
                 command.name
             );
         }
+    }
+
+    #[test]
+    fn a_window_is_attached_to_when_the_person_allows_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("control");
+        let attached = base.join(crate::paths::ATTACHED_DIR);
+        crate::paths::prepare_dir(&attached).unwrap();
+        // A stand-in for the browser: it records that it was asked, and
+        // does what its first word says the person answered.
+        let binary = |body: &str| {
+            let path = root.path().join("fake-browser");
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let attach = |browser: &Path| run_in(Some(&base), browser, "attach", "");
+
+        // No window is open: the browser says so, and so does the command.
+        let none = binary(
+            "echo 'MESA: a warning' >&2; echo 'bitter-ui: No Bitter Browser window is open.' >&2; \
+             exit 3",
+        );
+        let (status, _, errors) = attach(&none);
+        assert_eq!(status, EXIT_UNREACHABLE);
+        assert_eq!(
+            errors,
+            "bitter-cli agent: No Bitter Browser window is open.\n"
+        );
+        assert_eq!(
+            attach(Path::new("/nonexistent/bitter-ui")).0,
+            EXIT_UNREACHABLE
+        );
+        let wordless = binary("exit 3");
+        assert_eq!(
+            attach(&wordless).2,
+            "bitter-cli agent: No Bitter Browser window could be asked.\n"
+        );
+
+        // The person refuses.
+        let refusing = binary(&format!(
+            "echo \"$@\" > {}/asked; : > {}/refused",
+            root.path().display(),
+            attached.display()
+        ));
+        let (status, _, errors) = attach(&refusing);
+        assert_eq!(status, EXIT_FAILED, "{errors}");
+        assert!(errors.contains("The person refused"), "{errors}");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("asked"))
+                .unwrap()
+                .trim(),
+            "--request-automation"
+        );
+        assert!(!attached.join("refused").exists());
+
+        // Nobody answers.
+        let silent = binary("exit 0");
+        let (status, _, errors) = attach(&silent);
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("Nobody answered"), "{errors}");
+
+        // The person allows: the window listens in its own place.
+        let window = FakeBrowser::start_in(&attached, |method, _| match method {
+            "tabs.list" => Ok(json!({ "tabs": [
+                { "id": "w1", "title": "Mail", "url": "https://mail.example/", "active": true },
+            ] })),
+            "browser.quit" => Ok(json!({ "message": "Automation of this window ended." })),
+            _ => Ok(Value::Null),
+        });
+        let (status, output, errors) = attach(&silent);
+        assert_eq!(status, 0, "{errors}");
+        assert!(output.contains("accepts automation"), "{output}");
+        let (_, output, _) = run_in(Some(&base), &silent, "attach --json", "");
+        assert_eq!(
+            serde_json::from_str::<Value>(&output).unwrap()["attached"],
+            true
+        );
+        let with = |line: &str| run_in(Some(&base), &silent, line, "");
+        assert!(with("--attached tabs").1.contains("w1  Mail"));
+        assert!(with("tabs --attached").1.contains("w1  Mail"));
+        assert_eq!(
+            with("--attached stop").1,
+            "Automation of this window ended.\n"
+        );
+        // Without the flag, commands go to the default session, which has
+        // no browser here.
+        assert_eq!(with("tabs").0, EXIT_UNREACHABLE);
+        drop(window);
     }
 
     #[test]

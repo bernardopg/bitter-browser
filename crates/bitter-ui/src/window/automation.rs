@@ -436,6 +436,17 @@ impl Browser {
         }
     }
 
+    /// Ends automation of a window that stays open: dialogs and
+    /// permission requests are the person's to answer again. Pages keep
+    /// the scripts that recorded their console; nothing reads them now.
+    pub(super) fn end_automation(&self) {
+        self.agent.automated.set(false);
+        self.agent.grants.replace(Vec::new());
+        self.agent.dialog_policy.replace(DialogPolicy::default());
+        self.agent.allowed_permissions.borrow_mut().clear();
+        self.agent.pending_storage.borrow_mut().clear();
+    }
+
     pub(super) fn granted(&self, grant: Grant) -> bool {
         self.agent.grants.borrow().contains(&grant)
     }

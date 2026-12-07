@@ -358,6 +358,29 @@ impl BitterWindow {
         self.browser.begin_automation();
     }
 
+    /// Shows that a program controls this window by the person's leave:
+    /// their own window, with their profile, until they or the program
+    /// end it.
+    pub fn mark_attached(&self) {
+        self.window.set_title(Some("Bitter Browser (automation)"));
+        self.window.add_css_class("automated");
+        self.notify(
+            "Automation is on: a program can see and use the tabs of this window, with your \
+             profile, until you close the window or the program ends it.",
+        );
+        self.browser.agent.grants.replace(Vec::new());
+        self.browser.begin_automation();
+    }
+
+    /// Ends what `mark_attached` began: the window is the person's alone
+    /// again.
+    pub fn unmark_automated(&self) {
+        self.window.set_title(Some("Bitter Browser"));
+        self.window.remove_css_class("automated");
+        self.browser.end_automation();
+        self.notify("Automation ended: no program controls this window.");
+    }
+
     /// Gives the window the web process extension, so network rules of a
     /// client hold for every request.
     pub fn use_web_extension(&self, extension: Rc<crate::automation::webext::WebExtension>) {
@@ -395,6 +418,11 @@ impl BitterWindow {
     pub fn close(&self) {
         self.window.close();
         self.window.destroy();
+    }
+
+    /// Asks the person a question in this window.
+    pub fn ask(&self, question: &adw::AlertDialog) {
+        question.present(Some(&self.window));
     }
 
     /// Shows a short message in the window.

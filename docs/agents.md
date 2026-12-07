@@ -117,6 +117,7 @@ stops the browser it started.
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `sessions` | List the sessions that have a browser. |
+| `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. With `--own`, the browser it starts ends with it; with `--exclusive`, the browser accepts no other client meanwhile. |
@@ -365,6 +366,27 @@ stops the browser it started.
   one of your profiles instead. It does not go with `--session` or
   `--temporary`, and your own browser must be closed: one browser at a
   time opens your profiles.
+- **Your own window.** `attach` asks you, in the browser window that is
+  open, whether a program may control it:
+
+  ```sh
+  bitter-cli agent attach              # waits for your answer in the window
+  bitter-cli agent --attached tabs
+  bitter-cli agent --attached snapshot
+  bitter-cli agent --attached stop     # ends the control; the window stays open
+  ```
+
+  The window shows a question that says what the program could see and
+  do; the answer the Enter key gives is **Refuse**, and closing the
+  question refuses too. Nothing happens without your answer: `attach`
+  waits for two minutes and then gives up. When you allow it, the window
+  is marked as under automation and the program sees and uses its tabs,
+  with the profile that is open: your sign-ins and your history. It ends
+  when the program says `stop`, when you close the window or when you
+  switch the profile. The rules of an automated browser hold here too: web
+  addresses only, and sites are refused what they ask permission for.
+  `mcp --attached` serves that window to an MCP client. A browser that was
+  started with `--automation` is not asked: it is controlled already.
 
 ### Several clients
 
@@ -822,8 +844,10 @@ answered in order; several clients may be connected.
 - Frames of other sites are not read.
 - The storage state holds cookies and local storage, not session storage
   or IndexedDB, and only the local storage of sites open in a tab.
-- A client cannot attach to a browser that was started without
-  `--automation`.
+- A window you let a program into has no real input (it is on your
+  display), no network rules for the engine's own requests (the web
+  process extension is loaded only by a browser started for automation)
+  and no grants.
 - MCP over HTTP answers with JSON only: no stream from the server, so no
   progress messages there, and no resource subscriptions on either
   transport.

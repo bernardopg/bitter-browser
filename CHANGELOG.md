@@ -36,6 +36,8 @@ All notable changes to Bitter Browser are documented here. The format follows
     there is no Xvfb); named sessions that run side by side, temporary
     profiles, a browser that ends with its client, and a storage state
     file for cookies and local storage.
+  - `attach` asks you, in your open browser window, whether a program may
+    control it; nothing is granted without your answer.
   - Grants the person gives when starting the browser (`--allow`, or
     `--yolo` for all of them); without them a client opens web addresses
     only and sites are refused what they ask permission for.

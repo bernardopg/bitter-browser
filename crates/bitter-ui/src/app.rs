@@ -220,6 +220,10 @@ pub struct Session {
     automation: RefCell<Option<Automation>>,
     /// The control socket, while a window accepts automation.
     control: RefCell<Option<crate::automation::Server>>,
+    /// Whether the person let a program control their own window.
+    attached: Cell<bool>,
+    /// The question about that, while it is open.
+    attach_question: RefCell<Option<adw::AlertDialog>>,
     failed: Rc<Cell<bool>>,
     /// The window that asks for a password or a protection, for tests.
     #[cfg(test)]
@@ -247,6 +251,8 @@ impl Session {
             requested: RefCell::new(None),
             automation: RefCell::new(None),
             control: RefCell::new(None),
+            attached: Cell::new(false),
+            attach_question: RefCell::new(None),
             failed,
             #[cfg(test)]
             gate: RefCell::new(None),
@@ -370,6 +376,123 @@ impl Session {
             .and_then(|registry| registry.get(id).cloned())
     }
 
+    /// Where the control socket of an attached window goes.
+    fn attached_dir() -> Option<PathBuf> {
+        bitter_agent::paths::control_dir_from_environment()
+            .map(|base| base.join(bitter_agent::paths::ATTACHED_DIR))
+    }
+
+    /// A program asks to control the window that is open. The person is
+    /// asked in that window; nothing is granted without their answer.
+    pub fn request_automation(self: &Rc<Self>) {
+        // A browser started for automation is controlled already, and a
+        // question that is open is not asked twice.
+        if self.automation.borrow().is_some()
+            || self.attached.get()
+            || self.attach_question.borrow().is_some()
+        {
+            return;
+        }
+        if self.current.borrow().is_none() {
+            return;
+        }
+        if let Some(directory) = Self::attached_dir() {
+            let _ = std::fs::remove_file(directory.join(bitter_agent::paths::REFUSED_NAME));
+        }
+        let question = adw::AlertDialog::builder()
+            .heading("Let a program control this window?")
+            .body(
+                "A program on this computer asks to control this window. It could see and use \
+                 every tab, with your profile: your sign-ins, your history and the sites you \
+                 have open.\n\nAllow this only if you started that program yourself. It lasts \
+                 until you close the window or the program ends it.",
+            )
+            .build();
+        question.add_response("refuse", "Refuse");
+        question.add_response("allow", "Allow");
+        question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
+        question.set_close_response("refuse");
+        question.set_default_response(Some("refuse"));
+        let session = Rc::downgrade(self);
+        question.connect_response(None, move |_, response| {
+            if let Some(session) = session.upgrade() {
+                session.answer_attach(response == "allow");
+            }
+        });
+        self.attach_question.replace(Some(question.clone()));
+        if let Some(current) = self.current.borrow().as_ref() {
+            current.window.present();
+            current.window.ask(&question);
+        }
+    }
+
+    /// Carries out the person's answer to the question of
+    /// `request_automation`.
+    fn answer_attach(self: &Rc<Self>, allow: bool) {
+        if self.attach_question.borrow_mut().take().is_none() {
+            return;
+        }
+        let Some(directory) = Self::attached_dir() else {
+            return self.notify("Automation needs a place for its control socket.");
+        };
+        if !allow {
+            // The program that asked learns it without waiting.
+            if bitter_agent::paths::prepare_dir(&directory).is_ok() {
+                let _ = std::fs::write(directory.join(bitter_agent::paths::REFUSED_NAME), "");
+            }
+            return;
+        }
+        let current = self.current.borrow();
+        let Some(current) = current.as_ref() else {
+            return;
+        };
+        let window = &current.window;
+        let details = crate::automation::Details {
+            profile: current.entry.name.clone(),
+            headless: false,
+        };
+        // A client that says quit ends its control, not the person's
+        // browser.
+        let inner = window.automation_handler();
+        let session = Rc::downgrade(self);
+        let handler: crate::automation::Handler = Rc::new(move |call| {
+            if !matches!(call, bitter_agent::protocol::Call::Quit) {
+                return inner(call);
+            }
+            let session = session.clone();
+            Box::pin(async move {
+                // After the answer is on its way.
+                glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+                    if let Some(session) = session.upgrade() {
+                        session.detach();
+                    }
+                });
+                Ok(serde_json::json!({
+                    "message": "Automation of this window ended. The window stays open."
+                }))
+            })
+        });
+        match crate::automation::Server::start(&directory, details, handler) {
+            Ok(server) => {
+                self.control.replace(Some(server));
+                self.attached.set(true);
+                window.mark_attached();
+            }
+            Err(reason) => self.notify(&format!("Automation could not be turned on: {reason}")),
+        }
+    }
+
+    /// Ends the control a program has of the person's window.
+    pub fn detach(&self) {
+        if !self.attached.replace(false) {
+            return;
+        }
+        self.control.take();
+        if let Some(current) = self.current.borrow().as_ref() {
+            current.window.unmark_automated();
+        }
+    }
+
     /// Ends an automation session: closes the control socket and, when
     /// the profile was temporary, the window, and removes that profile.
     pub fn end_automation(&self) {
@@ -411,6 +534,8 @@ impl Session {
     fn close_current(&self) -> Option<(ProfileEntry, Key)> {
         // The socket goes first: its calls work on the window.
         self.control.take();
+        self.attached.set(false);
+        self.attach_question.take();
         let current = self.current.borrow_mut().take()?;
         current.window.close();
         drop(current.paths);
@@ -916,6 +1041,14 @@ impl BitterApp {
             Some("ZONE"),
         );
         app.add_main_option(
+            "request-automation",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            "Ask the person, in the open window, to let a program control it",
+            None,
+        );
+        app.add_main_option(
             "automation-session",
             glib::Char::from(0),
             glib::OptionFlags::NONE,
@@ -959,6 +1092,27 @@ impl BitterApp {
             if options.contains("version") {
                 println!("Bitter Browser {}", env!("CARGO_PKG_VERSION"));
                 return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            if options.contains("request-automation") {
+                // Only a browser that is open can be asked: this process
+                // hands the question to it and ends.
+                return std::ops::ControlFlow::Break(match app.register(gio::Cancellable::NONE) {
+                    Ok(()) if app.is_remote() => {
+                        app.activate_action("request-automation", None);
+                        glib::ExitCode::SUCCESS
+                    }
+                    Ok(()) => {
+                        eprintln!(
+                            "bitter-ui: No Bitter Browser window is open. Open the browser \
+                                 first, or start one for automation with `bitter-cli agent start`."
+                        );
+                        glib::ExitCode::from(3)
+                    }
+                    Err(error) => {
+                        eprintln!("bitter-ui: The browser could not be reached: {error}");
+                        glib::ExitCode::from(3)
+                    }
+                });
             }
             let profile = options.lookup::<String>("profile").ok().flatten();
             if let Ok(Some(what)) = options.lookup::<String>("inspect-profile") {
@@ -1033,6 +1187,15 @@ impl BitterApp {
 
         let failure = startup_failed.clone();
         let session: Rc<RefCell<Option<Rc<Session>>>> = Rc::default();
+        let asked = session.clone();
+        let request = gio::SimpleAction::new("request-automation", None);
+        request.connect_activate(move |_, _| {
+            let running = asked.borrow().clone();
+            if let Some(running) = running {
+                running.request_automation();
+            }
+        });
+        app.add_action(&request);
         let ending = session.clone();
         app.connect_shutdown(move |_| {
             // Removes the control socket and the session token, and a
@@ -1672,6 +1835,132 @@ mod tests {
         quit(kept);
         assert_eq!(current_id(&person).as_deref(), Some(DEFAULT_PROFILE));
         quit(person);
+    }
+
+    #[gtk4::test]
+    fn a_program_controls_the_open_window_only_after_the_person_allows_it() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let directory = Session::attached_dir().expect("the test session has a runtime directory");
+        let refused = directory.join(bitter_agent::paths::REFUSED_NAME);
+        let socket = directory.join(bitter_agent::paths::SOCKET_NAME);
+        let session = setup.session();
+        // Before a window is open there is nobody to ask.
+        session.request_automation();
+        assert!(session.attach_question.borrow().is_none());
+        session.start();
+        settle();
+        let messages = |session: &Session| {
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .map(|current| current.window.shown_messages())
+                .unwrap_or_default()
+        };
+
+        // The person is asked, once, and refuses.
+        session.request_automation();
+        let question = session.attach_question.borrow().clone().expect("asked");
+        assert_eq!(
+            question.heading().as_deref(),
+            Some("Let a program control this window?")
+        );
+        assert_eq!(question.default_response().as_deref(), Some("refuse"));
+        assert_eq!(question.close_response(), "refuse");
+        session.request_automation();
+        session.answer_attach(false);
+        assert!(refused.exists());
+        assert!(!session.accepts_automation() && !socket.exists());
+        // An answer without a question does nothing.
+        session.answer_attach(true);
+        assert!(!session.accepts_automation());
+
+        // Asked again, the person allows it.
+        session.request_automation();
+        assert!(!refused.exists());
+        session.answer_attach(true);
+        assert!(session.accepts_automation() && session.attached.get());
+        assert!(socket.exists());
+        assert!(
+            messages(&session)
+                .last()
+                .is_some_and(|message| message.starts_with("Automation is on: a program can see"))
+        );
+        // It is controlled already: nothing more to ask.
+        session.request_automation();
+        assert!(session.attach_question.borrow().is_none());
+
+        // The program sees the person's window, and its quit ends its
+        // control, not the browser.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let path = directory.clone();
+        std::thread::spawn(move || {
+            let mut client = bitter_agent::client::Client::connect(&path, "test").unwrap();
+            let profile = client.browser["profile"].clone();
+            let tabs = client.call("tabs.list", serde_json::json!({}));
+            let ended = client.call("browser.quit", serde_json::json!({}));
+            sender.send((profile, tabs, ended))
+        });
+        let mut answers = None;
+        assert!(wait_until(Duration::from_secs(20), || {
+            answers = receiver.try_recv().ok();
+            answers.is_some()
+        }));
+        let (profile, tabs, ended) = answers.unwrap();
+        assert_eq!(profile, "Default");
+        assert!(tabs.unwrap()["tabs"].is_array());
+        assert_eq!(
+            ended.unwrap()["message"],
+            "Automation of this window ended. The window stays open."
+        );
+        assert!(wait_until(Duration::from_secs(10), || !session
+            .attached
+            .get()));
+        assert!(!session.accepts_automation() && !socket.exists());
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        assert_eq!(
+            messages(&session).last().map(String::as_str),
+            Some("Automation ended: no program controls this window.")
+        );
+        // Ending it again does nothing.
+        session.detach();
+
+        // Allowed again, and the window is closed: the socket goes with
+        // it.
+        session.request_automation();
+        session.answer_attach(true);
+        assert!(socket.exists());
+        quit_session(&session);
+        assert!(!socket.exists() && !session.attached.get());
+        let _ = std::fs::remove_file(&refused);
+
+        // A browser that was started for automation is not asked.
+        let other = Setup::new(MemoryKeys::working());
+        let automated = other.session();
+        automated.automation.replace(Some(Automation {
+            directory: other.roots.cache().join("control"),
+            headless: false,
+            hosts: None,
+            blocked_hosts: Vec::new(),
+            uploads: None,
+            grants: Vec::new(),
+            profile: None,
+            session: None,
+            temporary: false,
+            owner: None,
+        }));
+        automated.start();
+        automated.request_automation();
+        assert!(automated.attach_question.borrow().is_none());
+        quit(automated);
+        quit(session);
+    }
+
+    /// Closes the window of a session that is used again afterwards.
+    fn quit_session(session: &Session) {
+        session.close_current();
+        settle();
     }
 
     #[test]

@@ -7,6 +7,7 @@ commands=(
     'stop:Close that browser.'
     'status:Say whether it runs, with its version, profile and tab count.'
     'sessions:List the sessions that have a browser.'
+    'attach:Ask the person, in the browser window that is open, to let this program control it. Commands then take --attached.'
     'state:Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.'
     'fetch:Print one page and leave nothing open.'
     'mcp:Serve the Model Context Protocol on standard input and output.'
@@ -81,7 +82,7 @@ for (( i = 3; i < CURRENT; i++ )); do
 done
 if [[ -z $command ]]; then
     _describe 'command' commands
-    compadd -- --json --session
+    compadd -- --json --session --attached
     return
 fi
 case $command in
@@ -89,6 +90,7 @@ case $command in
     stop) options=(); choices=() ;;
     status) options=(); choices=() ;;
     sessions) options=(); choices=() ;;
+    attach) options=(); choices=() ;;
     state) options=(); choices=(save load) ;;
     fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
     mcp) options=(--read-only --caps --no-start --own --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
@@ -146,7 +148,7 @@ case $command in
     emulate) options=(--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages); choices=() ;;
 esac
 if [[ $PREFIX == -* ]]; then
-    compadd -- $options --json --session
+    compadd -- $options --json --session --attached
 elif (( $#choices )); then
     compadd -- $choices
 else
