@@ -862,6 +862,16 @@ def agent_automation(binary, directory, base, launcher):
                 status, answer = post(listing, **bearer)
                 assert status == 200 and page in answer["result"]["content"][0]["text"], (status, answer)
                 assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}, **bearer) == (202, None)
+                # With a progress token and a client that takes a stream, the
+                # answer is the last event of one.
+                streamed = urllib.request.Request(
+                    address[1], method="POST", data=json.dumps(
+                        listing | {"params": listing["params"] | {"_meta": {"progressToken": "smoke"}}}).encode(),
+                    headers={"Content-Type": "application/json", "Accept": "text/event-stream"} | bearer)
+                with urllib.request.urlopen(streamed, timeout=30) as answer:
+                    assert answer.headers["Content-Type"] == "text/event-stream", answer.headers
+                    last = answer.read().decode().strip().split("\n\n")[-1]
+                assert last.startswith("event: message\ndata: ") and page in last, last
             finally:
                 served.kill()
                 served.wait()

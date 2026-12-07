@@ -40,7 +40,9 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
   followed. Subresources of a page (images, scripts) are not limited.
   `--block-hosts ads.example,tracker.example` is the other way around:
   everything but these hosts and their subdomains. A host that is in both
-  lists is blocked.
+  lists is blocked. An entry of either list can be an origin instead of a
+  host: `https://example.org` (that scheme, on its own port),
+  `example.org:8443` (that port) or both.
 - **Dialogs do not wait.** `alert`, `confirm` and `prompt` dialogs of a page
   are answered at once (dismissed, unless the client chose otherwise) and
   recorded, so a page cannot stall a session nobody watches.
@@ -563,8 +565,13 @@ without a tool call. They exist when the `read` group is offered:
 | `bitter-agent://page/network` | Its requests. |
 | `bitter-agent://page/screenshot` | A picture of the part on screen (PNG). |
 
-Each read asks the browser again; there are no subscriptions. Text of a
-page is marked as data, as in a tool result.
+Each read asks the browser again. Text of a page is marked as data, as in
+a tool result. Over standard input and output a client can subscribe to a
+resource (`resources/subscribe`): the server then looks at it every two
+seconds and sends `notifications/resources/updated` when its content
+changed. A subscription to the screenshot takes a picture every two
+seconds: subscribe to the tabs or the snapshot unless a picture is what
+you need.
 
 Prompts are ways to use the tools for a common task: `read_page` (`url`,
 `question`), `fill_form` (`url`, `values`), `debug_page` (`url`) and
@@ -577,9 +584,8 @@ A tool call can take as long as a page takes. A client that sends a
 `progressToken` with the call gets a `notifications/progress` message
 every two seconds while it runs. `notifications/cancelled` with the id of
 the call ends it: the call gets no answer, and the server goes on with
-what arrived meanwhile. The browser finishes what it had begun (a wait
-ends at its own timeout); the server uses a new connection for the next
-call.
+what arrived meanwhile. The browser stops the call too: a wait or a load
+that nobody waits for is given up when its client's connection closes.
 
 ### Over HTTP
 
@@ -605,10 +611,16 @@ claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
   of another site, are refused before the token is looked at. A web page
   cannot reach the server through the person's browser.
 - A message is a `POST` to `/mcp` and its answer is JSON; a list of
-  messages is answered with a list. The server opens no stream of its
-  own, so a `GET` gets 405, and there are no progress messages on this
-  transport.
-- One request is served at a time.
+  messages is answered with a list.
+- A client that sends `Accept: text/event-stream` and a `progressToken`
+  gets its answer as a stream: a progress message every two seconds while
+  the call runs, then the answer as the last event.
+- A client that closes the connection cancels its call.
+- Four requests are served at once, each with a connection to the
+  browser of its own (one with `--exclusive`). Calls on the same tab from
+  two requests still follow one another in the browser.
+- The server opens no stream without a request, so a `GET` gets 405, and
+  resources cannot be subscribed to here.
 
 ### Checked with the MCP Inspector
 
@@ -902,9 +914,8 @@ answered in order; several clients may be connected.
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
   and no grants.
-- MCP over HTTP answers with JSON only: no stream from the server, so no
-  progress messages there, and no resource subscriptions on either
-  transport.
+- MCP over HTTP has no stream that the server opens by itself, so no
+  resource subscriptions there.
 - The path of the control socket can have at most 107 bytes: a long
   `BITTER_AGENT_DIR` or session name is refused with that reason.
 - Headless mode without Xvfb has no real input and no exact window size.

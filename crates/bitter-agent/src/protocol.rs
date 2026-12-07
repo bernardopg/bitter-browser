@@ -1769,8 +1769,50 @@ pub fn host_allowed(hosts: &[String], host: &str) -> bool {
     })
 }
 
-/// Reads a list of hosts such as `example.org, localhost`. Returns the
-/// entry that is not a host name when there is one.
+/// One entry of a list of hosts: a host, and when given the scheme and
+/// the port it is limited to, which makes it an origin.
+fn split_entry(entry: &str) -> Option<(Option<&str>, &str, Option<u16>)> {
+    let (scheme, rest) = match entry.split_once("://") {
+        Some((scheme, rest)) if matches!(scheme, "http" | "https") => (Some(scheme), rest),
+        Some(_) => return None,
+        None => (None, entry),
+    };
+    // An IPv6 address is in brackets, with its port after them.
+    let (host, port) = match rest.rfind(':') {
+        Some(colon) if !rest[colon..].contains(']') => (&rest[..colon], Some(&rest[colon + 1..])),
+        _ => (rest, None),
+    };
+    let port = match port {
+        Some(port) => Some(port.parse::<u16>().ok().filter(|port| *port > 0)?),
+        None => None,
+    };
+    Some((scheme, host, port))
+}
+
+/// Whether one of `entries` covers the address: its host or a subdomain
+/// of it, and the scheme and the port when the entry names them.
+pub fn address_allowed(entries: &[String], url: &url::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    entries.iter().any(|entry| {
+        split_entry(entry).is_some_and(|(scheme, allowed, port)| {
+            // An origin without a port has its scheme's own.
+            let port = port.or(match scheme {
+                Some("https") => Some(443),
+                Some("http") => Some(80),
+                _ => None,
+            });
+            scheme.is_none_or(|scheme| scheme == url.scheme())
+                && port.is_none_or(|port| Some(port) == url.port_or_known_default())
+                && host_allowed(&[allowed.to_owned()], host)
+        })
+    })
+}
+
+/// Reads a list of hosts such as `example.org, localhost`. An entry may
+/// be an origin: `https://example.org`, `example.org:8443` or both.
+/// Returns the entry that is not one when there is one.
 pub fn parse_hosts(list: &str) -> Result<Vec<String>, String> {
     let mut hosts = Vec::new();
     for entry in list
@@ -1778,18 +1820,31 @@ pub fn parse_hosts(list: &str) -> Result<Vec<String>, String> {
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
     {
-        let host = entry.trim_end_matches('.').to_ascii_lowercase();
-        let valid = !host.is_empty()
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
-            && !host.starts_with('.')
-            && (!host.contains(':') || host.starts_with('['));
-        if !valid {
+        let lower = entry.to_ascii_lowercase();
+        let valid = split_entry(&lower).and_then(|(scheme, host, port)| {
+            let host = host.trim_end_matches('.');
+            let named = !host.is_empty()
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+                && !host.starts_with('.')
+                && (!host.contains(':') || (host.starts_with('[') && host.ends_with(']')));
+            named.then(|| {
+                format!(
+                    "{}{host}{}",
+                    scheme
+                        .map(|scheme| format!("{scheme}://"))
+                        .unwrap_or_default(),
+                    port.map(|port| format!(":{port}")).unwrap_or_default()
+                )
+            })
+        });
+        let Some(host) = valid else {
             return Err(format!(
-                "“{entry}” is not a host name. Give names such as example.org, without a scheme or a path."
+                "“{entry}” is not a host. Give names such as example.org, or origins such as \
+                 https://example.org:8443, without a path."
             ));
-        }
+        };
         hosts.push(host);
     }
     if hosts.is_empty() {
@@ -1827,13 +1882,59 @@ mod tests {
         for broken in [
             "",
             " , ",
-            "https://example.org",
+            "ftp://example.org",
             "example.org/path",
+            "https://example.org/path",
             ".example.org",
             "a b",
-            "127.0.0.1:8080",
+            "example.org:0",
+            "example.org:99999",
+            "example.org:http",
+            "::1",
+            "https://",
         ] {
             assert!(parse_hosts(broken).is_err(), "{broken}");
+        }
+
+        // An entry with a scheme or a port is an origin.
+        let origins = parse_hosts(
+            "HTTPS://Shop.example, api.example:8443, http://localhost:3000, [::1]:8080, plain.example",
+        )
+        .unwrap();
+        assert_eq!(
+            origins,
+            [
+                "https://shop.example",
+                "api.example:8443",
+                "http://localhost:3000",
+                "[::1]:8080",
+                "plain.example"
+            ]
+        );
+        let allowed = |address: &str| address_allowed(&origins, &url::Url::parse(address).unwrap());
+        for address in [
+            "https://shop.example/cart",
+            "https://www.shop.example:443/",
+            "https://api.example:8443/v1",
+            "http://api.example:8443/",
+            "http://localhost:3000/",
+            "http://[::1]:8080/",
+            "http://plain.example/",
+            "https://plain.example:9000/",
+        ] {
+            assert!(allowed(address), "{address}");
+        }
+        for address in [
+            "http://shop.example/",
+            "https://shop.example:8443/",
+            "https://api.example/",
+            "https://localhost:3000/",
+            "http://localhost/",
+            "http://[::1]/",
+            "https://other.example/",
+            "about:blank",
+        ] {
+            assert!(!allowed(address), "{address}");
         }
     }
 
