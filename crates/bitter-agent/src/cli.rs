@@ -51,7 +51,13 @@ fn save_trace(folder: &std::path::Path, trace: &mut Value) -> std::io::Result<us
         let text = |name: &str| escape(read.get(name).and_then(Value::as_str).unwrap_or(""));
         let mut image = String::new();
         if let Some(bytes) = picture {
-            let name = format!("step-{:03}.jpg", index + 1);
+            // By what the picture is, not by a name it was given.
+            let extension = if bytes.starts_with(b"\x89PNG") {
+                "png"
+            } else {
+                "jpg"
+            };
+            let name = format!("step-{:03}.{extension}", index + 1);
             std::fs::write(folder.join(&name), bytes)?;
             image = format!(
                 "<img src=\"{name}\" alt=\"The page after step {}\">",
@@ -1197,6 +1203,8 @@ mod tests {
                 { "at_ms": 5, "call": "Navigate", "outcome": "ok", "url": "https://a.example/?<x>",
                   "image_base64": "/9j/" },
                 { "at_ms": 9, "call": "Click", "outcome": "no_such_element: No element e9.", "url": "" },
+                { "at_ms": 12, "call": "Snapshot", "outcome": "ok", "url": "https://a.example/",
+                  "image_base64": "iVBORw==" },
             ] })),
             _ => Ok(json!({ "message": "ok" })),
         })
@@ -1467,7 +1475,7 @@ mod tests {
         let (status, output, _) = agent(&browser, &format!("trace stop -o {}", target.display()));
         assert_eq!(status, 0);
         assert!(
-            output.starts_with(&format!("Saved 2 steps to {}", target.display())),
+            output.starts_with(&format!("Saved 3 steps to {}", target.display())),
             "{output}"
         );
         assert_eq!(
@@ -1475,6 +1483,12 @@ mod tests {
             [0xff, 0xd8, 0xff]
         );
         assert!(!target.join("step-002.jpg").exists());
+        // A picture that is a PNG is saved as one.
+        assert!(
+            std::fs::read(target.join("step-003.png"))
+                .unwrap()
+                .starts_with(b"\x89PNG")
+        );
         let trace: Value =
             serde_json::from_str(&std::fs::read_to_string(target.join("trace.json")).unwrap())
                 .unwrap();
@@ -1482,7 +1496,7 @@ mod tests {
         assert!(trace["steps"][0].get("image_base64").is_none());
         let page = std::fs::read_to_string(target.join("index.html")).unwrap();
         assert!(
-            page.contains("<h1>Trace: 2 steps</h1>") && page.contains("?&lt;x&gt;"),
+            page.contains("<h1>Trace: 3 steps</h1>") && page.contains("?&lt;x&gt;"),
             "{page}"
         );
         assert_eq!(
