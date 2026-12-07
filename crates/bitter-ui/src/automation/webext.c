@@ -31,6 +31,7 @@ typedef struct {
 static char *rules_path = NULL;
 static GPtrArray *mocks = NULL;
 static GPtrArray *headers = NULL; /* name, value, name, value, ... */
+static GPtrArray *redirects = NULL; /* Mock, with the target as its id */
 static gboolean loaded = FALSE;
 static struct stat loaded_stat;
 
@@ -61,6 +62,7 @@ static void reload_rules(void)
     loaded_stat = now;
     g_ptr_array_set_size(mocks, 0);
     g_ptr_array_set_size(headers, 0);
+    g_ptr_array_set_size(redirects, 0);
 
     lines = g_strsplit(text, "\n", -1);
     for (char **line = lines; *line != NULL; line++) {
@@ -78,6 +80,14 @@ static void reload_rules(void)
                 mock->id = g_strdup(fields[1]);
                 g_ptr_array_add(mocks, mock);
             }
+        } else if (strcmp(fields[0], "R") == 0) {
+            GRegex *regex = g_regex_new(fields[2], G_REGEX_OPTIMIZE, 0, NULL);
+            if (regex != NULL) {
+                Mock *redirect = g_new0(Mock, 1);
+                redirect->regex = regex;
+                redirect->id = g_strdup(fields[1]);
+                g_ptr_array_add(redirects, redirect);
+            }
         }
     }
 }
@@ -94,6 +104,17 @@ static gboolean on_send_request(WebKitWebPage *page, WebKitURIRequest *request,
     if (uri == NULL || (!g_str_has_prefix(uri, "http:") && !g_str_has_prefix(uri, "https:")))
         return FALSE;
     reload_rules();
+
+    /* A request for the target itself is left alone: a rule whose
+     * pattern covers its own target would never end. */
+    for (guint i = 0; i < redirects->len; i++) {
+        Mock *redirect = g_ptr_array_index(redirects, i);
+        if (strcmp(uri, redirect->id) != 0 && g_regex_match(redirect->regex, uri, 0, NULL)) {
+            webkit_uri_request_set_uri(request, redirect->id);
+            uri = webkit_uri_request_get_uri(request);
+            break;
+        }
+    }
 
     for (guint i = 0; i < mocks->len; i++) {
         Mock *mock = g_ptr_array_index(mocks, i);
@@ -126,6 +147,7 @@ G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(
 {
     mocks = g_ptr_array_new_with_free_func(mock_free);
     headers = g_ptr_array_new_with_free_func(g_free);
+    redirects = g_ptr_array_new_with_free_func(mock_free);
     if (user_data != NULL && g_variant_is_of_type((GVariant *)user_data, G_VARIANT_TYPE_STRING))
         rules_path = g_variant_dup_string((GVariant *)user_data, NULL);
     g_signal_connect(extension, "page-created", G_CALLBACK(on_page_created), NULL);

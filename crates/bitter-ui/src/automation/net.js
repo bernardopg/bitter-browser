@@ -29,6 +29,14 @@
   };
   const mock = (address) =>
     rules.mocks.find((rule) => new RegExp(`^${rule.regex}$`).test(address));
+  // Where a request goes instead, when a rule sends it on. A request for
+  // a rule's own target is left alone.
+  const sentOn = (address) => {
+    const rule = (rules.redirects || []).find(
+      ([regex, to]) => address !== to && new RegExp(`^${regex}$`).test(address),
+    );
+    return rule ? rule[1] : null;
+  };
 
   const online = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
   if (online?.get) {
@@ -44,6 +52,10 @@
   window.fetch = function (input, init) {
     if (rules.offline) {
       return Promise.reject(new TypeError("Load failed"));
+    }
+    const other = sentOn(absolute(input));
+    if (other) {
+      input = input instanceof Request ? new Request(other, input) : other;
     }
     const rule = mock(absolute(input));
     if (rule) {
@@ -69,6 +81,7 @@
   const { open, send } = prototype;
   const opened = new WeakMap();
   prototype.open = function (method, address, ...rest) {
+    address = sentOn(absolute(address)) ?? address;
     opened.set(this, absolute(address));
     return open.call(this, method, address, ...rest);
   };

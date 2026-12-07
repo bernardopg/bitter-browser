@@ -784,6 +784,26 @@ pub static TOOLS: &[Tool] = &[
         page_content: false,
     },
     Tool {
+        name: "redirect",
+        method: "network.redirect",
+        group: Group::Network,
+        title: "Redirect requests",
+        summary: "Send the requests that match a pattern to another address instead: a \
+                  local copy of a script, a test server in place of the real one. Without \
+                  a pattern, list the rules.",
+        params: &[
+            text(
+                "pattern",
+                false,
+                true,
+                "The address pattern, such as https://cdn.example/app.js.",
+            ),
+            text("to", false, true, "The web address to ask instead."),
+            flag("clear", "Remove every rule."),
+        ],
+        page_content: false,
+    },
+    Tool {
         name: "headers",
         method: "network.headers",
         group: Group::Network,
@@ -1416,6 +1436,11 @@ pub fn render(result: &Value) -> String {
             }
         }
         line
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("redirects", "No requests are redirected.", &|entry| {
+        format!("{}  ->  {}", word(entry, "pattern"), word(entry, "to"))
     }) {
         return text;
     }

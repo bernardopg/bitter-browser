@@ -593,6 +593,20 @@ Answer the page's own requests (fetch and XMLHttpRequest) that match a pattern w
 | `body` | string | no | The body of the response. |
 | `clear` | boolean | no | Remove every rule. |
 
+### Redirect requests
+
+Send the requests that match a pattern to another address instead: a local copy of a script, a test server in place of the real one. Without a pattern, list the rules.
+
+- Command line: `bitter-cli agent redirect [PATTERN] [TO] [--clear]`
+- MCP tool: `browser_redirect`
+- Protocol method: `network.redirect`
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `pattern` | string | no | The address pattern, such as https://cdn.example/app.js. |
+| `to` | string | no | The web address to ask instead. |
+| `clear` | boolean | no | Remove every rule. |
+
 ### Extra request headers
 
 Add headers to the navigations you start and to the page's fetch and XMLHttpRequest calls. The list replaces the one before; without a header, list them.

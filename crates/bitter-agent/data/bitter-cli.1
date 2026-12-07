@@ -182,6 +182,9 @@ Cut pages off from the network, or connect them again.
 \fBmock [PATTERN] [\-\-status STATUS] [\-\-content\-type CONTENT_TYPE] [\-\-body BODY] [\-\-clear]\fR
 Answer the page's own requests (fetch and XMLHttpRequest) that match a pattern with a made\-up response, without asking the network. Without a pattern, list the rules.
 .TP
+\fBredirect [PATTERN] [TO] [\-\-clear]\fR
+Send the requests that match a pattern to another address instead: a local copy of a script, a test server in place of the real one. Without a pattern, list the rules.
+.TP
 \fBheaders [HEADERS...] [\-\-clear]\fR
 Add headers to the navigations you start and to the page's fetch and XMLHttpRequest calls. The list replaces the one before; without a header, list them.
 .TP

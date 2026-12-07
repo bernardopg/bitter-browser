@@ -828,6 +828,13 @@ pub enum Call {
         rule: Option<MockRule>,
         clear: bool,
     },
+    /// Sends requests that match a pattern to another address instead.
+    /// Without a rule, lists the rules.
+    Redirect {
+        /// The pattern and the address to ask instead.
+        rule: Option<(String, String)>,
+        clear: bool,
+    },
     /// Headers added to the client's own navigations and to the page's
     /// fetch and XMLHttpRequest calls. `None` lists them.
     ExtraHeaders {
@@ -1437,6 +1444,26 @@ impl Call {
                     return Err(RpcError::invalid("Give a rule or `clear`, not both."));
                 }
                 Self::Mock { rule, clear }
+            }
+            "network.redirect" => {
+                let clear = p.flag("clear")?;
+                let rule = match p.text("pattern")? {
+                    None => None,
+                    Some(_) => {
+                        let to = allowed_address(&p.required("to")?)?;
+                        if !to.starts_with("http") {
+                            return Err(RpcError::new(
+                                ErrorKind::ForbiddenAddress,
+                                "Requests are sent on to web addresses only.",
+                            ));
+                        }
+                        Some((p.pattern("pattern")?, to))
+                    }
+                };
+                if clear && rule.is_some() {
+                    return Err(RpcError::invalid("Give a rule or `clear`, not both."));
+                }
+                Self::Redirect { rule, clear }
             }
             "network.headers" => {
                 let headers = match (p.texts("headers")?, p.flag("clear")?) {
@@ -2597,6 +2624,36 @@ mod tests {
                 clear: false,
             })
         );
+        assert_eq!(
+            call(
+                "network.redirect",
+                json!({ "pattern": "*/api/*", "to": "http://127.0.0.1:9000/stub" })
+            ),
+            Ok(Call::Redirect {
+                rule: Some((
+                    "*/api/*".to_owned(),
+                    "http://127.0.0.1:9000/stub".to_owned()
+                )),
+                clear: false,
+            })
+        );
+        assert_eq!(
+            call("network.redirect", json!({})),
+            Ok(Call::Redirect {
+                rule: None,
+                clear: false
+            })
+        );
+        for wrong in [
+            json!({ "pattern": "*/api/*" }),
+            json!({ "pattern": "*/api/*", "to": "file:///etc/passwd" }),
+            json!({ "pattern": "*/api/*", "to": "javascript:alert(1)" }),
+            json!({ "pattern": "*/api/*", "to": "about:blank" }),
+            json!({ "pattern": " ", "to": "https://a.example/" }),
+            json!({ "pattern": "*", "to": "https://a.example/", "clear": true }),
+        ] {
+            assert!(call("network.redirect", wrong.clone()).is_err(), "{wrong}");
+        }
         assert_eq!(
             call("network.mock", json!({ "clear": true })),
             Ok(Call::Mock {

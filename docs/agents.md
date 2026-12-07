@@ -158,6 +158,7 @@ stops the browser it started.
 | `block [PATTERN...]` | Do not make requests whose address matches a pattern; without one, block nothing. |
 | `offline on\|off` | Cut pages off from the network, or connect them again. |
 | `mock [PATTERN] [--status N] [--content-type T] [--body TEXT] [--clear]` | Answer the page's own requests that match with a made-up response; without a pattern, list the rules. |
+| `redirect [PATTERN TO] [--clear]` | Send the requests that match a pattern to another web address instead: a local copy of a script, a test server in place of the real one. Without a pattern, list the rules. The session's host limits hold for the target. |
 | `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
 | `cookies [--url URL] [--values]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. The list has no values, only their length: a value often signs you in. `--values` shows them, on the command line only; the MCP server never gives them. |
@@ -562,7 +563,7 @@ image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
 `browser_emulate`, `browser_perf`, `browser_memory`, `browser_audit`,
 `browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
-`browser_mock`, `browser_headers`, `browser_throttle`, `browser_cookies`,
+`browser_mock`, `browser_redirect`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
 Tools are in five groups, and `--caps` chooses which ones are offered:
@@ -573,7 +574,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop-loading, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
-| `network` | block, offline, mock, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
+| `network` | block, offline, mock, redirect, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
 
 `--read-only` is the same as `--caps read`: the client can look at the tabs
 that are open, and change nothing.
@@ -856,6 +857,7 @@ from the same directory:
 | `network.block` | `patterns` | `patterns`, `message` |
 | `network.offline` | `offline` | `offline`, `message` |
 | `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type`; `reach` |
+| `network.redirect` | `pattern`, `to`, `clear` | `redirects`: `pattern`, `to`; `reach` |
 | `network.headers` | `headers` (lines `Name: value`) or `clear` | `extra_headers` |
 | `network.throttle` | `latency_ms`, `kbps` | `message` |
 | `cookies.list` | `url`, `values` | `cookies`: `name`, `value_length` (or `value` with `values`), `domain`, `path`, `secure`, `http_only`, `expires` |
