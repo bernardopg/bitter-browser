@@ -804,6 +804,9 @@ def agent_automation(binary, directory, base, launcher):
             tabs = json.loads(agent("tabs", "--json"))["tabs"]
             assert [tab["url"] for tab in tabs] == [page], tabs
             assert agent("read", "--format", "text").strip() == "Local browsing fixture"
+            assert agent("read", "--main", "--format", "text").strip() == "Local browsing fixture"
+            extracted = json.loads(agent("extract", '{"properties": {"title": {"type": "string"}}}', "--json"))
+            assert extracted["value"]["title"] and extracted["missing"] == [], extracted
             requests = [
                 {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                  "params": {"protocolVersion": "2025-06-18", "capabilities": {},

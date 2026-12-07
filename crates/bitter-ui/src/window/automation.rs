@@ -1154,12 +1154,28 @@ impl Browser {
                     pause(Duration::from_millis(100)).await;
                 }
             }
-            Call::Snapshot { tab, max_chars } => {
+            Call::Extract { tab, schema } => {
+                let (tab, view) = self.agent_page(tab.as_deref()).await?;
+                let mut result = page_call(
+                    &view,
+                    "extract",
+                    json!({ "schema": schema }),
+                    DEFAULT_TIMEOUT_MS,
+                )
+                .await?;
+                merge(&mut result, self.describe(&tab));
+                Ok(result)
+            }
+            Call::Snapshot {
+                tab,
+                max_chars,
+                offset,
+            } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 let mut result = page_call(
                     &view,
                     "snapshot",
-                    json!({ "max_chars": max_chars }),
+                    json!({ "max_chars": max_chars, "offset": offset }),
                     DEFAULT_TIMEOUT_MS,
                 )
                 .await?;
@@ -1170,6 +1186,8 @@ impl Browser {
                 tab,
                 format,
                 max_chars,
+                offset,
+                main,
             } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 let format = match format {
@@ -1180,7 +1198,12 @@ impl Browser {
                 let mut result = page_call(
                     &view,
                     "read",
-                    json!({ "format": format, "max_chars": max_chars }),
+                    json!({
+                        "format": format,
+                        "max_chars": max_chars,
+                        "offset": offset,
+                        "main": main,
+                    }),
                     DEFAULT_TIMEOUT_MS,
                 )
                 .await?;
@@ -1718,6 +1741,9 @@ document.addEventListener("mouseup", (event) => {
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
                 "/net" => page("Net", &[], NET),
+                "/article" => {
+                    crate::test_support::response("text/html; charset=utf-8", &[], ARTICLE)
+                }
                 "/flawed" => crate::test_support::response(
                     "text/html; charset=utf-8",
                     &[],
@@ -1936,6 +1962,179 @@ document.addEventListener("mouseup", (event) => {
         assert_eq!(
             text(&ok(&f, "browser.quit", json!({}))["message"]),
             "The browser is closing."
+        );
+    }
+
+    const ARTICLE: &str = r#"<!doctype html><html lang=en><head><title>Pears</title>
+<meta name=author content="Ada Lovelace"><meta property="og:site_name" content="The Orchard">
+<script type="application/ld+json">{"@type":"Article","datePublished":"2026-03-01","wordCount":"120"}</script>
+</head><body>
+<header><a href=/>Home</a> <a href=/about>About</a></header>
+<nav><ul><li><a href=/a>Section A</a><li><a href=/b>Section B</a></ul></nav>
+<div id=wrap><div id=story>
+<h1>Pears in spring</h1>
+<p>Pears flower early, and a late frost takes the whole crop of a tree in one night.</p>
+<p>A grower covers the young trees or lights fires between the rows until the morning.</p>
+<ul id=offers>
+<li class=offer><span class=name>Conference</span> <span class=price>R$ 1.234,50</span>
+ <a href=/buy/conference>buy</a> <input type=checkbox checked></li>
+<li class=offer><span class=name>Williams</span> <span class=price>12 each</span>
+ <a href=/buy/williams>buy</a> <input type=checkbox></li>
+<li class=offer><span class=name>Rocha</span> <span class=price>sold out</span></li>
+</ul>
+</div><div id=side role=complementary><p>Subscribe to the newsletter today.</p></div></div>
+<aside><p>Advertisement for ladders.</p></aside>
+<footer><p>Copyright The Orchard.</p></footer>
+</body></html>"#;
+
+    #[gtk4::test]
+    fn a_long_page_is_read_in_parts_without_its_surroundings_and_into_a_schema() {
+        let server = site();
+        let f = Fixture::new();
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/article", server.base) }),
+        );
+
+        // The whole page has the navigation and the footer; the main
+        // content has neither.
+        let whole = ok(&f, "page.read", json!({}));
+        let whole = text(&whole["content"]);
+        assert!(
+            whole.contains("Section A") && whole.contains("Copyright"),
+            "{whole}"
+        );
+        let main = ok(&f, "page.read", json!({ "main": true }));
+        let main = text(&main["content"]);
+        assert!(
+            main.starts_with("# Pears in spring\n\nPears flower"),
+            "{main}"
+        );
+        for around in [
+            "Section A",
+            "Home",
+            "Copyright",
+            "Advertisement",
+            "Subscribe",
+        ] {
+            assert!(!main.contains(around), "{around} in {main}");
+        }
+        let plain = ok(&f, "page.read", json!({ "main": true, "format": "text" }));
+        assert!(!text(&plain["content"]).contains("Copyright"));
+        let html = ok(&f, "page.read", json!({ "main": true, "format": "html" }));
+        assert!(text(&html["content"]).starts_with("<div id=\"story\">"));
+
+        // A long page comes in parts that join into the whole.
+        let mut parts = Vec::new();
+        let mut offset = 0;
+        for _ in 0..50 {
+            let part = ok(
+                &f,
+                "page.read",
+                json!({ "max_chars": 120, "offset": offset }),
+            );
+            parts.push(text(&part["content"]).to_owned());
+            if part["truncated"] == false {
+                assert!(part.get("next_offset").is_none());
+                break;
+            }
+            assert_eq!(part["total_chars"], whole.chars().count());
+            let next = part["next_offset"].as_u64().unwrap();
+            assert!(next > offset, "{part}");
+            offset = next;
+        }
+        assert!(parts.len() > 2, "{parts:?}");
+        let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(squeeze(&parts.join("\n")), squeeze(whole));
+        let first = ok(&f, "page.snapshot", json!({ "max_chars": 60 }));
+        let rest = ok(
+            &f,
+            "page.snapshot",
+            json!({ "offset": first["next_offset"] }),
+        );
+        assert_eq!(rest["truncated"], false);
+        assert!(text(&rest["snapshot"]).contains("Copyright"));
+
+        // Values by selector, by name and by type. Properties are read in
+        // the order of their names.
+        let extract = ok(
+            &f,
+            "page.extract",
+            json!({ "schema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "author": { "type": "string" },
+                    "site_name": { "type": "string" },
+                    "datePublished": { "type": "string" },
+                    "wordCount": { "type": "integer" },
+                    "heading": { "type": "string", "selector": "#story h1" },
+                    "absent": { "type": "string", "selector": "#nothing" },
+                    "offers": {
+                        "type": "array",
+                        "selector": "li.offer",
+                        "items": { "type": "object", "properties": {
+                            "name": { "type": "string", "selector": ".name" },
+                            "price": { "type": "number", "selector": ".price" },
+                            "link": { "type": "string", "selector": "a", "attribute": "href" },
+                            "chosen": { "type": "boolean", "selector": "input" }
+                        } }
+                    },
+                    "names": {
+                        "type": "array",
+                        "selector": "li.offer .name",
+                        "items": { "type": "string", "enum": ["conference", "williams"] }
+                    }
+                }
+            } }),
+        );
+        assert_eq!(
+            extract["value"],
+            json!({
+                "title": "Pears",
+                "author": "Ada Lovelace",
+                "site_name": "The Orchard",
+                "datePublished": "2026-03-01",
+                "wordCount": 120,
+                "heading": "Pears in spring",
+                "absent": null,
+                "offers": [
+                    { "name": "Conference", "price": 1234.5,
+                      "link": format!("{}/buy/conference", server.base), "chosen": true },
+                    { "name": "Williams", "price": 12,
+                      "link": format!("{}/buy/williams", server.base), "chosen": false },
+                    { "name": "Rocha", "price": null, "link": null, "chosen": null }
+                ],
+                "names": ["conference", "williams", null]
+            })
+        );
+        assert_eq!(
+            extract["missing"],
+            json!([
+                "absent",
+                "names[2]",
+                "offers[2].chosen",
+                "offers[2].link",
+                "offers[2].price"
+            ])
+        );
+        assert_eq!(
+            extract["problems"],
+            json!([
+                "names[2]: “Rocha” is not one of the allowed values",
+                "offers[2].price: “sold out” is not a number"
+            ])
+        );
+        let message = |schema: Value| {
+            run(&f, "page.extract", json!({ "schema": schema }))
+                .unwrap_err()
+                .message
+        };
+        assert!(message(json!({ "type": "string" })).contains("an object or an array"));
+        assert!(
+            message(json!({ "properties": { "a": { "selector": "p[" } } }))
+                .contains("not valid CSS")
         );
     }
 
