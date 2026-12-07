@@ -180,6 +180,8 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | [Backup, export and import](docs/backup.md) | Moving bookmarks and history between browsers and computers |
 | [Automation](docs/agents.md) | Driving the browser from scripts and AI agents: commands, MCP server, headless mode, protocol and limits |
 | [Automation tools](docs/agent-tools.md) | Every tool with its command line, MCP name, protocol method and parameters |
+| [Automation benchmark](docs/agent-benchmark.md) | The MCP server measured against Playwright MCP and Chrome DevTools MCP on the same pages |
+| [ADR 0001](docs/adr/0001-automation-interface.md) | Why the browser has its own control interface, with what WebDriver and the remote inspector can do on WebKitGTK |
 | [Roadmap](TASKS.md) | Production readiness plan |
 
 ## Contributing

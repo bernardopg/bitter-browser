@@ -832,7 +832,7 @@ def agent_automation(binary, directory, base, launcher):
             assert answers[0]["result"]["serverInfo"]["name"] == "bitter-browser", answers[0]
             assert any(tool["name"] == "browser_snapshot" for tool in answers[1]["result"]["tools"])
             read = answers[2]["result"]
-            assert read["isError"] is False and read["content"][0]["text"].endswith("Local browsing fixture"), read
+            assert read["isError"] is False and "Local browsing fixture\nEND-OF-PAGE-CONTENT " in read["content"][0]["text"], read
             results["command_line_and_mcp"] = True
 
             # The same server over HTTP on loopback: nothing without its
