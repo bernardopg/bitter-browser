@@ -69,6 +69,10 @@
       <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/bernardopg/bitter-browser/main/docs/assets/screenshots/workspaces-light.png</image>
     </screenshot>
     <screenshot>
+      <caption>Two tabs side by side in the split view</caption>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/bernardopg/bitter-browser/main/docs/assets/screenshots/split-dark.png</image>
+    </screenshot>
+    <screenshot>
       <caption>The New Tab page with frequently visited sites</caption>
       <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/bernardopg/bitter-browser/main/docs/assets/screenshots/newtab-light.png</image>
     </screenshot>

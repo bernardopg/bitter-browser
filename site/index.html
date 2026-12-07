@@ -113,6 +113,16 @@
 
       <article class="feature flip">
         <div class="copy-col">
+          <p class="eyebrow">Split view</p>
+          <h2>Two pages, <em>side by side.</em></h2>
+          <p>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> to put two tabs next to each other. The pane you click drives the toolbar, the divider drags, and the pair comes back with your session.</p>
+          <ul class="chips"><li>Draggable divider</li><li>Swap panes</li><li>Restored with the session</li></ul>
+        </div>
+        <img src="/assets/screens/split-1600.webp" srcset="/assets/screens/split-1600.webp 1600w, /assets/screens/split-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="Two tabs side by side in the split view, an essay on the left and a documentation page on the right, dark color scheme">
+      </article>
+
+      <article class="feature">
+        <div class="copy-col">
           <p class="eyebrow">Local first</p>
           <h2>Your history stays <em>yours.</em></h2>
           <p>History, bookmarks and suggestions live in a local database on your disk. The address bar suggests from them as you type; nothing is sent to a server to be remembered.</p>
@@ -121,7 +131,7 @@
         <img src="/assets/screens/history-1600.webp" srcset="/assets/screens/history-1600.webp 1600w, /assets/screens/history-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The History page in the dark color scheme with a filter field and recently visited sites">
       </article>
 
-      <article class="feature">
+      <article class="feature flip">
         <div class="copy-col">
           <p class="eyebrow">Native to Linux</p>
           <h2>Feels at home on <em>your</em> desktop.</h2>
@@ -129,6 +139,27 @@
           <ul class="chips"><li>GNOME</li><li>KDE Plasma</li><li>Xfce</li><li>Cinnamon</li><li>Hyprland</li></ul>
         </div>
         <img src="/assets/screens/newtab-1600.webp" srcset="/assets/screens/newtab-1600.webp 1600w, /assets/screens/newtab-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The New Tab page with keyboard hints and frequently visited sites in the light color scheme">
+      </article>
+
+      <article class="feature">
+        <div class="copy-col">
+          <p class="eyebrow">For scripts and AI agents</p>
+          <h2>A browser your <em>agent</em> can drive.</h2>
+          <p>One command starts a browser with automation on, with or without a window. Scripts and AI agents open pages, read them as a tree or as Markdown, click, type and take screenshots, through a command line or a built-in MCP server. They work in a separate profile; yours is never opened.</p>
+          <ul class="chips"><li>MCP server</li><li>Headless mode</li><li>Page snapshots</li><li>Separate profile</li></ul>
+        </div>
+        <pre class="terminal" aria-label="Example of the automation command line"><code><b>$</b> bitter-cli agent start --headless
+The browser is running with automation on.
+<b>$</b> bitter-cli agent goto https://shop.example
+<b>$</b> bitter-cli agent snapshot
+- main
+  - heading "Shop" [level=1]
+  - textbox "Search" [ref=e2]
+  - button "Go" [ref=e8]
+<b>$</b> bitter-cli agent fill e2 "red apples"
+Filled the textbox “Search”.
+<b>$</b> bitter-cli agent click e8
+Clicked the button “Go”.</code></pre>
       </article>
     </div>
   </section>

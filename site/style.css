@@ -102,6 +102,9 @@ section { padding: clamp(64px, 10vw, 120px) 0; }
 .feature p { color: var(--ink-soft); margin: 16px 0 0; }
 .dark .feature p { color: rgb(251 246 238 / 0.78); }
 .feature img { width: 100%; border-radius: var(--radius); box-shadow: 0 40px 80px -40px rgb(28 17 13 / 0.55); }
+.terminal { margin: 0; padding: 22px 24px; border-radius: var(--radius); background: var(--espresso); color: var(--paper); font: 500 13px/1.7 var(--mono); overflow-x: auto; box-shadow: 0 40px 80px -40px rgb(28 17 13 / 0.55); }
+.terminal code { font: inherit; }
+.terminal b { color: var(--amber); font-weight: 500; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 0; padding: 0; list-style: none; }
 .chips li { font: 550 13px/1 var(--text); padding: 9px 12px; border-radius: 999px; background: rgb(232 121 58 / 0.12); color: var(--zest); }
 .dark .chips li { background: rgb(244 162 89 / 0.14); color: var(--amber); }
