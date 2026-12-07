@@ -33,6 +33,7 @@ Recommends:     gstreamer1-plugins-bad-free
 Recommends:     xdg-desktop-portal
 Recommends:     xdg-utils
 Suggests:       hunspell-en
+Suggests:       xorg-x11-server-Xvfb
 
 %description
 Bitter Browser is a web browser built with Rust, GTK 4, libadwaita and

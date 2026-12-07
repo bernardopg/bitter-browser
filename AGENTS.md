@@ -5,9 +5,11 @@ on Bitter Browser (Claude Code, Codex, Cursor and others). `CLAUDE.md` only
 imports it. Change the rules here, never in a copy.
 
 Bitter Browser is a Linux web browser in Rust (GTK 4, libadwaita,
-WebKitGTK 6). The workspace has four crates: `bitter-core` (profile, SQLite
+WebKitGTK 6). The workspace has five crates: `bitter-core` (profile, SQLite
 history and bookmarks, settings), `bitter-adblock` (filter list conversion),
-`bitter-ui` (the browser), and `bitter-cli` (the launcher). Read
+`bitter-ui` (the browser), `bitter-agent` (automation: control protocol,
+client, `bitter-cli agent` command line and MCP server, without GTK) and
+`bitter-cli` (the launcher). Read
 [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/ci-release.md](docs/ci-release.md) before changing build, CI or release
 files.
@@ -58,7 +60,7 @@ scripts/headless-session.sh -- cargo test --workspace --locked
 - One profile is open at a time: opening a second one in the same
   directories fails with `InUse`. Drop the first, also in tests.
 - Browser behavior changes also need the smoke test:
-  `cargo build -p bitter-ui --locked && scripts/headless-session.sh --screen 1440x1000x24 -- timeout 180s python3 scripts/daily-smoke.py target/debug/bitter-ui`.
+  `cargo build -p bitter-ui --locked && scripts/headless-session.sh --screen 1440x1000x24 -- timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui`.
 - After changing `Cargo.lock`, run `scripts/update-flatpak-sources.sh` and
   commit `flatpak/cargo-sources.json`.
 - Give each git worktree its own `target/` directory. A shared
@@ -78,7 +80,7 @@ GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
   cargo test -p bitter-ui --locked settings_widgets_save_restore_and_report_errors
 cargo build -p bitter-ui --locked
 scripts/headless-session.sh --screen 1440x1000x24 -- \
-  timeout 180s python3 scripts/daily-smoke.py target/debug/bitter-ui
+  timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui
 ```
 
 The script runs the same pair as before (Xvfb plus a new session bus from

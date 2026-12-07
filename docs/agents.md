@@ -1,0 +1,317 @@
+# Automation for scripts and AI agents
+
+Bitter Browser can be driven by a program: a shell script, a test, or an AI
+agent through the Model Context Protocol (MCP). The program opens tabs, loads
+pages, reads them, clicks, types and takes screenshots in a real browser
+window, or in a browser without a window (headless).
+
+This is the first part of the automation roadmap (AGT-01 to AGT-14 in
+[TASKS.md](../TASKS.md)). What is missing is listed in
+[Limits](#limits).
+
+## Safety model
+
+- **Off by default.** The browser accepts commands only when it was started
+  with `--automation`. A browser started any other way has no control socket.
+- **A separate profile.** Automation always uses a profile named `Agent`,
+  which the browser makes at the first use. It has its own history, cookies,
+  session and sign-ins. Your own profiles are never opened by an automated
+  browser; `--automation` with `--profile` is refused.
+- **Web pages only.** A client may open `http:` and `https:` addresses and
+  the blank page. The browser's own pages (`bitter://`), local files
+  (`file:`), `javascript:`, `data:` and `view-source:` addresses are refused,
+  and a tab that shows a page of the browser cannot be read or used.
+- **Same user, with a token.** The control socket is a Unix socket in a
+  directory only you can enter. The browser checks that the client runs as
+  the same user and that it presents the session's token, a random value
+  written to a file only you can read. A new token is made at each start.
+- **Visible.** A window under automation has a colored line around it, the
+  title "Bitter Browser (automation)" and a message when it opens.
+- **A log without content.** The browser logs the name of each call
+  (`page.click`, `tabs.open`) and the client's name; never addresses, typed
+  text or page content.
+
+Text that comes from a web page is data from that site. The MCP server marks
+it as such in every tool result; a client must not treat it as instructions.
+See the [threat model](threat-model.md) for the boundaries this adds.
+
+## Quick start
+
+```sh
+bitter-cli agent start                 # a browser window with automation on
+bitter-cli agent goto https://example.org
+bitter-cli agent snapshot              # the page as a tree, with references
+bitter-cli agent click e3              # use a reference from the snapshot
+bitter-cli agent read                  # the page as Markdown
+bitter-cli agent screenshot -o page.png
+bitter-cli agent stop
+```
+
+Without a window, on a server or in CI:
+
+```sh
+bitter-cli agent start --headless
+bitter-cli agent fetch https://example.org --dump markdown   # one page, nothing left open
+```
+
+`fetch` starts a headless browser when none is running, prints the page and
+stops the browser it started.
+
+## Commands
+
+`bitter-cli agent help` prints this list with every option.
+
+| Command | What it does |
+| --- | --- |
+| `start [--headless]` | Start the browser with automation on, or report that one is running. |
+| `stop` | Close that browser. |
+| `status` | Say whether it runs, with its version, profile and tab count. |
+| `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--no-start]` | Serve MCP on standard input and output. |
+| `tabs` | List the open tabs with their ids. |
+| `open URL [--background]` | Open an address in a new tab and wait for the page. |
+| `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
+| `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
+| `wait [--selector CSS] [--text TEXT]` | Wait for an element, a text, or (with neither) the load. |
+| `snapshot` | The page as a tree of headings, text, links and form fields. |
+| `read [--format markdown\|text\|html]` | The page's content. |
+| `eval SCRIPT` | Run JavaScript in the page and print its value as JSON. |
+| `click TARGET`, `fill TARGET VALUE`, `select-option TARGET VALUE`, `press KEY [--target TARGET]` | Use the page. |
+| `screenshot [--full-page] [-o FILE]` | Save a PNG of the page. |
+
+- **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
+  the one `tabs` prints; its first four characters are enough.
+- **Targets.** `TARGET` is an element reference from the last `snapshot`,
+  such as `e12`, or a CSS selector. `ref=e12` and `css=em` say which one is
+  meant when a selector looks like a reference.
+- **References.** An element keeps its reference while it stays in the page.
+  After a navigation, take a new snapshot.
+- **Waiting.** `goto`, `open`, `back`, `forward` and `reload` return when the
+  page has loaded. `click` and `press` also wait when they started a
+  navigation. `--timeout-ms` sets the limit (30000 by default, at most
+  300000).
+- **Size.** `snapshot` and `read` return at most 100000 characters, cut at a
+  line end; `--max-chars` raises the limit to at most 2000000.
+- **Scripts.** `eval` takes an expression (`document.title`) or a function
+  (`() => location.href`), which may be async. The value must be JSON.
+- **Keys.** `press` takes a key name as in `KeyboardEvent.key` (`Enter`,
+  `Tab`, `Escape`, `ArrowDown`, `Backspace`, one character), with modifiers
+  as in `Control+a` or `Shift+Tab`.
+- **Output.** Text for people; `--json` prints the result as one JSON line
+  (and failures as `{"error": {"kind": …, "message": …}}`).
+- **Exit status.** 0 done; 1 the browser refused or failed the command; 2
+  wrong usage; 3 no browser could be reached or started.
+
+### What a snapshot looks like
+
+```text
+- main
+  - heading "Shop" [level=1]
+  - paragraph
+    - text: Buy
+    - link "more" [ref=e1] [href=https://shop.example/about]
+    - text: now.
+  - form
+    - textbox "Search" [ref=e2]
+    - textbox "Secret" [ref=e3]: ••••
+    - combobox "Size" [ref=e4]: Small
+      - option "Small" [ref=e5] [selected]
+      - option "Large" [ref=e6]
+    - checkbox "Gift" [ref=e7]
+    - button "Go" [ref=e8]
+  - button "Off" [ref=e9] [disabled]
+```
+
+Elements a person can use carry a reference. Hidden elements are left out.
+The value of a password field is never read. Frames of the same site and
+open shadow roots are included; frames of other sites show only their
+address.
+
+## MCP server
+
+`bitter-cli agent mcp` is an MCP server on standard input and output. It
+starts the browser at the first tool call (with `--headless`, without a
+window) unless `--no-start` is given.
+
+Claude Code:
+
+```sh
+claude mcp add bitter-browser -- bitter-cli agent mcp --headless
+```
+
+Clients with an `mcpServers` file (Claude Desktop, Cursor and others):
+
+```json
+{
+  "mcpServers": {
+    "bitter-browser": {
+      "command": "bitter-cli",
+      "args": ["agent", "mcp", "--headless"]
+    }
+  }
+}
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.bitter-browser]
+command = "bitter-cli"
+args = ["agent", "mcp", "--headless"]
+```
+
+VS Code (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "bitter-browser": {
+      "type": "stdio",
+      "command": "bitter-cli",
+      "args": ["agent", "mcp", "--headless"]
+    }
+  }
+}
+```
+
+The tools have the names of the commands with a `browser_` prefix:
+`browser_tabs`, `browser_open`, `browser_select`, `browser_close`,
+`browser_goto`, `browser_back`, `browser_forward`, `browser_reload`,
+`browser_wait`, `browser_snapshot`, `browser_read`, `browser_eval`,
+`browser_click`, `browser_fill`, `browser_select_option`, `browser_press`
+and `browser_screenshot` (which returns an image).
+
+Tools are in four groups, and `--caps` chooses which ones are offered:
+
+| Group | Tools |
+| --- | --- |
+| `read` | tabs, wait, snapshot, read, screenshot |
+| `navigate` | open, select, close, goto, back, forward, reload |
+| `input` | click, fill, select-option, press |
+| `script` | eval |
+
+`--read-only` is the same as `--caps read`: the client can look at the tabs
+that are open, and change nothing.
+
+The server speaks the MCP revisions with an `initialize` handshake
+(2024-11-05 to 2025-11-25) and the stateless revision 2026-07-28, where each
+request carries its protocol version and `server/discover` describes the
+server. A failed tool call is a result with `isError`; an unknown tool or a
+malformed request is a JSON-RPC error.
+
+## Headless mode
+
+`bitter-ui --automation --headless` (which `bitter-cli agent start
+--headless` runs) puts the browser on a private X display that nobody sees,
+so it also works where there is no display: a container, a CI runner, a
+remote shell. The browser starts the display server itself and the kernel
+stops it when the browser ends, also after a crash.
+
+- It needs **Xvfb**: `xorg-server-xvfb` (Arch), `xvfb` (Debian, Ubuntu),
+  `xorg-x11-server-Xvfb` (Fedora). The packages suggest it; it is not
+  installed by default.
+- The screen is 1440×900 and pages are drawn without a graphics card.
+- The web process sandbox stays on.
+- The Flatpak package has no Xvfb: headless mode is not available there.
+
+## The control protocol
+
+For clients that speak neither the command line nor MCP. The protocol is
+[JSON-RPC 2.0](https://www.jsonrpc.org/specification), one message per line,
+on the Unix socket `agent.sock` in the control directory:
+
+1. `$BITTER_AGENT_DIR`, when set;
+2. `$XDG_RUNTIME_DIR/bitter-browser` (inside Flatpak:
+   `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/bitter-browser`);
+3. `$XDG_CACHE_HOME/bitter-browser/run`, or `~/.cache/bitter-browser/run`,
+   when there is no runtime directory.
+
+The first request must be `session.hello` with the content of `agent.token`
+from the same directory:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"token":"…","client":"my-script","protocol":1}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.7.0","profile":"Agent","headless":true}}
+```
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `browser.info` | | `version`, `protocol`, `profile`, `headless`, `tabs` |
+| `browser.quit` | | `message` |
+| `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private` |
+| `tabs.open` | `url`, `background`, `timeout_ms` | `tab`, `url`, `title` |
+| `tabs.select`, `tabs.close` | `tab` | `message` |
+| `page.navigate` | `url`, `tab`, `timeout_ms` | `tab`, `url`, `title` |
+| `page.back`, `page.forward`, `page.reload` | `tab`, `timeout_ms` | `tab`, `url`, `title` |
+| `page.wait` | `selector` or `text`, `tab`, `timeout_ms` | `message` |
+| `page.snapshot` | `tab`, `max_chars` | `snapshot`, `truncated`, `tab`, `url`, `title` |
+| `page.read` | `format`, `tab`, `max_chars` | `content`, `format`, `truncated`, `tab`, `url`, `title` |
+| `page.evaluate` | `script`, `tab`, `timeout_ms` | `value`, `url` |
+| `page.click` | `target`, `tab` | `message`, `url` |
+| `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
+| `page.press` | `key`, `target`, `tab` | `message`, `url` |
+| `page.screenshot` | `full_page`, `tab` | `png_base64`, `width`, `height` |
+
+An error has the JSON-RPC `code` and `message`, and its kind in
+`error.data.kind`: `parse_error`, `invalid_request`, `unknown_method`,
+`invalid_params`, `internal`, `unauthorized`, `forbidden_address`,
+`no_such_tab`, `no_such_element`, `not_actionable`, `timeout`,
+`navigation_failed`, `script_error`, `too_large` or `version_mismatch`.
+
+A request line may have at most 1 MiB. Requests of one connection are
+answered in order; several clients may be connected.
+
+## Design decisions
+
+- **A native control interface.** WebKitGTK does not speak the Chrome
+  DevTools protocol, and its WebDriver support needs a separate driver
+  process and gives no way to keep the browser's own rules (the separate
+  profile, the refused addresses, the navigation policy) in one place. The
+  browser therefore has its own small protocol, and the command line and
+  the MCP server are clients of it. Compatibility with WebDriver BiDi or
+  with a subset of the DevTools protocol is still an open question
+  (AGT-02).
+- **One crate without GTK.** `bitter-agent` holds the protocol, the client,
+  the command line and the MCP server. `bitter-cli` uses it without linking
+  the browser, and the browser uses it for the protocol types.
+- **Page scripts in their own world.** Snapshots, reading and input run in a
+  script world that shares the document with the page but not its
+  JavaScript objects, so a page cannot see or change them. `eval` runs in
+  the page's own world, because its purpose is to reach the page's objects.
+- **Input by synthesized events.** Clicks and keys are DOM events made by
+  script, with the default actions a person's input would have (following
+  a link, sending a form, moving the focus). They are not trusted events:
+  see the limits.
+
+## Limits
+
+- Input events are synthesized, so `event.isTrusted` is false and a page
+  that requires a real gesture (opening a pop-up, entering full screen,
+  starting sound) does not accept them. There is no hover, drag, scroll or
+  file upload yet.
+- No handling of `alert`, `confirm` and `prompt` dialogs, downloads, file
+  choosers or permission questions: they appear in the window and wait for
+  a person. In headless mode nobody answers them.
+- No console messages, network log, request blocking, PDF output, device
+  emulation or performance traces.
+- Frames of other sites are not read.
+- One automation profile (`Agent`), kept between runs. There are no
+  temporary profiles and no saved storage state.
+- MCP over standard input and output only; no HTTP transport, resources or
+  prompts.
+- Headless mode needs Xvfb and is not available in the Flatpak package. The
+  control directory inside Flatpak follows Flatpak's layout but has not
+  been tested there.
+
+## Verification
+
+- `crates/bitter-agent`: unit tests for the protocol, the token, the
+  client, the launcher, the command line and the MCP server, against a
+  stand-in browser on a real socket.
+- `crates/bitter-ui`: tests of the control socket (token, other protocol
+  versions, broken and oversized requests) and browser tests that run every
+  call on loopback pages (`window/automation.rs`).
+- `scripts/daily-smoke.py`: starts `bitter-ui --automation --headless`,
+  speaks the protocol from Python, then uses `bitter-cli agent` and its MCP
+  server against the same browser, and checks that quitting removes the
+  socket and the token.

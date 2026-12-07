@@ -150,7 +150,7 @@ mod tests {
         // The stand-in records how it was started, then stays alive.
         let binary = script(
             root.path(),
-            "echo \"$@ $BITTER_AGENT_DIR\" > \"$BITTER_AGENT_DIR/started\"\nexec sleep 30",
+            "echo \"$@ $BITTER_AGENT_DIR\" > \"$BITTER_AGENT_DIR/started\"\nexec sleep 5",
         );
         let marker = directory.join("started");
         let control = directory.clone();

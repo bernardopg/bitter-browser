@@ -20,10 +20,13 @@ pub const DIRECTORY_ENV: &str = "BITTER_AGENT_DIR";
 
 /// The directory with the socket and the token: `BITTER_AGENT_DIR`, else
 /// `bitter-browser` in the runtime directory, else in the cache directory
-/// (a container often has no runtime directory).
+/// (a container often has no runtime directory). Inside Flatpak, where
+/// each start of the application has a runtime directory of its own, it
+/// is in the part that all of them share: `app/<application id>`.
 pub fn control_dir(
     explicit: Option<OsString>,
     runtime: Option<OsString>,
+    flatpak_id: Option<OsString>,
     cache: Option<OsString>,
     home: Option<OsString>,
 ) -> Option<PathBuf> {
@@ -33,7 +36,11 @@ pub fn control_dir(
         return Some(directory);
     }
     if let Some(runtime) = absolute(runtime) {
-        return Some(runtime.join("bitter-browser"));
+        let shared = match flatpak_id.filter(|id| !id.is_empty()) {
+            Some(id) => runtime.join("app").join(id),
+            None => runtime,
+        };
+        return Some(shared.join("bitter-browser"));
     }
     absolute(cache)
         .or_else(|| absolute(home).map(|home| home.join(".cache")))
@@ -45,6 +52,7 @@ pub fn control_dir_from_environment() -> Option<PathBuf> {
     control_dir(
         std::env::var_os(DIRECTORY_ENV),
         std::env::var_os("XDG_RUNTIME_DIR"),
+        std::env::var_os("FLATPAK_ID"),
         std::env::var_os("XDG_CACHE_HOME"),
         std::env::var_os("HOME"),
     )
@@ -116,27 +124,39 @@ mod tests {
     #[test]
     fn the_control_directory_follows_the_environment() {
         assert_eq!(
-            control_dir(os("/x/agent"), os("/run/user/1"), os("/c"), os("/h")),
+            control_dir(os("/x/agent"), os("/run/user/1"), None, os("/c"), os("/h")),
             Some(PathBuf::from("/x/agent"))
         );
         assert_eq!(
-            control_dir(None, os("/run/user/1"), os("/c"), os("/h")),
+            control_dir(None, os("/run/user/1"), None, os("/c"), os("/h")),
+            Some(PathBuf::from("/run/user/1/bitter-browser"))
+        );
+        // Inside Flatpak, the part of the runtime directory that every
+        // start of the application shares.
+        assert_eq!(
+            control_dir(None, os("/run/user/1"), os("org.example.App"), None, None),
+            Some(PathBuf::from(
+                "/run/user/1/app/org.example.App/bitter-browser"
+            ))
+        );
+        assert_eq!(
+            control_dir(None, os("/run/user/1"), os(""), None, None),
             Some(PathBuf::from("/run/user/1/bitter-browser"))
         );
         assert_eq!(
-            control_dir(None, None, os("/c"), os("/h")),
+            control_dir(None, None, None, os("/c"), os("/h")),
             Some(PathBuf::from("/c/bitter-browser/run"))
         );
         assert_eq!(
-            control_dir(None, None, None, os("/h")),
+            control_dir(None, None, None, None, os("/h")),
             Some(PathBuf::from("/h/.cache/bitter-browser/run"))
         );
         // Relative values are not trusted.
         assert_eq!(
-            control_dir(os("agent"), os("run"), os("cache"), os("/h")),
+            control_dir(os("agent"), os("run"), None, os("cache"), os("/h")),
             Some(PathBuf::from("/h/.cache/bitter-browser/run"))
         );
-        assert_eq!(control_dir(None, None, None, None), None);
+        assert_eq!(control_dir(None, None, None, None, None), None);
         assert!(control_dir_from_environment().is_some());
     }
 
