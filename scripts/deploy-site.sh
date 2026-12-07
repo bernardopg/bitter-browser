@@ -26,7 +26,10 @@ known=${SITE_SSH_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}
 ssh_cmd="ssh -p $SITE_SSH_PORT -i $SITE_SSH_KEY_PATH -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known"
 # The website and the signed package repositories publish independently.
 # Keep the package metadata and snapshots through website deployments.
-rsync -rlt --checksum --delete --delay-updates $dry --itemize-changes \
+# Published files are world-readable whatever the umask of the build was:
+# the workflow builds under umask 077 to protect its key, and pages made
+# during the build (the guides under /docs/) would be unreadable.
+rsync -rlt --perms --chmod=D755,F644 --checksum --delete --delay-updates $dry --itemize-changes \
     --exclude='/packages/' \
     -e "$ssh_cmd" "$build/site/" "$SITE_SSH_USER@$SITE_SSH_HOST:$SITE_REMOTE_DIR/"
 echo "Published https://browser.bebitterbebetter.com.br/"
