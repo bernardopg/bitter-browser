@@ -757,9 +757,13 @@ mod tests {
             answer["result"]["tools"].as_array().unwrap().len()
         };
         assert_eq!(names("mcp"), TOOLS.len());
-        assert_eq!(names("mcp --read-only"), 8);
-        assert_eq!(names("mcp --caps read,script,read"), 9);
-        assert_eq!(names("mcp --caps=navigate --headless"), 8);
+        let of = |group: Group| TOOLS.iter().filter(|tool| tool.group == group).count();
+        assert_eq!(names("mcp --read-only"), of(Group::Read));
+        assert_eq!(
+            names("mcp --caps read,script,read"),
+            of(Group::Read) + of(Group::Script)
+        );
+        assert_eq!(names("mcp --caps=navigate --headless"), of(Group::Navigate));
 
         let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"browser_tabs\"}}\n";
         let (_, output, _) = run_in(Some(browser.path()), Path::new("/nonexistent"), "mcp", call);

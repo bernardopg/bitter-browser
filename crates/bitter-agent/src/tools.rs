@@ -93,6 +93,15 @@ const fn number(name: &'static str, kind: Kind, help: &'static str) -> Param {
     }
 }
 
+const WORKSPACE: Param = Param {
+    name: "workspace",
+    kind: Kind::Text,
+    required: false,
+    positional: false,
+    help: "The workspace: main or second. Without it, the one on screen.",
+    choices: &["main", "second"],
+};
+
 const CLEAR: Param = flag("clear", "Forget the entries after listing them.");
 
 const TAB: Param = text(
@@ -171,6 +180,7 @@ pub static TOOLS: &[Tool] = &[
                 help: "Keep the tab on screen where it is.",
                 choices: &[],
             },
+            WORKSPACE,
             TIMEOUT,
         ],
         page_content: true,
@@ -230,12 +240,48 @@ pub static TOOLS: &[Tool] = &[
         page_content: true,
     },
     Tool {
+        name: "stop",
+        method: "page.stop",
+        group: Group::Navigate,
+        title: "Stop loading",
+        summary: "Stop the load of a page.",
+        params: &[TAB],
+        page_content: false,
+    },
+    Tool {
+        name: "workspace",
+        method: "browser.workspace",
+        group: Group::Navigate,
+        title: "Show a workspace",
+        summary: "Show the main or the second workspace. Without a name, say which one is \
+                  on screen and how many tabs each has.",
+        params: &[Param {
+            name: "workspace",
+            kind: Kind::Text,
+            required: false,
+            positional: true,
+            help: "main or second.",
+            choices: &["main", "second"],
+        }],
+        page_content: false,
+    },
+    Tool {
+        name: "downloads",
+        method: "browser.downloads",
+        group: Group::Read,
+        title: "Downloads",
+        summary: "List the downloads with their file, source and state.",
+        params: &[],
+        page_content: true,
+    },
+    Tool {
         name: "wait",
         method: "page.wait",
         group: Group::Read,
         title: "Wait",
         summary: "Wait until an element matches a selector, the page shows a text, a \
-                  script returns a true value, or (with none of them) the page has loaded.",
+                  script returns a true value, the network is idle, or (with none of them) the \
+                  page has loaded.",
         params: &[
             text(
                 "selector",
@@ -249,6 +295,10 @@ pub static TOOLS: &[Tool] = &[
                 false,
                 false,
                 "An expression or a function that must return a true value.",
+            ),
+            flag(
+                "network_idle",
+                "Wait until the page has loaded and no request has been under way for half a second.",
             ),
             TAB,
             TIMEOUT,
@@ -738,6 +788,18 @@ pub fn render(result: &Value) -> String {
     }) {
         return text;
     }
+    if let Some(text) = lines("downloads", "Nothing was downloaded.", &|entry| {
+        format!(
+            "{}  {}  {}",
+            word(entry, "state"),
+            word(entry, "path"),
+            word(entry, "source")
+        )
+        .trim_end()
+        .to_owned()
+    }) {
+        return text;
+    }
     if let Some(text) = lines("dialogs", "No dialogs were opened.", &|entry| {
         format!(
             "{} “{}”: {}",
@@ -897,6 +959,14 @@ mod tests {
             Ok(json!({ "target": "e1", "double": true }))
         );
         assert_eq!(
+            arguments("workspace", "second"),
+            Ok(json!({ "workspace": "second" }))
+        );
+        assert_eq!(
+            arguments("wait", "--network-idle"),
+            Ok(json!({ "network_idle": true }))
+        );
+        assert_eq!(
             arguments("dialogs", "--accept --text yes"),
             Ok(json!({ "accept": true, "text": "yes" }))
         );
@@ -969,6 +1039,16 @@ mod tests {
                 { "level": "error", "text": "boom" }, { "level": "log", "text": "hi" },
             ] })),
             "[error] boom\n[log] hi\n[3 older entries were dropped.]"
+        );
+        assert_eq!(
+            render(&json!({ "downloads": [] })),
+            "Nothing was downloaded."
+        );
+        assert_eq!(
+            render(&json!({ "downloads": [
+                { "state": "finished", "path": "/d/a.zip", "source": "https://a.example/a.zip" },
+            ] })),
+            "finished  /d/a.zip  https://a.example/a.zip"
         );
         assert_eq!(render(&json!({ "requests": [] })), "No requests were made.");
         assert_eq!(

@@ -11,7 +11,7 @@ use crate::webview::tab::{Tab, TabView};
 use bitter_agent::base64;
 use bitter_agent::protocol::{
     Call, ColorScheme, Condition, DEFAULT_TIMEOUT_MS, DialogPolicy, ErrorKind, Format,
-    PROTOCOL_VERSION, RpcError, Target, host_allowed,
+    PROTOCOL_VERSION, RpcError, Target, Workspace, host_allowed,
 };
 use bitter_core::session::WorkspaceId;
 use futures_channel::oneshot;
@@ -47,6 +47,8 @@ const CONSOLE_HANDLER: &str = "bitterAgentConsole";
 /// Runs in the page's own world before its scripts: reports console
 /// messages and uncaught errors to the browser.
 const CONSOLE_SCRIPT: &str = include_str!("../automation/console.js");
+/// How long no request may be under way for the network to count as idle.
+const NETWORK_QUIET: Duration = Duration::from_millis(500);
 /// How many answered dialogs the window remembers.
 const MAX_DIALOGS: usize = 100;
 
@@ -294,6 +296,13 @@ fn short(id: &str) -> &str {
     &id[..id.len().min(SHORT_ID)]
 }
 
+fn workspace_id(workspace: Workspace) -> WorkspaceId {
+    match workspace {
+        Workspace::Main => WorkspaceId::Main,
+        Workspace::Second => WorkspaceId::Second,
+    }
+}
+
 fn workspace_name(workspace: WorkspaceId) -> &'static str {
     match workspace {
         WorkspaceId::Main => "main",
@@ -407,6 +416,18 @@ impl Browser {
                     ..Request::default()
                 }));
                 network.network.push(entry.clone());
+                network.began();
+                // A request ends once, whichever signal says so first.
+                let open = Rc::new(Cell::new(true));
+                let ended = {
+                    let (log, open) = (network.clone(), open);
+                    move || {
+                        if open.replace(false) {
+                            log.ended();
+                        }
+                    }
+                };
+                let also_ended = ended.clone();
                 let answered = |resource: &webkit6::WebResource, entry: &RefCell<Request>| {
                     if let Some(response) = resource.response() {
                         let mut entry = entry.borrow_mut();
@@ -416,12 +437,35 @@ impl Browser {
                     }
                 };
                 let finished = entry.clone();
-                resource.connect_finished(move |resource| answered(resource, &finished));
+                resource.connect_finished(move |resource| {
+                    answered(resource, &finished);
+                    ended();
+                });
                 resource.connect_failed(move |resource, error| {
                     answered(resource, &entry);
                     entry.borrow_mut().error = Some(clip(error.message()));
+                    also_ended();
                 });
             });
+
+        // A file chooser would wait for a person: files are given with
+        // the upload call instead.
+        let weak = Rc::downgrade(self);
+        view.web.connect_run_file_chooser(move |_, request| {
+            request.cancel();
+            if let Some(browser) = weak.upgrade() {
+                browser.agent_note_dialog(json!({
+                    "type": "file chooser",
+                    "message": if request.selects_multiple() {
+                        "The page asked for files."
+                    } else {
+                        "The page asked for a file."
+                    },
+                    "answer": "cancelled",
+                }));
+            }
+            true
+        });
 
         // Dialogs: nobody may be there to answer them.
         let weak = Rc::downgrade(self);
@@ -463,11 +507,7 @@ impl Browser {
                 }
                 _ => return false,
             };
-            let mut dialogs = browser.agent.dialogs.borrow_mut();
-            if dialogs.len() >= MAX_DIALOGS {
-                dialogs.pop_front();
-            }
-            dialogs.push_back(json!({
+            browser.agent_note_dialog(json!({
                 "type": kind,
                 "message": clip(dialog.message().as_deref().unwrap_or("")),
                 "answer": answer,
@@ -475,6 +515,39 @@ impl Browser {
             true
         });
         log
+    }
+
+    fn agent_note_dialog(&self, dialog: Value) {
+        let mut dialogs = self.agent.dialogs.borrow_mut();
+        if dialogs.len() >= MAX_DIALOGS {
+            dialogs.pop_front();
+        }
+        dialogs.push_back(dialog);
+    }
+
+    /// The workspaces: which one is on screen and how many tabs each has.
+    fn agent_workspaces(&self) -> Value {
+        let shown = self.workspace.get();
+        let all = self.workspaces.borrow();
+        let list: Vec<Value> = WorkspaceId::ALL
+            .into_iter()
+            .map(|workspace| {
+                json!({
+                    "name": workspace_name(workspace),
+                    "shown": workspace == shown,
+                    "tabs": all[workspace.index()].tabs.len(),
+                })
+            })
+            .collect();
+        json!({
+            "workspaces": list,
+            "message": format!(
+                "The {} workspace is on screen ({} tabs; the other has {}).",
+                workspace_name(shown),
+                all[shown.index()].tabs.len(),
+                all[super::other_workspace(shown).index()].tabs.len(),
+            ),
+        })
     }
 
     /// Every tab with its workspace, in display order.
@@ -631,18 +704,63 @@ impl Browser {
                             "loading": tab.view().is_some_and(|view| view.web.is_loading()),
                             "workspace": workspace_name(workspace),
                             "private": tab.private,
+                            "opener": tab
+                                .view()
+                                .and_then(|view| view.opener.borrow().clone())
+                                .map(|opener| short(&opener).to_owned()),
                         })
                     })
                     .collect();
                 Ok(json!({ "tabs": tabs }))
             }
+            Call::WorkspaceShow { workspace } => {
+                if let Some(workspace) = workspace {
+                    let workspace = workspace_id(workspace);
+                    if workspace != self.workspace.get() {
+                        self.show_workspace(workspace);
+                    }
+                }
+                Ok(self.agent_workspaces())
+            }
+            Call::Stop { tab } => {
+                let tab = self.agent_tab(tab.as_deref())?;
+                let loading = tab.view().is_some_and(|view| view.web.is_loading());
+                if let Some(view) = tab.view() {
+                    view.web.stop_loading();
+                }
+                Ok(json!({
+                    "message": if loading { "Stopped the load." } else { "Nothing was loading." },
+                    "tab": short(&tab.id),
+                    "url": tab.uri(),
+                }))
+            }
+            Call::Downloads => {
+                let downloads: Vec<Value> = self
+                    .downloads
+                    .listing()
+                    .into_iter()
+                    .map(|(path, source, state, status)| {
+                        json!({
+                            "path": path.map(|path| path.display().to_string()),
+                            "source": source,
+                            "state": state,
+                            "status": status,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "downloads": downloads }))
+            }
             Call::TabOpen {
                 url,
                 background,
+                workspace,
                 timeout_ms,
             } => {
                 self.agent_check_host(&url)?;
-                let workspace = self.workspace.get();
+                let workspace = workspace.map_or(self.workspace.get(), workspace_id);
+                // A tab of the workspace that is not on screen stays in
+                // the background.
+                let background = background || workspace != self.workspace.get();
                 if !self.new_tab(workspace, &url, !background) {
                     return Err(failed(
                         ErrorKind::Internal,
@@ -699,6 +817,24 @@ impl Browser {
                     Condition::Load => {
                         loaded(&view, Duration::ZERO, timeout_ms).await?;
                         return Ok(json!({ "message": "The page has loaded." }));
+                    }
+                    Condition::NetworkIdle => {
+                        let log = self.agent_watch(&view);
+                        let began = Instant::now();
+                        while view.web.is_loading() || !log.idle_for(NETWORK_QUIET) {
+                            if began.elapsed() >= Duration::from_millis(timeout_ms) {
+                                return Err(failed(
+                                    ErrorKind::Timeout,
+                                    format!(
+                                        "The network was not idle within {timeout_ms} ms: {} \
+                                         request(s) are still under way.",
+                                        log.in_flight.get()
+                                    ),
+                                ));
+                            }
+                            pause(Duration::from_millis(50)).await;
+                        }
+                        return Ok(json!({ "message": "The network is idle." }));
                     }
                     Condition::Selector(selector) => (
                         json!({ "selector": selector }),
@@ -1140,6 +1276,11 @@ impl Browser {
         let (tab, view) = self.agent_page(tab.as_deref()).await?;
         let watch = LoadWatch::new(&view);
         let refused = self.agent.refused.get();
+        let before: Vec<String> = self
+            .all_tabs()
+            .into_iter()
+            .map(|(_, tab)| tab.id.clone())
+            .collect();
         let mut result = page_call(&view, operation, input, DEFAULT_TIMEOUT_MS).await?;
         // When the input started a navigation, the call waits for the new
         // page, so the next call sees it. The page script says when a
@@ -1157,6 +1298,16 @@ impl Browser {
             .await;
         if settled.is_ok() {
             result["url"] = json!(tab.uri());
+        }
+        // A pop-up the input opened is a new tab.
+        let opened: Vec<String> = self
+            .all_tabs()
+            .into_iter()
+            .filter(|(_, tab)| !before.contains(&tab.id))
+            .map(|(_, tab)| short(&tab.id).to_owned())
+            .collect();
+        if !opened.is_empty() {
+            result["opened"] = json!(opened);
         }
         Ok(result)
     }
@@ -1236,6 +1387,25 @@ setTimeout(() => { throw new Error("boom"); }, 0);</script>
                 .to_owned();
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
+                "/slow.json" => {
+                    std::thread::sleep(Duration::from_millis(900));
+                    crate::test_support::response("application/json", &[], "{}")
+                }
+                "/busy" => page(
+                    "Busy",
+                    &[],
+                    "<p>busy</p><script>fetch('/slow.json').then(() => { document.title = 'Done'; });</script>",
+                ),
+                "/forever" => {
+                    std::thread::sleep(Duration::from_secs(20));
+                    page("Forever", &[], "<p>late</p>")
+                }
+                "/windows" => page(
+                    "Windows",
+                    &[],
+                    "<button id=pop onclick=\"window.open('/about')\">Pop</button>\
+                     <input type=file id=file><button id=pick onclick=\"document.getElementById('file').click()\">Pick</button>",
+                ),
                 "/data.json" => crate::test_support::response("application/json", &[], "{}"),
                 "/" => page("Shop", &[], SHOP),
                 "/about" => page(
@@ -1697,6 +1867,129 @@ setTimeout(() => { throw new Error("boom"); }, 0);</script>
         ok(&f, "page.navigate", json!({ "url": shop }));
         let followed = ok(&f, "page.click", json!({ "target": "a" }));
         assert_eq!(text(&followed["url"]), format!("{}/about", server.base));
+    }
+
+    #[gtk4::test]
+    fn workspaces_stopping_idle_network_and_new_windows() {
+        let server = site();
+        let f = Fixture::new();
+        let about = format!("{}/about", server.base);
+
+        // Workspaces.
+        let shown = ok(&f, "browser.workspace", json!({}));
+        assert_eq!(
+            shown["workspaces"],
+            json!([
+                { "name": "main", "shown": true, "tabs": 1 },
+                { "name": "second", "shown": false, "tabs": 0 },
+            ])
+        );
+        // A tab opened in the other workspace stays in the background.
+        let opened = ok(
+            &f,
+            "tabs.open",
+            json!({ "url": about, "workspace": "second" }),
+        );
+        assert_eq!(f.browser.workspace.get(), WorkspaceId::Main);
+        let tabs = ok(&f, "tabs.list", json!({}));
+        assert_eq!(tabs["tabs"][1]["workspace"], "second");
+        assert_eq!(tabs["tabs"][1]["id"], opened["tab"]);
+        let second = ok(&f, "browser.workspace", json!({ "workspace": "second" }));
+        assert_eq!(
+            text(&second["message"]),
+            "The second workspace is on screen (1 tabs; the other has 1)."
+        );
+        assert_eq!(f.browser.workspace.get(), WorkspaceId::Second);
+        assert_eq!(f.active().id[..8], *text(&opened["tab"]));
+        ok(&f, "browser.workspace", json!({ "workspace": "main" }));
+        assert_eq!(f.browser.workspace.get(), WorkspaceId::Main);
+
+        // The network is idle only after the page's own request ended.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/busy", server.base) }),
+        );
+        assert_eq!(
+            kind(
+                &f,
+                "page.wait",
+                json!({ "network_idle": true, "timeout_ms": 200 })
+            ),
+            ErrorKind::Timeout
+        );
+        assert_eq!(
+            text(&ok(&f, "page.wait", json!({ "network_idle": true }))["message"]),
+            "The network is idle."
+        );
+        // The answer has arrived; the page's own reaction follows it.
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.wait",
+                    json!({ "script": "document.title === 'Done'" })
+                )["message"]
+            ),
+            "The script returned a true value."
+        );
+
+        // A load that takes too long can be stopped.
+        assert_eq!(
+            kind(
+                &f,
+                "page.navigate",
+                json!({ "url": format!("{}/forever", server.base), "timeout_ms": 400 })
+            ),
+            ErrorKind::Timeout
+        );
+        assert_eq!(
+            text(&ok(&f, "page.stop", json!({}))["message"]),
+            "Stopped the load."
+        );
+        assert!(wait_until(Duration::from_secs(5), || {
+            !f.active().view().unwrap().web.is_loading()
+        }));
+        assert_eq!(
+            text(&ok(&f, "page.stop", json!({}))["message"]),
+            "Nothing was loading."
+        );
+
+        // A window the page opens is a new tab that names its opener, and
+        // a file chooser does not wait for a person.
+        let windows = load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/windows", server.base) }),
+        );
+        let clicked = ok(&f, "page.click", json!({ "target": "#pop" }));
+        let popup = text(&clicked["opened"][0]).to_owned();
+        let tabs = ok(&f, "tabs.list", json!({}));
+        let entry = tabs["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tab| tab["id"] == popup.as_str())
+            .expect("the pop-up is listed");
+        assert_eq!(entry["opener"], windows["tab"]);
+        ok(&f, "page.wait", json!({ "tab": popup, "text": "About" }));
+        ok(&f, "tabs.close", json!({ "tab": popup }));
+        ok(&f, "tabs.select", json!({ "tab": windows["tab"] }));
+        ok(&f, "browser.dialogs", json!({ "clear": true }));
+        ok(&f, "page.click", json!({ "target": "#pick" }));
+        let dialogs = ok(&f, "browser.dialogs", json!({}));
+        // The engine opens a chooser only for a person's own click; when
+        // it does, the chooser is cancelled and recorded.
+        for dialog in dialogs["dialogs"].as_array().unwrap() {
+            assert_eq!(
+                (&dialog["type"], &dialog["answer"]),
+                (&json!("file chooser"), &json!("cancelled"))
+            );
+        }
+        assert_eq!(
+            ok(&f, "browser.downloads", json!({}))["downloads"],
+            json!([])
+        );
     }
 
     #[gtk4::test]

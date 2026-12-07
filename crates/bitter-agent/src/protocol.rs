@@ -314,6 +314,24 @@ pub enum Condition {
     Text(String),
     /// The script, an expression or a function, returns a true value.
     Script(String),
+    /// The page has loaded and no request has been under way for a moment.
+    NetworkIdle,
+}
+
+/// One of the two workspaces of a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Workspace {
+    Main,
+    Second,
+}
+
+impl Workspace {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Second => "second",
+        }
+    }
 }
 
 /// How the browser answers the dialogs a page opens (`alert`, `confirm`,
@@ -372,8 +390,17 @@ pub enum Call {
     TabOpen {
         url: String,
         background: bool,
+        workspace: Option<Workspace>,
         timeout_ms: u64,
     },
+    /// Shows a workspace, or with no name says which one is shown.
+    WorkspaceShow {
+        workspace: Option<Workspace>,
+    },
+    Stop {
+        tab: Option<String>,
+    },
+    Downloads,
     TabSelect {
         tab: String,
     },
@@ -543,6 +570,17 @@ impl Params<'_> {
         }
     }
 
+    fn workspace(&self) -> Result<Option<Workspace>, RpcError> {
+        match self.text("workspace")?.as_deref() {
+            None => Ok(None),
+            Some("main") => Ok(Some(Workspace::Main)),
+            Some("second") => Ok(Some(Workspace::Second)),
+            Some(other) => Err(RpcError::invalid(format!(
+                "`workspace` must be main or second, not “{other}”."
+            ))),
+        }
+    }
+
     fn timeout(&self) -> Result<u64, RpcError> {
         self.number("timeout_ms", DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     }
@@ -584,8 +622,14 @@ impl Call {
             "tabs.open" => Self::TabOpen {
                 url: p.address()?,
                 background: p.flag("background")?,
+                workspace: p.workspace()?,
                 timeout_ms: p.timeout()?,
             },
+            "browser.workspace" => Self::WorkspaceShow {
+                workspace: p.workspace()?,
+            },
+            "page.stop" => Self::Stop { tab: p.tab()? },
+            "browser.downloads" => Self::Downloads,
             "tabs.select" => Self::TabSelect {
                 tab: p.required("tab")?,
             },
@@ -614,12 +658,13 @@ impl Call {
                     p.text("selector")?.map(Condition::Selector),
                     p.text("text")?.map(Condition::Text),
                     p.text("script")?.map(Condition::Script),
+                    p.flag("network_idle")?.then_some(Condition::NetworkIdle),
                 ];
                 let mut given = given.into_iter().flatten();
                 let condition = match (given.next(), given.next()) {
                     (_, Some(_)) => {
                         return Err(RpcError::invalid(
-                            "Give one of `selector`, `text` and `script`, not more.",
+                            "Give one of `selector`, `text`, `script` and `network_idle`, not more.",
                         ));
                     }
                     (None, _) => Condition::Load,
@@ -1007,6 +1052,7 @@ mod tests {
             Ok(Call::TabOpen {
                 url: "https://example.com/".to_owned(),
                 background: true,
+                workspace: None,
                 timeout_ms: 500,
             })
         );
@@ -1258,6 +1304,61 @@ mod tests {
                 "{method} {params}"
             );
         }
+    }
+
+    #[test]
+    fn workspaces_stopping_and_downloads_are_calls() {
+        assert_eq!(
+            call(
+                "tabs.open",
+                json!({ "url": "https://a.example", "workspace": "second" })
+            ),
+            Ok(Call::TabOpen {
+                url: "https://a.example/".to_owned(),
+                background: false,
+                workspace: Some(Workspace::Second),
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+            })
+        );
+        assert_eq!(
+            call("browser.workspace", json!({})),
+            Ok(Call::WorkspaceShow { workspace: None })
+        );
+        assert_eq!(
+            call("browser.workspace", json!({ "workspace": "main" })),
+            Ok(Call::WorkspaceShow {
+                workspace: Some(Workspace::Main)
+            })
+        );
+        assert_eq!(
+            kind(call("browser.workspace", json!({ "workspace": "third" }))),
+            ErrorKind::InvalidParams
+        );
+        assert_eq!(
+            (Workspace::Main.name(), Workspace::Second.name()),
+            ("main", "second")
+        );
+        assert_eq!(
+            call("page.stop", json!({ "tab": "abcd" })),
+            Ok(Call::Stop {
+                tab: Some("abcd".to_owned())
+            })
+        );
+        assert_eq!(call("browser.downloads", json!({})), Ok(Call::Downloads));
+        assert!(matches!(
+            call("page.wait", json!({ "network_idle": true })),
+            Ok(Call::Wait {
+                condition: Condition::NetworkIdle,
+                ..
+            })
+        ));
+        assert_eq!(
+            kind(call(
+                "page.wait",
+                json!({ "network_idle": true, "text": "x" })
+            )),
+            ErrorKind::InvalidParams
+        );
     }
 
     #[test]
