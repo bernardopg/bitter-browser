@@ -88,7 +88,8 @@ pub(super) struct AgentState {
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
     /// The local storage of a loaded state that its sites still wait for.
-    pub(super) pending_storage: RefCell<std::collections::BTreeMap<String, Vec<(String, String)>>>,
+    pub(super) pending_storage:
+        RefCell<std::collections::BTreeMap<String, super::automation_state::Stored>>,
 }
 
 /// What the window tells the person when a program may control it.
@@ -638,6 +639,17 @@ impl Browser {
                 let Ok(message) = serde_json::from_str::<Value>(value.to_str().as_str()) else {
                     return;
                 };
+                // A request's body, not a console line.
+                if let Some(request) = message.get("request") {
+                    let word = |name: &str| request[name].as_str().unwrap_or("").to_owned();
+                    let mut sent = console.sent.borrow_mut();
+                    if sent.len() >= crate::webview::agent_log::CAPACITY {
+                        sent.pop_front();
+                    }
+                    let body: String = word("body").chars().take(65_536).collect();
+                    sent.push_back((word("method"), word("url"), body));
+                    return;
+                }
                 let level = message["level"]
                     .as_str()
                     .filter(|level| ["log", "info", "warn", "error", "debug"].contains(level))
@@ -949,8 +961,9 @@ impl Browser {
             Call::Performance {
                 tab,
                 reload,
+                record,
                 timeout_ms,
-            } => self.performance(tab, reload, timeout_ms).await,
+            } => self.performance(tab, reload, record, timeout_ms).await,
             Call::Memory => Ok(self.memory()),
             Call::Audit { tab } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
@@ -1076,9 +1089,35 @@ impl Browser {
                     },
                 }))
             }
-            Call::Downloads { cancel } => {
+            Call::Downloads { cancel, to } => {
                 if cancel {
                     self.downloads.cancel_all();
+                }
+                match to.as_deref() {
+                    None => {}
+                    Some("") => self.downloads.save_to(None),
+                    Some(directory) => {
+                        // Writing where the client says is reaching the
+                        // person's files.
+                        if !self.granted(Grant::Files) {
+                            return Err(failed(
+                                ErrorKind::Unauthorized,
+                                "Saving downloads to another directory needs the grant files: \
+                                 the person who starts the browser gives it with --allow files.",
+                            ));
+                        }
+                        let directory = std::path::Path::new(directory)
+                            .canonicalize()
+                            .ok()
+                            .filter(|directory| directory.is_dir())
+                            .ok_or_else(|| {
+                                failed(
+                                    ErrorKind::InvalidParams,
+                                    format!("{directory} is not a directory."),
+                                )
+                            })?;
+                        self.downloads.save_to(Some(directory));
+                    }
                 }
                 let downloads: Vec<Value> = self
                     .downloads
@@ -1093,7 +1132,10 @@ impl Browser {
                         })
                     })
                     .collect();
-                Ok(json!({ "downloads": downloads }))
+                Ok(json!({
+                    "downloads": downloads,
+                    "directory": self.downloads.destination().display().to_string(),
+                }))
             }
             Call::TabOpen {
                 url,
@@ -1418,9 +1460,30 @@ impl Browser {
                 clear,
                 headers,
                 values,
+                bodies,
+                timing,
             } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
-                let (requests, dropped) = self.agent_watch(&view).network.list(clear);
+                let log = self.agent_watch(&view);
+                // What the page says of each request's phases, by address.
+                let mut phases: Vec<Value> = if timing {
+                    page_call(&view, "timings", json!({}), DEFAULT_TIMEOUT_MS)
+                        .await
+                        .ok()
+                        .and_then(|timings| timings["entries"].as_array().cloned())
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let mut sent: Vec<(String, String, String)> = if bodies {
+                    log.sent.borrow().iter().cloned().collect()
+                } else {
+                    Vec::new()
+                };
+                if clear {
+                    log.sent.borrow_mut().clear();
+                }
+                let (requests, dropped) = log.network.list(clear);
                 let pairs = |list: &[(String, String)]| -> Value {
                     list.iter()
                         .map(|(name, value)| {
@@ -1454,6 +1517,23 @@ impl Browser {
                         if headers {
                             entry["request_headers"] = pairs(&request.request_headers);
                             entry["response_headers"] = pairs(&request.response_headers);
+                        }
+                        // Each report is for one request: the first of
+                        // its method and address that has none yet.
+                        if let Some(at) = sent.iter().position(|(method, url, _)| {
+                            *method == request.method && *url == request.url
+                        }) {
+                            entry["request_body"] = json!(sent.remove(at).2);
+                        }
+                        if let Some(at) = phases
+                            .iter()
+                            .position(|phase| phase["url"] == request.url.as_str())
+                        {
+                            let mut phase = phases.remove(at);
+                            if let Some(phase) = phase.as_object_mut() {
+                                phase.remove("url");
+                            }
+                            entry["timing"] = phase;
                         }
                         entry
                     })
@@ -1843,6 +1923,11 @@ document.addEventListener("mouseup", (event) => {
                 "/inner" => page("Inner", &[], &INNER.replace("PORT", &port)),
                 "/innermost" => page("Innermost", &[], "<p>Deepest text</p>"),
                 "/net" => page("Net", &[], NET),
+                "/get.txt" => crate::test_support::response(
+                    "text/plain",
+                    &["Content-Disposition: attachment; filename=\"get.txt\""],
+                    "downloaded",
+                ),
                 "/hostile" => {
                     crate::test_support::response("text/html; charset=utf-8", &[], HOSTILE)
                 }
@@ -3001,6 +3086,11 @@ document.addEventListener("mouseup", (event) => {
             ok(&f, "browser.downloads", json!({}))["downloads"],
             json!([])
         );
+        // Without the grant, downloads stay in the download directory.
+        assert_eq!(
+            kind(&f, "browser.downloads", json!({ "to": "/tmp" })),
+            ErrorKind::Unauthorized
+        );
     }
 
     #[gtk4::test]
@@ -3083,6 +3173,52 @@ document.addEventListener("mouseup", (event) => {
             json!({ "headers": true, "values": true }),
         );
         assert!(with.to_string().contains("s3cret-value"));
+        // What the page sent, and where each request spent its time.
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script":
+            "() => fetch('/echo', { method: 'POST', body: JSON.stringify({ a: 1 }) }).then((r) => r.status)" }),
+        );
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script":
+            "() => new Promise((done) => { const x = new XMLHttpRequest(); x.open('PUT', '/echo'); \
+             x.onloadend = () => done(x.status); x.send('from xhr'); })" }),
+        );
+        assert!(
+            ok(&f, "page.network", json!({}))["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|request| request.get("request_body").is_none()
+                    && request.get("timing").is_none())
+        );
+        let detailed = ok(
+            &f,
+            "page.network",
+            json!({ "bodies": true, "timing": true }),
+        );
+        let detailed = detailed["requests"].as_array().unwrap();
+        let sent = |method: &str| {
+            detailed
+                .iter()
+                .find(|request| {
+                    request["method"] == method && text(&request["url"]).ends_with("/echo")
+                })
+                .unwrap_or_else(|| panic!("no {method} in {detailed:?}"))
+        };
+        assert_eq!(sent("POST")["request_body"], "{\"a\":1}");
+        assert_eq!(sent("PUT")["request_body"], "from xhr");
+        let timed = detailed
+            .iter()
+            .find(|request| text(&request["url"]).ends_with("/lib.js"))
+            .unwrap();
+        for phase in ["start_ms", "wait_ms", "receive_ms", "total_ms"] {
+            assert!(timed["timing"][phase].is_u64(), "{phase}: {timed}");
+        }
+        assert!(timed.get("request_body").is_none());
         // The body of a response, while its page is shown.
         let body = ok(&f, "page.body", json!({ "id": library["id"] }));
         assert_eq!(body["text"], "window.lib = 1;");
@@ -3315,6 +3451,11 @@ document.addEventListener("mouseup", (event) => {
         );
         ok(
             &f,
+            "page.evaluate",
+            json!({ "script": "sessionStorage.setItem('step', '2')" }),
+        );
+        ok(
+            &f,
             "cookies.set",
             json!({ "url": first.base, "name": "sid", "value": "s1", "max_age": 3600 }),
         );
@@ -3327,17 +3468,18 @@ document.addEventListener("mouseup", (event) => {
         assert_eq!(state["cookies"][0]["name"], "sid");
         assert_eq!(
             state["origins"],
-            json!([{ "origin": first.base, "local_storage": { "token": "abc" } }])
+            json!([{ "origin": first.base, "local_storage": { "token": "abc" },
+                     "session_storage": { "step": "2" } }])
         );
 
         // Another state: the open site gets its items at once, a site
         // that is not open when a page of it starts.
         ok(&f, "cookies.clear", json!({}));
         state["origins"][0]["local_storage"]["token"] = json!("changed");
-        state["origins"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({ "origin": second.base, "local_storage": { "token": "from-state" } }));
+        state["origins"].as_array_mut().unwrap().push(
+            json!({ "origin": second.base, "local_storage": { "token": "from-state" },
+                          "session_storage": { "step": "7" } }),
+        );
         state["cookies"].as_array_mut().unwrap().push(json!({
             "name": "old", "value": "x", "domain": "127.0.0.1", "path": "/", "expires": 1000,
         }));
@@ -3364,6 +3506,14 @@ document.addEventListener("mouseup", (event) => {
             json!({ "url": format!("{}/stored", second.base) }),
         );
         assert_eq!(shown(&f), "from-state");
+        assert_eq!(
+            ok(
+                &f,
+                "page.evaluate",
+                json!({ "script": "sessionStorage.getItem('step')" })
+            )["value"],
+            "7"
+        );
         // From then on the storage is the site's: a later load does not
         // write over what the site changed.
         ok(
@@ -3830,6 +3980,39 @@ document.addEventListener("mouseup", (event) => {
             ok(&f, "browser.downloads", json!({ "cancel": true }))["downloads"],
             json!([])
         );
+
+        // With the grant, downloads go where the client says.
+        let target = folder.path().join("saved");
+        std::fs::create_dir(&target).unwrap();
+        assert_eq!(
+            kind(&f, "browser.downloads", json!({ "to": "/nonexistent/dir" })),
+            ErrorKind::InvalidParams
+        );
+        let set = ok(
+            &f,
+            "browser.downloads",
+            json!({ "to": target.to_string_lossy() }),
+        );
+        assert_eq!(
+            text(&set["directory"]),
+            target.canonicalize().unwrap().to_string_lossy()
+        );
+        let _ = run(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/get.txt", server.base), "timeout_ms": 3000 }),
+        );
+        let saved = target.join("get.txt");
+        assert!(
+            crate::test_support::wait_until(Duration::from_secs(15), || {
+                std::fs::read_to_string(&saved).is_ok_and(|text| text == "downloaded")
+            }),
+            "{:?}",
+            ok(&f, "browser.downloads", json!({}))
+        );
+        // An empty text ends it.
+        let back = ok(&f, "browser.downloads", json!({ "to": "" }));
+        assert_ne!(back["directory"], set["directory"]);
     }
 
     #[gtk4::test]
@@ -4231,6 +4414,76 @@ document.addEventListener("mouseup", (event) => {
         let listed = trace.to_string();
         assert!(!listed.contains("secret words"));
         assert!(!f.browser.tracing());
+    }
+
+    #[gtk4::test]
+    fn what_a_page_does_is_recorded_between_a_start_and_a_stop() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/net", server.base) }),
+        );
+        let started = ok(&f, "page.performance", json!({ "record": "start" }));
+        assert!(text(&started["message"]).starts_with("Recording what the page does"));
+        // The page keeps its thread busy for a while, asks the server for
+        // something and adds elements.
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script":
+            "() => { const until = performance.now() + 260; while (performance.now() < until) {} \
+             for (let i = 0; i < 3; i += 1) { document.body.append(document.createElement('i')); } \
+             return fetch('/data.json').then((answer) => answer.status); }" }),
+        );
+        ok(&f, "page.wait", json!({ "network_idle": true }));
+        let recorded = ok(&f, "page.performance", json!({ "record": "stop" }));
+        let metric = |name: &str| {
+            recorded["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|metric| metric["name"] == name)
+                .unwrap_or_else(|| panic!("no metric {name}: {recorded}"))["value"]
+                .clone()
+        };
+        assert!(metric("Recorded").as_u64().unwrap() >= 260, "{recorded}");
+        assert!(
+            metric("Pauses of the page").as_u64().unwrap() >= 1,
+            "{recorded}"
+        );
+        assert!(
+            metric("Longest pause").as_u64().unwrap() >= 150,
+            "{recorded}"
+        );
+        assert_eq!(metric("Requests"), 1);
+        assert_eq!(metric("Nodes added"), 3);
+        assert!(text(&recorded["slowest"][0]["url"]).ends_with("/data.json"));
+        assert!(recorded["pauses"][0]["ms"].as_u64().unwrap() >= 50);
+        assert!(recorded.get("navigated").is_none());
+
+        // A recording ends with its page: after a navigation, what the
+        // new page did since its start is reported, and said to be that.
+        ok(&f, "page.performance", json!({ "record": "start" }));
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/styled", server.base) }),
+        );
+        let other = ok(&f, "page.performance", json!({ "record": "stop" }));
+        assert_eq!(other["navigated"], true);
+        assert!(
+            other["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|metric| metric["name"] == "Load")
+        );
+        assert_eq!(
+            kind(&f, "page.performance", json!({ "record": "pause" })),
+            ErrorKind::InvalidParams
+        );
     }
 
     #[gtk4::test]

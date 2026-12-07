@@ -131,7 +131,7 @@ stops the browser it started.
 | `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
 | `stop-loading` | Stop the load of a page. |
-| `downloads [--cancel]` | List the downloads with their file, source and state; `--cancel` stops those under way. |
+| `downloads [--cancel] [--to DIR]` | List the downloads with their file, source and state; `--cancel` stops those under way. With the grant `files`, `--to DIR` has the next downloads saved to that directory, without a question; `--to ""` ends that. |
 | `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
 | `snapshot [--offset N]` | The page as a tree of headings, text, links and form fields. |
@@ -146,13 +146,13 @@ stops the browser it started.
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page \| --target TARGET] [--format png\|jpeg\|webp] [--quality N] [-o FILE]` | Save a picture of the page, of the whole document or of one element. |
-| `perf [--reload]` | Measure how the page loaded: first byte, paints, load, and the slowest and largest requests. |
+| `perf [--reload] [--record start\|stop]` | Measure how the page loaded: first byte, paints, load, and the slowest and largest requests. `--record` records what the page does between a start and a stop. |
 | `memory` | The memory of the browser and its web and network processes, and the tab counts. |
 | `audit` | Check the page for common accessibility problems. |
 | `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
-| `network [--headers] [--values] [--clear]` | List the tab's requests with number, method, status, type, size and time. With `--headers`, the headers that sign you in (`Cookie`, `Authorization` and the like) show only their length; `--values` shows them, on the command line only. |
+| `network [--headers] [--values] [--bodies] [--timing] [--clear]` | List the tab's requests with number, method, status, type, size and time. With `--headers`, the headers that sign you in (`Cookie`, `Authorization` and the like) show only their length; `--values` shows them, on the command line only. `--bodies` adds what the page sent with its own requests, and `--timing` the time each request spent in each phase. |
 | `body ID [-o FILE]` | Print or save the body of one response of the list. |
 | `har [-o FILE]` | Save the tab's network list as a HAR 1.2 file. |
 | `block [PATTERN...]` | Do not make requests whose address matches a pattern; without one, block nothing. |
@@ -302,6 +302,26 @@ stops the browser it started.
   and the five slowest and five largest requests. A metric the engine
   does not measure is listed as not measured, never as zero. Combine it
   with `throttle` to measure a slow network.
+- **Recordings.** `perf --record start` begins a recording of what the
+  page does, and `perf --record stop` ends it and reports: how long it
+  ran, the pauses of the page's thread (how many, the longest, and when),
+  the requests and bytes during it, the nodes added and removed, and the
+  slowest and largest requests. The engine does not report long tasks,
+  so the pauses are measured: a timer that should fire every 50 ms is
+  late by as long as the page's thread was busy, and a delay of 50 ms or
+  more counts as a pause. A recording belongs to its page: after a
+  navigation, `stop` reports what the new page did since it started and
+  says so (`navigated`).
+- **Request details.** `network --bodies` shows what the page sent with
+  `fetch`, `XMLHttpRequest`, beacons and forms, up to 65536 characters
+  each; binary bodies show their size, and the passwords of a form are
+  left out. The engine tells the browser about a request and never about
+  its body, so this is the page's own account, and a request the engine
+  makes itself has none. A body can hold what was typed into the page:
+  ask for bodies when you need them. `network --timing` adds the time
+  each request waited for a name, a connection, TLS, the first byte and
+  the rest, from the page's own timing entries; a site that does not
+  allow its timing to be read gives only the total.
 - **Audit.** `audit` uses the same roles and names as `snapshot`. It
   reports a missing page language or title, images, fields, buttons,
   links and frames without a name, repeated ids, skipped heading levels
@@ -365,7 +385,9 @@ stops the browser it started.
   the site changes afterwards is kept. Cookies that have expired are left
   out. The file signs in as you: it is written for its owner only (mode
   0600), its content is never printed, and the MCP server has no tool for
-  it. Session storage and IndexedDB are not part of the state.
+  it. The session storage of a site's tab is saved and given back the
+  same way. IndexedDB is not part of the state: it cannot be written
+  before a page's own scripts open it.
 - **Your own profile.** `--profile NAME` with the grant `profile` drives
   one of your profiles instead. It does not go with `--session` or
   `--temporary`, and your own browser must be closed: one browser at a
@@ -757,7 +779,7 @@ from the same directory:
 | `browser.info` | | `version`, `protocol`, `profile`, `headless`, `tabs`, `grants` |
 | `browser.quit` | | `message` |
 | `browser.workspace` | `workspace` | `workspaces`: `name`, `shown`, `tabs`; `message` |
-| `browser.downloads` | `cancel` | `downloads`: `path`, `source`, `state`, `status` |
+| `browser.downloads` | `cancel`, `to` | `downloads`: `path`, `source`, `state`, `status`; `directory` |
 | `browser.permissions` | `allow`, `deny`, `clear` | `requests_seen`: `site`, `permission`, `answer`; `allowed`, `policy` |
 | `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private`, `opener` |
 | `tabs.open` | `url`, `background`, `workspace`, `timeout_ms` | `tab`, `url`, `title` |
@@ -780,13 +802,13 @@ from the same directory:
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
 | `page.screenshot` | `full_page` or `target`, `format`, `quality`, `tab` | `image_base64`, `mime`, `width`, `height` (and `png_base64` for PNG) |
-| `page.performance` | `reload`, `tab`, `timeout_ms` | `metrics`: `name`, `value`, `unit`, `about`; `slowest`, `largest`, `not_measured` |
+| `page.performance` | `reload`, `record` (`start`, `stop`), `tab`, `timeout_ms` | `metrics`: `name`, `value`, `unit`, `about`; `slowest`, `largest`, `not_measured`; for a recording also `pauses`: `at`, `ms`, and `navigated` |
 | `browser.memory` | | `processes`: `pid`, `name`, `rss_kb`; `total_kb`, `tabs`, `loaded_tabs` |
 | `page.audit` | `tab` | `problems`: `rule`, `message`, `ref`; `checked` |
 | `browser.trace` | `action`: `start` or `stop` | `message`, or `steps`: `at_ms`, `call`, `outcome`, `url`, `image_base64` |
 | `page.pdf` | `tab` | `pdf_base64`, `bytes` |
 | `page.console` | `clear`, `tab` | `messages`: `level`, `text`, `source`; `dropped` |
-| `page.network` | `headers`, `clear`, `tab` | `requests`: `id`, `method`, `url`, `status`, `mime`, `size`, `started_ms`, `duration_ms`, `error`, `request_headers`, `response_headers`; `dropped` |
+| `page.network` | `headers`, `values`, `bodies`, `timing`, `clear`, `tab` | `requests`: `id`, `method`, `url`, `status`, `mime`, `size`, `started_ms`, `duration_ms`, `error`, `request_headers`, `response_headers`, `request_body`, `timing` (`start_ms`, `dns_ms`, `connect_ms`, `tls_ms`, `wait_ms`, `receive_ms`, `total_ms`, `protocol`, `transferred`); `dropped` |
 | `page.body` | `id`, `tab` | `base64`, `text` (when the body is text), `mime`, `size`, `url` |
 | `network.block` | `patterns` | `patterns`, `message` |
 | `network.offline` | `offline` | `offline`, `message` |
@@ -882,7 +904,7 @@ answered in order; several clients may be connected.
 - A trace is a list of pictures, not a video.
 - Performance comes from the page's own timing entries. With WebKitGTK
   2.54 that excludes what Chrome's trace offers and WebKit does not:
-  cumulative layout shift, long tasks and interaction to next paint; a CPU
+  cumulative layout shift, long tasks (the pauses of `perf --record` stand in for them) and interaction to next paint; a CPU
   profile, flame chart or call tree; CPU throttling; render-blocking and
   third-party analysis; and layout, paint and style recalculation costs.
   Network throttling exists (`throttle`).
@@ -892,8 +914,8 @@ answered in order; several clients may be connected.
   does, and its references work with the input commands. `drag` and
   `fill-form` do not reach into such a frame. A page that was open before
   automation began shows its frames of other sites after its next load.
-- The storage state holds cookies and local storage, not session storage
-  or IndexedDB, and only the local storage of sites open in a tab.
+- The storage state holds cookies, local storage and session storage, not
+  IndexedDB, and only the storage of sites open in a tab.
 - A window you let a program into has no real input (it is on your
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)

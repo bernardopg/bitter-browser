@@ -21,7 +21,7 @@ It takes no parameters.
 
 List the downloads with their file, source and state.
 
-- Command line: `bitter-cli agent downloads [--cancel]`
+- Command line: `bitter-cli agent downloads [--cancel] [--to TO]`
 - MCP tool: `browser_downloads`
 - Protocol method: `browser.downloads`
 - The result holds text of the web page. The MCP server marks it as data.
@@ -29,6 +29,7 @@ List the downloads with their file, source and state.
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `cancel` | boolean | no | Stop the downloads that are under way first. |
+| `to` | string | no | Save the next downloads to this directory instead of the download directory (needs the grant files); an empty text ends that. |
 
 ### Wait
 
@@ -139,7 +140,7 @@ List what the page wrote to its console and the errors its scripts did not catch
 
 List the requests the tab made, with their number, method, status, type, size and time. The number names a request for `body`.
 
-- Command line: `bitter-cli agent network [--headers] [--values] [--clear] [--tab TAB]`
+- Command line: `bitter-cli agent network [--headers] [--values] [--bodies] [--timing] [--clear] [--tab TAB]`
 - MCP tool: `browser_network`
 - Protocol method: `page.network`
 - The result holds text of the web page. The MCP server marks it as data.
@@ -147,6 +148,8 @@ List the requests the tab made, with their number, method, status, type, size an
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `headers` | boolean | no | Include the request and response headers, without the values of those that sign the person in (Cookie, Authorization and the like). |
+| `bodies` | boolean | no | Include what the page sent with its own requests (fetch, XMLHttpRequest, beacons and forms), up to 65536 characters each. Passwords of forms are left out. |
+| `timing` | boolean | no | Include the time each request spent waiting for a name, a connection, the first byte and the rest, as the page measured it. |
 | `clear` | boolean | no | Forget the entries after listing them. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -168,7 +171,7 @@ Return the body of one response of the network list.
 
 Measure how the page loaded: time to first byte, first and largest contentful paint, layout shift, load time, and the slowest and largest requests. With --reload, load the page again first for a clean measurement.
 
-- Command line: `bitter-cli agent perf [--reload] [--tab TAB] [--timeout-ms TIMEOUT_MS]`
+- Command line: `bitter-cli agent perf [--reload] [--record RECORD] [--tab TAB] [--timeout-ms TIMEOUT_MS]`
 - MCP tool: `browser_perf`
 - Protocol method: `page.performance`
 - The result holds text of the web page. The MCP server marks it as data.
@@ -176,6 +179,7 @@ Measure how the page loaded: time to first byte, first and largest contentful pa
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `reload` | boolean | no | Load the page again before measuring. |
+| `record` | one of start, stop | no | start records what the page does from now on; stop ends the recording and reports it: the pauses of the page's thread, the requests and the nodes added while it ran. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 | `timeout_ms` | integer, 1 to 300000 | no | How long to wait, in milliseconds. The default is 30000. |
 

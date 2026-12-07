@@ -323,9 +323,16 @@ impl Browser {
         self: &Rc<Self>,
         tab: Option<String>,
         reload: bool,
+        record: Option<bool>,
         timeout_ms: u64,
     ) -> Result<Value, RpcError> {
         let (tab, view) = self.agent_page(tab.as_deref()).await?;
+        if let Some(start) = record {
+            let operation = if start { "record_start" } else { "record_stop" };
+            let mut result = page_call(&view, operation, json!({}), DEFAULT_TIMEOUT_MS).await?;
+            super::automation::merge(&mut result, self.describe(&tab));
+            return Ok(result);
+        }
         if reload {
             // From the network, not from the cache: a clean measurement.
             view.web.reload_bypass_cache();

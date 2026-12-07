@@ -1917,6 +1917,122 @@ async function measure() {
   };
 }
 
+// ---- A recording of the page's work ---------------------------------------
+//
+// The engine does not report long tasks. A timer that should fire every
+// 50 ms shows them all the same: when the page's thread is busy, the
+// timer is late, and by how much is how long the page did not answer.
+
+const SAMPLE_MS = 50;
+
+function recordStart() {
+  recordEnd();
+  const watch = {
+    began: performance.now(),
+    last: performance.now(),
+    pauses: [],
+    added: 0,
+    removed: 0,
+  };
+  watch.timer = setInterval(() => {
+    const now = performance.now();
+    const late = now - watch.last - SAMPLE_MS;
+    if (late >= 50 && watch.pauses.length < 1000) {
+      watch.pauses.push({ at: Math.round(watch.last - watch.began), ms: Math.round(late) });
+    }
+    watch.last = now;
+  }, SAMPLE_MS);
+  watch.observer = new MutationObserver((changes) => {
+    for (const change of changes) {
+      watch.added += change.addedNodes.length;
+      watch.removed += change.removedNodes.length;
+    }
+  });
+  watch.observer.observe(document, { childList: true, subtree: true });
+  state.watch = watch;
+  return { message: "Recording what the page does from now on. End it with `perf --record stop`." };
+}
+
+function recordEnd() {
+  const watch = state.watch;
+  if (watch) {
+    clearInterval(watch.timer);
+    watch.observer.disconnect();
+    state.watch = null;
+  }
+  return watch;
+}
+
+async function recordStop() {
+  const watch = recordEnd();
+  if (!watch) {
+    // The page that was recorded is gone: a navigation replaced it.
+    // What this page did since it started is what can be told.
+    return { ...(await measure()), navigated: true };
+  }
+  const ended = performance.now();
+  const bytes = (entry) => entry.transferSize || entry.encodedBodySize || 0;
+  const during = performance
+    .getEntriesByType("resource")
+    .filter((entry) => entry.startTime >= watch.began);
+  const row = (entry) => ({
+    url: clip(entry.name, 300),
+    duration_ms: Math.round(entry.duration),
+    bytes: bytes(entry),
+    at_ms: Math.round(entry.startTime - watch.began),
+  });
+  const top = (order) => [...during].sort(order).slice(0, 5).map(row);
+  const longest = watch.pauses.reduce((most, pause) => (pause.ms > most.ms ? pause : most), {
+    at: 0,
+    ms: 0,
+  });
+  const shifts = await entriesOf("layout-shift");
+  const metrics = [
+    { name: "Recorded", value: Math.round(ended - watch.began), unit: "ms" },
+    {
+      name: "Pauses of the page",
+      value: watch.pauses.length,
+      unit: "",
+      about: watch.pauses.length
+        ? `${watch.pauses.reduce((sum, pause) => sum + pause.ms, 0)} ms in all`
+        : "",
+    },
+    {
+      name: "Longest pause",
+      value: longest.ms,
+      unit: "ms",
+      about: longest.ms ? `${longest.at} ms into the recording` : "",
+    },
+    { name: "Requests", value: during.length, unit: "" },
+    {
+      name: "Transferred",
+      value: during.reduce((sum, entry) => sum + bytes(entry), 0),
+      unit: "bytes",
+    },
+    { name: "Nodes added", value: watch.added, unit: "" },
+    { name: "Nodes removed", value: watch.removed, unit: "" },
+    {
+      name: "Cumulative layout shift",
+      value:
+        shifts === null
+          ? null
+          : Math.round(
+              shifts
+                .filter((entry) => !entry.hadRecentInput && entry.startTime >= watch.began)
+                .reduce((sum, entry) => sum + entry.value, 0) * 100,
+            ) / 100,
+      unit: "",
+    },
+  ];
+  return {
+    metrics,
+    pauses: watch.pauses.slice(0, 50),
+    slowest: top((a, b) => b.duration - a.duration),
+    largest: top((a, b) => bytes(b) - bytes(a)).filter((entry) => entry.bytes > 0),
+    not_measured: metrics.filter((metric) => metric.value === null).map((metric) => metric.name),
+  };
+}
+
 // Checks the page for common accessibility problems, with the roles and
 // names the snapshot uses.
 function audit() {
@@ -1973,37 +2089,84 @@ function audit() {
   return { problems, checked: document.querySelectorAll("*").length };
 }
 
+// ---- Request phases ------------------------------------------------------
+
+// How long each request of the page spent in each phase, as the page's
+// own timing entries say. A site that does not allow its timing to be
+// read gives zeros for the phases, and they are left out.
+function timings() {
+  const round = (value) => Math.max(0, Math.round(value));
+  const entries = [
+    ...performance.getEntriesByType("navigation"),
+    ...performance.getEntriesByType("resource"),
+  ].map((entry) => {
+    const phase = { url: entry.name === "document" ? location.href : entry.name };
+    phase.start_ms = round(entry.startTime);
+    if (entry.requestStart > 0) {
+      phase.dns_ms = round(entry.domainLookupEnd - entry.domainLookupStart);
+      phase.connect_ms = round(entry.connectEnd - entry.connectStart);
+      phase.tls_ms =
+        entry.secureConnectionStart > 0 ? round(entry.connectEnd - entry.secureConnectionStart) : 0;
+      phase.wait_ms = round(entry.responseStart - entry.requestStart);
+      phase.receive_ms = round(entry.responseEnd - entry.responseStart);
+    }
+    phase.total_ms = round(entry.duration);
+    if (entry.nextHopProtocol) {
+      phase.protocol = entry.nextHopProtocol;
+    }
+    if (entry.transferSize > 0) {
+      phase.transferred = entry.transferSize;
+    }
+    return phase;
+  });
+  return { entries };
+}
+
 // ---- Local storage -------------------------------------------------------
 
-// Reads the local storage of the page's site, or writes items to it.
-function storage({ items }) {
-  let store;
+// Reads the local storage and the session storage of the page's site,
+// or writes items to them.
+function storage({ items, session }) {
+  let stores;
   try {
-    store = window.localStorage;
+    stores = [window.localStorage, window.sessionStorage];
   } catch {
-    store = null;
+    stores = null;
   }
-  if (!store || location.origin === "null") {
-    return { origin: null, items: {} };
+  if (!stores || location.origin === "null") {
+    return { origin: null, items: {}, session: {} };
   }
-  if (items) {
-    for (const [key, value] of Object.entries(items)) {
-      store.setItem(key, value);
+  if (items || session) {
+    let written = 0;
+    for (const [store, given] of [
+      [stores[0], items],
+      [stores[1], session],
+    ]) {
+      for (const [key, value] of Object.entries(given || {})) {
+        store.setItem(key, value);
+        written += 1;
+      }
     }
-    return { origin: location.origin, written: Object.keys(items).length };
+    return { origin: location.origin, written };
   }
-  const read = {};
-  for (let index = 0; index < store.length; index += 1) {
-    const key = store.key(index);
-    read[key] = store.getItem(key);
-  }
-  return { origin: location.origin, items: read };
+  const read = (store) => {
+    const found = {};
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index);
+      found[key] = store.getItem(key);
+    }
+    return found;
+  };
+  return { origin: location.origin, items: read(stores[0]), session: read(stores[1]) };
 }
 
 // ---- Dispatch ------------------------------------------------------------
 
 const operations = {
   snapshot,
+  timings,
+  record_start: recordStart,
+  record_stop: recordStop,
   listen,
   read,
   storage,

@@ -110,6 +110,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from stop-loading' -l tab
 complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from workspace' -a 'main second'
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from downloads' -l cancel
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from downloads' -l to
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from wait' -l selector
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from wait' -l text
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from wait' -l script
@@ -156,6 +157,8 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from console' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l headers
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l values
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l bodies
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l timing
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l clear
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from body' -l tab
@@ -179,6 +182,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l deny
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l clear
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l reload
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l record
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l timeout-ms
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from audit' -l tab

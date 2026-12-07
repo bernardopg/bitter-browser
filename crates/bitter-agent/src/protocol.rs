@@ -429,6 +429,8 @@ pub struct StateOrigin {
     /// Such as `https://example.org`.
     pub origin: String,
     pub local_storage: Vec<(String, String)>,
+    /// What a tab of the site kept for its own session.
+    pub session_storage: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for StateOrigin {
@@ -437,7 +439,7 @@ impl std::fmt::Debug for StateOrigin {
             formatter,
             "StateOrigin({}, {} items)",
             self.origin,
-            self.local_storage.len()
+            self.local_storage.len() + self.session_storage.len()
         )
     }
 }
@@ -510,22 +512,23 @@ fn parse_state(state: &Value) -> Result<(Vec<StateCookie>, Vec<StateOrigin>), Rp
                     origin.escape_debug()
                 ))
             })?;
-        let items = match entry.get("local_storage") {
-            None | Some(Value::Null) => Vec::new(),
+        let items = |name: &str| match entry.get(name) {
+            None | Some(Value::Null) => Ok(Vec::new()),
             Some(Value::Object(items)) => items
                 .iter()
                 .map(|(key, value)| {
                     value
                         .as_str()
                         .map(|value| (key.clone(), value.to_owned()))
-                        .ok_or_else(|| wrong("local storage holds text only"))
+                        .ok_or_else(|| wrong("storage holds text only"))
                 })
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err(wrong("`local_storage` must be an object")),
+                .collect::<Result<Vec<_>, _>>(),
+            Some(_) => Err(wrong(&format!("`{name}` must be an object"))),
         };
         origins.push(StateOrigin {
             origin: parsed.origin().ascii_serialization(),
-            local_storage: items,
+            local_storage: items("local_storage")?,
+            session_storage: items("session_storage")?,
         });
     }
     Ok((cookies, origins))
@@ -625,6 +628,9 @@ pub enum Call {
     /// Lists the downloads; with `cancel`, stops those under way first.
     Downloads {
         cancel: bool,
+        /// Save the next downloads to this directory instead; an empty
+        /// text means the download directory again.
+        to: Option<String>,
     },
     /// Lists the permission requests of sites and how they were answered;
     /// `allow` and `deny` set how the next ones are.
@@ -753,6 +759,9 @@ pub enum Call {
     Performance {
         tab: Option<String>,
         reload: bool,
+        /// Start a recording of what the page does (true), or end it and
+        /// report (false). Without it, how the page loaded.
+        record: Option<bool>,
         timeout_ms: u64,
     },
     /// The memory of the browser and its helper processes.
@@ -780,6 +789,10 @@ pub enum Call {
         headers: bool,
         /// Include the values of the headers that sign the person in.
         values: bool,
+        /// Include what the page sent with its own requests.
+        bodies: bool,
+        /// Include the time each request spent in each phase.
+        timing: bool,
     },
     /// The body of one response of the network list.
     Body {
@@ -1084,6 +1097,14 @@ impl Call {
             "page.stop" => Self::Stop { tab: p.tab()? },
             "browser.downloads" => Self::Downloads {
                 cancel: p.flag("cancel")?,
+                to: match p.text("to")? {
+                    Some(to) if !to.is_empty() && !to.starts_with('/') => {
+                        return Err(RpcError::invalid(
+                            "`to` must be the whole path of a directory, starting with /.",
+                        ));
+                    }
+                    to => to,
+                },
             },
             "browser.permissions" => Self::Permissions {
                 allow: p.texts("allow")?.map(permission_kinds).transpose()?,
@@ -1313,6 +1334,12 @@ impl Call {
             "page.performance" => Self::Performance {
                 tab: p.tab()?,
                 reload: p.flag("reload")?,
+                record: match p.text("record")?.as_deref() {
+                    None => None,
+                    Some("start") => Some(true),
+                    Some("stop") => Some(false),
+                    Some(_) => return Err(RpcError::invalid("`record` must be start or stop.")),
+                },
                 timeout_ms: p.timeout()?,
             },
             "browser.memory" => Self::Memory,
@@ -1334,6 +1361,8 @@ impl Call {
                 clear: p.flag("clear")?,
                 headers: p.flag("headers")?,
                 values: p.flag("values")?,
+                bodies: p.flag("bodies")?,
+                timing: p.flag("timing")?,
             },
             "page.body" => Self::Body {
                 tab: p.tab()?,
@@ -2300,6 +2329,8 @@ mod tests {
                 clear: false,
                 headers: false,
                 values: false,
+                bodies: false,
+                timing: false,
             })
         );
         assert_eq!(
@@ -2426,11 +2457,28 @@ mod tests {
         );
         assert_eq!(
             call("browser.downloads", json!({})),
-            Ok(Call::Downloads { cancel: false })
+            Ok(Call::Downloads {
+                cancel: false,
+                to: None
+            })
+        );
+        assert_eq!(
+            call("browser.downloads", json!({ "to": "/srv/files" })),
+            Ok(Call::Downloads {
+                cancel: false,
+                to: Some("/srv/files".to_owned())
+            })
+        );
+        assert_eq!(
+            kind(call("browser.downloads", json!({ "to": "files" }))),
+            ErrorKind::InvalidParams
         );
         assert_eq!(
             call("browser.downloads", json!({ "cancel": true })),
-            Ok(Call::Downloads { cancel: true })
+            Ok(Call::Downloads {
+                cancel: true,
+                to: None,
+            })
         );
         assert!(matches!(
             call("page.wait", json!({ "network_idle": true })),
@@ -2466,7 +2514,21 @@ mod tests {
                 clear: false,
                 headers: true,
                 values: false,
+                bodies: false,
+                timing: false,
             })
+        );
+        assert!(matches!(
+            call("page.network", json!({ "bodies": true, "timing": true })),
+            Ok(Call::Network {
+                bodies: true,
+                timing: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            call("page.network", json!({ "bodies": 1 })).map(|_| ()),
+            Err(RpcError::invalid("`bodies` must be true or false."))
         );
         assert_eq!(
             call("page.body", json!({ "id": 7 })),
@@ -2608,7 +2670,8 @@ mod tests {
                 { "name": "theme", "domain": "localhost" },
             ],
             "origins": [
-                { "origin": "https://example.org/some/page", "local_storage": { "token": "t0p" } },
+                { "origin": "https://example.org/some/page", "local_storage": { "token": "t0p" },
+                  "session_storage": { "step": "2" } },
                 { "origin": "http://localhost:8080" },
             ],
         });
@@ -2640,10 +2703,12 @@ mod tests {
                     StateOrigin {
                         origin: "https://example.org".to_owned(),
                         local_storage: vec![("token".to_owned(), "t0p".to_owned())],
+                        session_storage: vec![("step".to_owned(), "2".to_owned())],
                     },
                     StateOrigin {
                         origin: "http://localhost:8080".to_owned(),
                         local_storage: Vec::new(),
+                        session_storage: Vec::new(),
                     },
                 ],
             }
@@ -2654,7 +2719,7 @@ mod tests {
             !printed.contains("s3cret") && !printed.contains("t0p"),
             "{printed}"
         );
-        assert!(printed.contains("sid for .example.org") && printed.contains("1 items"));
+        assert!(printed.contains("sid for .example.org") && printed.contains("2 items"));
         for wrong in [
             json!({}),
             json!({ "action": "keep" }),
@@ -2904,9 +2969,21 @@ mod tests {
             Ok(Call::Performance {
                 tab: None,
                 reload: true,
+                record: None,
                 timeout_ms: DEFAULT_TIMEOUT_MS,
             })
         );
+        for (word, start) in [("start", true), ("stop", false)] {
+            assert_eq!(
+                call("page.performance", json!({ "record": word })),
+                Ok(Call::Performance {
+                    tab: None,
+                    reload: false,
+                    record: Some(start),
+                    timeout_ms: DEFAULT_TIMEOUT_MS,
+                })
+            );
+        }
         assert_eq!(call("browser.memory", json!({})), Ok(Call::Memory));
         assert_eq!(
             call("page.audit", json!({ "tab": "abcd" })),

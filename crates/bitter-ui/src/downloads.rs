@@ -23,6 +23,9 @@ pub struct Downloads {
     preferences: PreferenceState,
     history: RefCell<DownloadList>,
     reserved: RefCell<HashSet<PathBuf>>,
+    /// Where an automation client has files saved instead, without a
+    /// question to the person.
+    redirected: RefCell<Option<PathBuf>>,
     rows: RefCell<Vec<Rc<Row>>>,
     active: Cell<usize>,
     feedback: adw::ToastOverlay,
@@ -144,6 +147,7 @@ impl Downloads {
             preferences,
             history: RefCell::new(history),
             reserved: Default::default(),
+            redirected: RefCell::new(None),
             rows: Default::default(),
             active: Cell::new(0),
             feedback: feedback.clone(),
@@ -185,6 +189,20 @@ impl Downloads {
 
     /// Stops the downloads that are under way, as their Cancel buttons do.
     /// Returns how many there were.
+    /// Has the next downloads saved to `directory`, or with nothing to
+    /// the download directory again.
+    pub fn save_to(&self, directory: Option<PathBuf>) {
+        self.redirected.replace(directory);
+    }
+
+    /// Where the next download is saved.
+    pub fn destination(&self) -> PathBuf {
+        self.redirected
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| self.directory.clone())
+    }
+
     pub fn cancel_all(&self) -> usize {
         let running: Vec<Rc<Row>> = self
             .rows
@@ -328,14 +346,19 @@ impl Downloads {
             let (Some(downloads), Some(row)) = (weak.upgrade(), weak_row.upgrade()) else {
                 return false;
             };
-            if let Err(error) = std::fs::create_dir_all(&downloads.directory) {
+            let directory = downloads.destination();
+            if let Err(error) = std::fs::create_dir_all(&directory) {
                 tracing::warn!("Could not create the download directory: {error}");
             }
-            if preferences::current(&downloads.preferences).ask_download_location {
+            // A client that named a directory gets no question: nobody
+            // may be there to answer it.
+            if downloads.redirected.borrow().is_none()
+                && preferences::current(&downloads.preferences).ask_download_location
+            {
                 downloads.choose_destination(download, &row, suggested);
                 return true;
             }
-            let path = unique_destination(&downloads.directory, suggested, |path| {
+            let path = unique_destination(&directory, suggested, |path| {
                 downloads.reserved.borrow().contains(path)
             });
             downloads.start(download, &row, path, false)

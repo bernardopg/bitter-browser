@@ -58,7 +58,7 @@ Print the list of commands.
 \fBtabs\fR
 List the open tabs with their ids, titles and addresses.
 .TP
-\fBdownloads [\-\-cancel]\fR
+\fBdownloads [\-\-cancel] [\-\-to TO]\fR
 List the downloads with their file, source and state.
 .TP
 \fBwait [\-\-selector SELECTOR] [\-\-text TEXT] [\-\-script SCRIPT] [\-\-network\-idle] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
@@ -82,13 +82,13 @@ Print the page to a PDF file.
 \fBconsole [\-\-clear] [\-\-tab TAB]\fR
 List what the page wrote to its console and the errors its scripts did not catch, since the tab came under automation.
 .TP
-\fBnetwork [\-\-headers] [\-\-values] [\-\-clear] [\-\-tab TAB]\fR
+\fBnetwork [\-\-headers] [\-\-values] [\-\-bodies] [\-\-timing] [\-\-clear] [\-\-tab TAB]\fR
 List the requests the tab made, with their number, method, status, type, size and time. The number names a request for `body`.
 .TP
 \fBbody ID [\-\-tab TAB]\fR
 Return the body of one response of the network list.
 .TP
-\fBperf [\-\-reload] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
+\fBperf [\-\-reload] [\-\-record RECORD] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
 Measure how the page loaded: time to first byte, first and largest contentful paint, layout shift, load time, and the slowest and largest requests. With \-\-reload, load the page again first for a clean measurement.
 .TP
 \fBmemory\fR

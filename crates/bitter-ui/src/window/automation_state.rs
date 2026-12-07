@@ -22,7 +22,21 @@ use webkit6::prelude::*;
 /// Writes the items of the page's site, at the start of a page.
 const STATE_SCRIPT: &str = "(() => { const items = (__CONFIG__)[location.origin]; \
     if (!items) { return; } \
-    try { for (const [key, value] of items) { localStorage.setItem(key, value); } } catch {} })();";
+    try { for (const [key, value] of items[0]) { localStorage.setItem(key, value); } \
+    for (const [key, value] of items[1]) { sessionStorage.setItem(key, value); } } catch {} })();";
+
+/// What a site kept: its local storage, and the session storage of a tab
+/// of it.
+pub(super) type Stored = (Vec<(String, String)>, Vec<(String, String)>);
+
+fn object(items: &[(String, String)]) -> Value {
+    Value::Object(
+        items
+            .iter()
+            .map(|(key, value)| (key.clone(), json!(value)))
+            .collect(),
+    )
+}
 
 /// The origin of a web address, such as `https://example.org`.
 fn origin_of(uri: &str) -> Option<String> {
@@ -92,18 +106,12 @@ impl Browser {
         let mut cookies = self.cookies(None).await?;
         let cookies: Vec<Value> = cookies.iter_mut().map(cookie_json).collect();
         // What was loaded and not opened yet is still part of the state.
-        let mut origins: std::collections::BTreeMap<String, Value> = self
+        let mut origins: std::collections::BTreeMap<String, (Value, Value)> = self
             .agent
             .pending_storage
             .borrow()
             .iter()
-            .map(|(origin, items)| {
-                let items: Map<String, Value> = items
-                    .iter()
-                    .map(|(key, value)| (key.clone(), json!(value)))
-                    .collect();
-                (origin.clone(), Value::Object(items))
-            })
+            .map(|(origin, (local, session))| (origin.clone(), (object(local), object(session))))
             .collect();
         for view in self.watched_views() {
             if view.web.is_loading() || origin_of(&view.web.uri().unwrap_or_default()).is_none() {
@@ -114,15 +122,34 @@ impl Browser {
             let Ok(read) = page_call(&view, "storage", json!({}), DEFAULT_TIMEOUT_MS).await else {
                 continue;
             };
-            if let (Some(origin), Some(items)) = (read["origin"].as_str(), read.get("items"))
-                && items.as_object().is_some_and(|items| !items.is_empty())
+            let filled = |name: &str| {
+                read[name]
+                    .as_object()
+                    .is_some_and(|items| !items.is_empty())
+            };
+            if let Some(origin) = read["origin"].as_str()
+                && (filled("items") || filled("session"))
             {
-                origins.insert(origin.to_owned(), items.clone());
+                // The local storage is the site's; the session storage is
+                // this tab's, and the first tab of a site gives it.
+                let entry = origins
+                    .entry(origin.to_owned())
+                    .or_insert_with(|| (json!({}), json!({})));
+                entry.0 = read["items"].clone();
+                if entry.1.as_object().is_none_or(Map::is_empty) {
+                    entry.1 = read["session"].clone();
+                }
             }
         }
         let origins: Vec<Value> = origins
             .into_iter()
-            .map(|(origin, items)| json!({ "origin": origin, "local_storage": items }))
+            .map(|(origin, (local, session))| {
+                let mut entry = json!({ "origin": origin, "local_storage": local });
+                if session.as_object().is_some_and(|items| !items.is_empty()) {
+                    entry["session_storage"] = session;
+                }
+                entry
+            })
             .collect();
         Ok(json!({
             "cookies_saved": cookies.len(),
@@ -174,8 +201,11 @@ impl Browser {
         {
             let mut pending = self.agent.pending_storage.borrow_mut();
             for origin in origins {
-                if !origin.local_storage.is_empty() {
-                    pending.insert(origin.origin, origin.local_storage);
+                if !origin.local_storage.is_empty() || !origin.session_storage.is_empty() {
+                    pending.insert(
+                        origin.origin,
+                        (origin.local_storage, origin.session_storage),
+                    );
                 }
             }
         }
@@ -185,15 +215,11 @@ impl Browser {
                 continue;
             };
             let items = self.agent.pending_storage.borrow().get(&origin).cloned();
-            if let Some(items) = items.filter(|_| !view.web.is_loading()) {
-                let items: Map<String, Value> = items
-                    .into_iter()
-                    .map(|(key, value)| (key, json!(value)))
-                    .collect();
+            if let Some((local, session)) = items.filter(|_| !view.web.is_loading()) {
                 page_call(
                     &view,
                     "storage",
-                    json!({ "items": items }),
+                    json!({ "items": object(&local), "session": object(&session) }),
                     DEFAULT_TIMEOUT_MS,
                 )
                 .await
@@ -201,7 +227,7 @@ impl Browser {
                     failed(
                         ErrorKind::Internal,
                         format!(
-                            "The local storage of {origin} could not be written: {}",
+                            "The storage of {origin} could not be written: {}",
                             error.message
                         ),
                     )
