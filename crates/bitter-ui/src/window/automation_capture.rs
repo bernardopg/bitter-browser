@@ -120,9 +120,48 @@ fn encode(picture: &Pixbuf, format: ImageFormat, quality: u8) -> Result<Vec<u8>,
     } else {
         picture
     };
+    // PNG is written by GTK itself. The encoders of the picture library
+    // run in a sandbox of their own on newer systems, which cannot be made
+    // everywhere: inside a Flatpak sandbox, for one.
+    if format == ImageFormat::Png {
+        return Ok(png(picture));
+    }
     picture
         .save_to_bufferv(format.name(), options)
-        .map_err(|error| failed(ErrorKind::Internal, error.message().to_owned()))
+        .map_err(|error| {
+            failed(
+                ErrorKind::Internal,
+                format!(
+                    "This system could not write a {} picture ({}). Ask for png.",
+                    format.name(),
+                    // The first sentence: the rest is the command that failed.
+                    error
+                        .message()
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .trim_end_matches("Command:")
+                ),
+            )
+        })
+}
+
+/// The picture as a PNG file, written by GTK.
+fn png(picture: &Pixbuf) -> Vec<u8> {
+    let format = if picture.has_alpha() {
+        gtk4::gdk::MemoryFormat::R8g8b8a8
+    } else {
+        gtk4::gdk::MemoryFormat::R8g8b8
+    };
+    gtk4::gdk::MemoryTexture::new(
+        picture.width(),
+        picture.height(),
+        format,
+        &picture.read_pixel_bytes(),
+        usize::try_from(picture.rowstride()).unwrap_or(0),
+    )
+    .save_to_png_bytes()
+    .to_vec()
 }
 
 /// The picture on a white background, without transparency.
@@ -307,9 +346,14 @@ impl Browser {
             } else {
                 Some(picture)
             };
-            if let Some(bytes) = small.and_then(|small| encode(&small, ImageFormat::Jpeg, 60).ok())
-            {
+            // Small as JPEG; where that cannot be written, as PNG.
+            if let Some(small) = small {
+                let (bytes, mime) = match encode(&small, ImageFormat::Jpeg, 60) {
+                    Ok(bytes) => (bytes, "image/jpeg"),
+                    Err(_) => (png(&small), "image/png"),
+                };
                 step["image_base64"] = json!(base64::encode(&bytes));
+                step["image_mime"] = json!(mime);
             }
         }
         if let Some((began, steps)) = self.agent.capture.trace.borrow_mut().as_mut() {
