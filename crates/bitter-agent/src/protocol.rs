@@ -592,6 +592,18 @@ pub enum Call {
         /// From 1 to 100, for JPEG and WebP.
         quality: u8,
     },
+    /// Measures how the page loaded; with `reload`, loads it again first.
+    Performance {
+        tab: Option<String>,
+        reload: bool,
+        timeout_ms: u64,
+    },
+    /// The memory of the browser and its helper processes.
+    Memory,
+    /// Checks the page for common accessibility problems.
+    Audit {
+        tab: Option<String>,
+    },
     /// Starts or stops recording the session: each call with a picture
     /// of the page after it.
     Trace {
@@ -1093,6 +1105,13 @@ impl Call {
                     quality: p.number("quality", 85, 100)? as u8,
                 }
             }
+            "page.performance" => Self::Performance {
+                tab: p.tab()?,
+                reload: p.flag("reload")?,
+                timeout_ms: p.timeout()?,
+            },
+            "browser.memory" => Self::Memory,
+            "page.audit" => Self::Audit { tab: p.tab()? },
             "browser.trace" => Self::Trace {
                 start: match p.text("action")?.as_deref() {
                     Some("start") => true,
@@ -2369,6 +2388,21 @@ mod tests {
                 ("jpeg", "image/jpeg"),
                 ("webp", "image/webp")
             ]
+        );
+        assert_eq!(
+            call("page.performance", json!({ "reload": true })),
+            Ok(Call::Performance {
+                tab: None,
+                reload: true,
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+            })
+        );
+        assert_eq!(call("browser.memory", json!({})), Ok(Call::Memory));
+        assert_eq!(
+            call("page.audit", json!({ "tab": "abcd" })),
+            Ok(Call::Audit {
+                tab: Some("abcd".to_owned())
+            })
         );
         assert_eq!(
             call("browser.trace", json!({ "action": "start" })),

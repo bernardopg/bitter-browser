@@ -851,6 +851,43 @@ pub static TOOLS: &[Tool] = &[
         page_content: true,
     },
     Tool {
+        name: "perf",
+        method: "page.performance",
+        group: Group::Read,
+        title: "Page performance",
+        summary: "Measure how the page loaded: time to first byte, first and largest \
+                  contentful paint, layout shift, load time, and the slowest and largest \
+                  requests. With --reload, load the page again first for a clean \
+                  measurement.",
+        params: &[
+            flag("reload", "Load the page again before measuring."),
+            TAB,
+            TIMEOUT,
+        ],
+        page_content: true,
+    },
+    Tool {
+        name: "memory",
+        method: "browser.memory",
+        group: Group::Read,
+        title: "Memory use",
+        summary: "Report the memory of the browser and its web and network processes, and \
+                  how many tabs are open and loaded.",
+        params: &[],
+        page_content: false,
+    },
+    Tool {
+        name: "audit",
+        method: "page.audit",
+        group: Group::Read,
+        title: "Accessibility audit",
+        summary: "Check the page for common accessibility problems: images and controls \
+                  without a name, a missing language or title, repeated ids and skipped \
+                  heading levels. Each problem names an element reference.",
+        params: &[TAB],
+        page_content: true,
+    },
+    Tool {
         name: "trace",
         method: "browser.trace",
         group: Group::Read,
@@ -1282,6 +1319,79 @@ pub fn render(result: &Value) -> String {
     if let Some(body) = field("text") {
         return body.to_owned();
     }
+    if let Some(metrics) = result.get("metrics").and_then(Value::as_array) {
+        let mut text: Vec<String> = metrics
+            .iter()
+            .map(|metric| {
+                let value = match (metric["value"].as_f64(), word(metric, "unit").as_str()) {
+                    (None, _) => "not measured by this engine".to_owned(),
+                    (Some(value), "") => format!("{value}"),
+                    (Some(value), unit) => format!("{value} {unit}"),
+                };
+                let about = word(metric, "about");
+                format!(
+                    "{}: {value}{}",
+                    word(metric, "name"),
+                    if about.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  ({about})")
+                    }
+                )
+            })
+            .collect();
+        for (title, name) in [
+            ("Slowest requests", "slowest"),
+            ("Largest requests", "largest"),
+        ] {
+            let entries = result[name]
+                .as_array()
+                .filter(|entries| !entries.is_empty());
+            if let Some(entries) = entries {
+                text.push(format!("{title}:"));
+                for entry in entries {
+                    text.push(format!(
+                        "  {} ms  {} bytes  {}",
+                        entry["duration_ms"],
+                        entry["bytes"],
+                        word(entry, "url")
+                    ));
+                }
+            }
+        }
+        return text.join("\n");
+    }
+    if let Some(text) = lines("processes", "No process was found.", &|entry| {
+        format!(
+            "{:>8} MiB  {}  (pid {})",
+            entry["rss_kb"].as_u64().unwrap_or(0) / 1024,
+            word(entry, "name"),
+            entry["pid"]
+        )
+    }) {
+        return format!("{text}\n{}", field("message").unwrap_or(""))
+            .trim_end()
+            .to_owned();
+    }
+    if let Some(text) = lines(
+        "problems",
+        "No problem was found by these checks.",
+        &|entry| {
+            let reference = word(entry, "ref");
+            format!(
+                "{}: {}{}",
+                word(entry, "rule"),
+                word(entry, "message"),
+                if reference.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [ref={reference}]")
+                }
+            )
+        },
+    ) {
+        return text;
+    }
     if let Some(text) = lines("steps", "The trace is empty.", &|entry| {
         format!(
             "{:>6} ms  {}  {}  {}",
@@ -1458,6 +1568,44 @@ Allowed: location."
             "   120 ms  Navigate  ok  https://a.example/"
         );
         assert_eq!(render(&json!({ "steps": [] })), "The trace is empty.");
+    }
+
+    #[test]
+    fn measurements_and_audits_read_well() {
+        assert_eq!(
+            render(&json!({
+                "metrics": [
+                    { "name": "Time to first byte", "value": 12.5, "unit": "ms" },
+                    { "name": "Largest contentful paint", "value": 80, "unit": "ms", "about": "img “Logo”" },
+                    { "name": "Cumulative layout shift", "value": null },
+                    { "name": "Requests", "value": 3, "unit": "" },
+                ],
+                "slowest": [{ "duration_ms": 40, "bytes": 900, "url": "https://a.example/x.js" }],
+                "largest": [],
+            })),
+            "Time to first byte: 12.5 ms\nLargest contentful paint: 80 ms  (img “Logo”)\n\
+             Cumulative layout shift: not measured by this engine\nRequests: 3\n\
+             Slowest requests:\n  40 ms  900 bytes  https://a.example/x.js"
+        );
+        assert_eq!(
+            render(&json!({
+                "processes": [{ "name": "bitter-ui", "pid": 7, "rss_kb": 204_800 }],
+                "message": "200 MiB in 1 process; 2 tabs, 1 loaded.",
+            })),
+            "     200 MiB  bitter-ui  (pid 7)\n200 MiB in 1 process; 2 tabs, 1 loaded."
+        );
+        assert_eq!(
+            render(&json!({ "problems": [
+                { "rule": "image-alt", "message": "The image has no text alternative.", "ref": "e4" },
+                { "rule": "document-language", "message": "The page names no language." },
+            ] })),
+            "image-alt: The image has no text alternative. [ref=e4]\n\
+             document-language: The page names no language."
+        );
+        assert_eq!(
+            render(&json!({ "problems": [] })),
+            "No problem was found by these checks."
+        );
     }
 
     #[test]

@@ -35,6 +35,64 @@ pub(super) struct CaptureState {
     trace: RefCell<Option<(Instant, Vec<Value>)>>,
 }
 
+/// A process and the processes it started, each with its name and the
+/// memory it holds in kilobytes: the browser, then its web and network
+/// processes.
+pub(super) fn process_tree(root: u32) -> Vec<(u32, String, u64)> {
+    // Every process with its parent and name, from /proc/<pid>/stat:
+    // "pid (name) state parent ...". A name may hold spaces and brackets.
+    let mut all: Vec<(u32, u32, String)> = Vec::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else {
+            continue;
+        };
+        let parent = stat[close + 1..]
+            .split_whitespace()
+            .nth(1)
+            .and_then(|parent| parent.parse().ok())
+            .unwrap_or(0);
+        all.push((pid, parent, stat[open + 1..close].to_owned()));
+    }
+    let memory = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmRSS:"))
+                    .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+            })
+            .unwrap_or(0)
+    };
+    let mut tree = Vec::new();
+    let mut pending = vec![root];
+    while let Some(pid) = pending.pop() {
+        let Some((_, _, name)) = all.iter().find(|(known, _, _)| *known == pid) else {
+            continue;
+        };
+        tree.push((pid, name.clone(), memory(pid)));
+        pending.extend(
+            all.iter()
+                .filter(|(_, parent, _)| *parent == pid)
+                .map(|(child, _, _)| *child),
+        );
+    }
+    tree.sort_by_key(|(pid, _, _)| *pid);
+    // The browser itself first.
+    tree.sort_by_key(|(pid, _, _)| *pid != root);
+    tree
+}
+
 /// The picture in a file format.
 fn encode(picture: &Pixbuf, format: ImageFormat, quality: u8) -> Result<Vec<u8>, RpcError> {
     if format == ImageFormat::Webp
@@ -219,6 +277,58 @@ impl Browser {
         }
     }
 
+    /// Measures how the page of a tab loaded.
+    pub(super) async fn performance(
+        self: &Rc<Self>,
+        tab: Option<String>,
+        reload: bool,
+        timeout_ms: u64,
+    ) -> Result<Value, RpcError> {
+        let (tab, view) = self.agent_page(tab.as_deref()).await?;
+        if reload {
+            // From the network, not from the cache: a clean measurement.
+            view.web.reload_bypass_cache();
+            super::automation::loaded(&view, super::automation::LOAD_START, timeout_ms).await?;
+            self.landed(&tab, &view)?;
+            // What the page fetches after its load counts too.
+            let log = self.agent_watch(&view);
+            let began = Instant::now();
+            while !log.idle_for(super::automation::NETWORK_QUIET)
+                && began.elapsed() < Duration::from_millis(timeout_ms.min(5000))
+            {
+                pause(Duration::from_millis(50)).await;
+            }
+        }
+        let mut result = page_call(&view, "measure", json!({}), DEFAULT_TIMEOUT_MS).await?;
+        super::automation::merge(&mut result, self.describe(&tab));
+        Ok(result)
+    }
+
+    /// The memory of the browser and the processes it started.
+    pub(super) fn memory(&self) -> Value {
+        let processes = process_tree(std::process::id());
+        let total: u64 = processes.iter().map(|process| process.2).sum();
+        let tabs = self.all_tabs();
+        let loaded = tabs.iter().filter(|(_, tab)| tab.has_view()).count();
+        let listed: Vec<Value> = processes
+            .iter()
+            .map(|(pid, name, rss)| json!({ "pid": pid, "name": name, "rss_kb": rss }))
+            .collect();
+        json!({
+            "processes": listed,
+            "total_kb": total,
+            "tabs": tabs.len(),
+            "loaded_tabs": loaded,
+            "message": format!(
+                "{} MiB in {} process(es); {} tab(s), {} loaded.",
+                total / 1024,
+                processes.len(),
+                tabs.len(),
+                loaded
+            ),
+        })
+    }
+
     fn emulate_config(&self) -> Value {
         let capture = &self.agent.capture;
         json!({
@@ -337,5 +447,29 @@ impl Browser {
                 .map(|(latitude, longitude)| format!("{latitude},{longitude}")),
             "languages": *capture.languages.borrow(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::process_tree;
+
+    #[test]
+    fn the_process_tree_has_the_process_and_what_it_started() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let tree = process_tree(std::process::id());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(tree[0].0, std::process::id());
+        assert!(tree[0].2 > 1000, "{:?}", tree[0]);
+        assert!(
+            tree.iter()
+                .any(|(pid, name, _)| *pid == child.id() && name == "sleep"),
+            "{tree:?}"
+        );
+        assert!(process_tree(u32::MAX).is_empty());
     }
 }
