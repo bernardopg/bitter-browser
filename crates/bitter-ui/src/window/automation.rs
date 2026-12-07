@@ -11,7 +11,7 @@ use crate::webview::tab::{Tab, TabView};
 use bitter_agent::base64;
 use bitter_agent::protocol::{
     Call, ColorScheme, Condition, DEFAULT_TIMEOUT_MS, DialogPolicy, ErrorKind, Format, Grant,
-    PERMISSION_KINDS, PROTOCOL_VERSION, RpcError, Target, Workspace, host_allowed,
+    PERMISSION_KINDS, PROTOCOL_VERSION, RpcError, Target, Workspace, address_allowed,
 };
 use bitter_core::session::WorkspaceId;
 use futures_channel::oneshot;
@@ -528,10 +528,11 @@ impl Browser {
         }
         match url::Url::parse(uri) {
             Ok(url) if matches!(url.scheme(), "http" | "https") => {
-                url.host_str().is_some_and(|host| {
-                    !host_allowed(&blocked, host)
-                        && hosts.as_ref().is_none_or(|hosts| host_allowed(hosts, host))
-                })
+                url.host_str().is_some()
+                    && !address_allowed(&blocked, &url)
+                    && hosts
+                        .as_ref()
+                        .is_none_or(|hosts| address_allowed(hosts, &url))
             }
             _ => true,
         }
@@ -561,8 +562,7 @@ impl Browser {
         let blocked = self.agent.blocked_hosts.borrow();
         let is_blocked = url::Url::parse(url)
             .ok()
-            .and_then(|url| url.host_str().map(|host| host_allowed(&blocked, host)))
-            .unwrap_or(false);
+            .is_some_and(|url| address_allowed(&blocked, &url));
         Err(failed(
             ErrorKind::ForbiddenAddress,
             if is_blocked {
@@ -4227,6 +4227,16 @@ document.addEventListener("mouseup", (event) => {
         assert!(!f.browser.agent_may_load(&other));
         assert!(f.browser.agent_may_load(&tools));
         assert!(f.browser.agent_may_load("about:blank"));
+        // An entry with a scheme or a port is an origin: only that one.
+        f.browser.agent.blocked_hosts.replace(Vec::new());
+        f.browser
+            .agent
+            .hosts
+            .replace(Some(vec![format!("http://127.0.0.1:{}", server.port())]));
+        assert!(f.browser.agent_may_load(&tools));
+        assert!(!f.browser.agent_may_load("https://127.0.0.1/"));
+        assert!(!f.browser.agent_may_load("http://127.0.0.1:1/"));
+        ok(&f, "page.navigate", json!({ "url": tools }));
     }
 
     #[gtk4::test]
