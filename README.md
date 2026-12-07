@@ -69,6 +69,12 @@ workspaces, and the interface follows the GNOME design language.
     <td align="center"><sub>Command palette · Ctrl+K</sub></td>
     <td align="center"><sub>Privacy on by default</sub></td>
   </tr>
+  <tr>
+    <td colspan="2"><img src="site/assets/screens/split-1600.webp" alt="Two tabs side by side in the split view, dark color scheme"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Split view · Ctrl+Alt+S</sub></td>
+  </tr>
 </table>
 
 ## Install
