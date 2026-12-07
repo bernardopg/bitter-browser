@@ -287,7 +287,10 @@ pub static TOOLS: &[Tool] = &[
         group: Group::Read,
         title: "Downloads",
         summary: "List the downloads with their file, source and state.",
-        params: &[],
+        params: &[flag(
+            "cancel",
+            "Stop the downloads that are under way first.",
+        )],
         page_content: true,
     },
     Tool {
@@ -792,6 +795,32 @@ pub static TOOLS: &[Tool] = &[
         page_content: false,
     },
     Tool {
+        name: "permissions",
+        method: "browser.permissions",
+        group: Group::Input,
+        title: "Site permissions",
+        summary: "List what sites asked permission for (location, camera, microphone, \
+                  notifications, clipboard, screen) and how they were answered. With \
+                  --allow or --deny, set how the next requests are answered; requests are \
+                  denied unless allowed. Allowing needs the grant `permissions`.",
+        params: &[
+            text(
+                "allow",
+                false,
+                false,
+                "Permissions to allow, separated by commas, or all.",
+            ),
+            text(
+                "deny",
+                false,
+                false,
+                "Permissions to deny again, separated by commas, or all.",
+            ),
+            CLEAR,
+        ],
+        page_content: true,
+    },
+    Tool {
         name: "dialogs",
         method: "browser.dialogs",
         group: Group::Input,
@@ -1191,6 +1220,20 @@ pub fn render(result: &Value) -> String {
     }) {
         return text;
     }
+    if let Some(text) = lines(
+        "requests_seen",
+        "No site asked for a permission.",
+        &|entry| {
+            format!(
+                "{}  {}  {}",
+                word(entry, "answer"),
+                word(entry, "permission"),
+                word(entry, "site")
+            )
+        },
+    ) {
+        return text;
+    }
     if let Some(text) = lines("dialogs", "No dialogs were opened.", &|entry| {
         format!(
             "{} “{}”: {}",
@@ -1279,6 +1322,21 @@ mod tests {
         let count = number("count", Kind::Signed(9), "How many.");
         assert_eq!((count.kind, count.help), (Kind::Signed(9), "How many."));
         assert!(count.choices.is_empty() && !count.positional);
+    }
+
+    #[test]
+    fn permission_requests_read_well() {
+        assert_eq!(
+            render(&json!({ "requests_seen": [], "policy": "Allowed: location." })),
+            "No site asked for a permission.
+Allowed: location."
+        );
+        assert_eq!(
+            render(&json!({ "requests_seen": [
+                { "answer": "denied", "permission": "camera", "site": "https://a.example" },
+            ] })),
+            "denied  camera  https://a.example"
+        );
     }
 
     #[test]

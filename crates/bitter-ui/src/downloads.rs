@@ -183,6 +183,22 @@ impl Downloads {
         downloads
     }
 
+    /// Stops the downloads that are under way, as their Cancel buttons do.
+    /// Returns how many there were.
+    pub fn cancel_all(&self) -> usize {
+        let running: Vec<Rc<Row>> = self
+            .rows
+            .borrow()
+            .iter()
+            .filter(|row| !row.finished.get() && !row.failed.get())
+            .cloned()
+            .collect();
+        for row in &running {
+            row.cancel.emit_clicked();
+        }
+        running.len()
+    }
+
     /// The downloads, newest first: file, source, state and what the
     /// list says about it.
     pub fn listing(&self) -> Vec<(Option<PathBuf>, String, &'static str, String)> {

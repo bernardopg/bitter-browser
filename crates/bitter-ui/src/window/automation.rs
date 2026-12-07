@@ -10,8 +10,8 @@ use crate::webview::agent_log::{AgentLog, ConsoleMessage, Request, clip};
 use crate::webview::tab::{Tab, TabView};
 use bitter_agent::base64;
 use bitter_agent::protocol::{
-    Call, ColorScheme, Condition, DEFAULT_TIMEOUT_MS, DialogPolicy, ErrorKind, Format,
-    PROTOCOL_VERSION, RpcError, Target, Workspace, host_allowed,
+    Call, ColorScheme, Condition, DEFAULT_TIMEOUT_MS, DialogPolicy, ErrorKind, Format, Grant,
+    PERMISSION_KINDS, PROTOCOL_VERSION, RpcError, Target, Workspace, host_allowed,
 };
 use bitter_core::session::WorkspaceId;
 use futures_channel::oneshot;
@@ -69,10 +69,63 @@ pub(super) struct AgentState {
     own_user_agent: RefCell<Option<String>>,
     /// How many navigations of pages the browser refused.
     pub(super) refused: Cell<u64>,
+    /// What the person lets the client do beyond the defaults.
+    pub(super) grants: RefCell<Vec<Grant>>,
+    /// The permissions of sites the client allowed.
+    allowed_permissions: RefCell<Vec<String>>,
+    /// The permission requests of sites and how they were answered.
+    permission_requests: RefCell<VecDeque<Value>>,
     /// How input reaches pages.
     pub(super) input: super::automation_input::InputState,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
+}
+
+/// What the window tells the person when a program may control it.
+pub(super) fn notice(grants: &[Grant]) -> String {
+    let mut extra: Vec<&str> = Vec::new();
+    for grant in grants {
+        extra.push(match grant {
+            Grant::Permissions => "answer the permission requests of sites",
+            Grant::Files => "open local files",
+            Grant::BrowserPages => "use the browser's own pages",
+            Grant::Uploads => "give any of your files to pages",
+            Grant::Profile => "use this profile, which is yours",
+        });
+    }
+    if extra.is_empty() {
+        return "Automation is on: a program can control this window, in a profile of its own."
+            .to_owned();
+    }
+    format!(
+        "Automation is on: a program can control this window. You also let it {}.",
+        extra.join(", ")
+    )
+}
+
+/// The kinds of permission a request asks for, in the client's terms.
+fn permission_kinds(request: &webkit6::PermissionRequest) -> Option<Vec<&'static str>> {
+    use crate::webview::permissions::{Request, classify};
+    use bitter_core::records::Permission;
+    if request.is::<webkit6::DeviceInfoPermissionRequest>() {
+        return Some(vec!["devices"]);
+    }
+    match classify(request) {
+        Request::Automatic(_) => None,
+        Request::AskOnce(_) => Some(vec!["screen"]),
+        Request::Ask(wanted) => Some(
+            wanted
+                .iter()
+                .map(|permission| match permission {
+                    Permission::Notifications => "notifications",
+                    Permission::Location => "location",
+                    Permission::Camera => "camera",
+                    Permission::Microphone => "microphone",
+                    Permission::Clipboard => "clipboard",
+                })
+                .collect(),
+        ),
+    }
 }
 
 /// The name of the printer that writes PDF files, in the language GTK
@@ -354,6 +407,52 @@ impl Browser {
         }
     }
 
+    pub(super) fn granted(&self, grant: Grant) -> bool {
+        self.agent.grants.borrow().contains(&grant)
+    }
+
+    /// Answers a site's permission request by the client's rule, when a
+    /// program controls the window. Returns whether it was answered.
+    pub(super) fn agent_answers_permission(
+        &self,
+        origin: &str,
+        request: &webkit6::PermissionRequest,
+    ) -> bool {
+        if !self.agent.automated.get() {
+            return false;
+        }
+        let Some(kinds) = permission_kinds(request) else {
+            return false;
+        };
+        let allowed = {
+            let rule = self.agent.allowed_permissions.borrow();
+            let has = |kind: &str| rule.iter().any(|allowed| allowed == kind);
+            if kinds == ["devices"] {
+                // Device names go only to sites that may use a device.
+                has("camera") || has("microphone")
+            } else {
+                kinds.iter().all(|kind| has(kind))
+            }
+        };
+        if allowed {
+            request.allow();
+        } else {
+            request.deny();
+        }
+        if kinds != ["devices"] {
+            let mut seen = self.agent.permission_requests.borrow_mut();
+            if seen.len() >= MAX_DIALOGS {
+                seen.pop_front();
+            }
+            seen.push_back(json!({
+                "site": origin,
+                "permission": kinds.join("+"),
+                "answer": if allowed { "allowed" } else { "denied" },
+            }));
+        }
+        true
+    }
+
     /// Whether automation's limit on hosts lets `uri` load. Without a
     /// limit, and for addresses that name no host, it does.
     pub(super) fn agent_may_load(&self, uri: &str) -> bool {
@@ -370,6 +469,23 @@ impl Browser {
     }
 
     fn agent_check_host(&self, url: &str) -> Result<(), RpcError> {
+        // Local files and the browser's own pages are the person's: a
+        // client opens them only when the person granted it.
+        for (scheme, grant, what) in [
+            ("file:", Grant::Files, "local files"),
+            ("bitter:", Grant::BrowserPages, "the browser's own pages"),
+        ] {
+            if url.starts_with(scheme) && !self.granted(grant) {
+                return Err(failed(
+                    ErrorKind::ForbiddenAddress,
+                    format!(
+                        "Automation may not open {what}. The person who starts the browser can \
+                         grant it with --allow {}.",
+                        grant.name()
+                    ),
+                ));
+            }
+        }
         if self.agent_may_load(url) {
             return Ok(());
         }
@@ -660,7 +776,7 @@ impl Browser {
         id: Option<&str>,
     ) -> Result<(Rc<Tab>, Rc<TabView>), RpcError> {
         let tab = self.agent_tab(id)?;
-        if tab.uri().starts_with("bitter:") {
+        if tab.uri().starts_with("bitter:") && !self.granted(Grant::BrowserPages) {
             return Err(failed(
                 ErrorKind::ForbiddenAddress,
                 "This tab shows a page of the browser itself, which automation may not read or \
@@ -726,6 +842,13 @@ impl Browser {
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": PROTOCOL_VERSION,
                 "tabs": self.all_tabs().len(),
+                "grants": self
+                    .agent
+                    .grants
+                    .borrow()
+                    .iter()
+                    .map(|grant| grant.name())
+                    .collect::<Vec<_>>(),
             })),
             Call::Quit => {
                 let window = self.window.clone();
@@ -784,7 +907,55 @@ impl Browser {
                     "url": tab.uri(),
                 }))
             }
-            Call::Downloads => {
+            Call::Permissions { allow, deny, clear } => {
+                if allow.as_ref().is_some_and(|kinds| !kinds.is_empty())
+                    && !self.granted(Grant::Permissions)
+                {
+                    return Err(failed(
+                        ErrorKind::Unauthorized,
+                        "Allowing what sites ask for was not granted. The person who starts the \
+                         browser can grant it with --allow permissions.",
+                    ));
+                }
+                {
+                    let mut rule = self.agent.allowed_permissions.borrow_mut();
+                    for kind in allow.unwrap_or_default() {
+                        if !rule.contains(&kind) {
+                            rule.push(kind);
+                        }
+                    }
+                    let denied = deny.unwrap_or_default();
+                    rule.retain(|kind| !denied.contains(kind));
+                }
+                let seen: Vec<Value> = self
+                    .agent
+                    .permission_requests
+                    .borrow()
+                    .iter()
+                    .cloned()
+                    .collect();
+                if clear {
+                    self.agent.permission_requests.borrow_mut().clear();
+                }
+                let rule = self.agent.allowed_permissions.borrow();
+                let allowed: Vec<&str> = PERMISSION_KINDS
+                    .into_iter()
+                    .filter(|kind| rule.iter().any(|allowed| allowed == kind))
+                    .collect();
+                Ok(json!({
+                    "requests_seen": seen,
+                    "allowed": allowed,
+                    "policy": if allowed.is_empty() {
+                        "Every permission request is denied.".to_owned()
+                    } else {
+                        format!("Allowed: {}. Everything else is denied.", allowed.join(", "))
+                    },
+                }))
+            }
+            Call::Downloads { cancel } => {
+                if cancel {
+                    self.downloads.cancel_all();
+                }
                 let downloads: Vec<Value> = self
                     .downloads
                     .listing()
@@ -1524,6 +1695,11 @@ document.addEventListener("mouseup", (event) => {
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
                 "/net" => page("Net", &[], NET),
+                "/ask" => page(
+                    "Ask",
+                    &[],
+                    "<button id=ask onclick=\"Notification.requestPermission().then((answer) => { document.getElementById('out').textContent = answer; })\">Ask</button><p id=out></p>",
+                ),
                 "/input" => page("Input", &[], INPUT),
                 "/lib.js" => {
                     crate::test_support::response("text/javascript", &[], "window.lib = 1;")
@@ -2645,6 +2821,130 @@ document.addEventListener("mouseup", (event) => {
                 .unwrap_err()
                 .kind,
             ErrorKind::TooLarge
+        );
+    }
+
+    #[test]
+    fn the_window_says_what_was_granted() {
+        assert_eq!(
+            notice(&[]),
+            "Automation is on: a program can control this window, in a profile of its own."
+        );
+        assert_eq!(
+            notice(&Grant::ALL),
+            "Automation is on: a program can control this window. You also let it answer the \
+             permission requests of sites, open local files, use the browser's own pages, give \
+             any of your files to pages, use this profile, which is yours."
+        );
+    }
+
+    #[gtk4::test]
+    fn what_the_person_grants_decides_what_a_client_may_do() {
+        let server = site();
+        let f = Fixture::new();
+        // A person's click is needed to ask for a permission.
+        f.browser.agent.input.real.set(true);
+        f.browser.begin_automation();
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let ask = |host: &str| {
+            load(
+                &f,
+                "page.navigate",
+                json!({ "url": format!("http://{host}:{}/ask", server.port()) }),
+            );
+            ok(&f, "page.click", json!({ "target": "#ask" }));
+            ok(
+                &f,
+                "page.wait",
+                json!({ "script": "document.getElementById('out').textContent" }),
+            );
+            value("document.getElementById('out').textContent")
+        };
+
+        // Without grants: nothing of the person's is reachable, and sites
+        // are refused what they ask for.
+        assert_eq!(ok(&f, "browser.info", json!({}))["grants"], json!([]));
+        for address in ["bitter://history", "file:///etc/hostname"] {
+            let refused = run(&f, "page.navigate", json!({ "url": address })).unwrap_err();
+            assert_eq!(refused.kind, ErrorKind::ForbiddenAddress, "{address}");
+            assert!(refused.message.contains("--allow"), "{}", refused.message);
+        }
+        assert_eq!(
+            kind(
+                &f,
+                "browser.permissions",
+                json!({ "allow": "notifications" })
+            ),
+            ErrorKind::Unauthorized
+        );
+        assert_eq!(ask("127.0.0.1"), "denied");
+        let seen = ok(&f, "browser.permissions", json!({ "clear": true }));
+        assert_eq!(
+            seen["requests_seen"],
+            json!([{
+                "site": format!("http://127.0.0.1:{}", server.port()),
+                "permission": "notifications",
+                "answer": "denied",
+            }])
+        );
+        assert_eq!(seen["policy"], "Every permission request is denied.");
+
+        // With grants.
+        f.browser.agent.grants.replace(Grant::ALL.to_vec());
+        assert_eq!(
+            ok(&f, "browser.info", json!({}))["grants"],
+            json!([
+                "permissions",
+                "files",
+                "browser-pages",
+                "uploads",
+                "profile"
+            ])
+        );
+        let rule = ok(
+            &f,
+            "browser.permissions",
+            json!({ "allow": "notifications,location" }),
+        );
+        assert_eq!(rule["allowed"], json!(["location", "notifications"]));
+        assert_eq!(ask("localhost"), "granted");
+        assert_eq!(
+            ok(&f, "browser.permissions", json!({}))["requests_seen"][0]["answer"],
+            "allowed"
+        );
+        let rule = ok(&f, "browser.permissions", json!({ "deny": "all" }));
+        assert_eq!(rule["allowed"], json!([]));
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("note.html");
+        std::fs::write(&file, "<title>Note</title><p>local text</p>").unwrap();
+        let opened = load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("file://{}", file.display()) }),
+        );
+        assert_eq!(opened["title"], "Note");
+        assert_eq!(ok(&f, "page.read", json!({}))["content"], "local text");
+        // Any file may be uploaded, without an upload folder.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/input", server.base) }),
+        );
+        let given = ok(
+            &f,
+            "page.upload",
+            json!({ "target": "#file", "files": [file.to_string_lossy()] }),
+        );
+        assert_eq!(text(&given["message"]), "Gave note.html to the textbox.");
+
+        let history = load(&f, "page.navigate", json!({ "url": "bitter://history" }));
+        assert_eq!(history["title"], "History");
+        assert!(text(&ok(&f, "page.snapshot", json!({}))["snapshot"]).contains("History"));
+        assert_eq!(
+            ok(&f, "browser.downloads", json!({ "cancel": true }))["downloads"],
+            json!([])
         );
     }
 

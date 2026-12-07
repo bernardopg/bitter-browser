@@ -213,13 +213,19 @@ impl Browser {
 
     /// Reads the files of an upload from the granted folder.
     fn upload_files(&self, files: &[String]) -> Result<Vec<Value>, RpcError> {
-        let root = self.agent.input.uploads.borrow().clone().ok_or_else(|| {
-            failed(
-                ErrorKind::ForbiddenAddress,
-                "No upload folder was granted. Start the browser with --uploads DIR; only files \
-                 of that folder can be given to pages.",
-            )
-        })?;
+        // With the grant, any file the person can read may be given.
+        let anywhere = self.granted(bitter_agent::protocol::Grant::Uploads);
+        let root = match self.agent.input.uploads.borrow().clone() {
+            Some(root) => root,
+            None if anywhere => std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
+            None => {
+                return Err(failed(
+                    ErrorKind::ForbiddenAddress,
+                    "No upload folder was granted. Start the browser with --uploads DIR; only \
+                     files of that folder can be given to pages.",
+                ));
+            }
+        };
         let mut total = 0;
         let mut read = Vec::new();
         for name in files {
@@ -237,7 +243,7 @@ impl Browser {
                     format!("The file {name} cannot be read: {error}"),
                 )
             })?;
-            if !real.starts_with(&root) || !real.is_file() {
+            if !(anywhere || real.starts_with(&root)) || !real.is_file() {
                 return Err(failed(
                     ErrorKind::ForbiddenAddress,
                     format!(
