@@ -1,9 +1,14 @@
 //! The MCP server over HTTP on loopback: the Streamable HTTP transport.
 //!
-//! A client sends each message as a `POST` to `/mcp` and gets the answer
-//! as JSON in the response. The server opens no stream of its own, so a
-//! `GET` is answered with 405, as the transport allows; progress
-//! notifications need the standard input and output transport.
+//! A client sends each message as a `POST` to `/mcp`. The answer is JSON
+//! in the response; a client that accepts `text/event-stream` and sends a
+//! progress token gets a stream instead, with progress messages while the
+//! call runs and the answer as its last event. A client that closes the
+//! connection cancels its call. The server opens no stream without a
+//! request, so a `GET` is answered with 405, as the transport allows.
+//!
+//! Several requests are served at once, each worker with a connection to
+//! the browser of its own.
 //!
 //! The server listens on 127.0.0.1 only and asks for a bearer token with
 //! every request. It also checks the `Host` and `Origin` headers, so a
@@ -37,6 +42,7 @@ struct HttpRequest {
     origin: Option<String>,
     authorization: Option<String>,
     content_type: Option<String>,
+    accept: Option<String>,
     body: Vec<u8>,
 }
 
@@ -86,6 +92,7 @@ fn read_request(stream: &mut BufReader<&TcpStream>) -> Result<HttpRequest, Refus
             "origin" => request.origin = Some(value),
             "authorization" => request.authorization = Some(value),
             "content-type" => request.content_type = Some(value),
+            "accept" => request.accept = Some(value),
             "content-length" => {
                 length = value
                     .parse()
@@ -167,22 +174,27 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// Decides the answer to one request.
-fn respond(server: &mut Server, token: &str, request: &HttpRequest) -> HttpResponse {
+/// Whether the request may be answered at all, and with its body as
+/// text. Otherwise, what to refuse it with.
+fn admit<'r>(token: &str, request: &'r HttpRequest) -> Result<&'r str, HttpResponse> {
+    let refused = |response: HttpResponse| Err(response);
     // Before the token: a page of another site must learn nothing here,
     // not even whether its token was right.
     if !request.host.as_deref().is_some_and(is_loopback) {
-        return HttpResponse::refusal(403, "This server answers requests to this machine only.");
+        return refused(HttpResponse::refusal(
+            403,
+            "This server answers requests to this machine only.",
+        ));
     }
     if let Some(origin) = &request.origin {
         let local = origin.split_once("://").is_some_and(|(scheme, authority)| {
             matches!(scheme, "http" | "https") && is_loopback(authority)
         });
         if !local {
-            return HttpResponse::refusal(
+            return refused(HttpResponse::refusal(
                 403,
                 "Requests from web pages of other sites are refused.",
-            );
+            ));
         }
     }
     let given = request
@@ -202,16 +214,19 @@ fn respond(server: &mut Server, token: &str, request: &HttpRequest) -> HttpRespo
             "WWW-Authenticate",
             "Bearer realm=\"bitter-browser\"".to_owned(),
         ));
-        return response;
+        return refused(response);
     }
     if request.path != ENDPOINT {
-        return HttpResponse::refusal(404, "The endpoint of this server is /mcp.");
+        return refused(HttpResponse::refusal(
+            404,
+            "The endpoint of this server is /mcp.",
+        ));
     }
     if request.method != "POST" {
-        // No stream from the server, and no session to end.
+        // No stream without a request, and no session to end.
         let mut response = HttpResponse::refusal(405, "Send messages with POST.");
         response.headers.push(("Allow", "POST".to_owned()));
-        return response;
+        return refused(response);
     }
     let json_body = request.content_type.as_deref().is_some_and(|kind| {
         kind.split(';')
@@ -219,11 +234,93 @@ fn respond(server: &mut Server, token: &str, request: &HttpRequest) -> HttpRespo
             .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
     });
     if !json_body {
-        return HttpResponse::refusal(415, "The body must be application/json.");
+        return refused(HttpResponse::refusal(
+            415,
+            "The body must be application/json.",
+        ));
     }
-    let Ok(text) = std::str::from_utf8(&request.body) else {
-        return HttpResponse::refusal(400, "The body is not UTF-8.");
-    };
+    std::str::from_utf8(&request.body)
+        .or_else(|_| refused(HttpResponse::refusal(400, "The body is not UTF-8.")))
+}
+
+/// Whether the client on this connection is gone: it closed its side.
+fn has_left(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let left = matches!(stream.peek(&mut [0u8; 1]), Ok(0));
+    let _ = stream.set_nonblocking(false);
+    left
+}
+
+/// One event of a stream: a JSON-RPC message.
+fn event(message: &str) -> String {
+    format!("event: message\ndata: {message}\n\n")
+}
+
+/// Answers a request as a stream: progress while the call runs, then
+/// the answer, each as an event.
+fn stream_answer(server: &mut Server, stream: &mut TcpStream, text: &str) -> std::io::Result<()> {
+    stream.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\
+          Connection: close\r\n\r\n",
+    )?;
+    stream.flush()?;
+    let mut reported = 0;
+    let mut failed = None;
+    let watched = stream.try_clone()?;
+    let answer = server.handle_watched(text, &mut |_, token, elapsed| {
+        if has_left(&watched) {
+            return false;
+        }
+        let due = elapsed.as_secs() / crate::mcp::PROGRESS_INTERVAL.as_secs();
+        if let Some(token) = token.filter(|_| due > reported) {
+            reported = due;
+            let note = json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {
+                    "progressToken": token,
+                    "progress": elapsed.as_secs(),
+                    "message": format!("The browser is still working ({} s).", elapsed.as_secs()),
+                },
+            });
+            let sent = (&watched)
+                .write_all(event(&note.to_string()).as_bytes())
+                .and_then(|()| (&watched).flush());
+            if let Err(error) = sent {
+                failed = Some(error);
+                return false;
+            }
+        }
+        true
+    });
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    if let Some(answer) = answer {
+        stream.write_all(event(&answer).as_bytes())?;
+    }
+    stream.flush()
+}
+
+/// Whether the request asks for its answer as a stream: the client
+/// takes one, and the one message it sends carries a progress token.
+fn wants_stream(request: &HttpRequest, text: &str) -> bool {
+    request.accept.as_deref().is_some_and(|accept| {
+        accept.split(',').any(|kind| {
+            kind.split(';')
+                .next()
+                .is_some_and(|kind| kind.trim() == "text/event-stream")
+        })
+    }) && serde_json::from_str::<Value>(text)
+        .is_ok_and(|message| !message["params"]["_meta"]["progressToken"].is_null())
+}
+
+/// Answers the messages of one request as JSON. A client that leaves
+/// while a call runs ends that call.
+fn respond(server: &mut Server, stream: &TcpStream, text: &str) -> HttpResponse {
+    let mut handle = |line: &str| server.handle_watched(line, &mut |_, _, _| !has_left(stream));
     // One message, or the list of messages of the older revisions.
     let batch: Option<Vec<Value>> = serde_json::from_str::<Value>(text)
         .ok()
@@ -231,9 +328,9 @@ fn respond(server: &mut Server, token: &str, request: &HttpRequest) -> HttpRespo
     let answers: Vec<Value> = match &batch {
         Some(messages) => messages
             .iter()
-            .filter_map(|message| server.handle(&message.to_string()))
+            .filter_map(|message| handle(&message.to_string()))
             .collect::<Vec<String>>(),
-        None => server.handle(text).into_iter().collect(),
+        None => handle(text).into_iter().collect(),
     }
     .iter()
     .filter_map(|answer| serde_json::from_str(answer).ok())
@@ -300,31 +397,69 @@ pub fn listen(port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
 }
 
-/// Answers requests, one connection after the other, until `limit`
-/// connections were served; without a limit, for as long as the process
-/// runs.
-pub fn serve(
-    server: &mut Server,
+/// How many requests are served at once, each with a connection to the
+/// browser of its own.
+pub const WORKERS: usize = 4;
+
+/// Serves one connection.
+fn serve_one(server: &mut Server, mut stream: TcpStream, token: &str) {
+    // One slow client must not hold a worker for ever.
+    let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
+    let request = read_request(&mut BufReader::new(&stream));
+    let response = match &request {
+        Ok(request) => match admit(token, request) {
+            Ok(text) if wants_stream(request, text) => {
+                // A client that left gets no answer.
+                let _ = stream_answer(server, &mut stream, text);
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                return;
+            }
+            Ok(text) => respond(server, &stream, text),
+            Err(refusal) => refusal,
+        },
+        Err((status, message)) => HttpResponse::refusal(*status, message),
+    };
+    // A client that left gets no answer; the next one is served.
+    let _ = write_response(&mut stream, &response);
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}
+
+/// Answers requests with `workers` at once, each with a server of its
+/// own from `make`, for as long as the process runs. With a `limit`, one
+/// worker serves that many connections and returns: for tests.
+pub fn serve<'a>(
+    make: &(dyn Fn() -> Server<'a> + Sync),
     listener: &TcpListener,
     token: &str,
+    workers: usize,
     limit: Option<usize>,
 ) -> std::io::Result<()> {
-    let mut served = 0;
-    while limit.is_none_or(|limit| served < limit) {
-        let (mut stream, _) = listener.accept()?;
-        served += 1;
-        // One slow client must not hold the server for ever.
-        let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
-        let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
-        let response = match read_request(&mut BufReader::new(&stream)) {
-            Ok(request) => respond(server, token, &request),
-            Err((status, message)) => HttpResponse::refusal(status, message),
-        };
-        // A client that left gets no answer; the next one is served.
-        let _ = write_response(&mut stream, &response);
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+    if let Some(limit) = limit {
+        let mut server = make();
+        for _ in 0..limit {
+            let (stream, _) = listener.accept()?;
+            serve_one(&mut server, stream, token);
+        }
+        return Ok(());
     }
-    Ok(())
+    std::thread::scope(|scope| {
+        let running: Vec<_> = (0..workers.max(1))
+            .map(|_| {
+                scope.spawn(move || -> std::io::Result<()> {
+                    let mut server = make();
+                    loop {
+                        let (stream, _) = listener.accept()?;
+                        serve_one(&mut server, stream, token);
+                    }
+                })
+            })
+            .collect();
+        for worker in running {
+            worker.join().unwrap_or(Ok(()))?;
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -333,6 +468,7 @@ mod tests {
     use crate::client::Client;
     use crate::client::testing::FakeBrowser;
     use crate::mcp::Options;
+    use std::time::Duration;
 
     /// Sends raw requests to a server and returns the status, the head
     /// and the body of each answer.
@@ -369,10 +505,12 @@ mod tests {
                 })
                 .collect()
         });
-        let mut server = Server::new(Options::default(), || {
-            Client::connect(browser.path(), "mcp")
-        });
-        serve(&mut server, &listener, "s3cret", Some(count)).unwrap();
+        let path = browser.path().to_owned();
+        let make = || {
+            let path = path.clone();
+            Server::new(Options::default(), move || Client::connect(&path, "mcp"))
+        };
+        serve(&make, &listener, "s3cret", 1, Some(count)).unwrap();
         client.join().unwrap()
     }
 
@@ -430,6 +568,163 @@ mod tests {
         // A broken message is a JSON-RPC error, as on the other transport.
         assert_eq!(answers[4].0, 200);
         assert_eq!(answers[4].2["error"]["code"], -32700);
+    }
+
+    /// A browser whose waits take a while, and that says when one was
+    /// given up.
+    fn slow_browser(
+        wait: Duration,
+    ) -> (FakeBrowser, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let browser = FakeBrowser::start(move |method, _| {
+            log.lock().unwrap().push(method.to_owned());
+            if method == "page.wait" {
+                std::thread::sleep(wait);
+            }
+            Ok(json!({ "message": format!("{method} done") }))
+        });
+        (browser, seen)
+    }
+
+    fn wait_call(token: Option<&str>) -> String {
+        let mut params = json!({ "name": "browser_wait", "arguments": { "text": "x" } });
+        if let Some(token) = token {
+            params["_meta"] = json!({ "progressToken": token });
+        }
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params }).to_string()
+    }
+
+    #[test]
+    fn a_call_with_a_progress_token_is_answered_as_a_stream() {
+        let (browser, _) = slow_browser(Duration::from_millis(2600));
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            let send = |request: String| {
+                let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                stream
+                    .write_all(request.replace("PORT", &port.to_string()).as_bytes())
+                    .unwrap();
+                let mut answer = String::new();
+                stream.read_to_string(&mut answer).unwrap();
+                answer
+            };
+            let stream = "Accept: application/json, text/event-stream\r\n";
+            [
+                send(post(
+                    &format!("{AUTHORIZED}{stream}"),
+                    &wait_call(Some("p-9")),
+                )),
+                // Without a token, or without taking a stream, plain JSON.
+                send(post(
+                    &format!("{AUTHORIZED}{stream}"),
+                    r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+                )),
+                send(post(
+                    AUTHORIZED,
+                    r#"{"jsonrpc":"2.0","id":2,"method":"ping","params":{"_meta":{"progressToken":1}}}"#,
+                )),
+            ]
+        });
+        let path = browser.path().to_owned();
+        let make = || {
+            let path = path.clone();
+            Server::new(Options::default(), move || Client::connect(&path, "mcp"))
+        };
+        serve(&make, &listener, "s3cret", 1, Some(3)).unwrap();
+        let [streamed, plain, untaken] = client.join().unwrap();
+
+        let (head, body) = streamed.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+        assert!(head.contains("Content-Type: text/event-stream"), "{head}");
+        let events: Vec<Value> = body
+            .split("\n\n")
+            .filter(|event| !event.is_empty())
+            .map(|event| {
+                let (kind, data) = event.split_once('\n').unwrap();
+                assert_eq!(kind, "event: message");
+                serde_json::from_str(data.strip_prefix("data: ").unwrap()).unwrap()
+            })
+            .collect();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0]["method"], "notifications/progress");
+        assert_eq!(events[0]["params"]["progressToken"], "p-9");
+        assert_eq!(events[1]["id"], 7);
+        assert_eq!(events[1]["result"]["content"][0]["text"], "page.wait done");
+        for answer in [plain, untaken] {
+            assert!(
+                answer.contains("Content-Type: application/json"),
+                "{answer}"
+            );
+            assert!(answer.ends_with(r#""result":{}}"#), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_leaves_ends_its_call_and_requests_are_served_at_once() {
+        let (browser, seen) = slow_browser(Duration::from_millis(1500));
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let path = browser.path().to_owned();
+        let make = move || {
+            let path = path.clone();
+            Server::new(Options::default(), move || Client::connect(&path, "mcp"))
+        };
+        // The workers run for as long as the process: the test leaves
+        // them when it is done.
+        let (listening, token) = (listener.try_clone().unwrap(), "s3cret");
+        std::thread::spawn(move || {
+            let make = make;
+            let _ = serve(&make, &listening, token, 3, None);
+        });
+        let request = |body: String| {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .write_all(
+                    post(AUTHORIZED, &body)
+                        .replace("PORT", &port.to_string())
+                        .as_bytes(),
+                )
+                .unwrap();
+            stream
+        };
+        let finish = |mut stream: TcpStream| {
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer
+        };
+
+        // Three waits of a second and a half, together, in about that
+        // time and not three times it.
+        let started = std::time::Instant::now();
+        let waits: Vec<TcpStream> = (0..3).map(|_| request(wait_call(None))).collect();
+        for stream in waits {
+            assert!(finish(stream).contains("page.wait done"));
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(3500),
+            "{:?}",
+            started.elapsed()
+        );
+
+        // A client that goes away is not waited for: the worker is free
+        // for the next request before the browser's wait would end.
+        let started = std::time::Instant::now();
+        for _ in 0..3 {
+            drop(request(wait_call(None)));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        let ping = finish(request(
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_owned(),
+        ));
+        assert!(ping.ends_with(r#""result":{}}"#), "{ping}");
+        assert!(
+            started.elapsed() < Duration::from_millis(1400),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(seen.lock().unwrap().len() >= 6);
     }
 
     #[test]

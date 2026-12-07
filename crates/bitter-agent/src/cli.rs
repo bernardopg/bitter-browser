@@ -984,31 +984,44 @@ impl Session<'_, '_> {
         let token_directory = directory.clone();
         let session = self.name.clone();
         let (browser, wait) = (self.env.browser.clone(), self.env.start_wait);
-        let mut server = mcp::Server::new(mcp::Options { groups }, move || {
-            if no_start {
-                return Client::connect_as(&directory, "bitter-cli agent mcp", exclusive);
-            }
-            connect_or_start(&Launch {
-                browser: &browser,
-                directory: &directory,
-                headless,
-                hosts: options.hosts.as_deref(),
-                block_hosts: options.block_hosts.as_deref(),
-                uploads: options.uploads.as_deref(),
-                allow: options.allow.as_deref(),
-                profile: options.profile.as_deref(),
-                timezone: options.timezone.as_deref(),
-                session: session.as_deref(),
-                temporary: options.temporary,
-                owner,
-                exclusive,
-                wait,
-                client: "bitter-cli agent mcp",
-            })
-            .map(|(client, _)| client)
-        });
+        // A server for each worker of the HTTP transport, and the one of
+        // standard input and output: each has its own connection.
+        let make = |subscriptions: bool| {
+            let (directory, browser, session, groups) =
+                (&directory, &browser, &session, groups.clone());
+            let options = &options;
+            mcp::Server::new(
+                mcp::Options {
+                    groups,
+                    subscriptions,
+                },
+                move || {
+                    if no_start {
+                        return Client::connect_as(directory, "bitter-cli agent mcp", exclusive);
+                    }
+                    connect_or_start(&Launch {
+                        browser,
+                        directory,
+                        headless,
+                        hosts: options.hosts.as_deref(),
+                        block_hosts: options.block_hosts.as_deref(),
+                        uploads: options.uploads.as_deref(),
+                        allow: options.allow.as_deref(),
+                        profile: options.profile.as_deref(),
+                        timezone: options.timezone.as_deref(),
+                        session: session.as_deref(),
+                        temporary: options.temporary,
+                        owner,
+                        exclusive,
+                        wait,
+                        client: "bitter-cli agent mcp",
+                    })
+                    .map(|(client, _)| client)
+                },
+            )
+        };
         let Some(port) = http else {
-            server.serve(self.env.input, self.env.output)?;
+            make(true).serve(self.env.input, self.env.output)?;
             return Ok(());
         };
         let listener = crate::mcp_http::listen(port).map_err(|error| Failure {
@@ -1026,7 +1039,19 @@ impl Session<'_, '_> {
             crate::mcp_http::ENDPOINT,
             file.display()
         )?;
-        crate::mcp_http::serve(&mut server, &listener, &token, self.env.http_limit)?;
+        // One client for itself is one connection to the browser.
+        let workers = if exclusive {
+            1
+        } else {
+            crate::mcp_http::WORKERS
+        };
+        crate::mcp_http::serve(
+            &|| make(false),
+            &listener,
+            &token,
+            workers,
+            self.env.http_limit,
+        )?;
         Ok(())
     }
 }
@@ -1225,7 +1250,7 @@ mod tests {
             "stop now",
             "start --loud",
             "status x",
-            "start --hosts https://a.example",
+            "start --hosts ftp://a.example",
             "start --block-hosts a/b",
             "start --allow everything",
             "start --timezone /etc/passwd",

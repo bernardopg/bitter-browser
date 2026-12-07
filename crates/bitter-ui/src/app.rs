@@ -1608,7 +1608,7 @@ mod tests {
         assert!(refused(options(|options| options.directory = None)).contains("BITTER_AGENT_DIR"));
         assert!(
             refused(options(
-                |options| options.hosts = Some("http://x".to_owned())
+                |options| options.hosts = Some("http://x/path".to_owned())
             ))
             .contains("not a host")
         );

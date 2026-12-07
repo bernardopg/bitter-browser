@@ -246,21 +246,122 @@ async fn send(
         .map_err(|(_, error)| error.to_string())
 }
 
+/// What a connection's reader has taken from the socket and nobody has
+/// used yet.
+///
+/// One reader per connection reads for as long as the connection lasts.
+/// A read that is given up half way leaves the stream busy for a moment,
+/// and the next read fails: so nothing here ever gives a read up.
+#[derive(Default)]
+struct Inbox {
+    bytes: Vec<u8>,
+    /// The client closed the connection, or reading failed.
+    closed: bool,
+    /// Whoever waits for more bytes or for the end.
+    waiting: Vec<futures_channel::oneshot::Sender<()>>,
+}
+
+impl Inbox {
+    /// Starts the reader of a connection.
+    fn read(input: gio::InputStream) -> (Rc<RefCell<Self>>, glib::JoinHandle<()>) {
+        let inbox: Rc<RefCell<Self>> = Rc::default();
+        let filling = inbox.clone();
+        let reader = glib::spawn_future_local(async move {
+            loop {
+                let read = input
+                    .read_bytes_future(16 * 1024, glib::Priority::DEFAULT)
+                    .await;
+                let mut inbox = filling.borrow_mut();
+                match read {
+                    Ok(bytes) if !bytes.is_empty() => inbox.bytes.extend_from_slice(&bytes),
+                    _ => inbox.closed = true,
+                }
+                for waiter in inbox.waiting.drain(..) {
+                    let _ = waiter.send(());
+                }
+                if inbox.closed {
+                    return;
+                }
+            }
+        });
+        (inbox, reader)
+    }
+
+    /// Resolves when the reader has read something or reached the end.
+    fn changed(inbox: &Rc<RefCell<Self>>) -> futures_channel::oneshot::Receiver<()> {
+        let (sender, receiver) = futures_channel::oneshot::channel();
+        inbox.borrow_mut().waiting.push(sender);
+        receiver
+    }
+}
+
+/// Runs a call while watching the connection. Returns the call's answer,
+/// or nothing when the client closed the connection first: the call is
+/// then dropped, so a wait or a load that nobody waits for stops.
+async fn answer_or_leave(
+    inbox: &Rc<RefCell<Inbox>>,
+    call: Answer,
+) -> Option<Result<Value, RpcError>> {
+    type Slot =
+        Rc<RefCell<Option<futures_channel::oneshot::Sender<Option<Result<Value, RpcError>>>>>>;
+    let (sender, receiver) = futures_channel::oneshot::channel();
+    let slot: Slot = Rc::new(RefCell::new(Some(sender)));
+
+    let done = slot.clone();
+    let running = glib::spawn_future_local(async move {
+        let outcome = call.await;
+        if let Some(sender) = done.borrow_mut().take() {
+            let _ = sender.send(Some(outcome));
+        }
+    });
+    let (gone, watched) = (slot.clone(), inbox.clone());
+    let watching = glib::spawn_future_local(async move {
+        while !watched.borrow().closed {
+            let _ = Inbox::changed(&watched).await;
+        }
+        if let Some(sender) = gone.borrow_mut().take() {
+            let _ = sender.send(None);
+        }
+    });
+    let outcome = receiver.await.ok().flatten();
+    running.abort();
+    watching.abort();
+    outcome
+}
+
 /// Answers the requests of one connection, one after the other.
 async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> Result<(), String> {
     if !same_user(connection) {
         return Err("the client runs as another user".to_owned());
     }
-    let input = connection.input_stream();
-    let mut pending: Vec<u8> = Vec::new();
+    let (inbox, reader) = Inbox::read(connection.input_stream());
+    // The reader ends with the connection, however this ends.
+    struct Stop(glib::JoinHandle<()>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let _reader = Stop(reader);
     let mut client: Option<String> = None;
     loop {
         let line = loop {
-            if let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
-                let line: Vec<u8> = pending.drain(..=end).collect();
-                break String::from_utf8_lossy(&line[..end]).into_owned();
+            let (line, too_large, closed) = {
+                let mut inbox = inbox.borrow_mut();
+                let line = inbox
+                    .bytes
+                    .iter()
+                    .position(|&byte| byte == b'\n')
+                    .map(|end| {
+                        let line: Vec<u8> = inbox.bytes.drain(..=end).collect();
+                        String::from_utf8_lossy(&line[..end]).into_owned()
+                    });
+                (line, inbox.bytes.len() > MAX_REQUEST_BYTES, inbox.closed)
+            };
+            if let Some(line) = line {
+                break line;
             }
-            if pending.len() > MAX_REQUEST_BYTES {
+            if too_large {
                 let error = RpcError::new(
                     ErrorKind::TooLarge,
                     "The request is larger than the protocol allows.",
@@ -268,14 +369,10 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                 send(connection, None, &Err(error)).await?;
                 return Err("a request was too large".to_owned());
             }
-            let bytes = input
-                .read_bytes_future(16 * 1024, glib::Priority::DEFAULT)
-                .await
-                .map_err(|error| error.to_string())?;
-            if bytes.is_empty() {
+            if closed {
                 return Ok(());
             }
-            pending.extend_from_slice(&bytes);
+            let _ = Inbox::changed(&inbox).await;
         };
         if line.trim().is_empty() {
             continue;
@@ -348,7 +445,12 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     client.as_deref().unwrap_or("")
                 );
                 let info = matches!(call, Call::Info);
-                let mut outcome = (shared.handler)(call).await;
+                let Some(mut outcome) = answer_or_leave(&inbox, (shared.handler)(call)).await
+                else {
+                    // Nobody waits for the answer: what the call was
+                    // doing stops here.
+                    return Err("the client left during a call".to_owned());
+                };
                 if let (true, Ok(result)) = (info, &mut outcome) {
                     result["profile"] = json!(shared.details.profile);
                     result["headless"] = json!(shared.details.headless);
@@ -678,6 +780,76 @@ mod tests {
         let answers = raw(root.path(), vec![flood], 3);
         assert_eq!(answers.len(), 2);
         assert_eq!(kind(&answers[1]), "too_large");
+        drop(server);
+    }
+
+    #[gtk4::test]
+    fn a_call_stops_when_its_client_leaves() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        // Says when the work of a call was given up.
+        struct Work(Rc<Cell<bool>>);
+        impl Drop for Work {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let (started, stopped) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (begun, given_up) = (started.clone(), stopped.clone());
+        let handler: Handler = Rc::new(move |call| {
+            let forever = matches!(call, Call::Wait { .. });
+            let work = forever.then(|| {
+                begun.set(true);
+                Work(given_up.clone())
+            });
+            Box::pin(async move {
+                if forever {
+                    // A wait that would last as long as anyone listens.
+                    std::future::pending::<()>().await;
+                }
+                drop(work);
+                Ok(json!({ "done": true }))
+            })
+        });
+        let details = Details {
+            profile: "Agent".to_owned(),
+            headless: true,
+        };
+        let server = Server::start(&directory, details, handler).unwrap();
+        let token = std::fs::read_to_string(directory.join(TOKEN_NAME)).unwrap();
+        let socket = directory.join(SOCKET_NAME);
+        let (release, held) = mpsc::channel::<()>();
+        let client = std::thread::spawn(move || {
+            let mut stream = UnixStream::connect(socket).unwrap();
+            let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello",
+                                "params": { "token": token.trim(), "client": "test" } });
+            let wait = json!({ "jsonrpc": "2.0", "id": 2, "method": "page.wait",
+                               "params": { "text": "never" } });
+            stream
+                .write_all(format!("{hello}\n{wait}\n").as_bytes())
+                .unwrap();
+            // Leave while the call runs.
+            let _ = held.recv_timeout(WAIT);
+        });
+        assert!(wait_until(WAIT, || started.get()));
+        assert!(!stopped.get());
+        release.send(()).unwrap();
+        client.join().unwrap();
+        assert!(wait_until(WAIT, || stopped.get()));
+
+        // A client that stays gets its answer, and what it sent while
+        // the call ran is answered after it.
+        let path = directory.clone();
+        let answers = with_client(move || {
+            let mut client = Client::connect(&path, "test").unwrap();
+            [
+                client.call("tabs.list", json!({})),
+                client.call("browser.info", json!({})),
+            ]
+        });
+        assert_eq!(answers[0], Ok(json!({ "done": true })));
+        assert!(answers[1].is_ok());
         drop(server);
     }
 
