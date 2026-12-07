@@ -154,6 +154,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from console' -l clear
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from console' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l headers
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l values
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l clear
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from network' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from body' -l tab
@@ -167,6 +168,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from throttle' -l latency-ms
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from throttle' -l kbps
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from cookies' -l url
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from cookies' -l values
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from set-cookie' -l path
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from set-cookie' -l secure
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from set-cookie' -l http-only

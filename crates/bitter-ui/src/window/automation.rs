@@ -1417,12 +1417,19 @@ impl Browser {
                 tab,
                 clear,
                 headers,
+                values,
             } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 let (requests, dropped) = self.agent_watch(&view).network.list(clear);
                 let pairs = |list: &[(String, String)]| -> Value {
                     list.iter()
-                        .map(|(name, value)| json!([name, value]))
+                        .map(|(name, value)| {
+                            if !values && bitter_agent::protocol::secret_header(name) {
+                                json!([name, format!("({} characters)", value.chars().count())])
+                            } else {
+                                json!([name, value])
+                            }
+                        })
                         .collect()
                 };
                 let requests: Vec<Value> = requests
@@ -1869,9 +1876,11 @@ document.addEventListener("mouseup", (event) => {
                     "<button id=ask onclick=\"Notification.requestPermission().then((answer) => { document.getElementById('out').textContent = answer; })\">Ask</button><p id=out></p>",
                 ),
                 "/input" => page("Input", &[], INPUT),
-                "/lib.js" => {
-                    crate::test_support::response("text/javascript", &[], "window.lib = 1;")
-                }
+                "/lib.js" => crate::test_support::response(
+                    "text/javascript",
+                    &["X-Auth-Token: s3cret-value"],
+                    "window.lib = 1;",
+                ),
                 "/pixel.png" => crate::test_support::response("image/png", &[], "real"),
                 "/styled" => page(
                     "Styled",
@@ -3059,6 +3068,21 @@ document.addEventListener("mouseup", (event) => {
             "cache-control",
             "no-store"
         ));
+        // What signs in is listed by its length, unless asked for.
+        assert!(
+            has(
+                &library["response_headers"],
+                "x-auth-token",
+                "(12 characters)"
+            ) && !library.to_string().contains("s3cret-value"),
+            "{library}"
+        );
+        let with = ok(
+            &f,
+            "page.network",
+            json!({ "headers": true, "values": true }),
+        );
+        assert!(with.to_string().contains("s3cret-value"));
         // The body of a response, while its page is shown.
         let body = ok(&f, "page.body", json!({ "id": library["id"] }));
         assert_eq!(body["text"], "window.lib = 1;");
@@ -3326,7 +3350,7 @@ document.addEventListener("mouseup", (event) => {
         assert_eq!(loaded["cookies_expired"], 1);
         assert_eq!(loaded["origins"], 2);
         assert_eq!(stored(&f), "changed");
-        let cookies = ok(&f, "cookies.list", json!({}));
+        let cookies = ok(&f, "cookies.list", json!({ "values": true }));
         assert_eq!(cookies["cookies"].as_array().unwrap().len(), 1);
         assert_eq!(cookies["cookies"][0]["value"], "s1");
         // What waits is part of a state saved in between.
@@ -3372,7 +3396,13 @@ document.addEventListener("mouseup", (event) => {
             "cookies.set",
             json!({ "url": net, "name": "sid", "value": "1", "http_only": true, "max_age": 600 }),
         );
-        let cookies = ok(&f, "cookies.list", json!({ "url": net }));
+        // Without being asked for them, the values stay out.
+        let listed = ok(&f, "cookies.list", json!({ "url": net }));
+        for cookie in listed["cookies"].as_array().unwrap() {
+            assert!(cookie.get("value").is_none(), "{cookie}");
+            assert!(cookie["value_length"].as_u64().unwrap() >= 1, "{cookie}");
+        }
+        let cookies = ok(&f, "cookies.list", json!({ "url": net, "values": true }));
         let mut names: Vec<(&str, &str, bool)> = cookies["cookies"]
             .as_array()
             .unwrap()
