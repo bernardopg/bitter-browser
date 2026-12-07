@@ -77,6 +77,8 @@ pub(super) struct AgentState {
     permission_requests: RefCell<VecDeque<Value>>,
     /// How input reaches pages.
     pub(super) input: super::automation_input::InputState,
+    /// Device emulation and the trace under way.
+    pub(super) capture: super::automation_capture::CaptureState,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
 }
@@ -528,6 +530,8 @@ impl Browser {
         self.agent_refilter(view);
         self.agent_net_script(view, &log);
 
+        self.agent_emulate_script(view, &log);
+
         // Console messages, from the next page load on.
         view.content
             .register_script_message_handler(CONSOLE_HANDLER, None);
@@ -833,7 +837,22 @@ impl Browser {
     /// Runs one call of an automation client.
     pub(super) async fn automate(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         self.begin_automation();
+        let traced = self.tracing() && !matches!(call, Call::Trace { .. } | Call::Hello { .. });
+        // The call's name only: its parameters can hold typed text.
+        let name: String = format!("{call:?}")
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        let outcome = self.automate_call(call).await;
+        if traced {
+            self.trace_step(&name, &outcome).await;
+        }
+        outcome
+    }
+
+    async fn automate_call(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         match call {
+            Call::Trace { start } => self.trace(start),
             Call::Hello { .. } => Err(failed(
                 ErrorKind::InvalidRequest,
                 "This connection has said hello already.",
@@ -1339,7 +1358,19 @@ impl Browser {
                 height,
                 user_agent,
                 color_scheme,
+                scale_percent,
+                touch,
+                reduced_motion,
+                geolocation,
+                languages,
             } => {
+                let device = self.emulate_device(
+                    scale_percent,
+                    touch,
+                    reduced_motion,
+                    geolocation,
+                    languages,
+                );
                 if let Some(agent) = user_agent {
                     let own = self.agent.own_user_agent.borrow().clone().or_else(|| {
                         self.web_settings
@@ -1399,7 +1430,7 @@ impl Browser {
                     }
                 }
                 let size = view.map_or((0, 0), |view| (view.web.width(), view.web.height()));
-                Ok(json!({
+                let mut result = json!({
                     "width": size.0,
                     "height": size.1,
                     "user_agent": self.web_settings.user_agent().map(|agent| agent.to_string()),
@@ -1416,7 +1447,9 @@ impl Browser {
                         }
                         _ => format!("The page area is {} by {} pixels.", size.0, size.1),
                     },
-                }))
+                });
+                super::automation::merge(&mut result, device);
+                Ok(result)
             }
             Call::Fill { tab, target, value } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
@@ -1438,41 +1471,15 @@ impl Browser {
                 )
                 .await
             }
-            Call::Screenshot { tab, full_page } => {
-                let (tab, view) = self.agent_page(tab.as_deref()).await?;
-                // Only a page on screen is drawn.
-                if !self.on_screen(&tab) {
-                    self.select_id(&tab.id);
-                    pause(Duration::from_millis(150)).await;
-                }
-                let region = if full_page {
-                    webkit6::SnapshotRegion::FullDocument
-                } else {
-                    webkit6::SnapshotRegion::Visible
-                };
-                let picture = view
-                    .web
-                    .snapshot_future(region, webkit6::SnapshotOptions::NONE);
-                let texture = within(DEFAULT_TIMEOUT_MS, "The screenshot", picture)
-                    .await?
-                    .map_err(|error| {
-                        failed(
-                            ErrorKind::Internal,
-                            format!("The page could not be drawn: {}", error.message()),
-                        )
-                    })?;
-                let png = texture.save_to_png_bytes();
-                if png.len() > MAX_SCREENSHOT_BYTES {
-                    return Err(failed(
-                        ErrorKind::TooLarge,
-                        "The picture is too large to send. Take one of the part on screen.",
-                    ));
-                }
-                Ok(json!({
-                    "png_base64": base64::encode(&png),
-                    "width": texture.width(),
-                    "height": texture.height(),
-                }))
+            Call::Screenshot {
+                tab,
+                full_page,
+                target,
+                format,
+                quality,
+            } => {
+                self.screenshot(tab, full_page, target, format, quality)
+                    .await
             }
         }
     }
@@ -1608,7 +1615,7 @@ fn only_fragment_differs(shown: &str, target: &str) -> bool {
 }
 
 /// Adds the members of `extra` to `result`.
-fn merge(result: &mut Value, extra: Value) {
+pub(super) fn merge(result: &mut Value, extra: Value) {
     if let (Some(result), Value::Object(extra)) = (result.as_object_mut(), extra) {
         result.extend(extra);
     }
@@ -3326,6 +3333,146 @@ document.addEventListener("mouseup", (event) => {
         ] {
             assert!(!only_fragment_differs(shown, target), "{shown} {target}");
         }
+    }
+
+    #[gtk4::test]
+    fn pictures_of_elements_in_formats_and_a_trace_of_the_session() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/", server.base) }),
+        );
+        let bytes = |shot: &Value| base64::decode(text(&shot["image_base64"])).expect("base64");
+
+        let whole = ok(&f, "page.screenshot", json!({}));
+        assert_eq!(whole["mime"], "image/png");
+        assert_eq!(whole["png_base64"], whole["image_base64"]);
+        // One element is a smaller picture.
+        let heading = ok(&f, "page.screenshot", json!({ "target": "h1" }));
+        assert_eq!(&bytes(&heading)[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(heading["height"].as_u64().unwrap() < whole["height"].as_u64().unwrap() / 2);
+        assert!(heading["width"].as_u64().unwrap() > 20);
+        let photo = ok(
+            &f,
+            "page.screenshot",
+            json!({ "format": "jpeg", "quality": 50 }),
+        );
+        assert_eq!(photo["mime"], "image/jpeg");
+        assert_eq!(&bytes(&photo)[..3], [0xff, 0xd8, 0xff]);
+        assert!(photo.get("png_base64").is_none());
+        // WebP needs a loader the system may not have.
+        match run(&f, "page.screenshot", json!({ "format": "webp" })) {
+            Ok(shot) => assert_eq!(&bytes(&shot)[..4], b"RIFF"),
+            Err(error) => assert!(error.message.contains("webp-pixbuf-loader"), "{error}"),
+        }
+        assert_eq!(
+            kind(&f, "page.screenshot", json!({ "target": "div[hidden]" })),
+            ErrorKind::NotActionable
+        );
+
+        // A trace has each call, its outcome and a picture.
+        assert_eq!(
+            kind(&f, "browser.trace", json!({ "action": "stop" })),
+            ErrorKind::InvalidRequest
+        );
+        ok(&f, "browser.trace", json!({ "action": "start" }));
+        ok(
+            &f,
+            "page.fill",
+            json!({ "target": "#q", "value": "secret words" }),
+        );
+        assert_eq!(
+            kind(&f, "page.click", json!({ "target": "#missing" })),
+            ErrorKind::NoSuchElement
+        );
+        let trace = ok(&f, "browser.trace", json!({ "action": "stop" }));
+        let steps = trace["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(
+            (&steps[0]["call"], &steps[0]["outcome"]),
+            (&json!("Fill"), &json!("ok"))
+        );
+        assert_eq!(steps[1]["call"], "Click");
+        assert!(text(&steps[1]["outcome"]).starts_with("no_such_element: "));
+        assert_eq!(text(&steps[0]["url"]), format!("{}/", server.base));
+        assert!(steps[0]["at_ms"].is_u64());
+        assert_eq!(&bytes(&steps[0])[..3], [0xff, 0xd8, 0xff]);
+        // What was typed is in no step.
+        let listed = trace.to_string();
+        assert!(!listed.contains("secret words"));
+        assert!(!f.browser.tracing());
+    }
+
+    #[gtk4::test]
+    fn pages_are_told_about_an_emulated_device() {
+        let server = site();
+        let f = Fixture::new();
+        let page = format!("{}/echo", server.base);
+        load(&f, "page.navigate", json!({ "url": page }));
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let device = ok(
+            &f,
+            "browser.emulate",
+            json!({ "scale": 2, "touch": true, "reduced_motion": true,
+                    "geolocation": "-19.92,-43.94", "languages": "pt-BR,en" }),
+        );
+        assert_eq!(
+            (
+                &device["scale"],
+                &device["touch"],
+                &device["reduced_motion"]
+            ),
+            (&json!(2.0), &json!(true), &json!(true))
+        );
+        assert_eq!(device["geolocation"], "-19.92,-43.94");
+        assert_eq!(device["languages"], json!(["pt-BR", "en"]));
+        // The document on screen is told at once, and the next ones too.
+        assert_eq!(
+            value("[devicePixelRatio, navigator.maxTouchPoints]"),
+            json!([2, 5])
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(
+            value("[devicePixelRatio, navigator.maxTouchPoints, 'ontouchstart' in window]"),
+            json!([2, 5, true])
+        );
+        assert_eq!(
+            value(
+                "new Promise((found) => navigator.geolocation.getCurrentPosition((position) => found([position.coords.latitude, position.coords.longitude])))"
+            ),
+            json!([-19.92, -43.94])
+        );
+        assert_eq!(
+            value("matchMedia('(prefers-reduced-motion: reduce)').matches"),
+            true
+        );
+        assert_eq!(value("navigator.language"), "pt-BR");
+        assert!(
+            text(&value("document.body.innerText")).contains("accept-language: pt-br"),
+            "{}",
+            value("document.body.innerText")
+        );
+
+        // Back to the device as it is.
+        let device = ok(
+            &f,
+            "browser.emulate",
+            json!({ "scale": 1, "touch": false, "reduced_motion": false,
+                    "geolocation": "off", "languages": [] }),
+        );
+        assert_eq!(
+            (&device["scale"], &device["touch"], &device["geolocation"]),
+            (&Value::Null, &json!(false), &Value::Null)
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(value("navigator.maxTouchPoints"), 0);
+        assert_eq!(
+            value("matchMedia('(prefers-reduced-motion: reduce)').matches"),
+            false
+        );
     }
 
     #[gtk4::test]

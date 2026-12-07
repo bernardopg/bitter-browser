@@ -35,6 +35,7 @@ mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
 mod automation;
+mod automation_capture;
 mod automation_input;
 mod automation_net;
 mod site_info;

@@ -676,7 +676,8 @@ def agent_automation(binary, directory, base, launcher):
     env = browser.env | {"BITTER_AGENT_DIR": str(control)}
     page = f"{base}/agent-page"
     with browser.log.open("ab") as log:
-        process = subprocess.Popen([binary, "--automation", "--headless"], env=env, stdout=log, stderr=log)
+        process = subprocess.Popen([binary, "--automation", "--headless", "--automation-timezone", "Asia/Tokyo"],
+                                   env=env, stdout=log, stderr=log)
 
     def ready():
         status = process.poll()
@@ -735,6 +736,13 @@ def agent_automation(binary, directory, base, launcher):
                    "The console message was not recorded")
         document = base64.b64decode(result("page.pdf")["pdf_base64"])
         assert document.startswith(b"%PDF-"), document[:16]
+        assert result("page.evaluate", script="Intl.DateTimeFormat().resolvedOptions().timeZone")[
+            "value"] == "Asia/Tokyo"
+        result("browser.trace", action="start")
+        heading = result("page.screenshot", target="p", format="jpeg")
+        assert base64.b64decode(heading["image_base64"]).startswith(b"\xff\xd8\xff"), heading["mime"]
+        steps = result("browser.trace", action="stop")["steps"]
+        assert [step["call"] for step in steps] == ["Screenshot"] and steps[0]["outcome"] == "ok", steps
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
