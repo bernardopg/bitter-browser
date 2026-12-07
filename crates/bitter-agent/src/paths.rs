@@ -47,6 +47,38 @@ pub fn control_dir(
         .map(|cache| cache.join("bitter-browser").join("run"))
 }
 
+/// The directory below the control directory that holds one directory
+/// per named session.
+pub const SESSIONS_DIR: &str = "sessions";
+
+/// Whether a session may have this name: 1 to 32 letters, digits, `-`
+/// and `_`. It becomes a directory name and part of a profile name.
+pub fn valid_session_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// The control directory of a named session.
+pub fn session_dir(base: &Path, name: &str) -> PathBuf {
+    base.join(SESSIONS_DIR).join(name)
+}
+
+/// The names of the sessions that have a control directory, sorted.
+pub fn session_names(base: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(base.join(SESSIONS_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| valid_session_name(name))
+        .collect();
+    names.sort();
+    names
+}
+
 /// The control directory of this process's environment.
 pub fn control_dir_from_environment() -> Option<PathBuf> {
     control_dir(
@@ -119,6 +151,27 @@ mod tests {
 
     fn os(text: &str) -> Option<OsString> {
         Some(OsString::from(text))
+    }
+
+    #[test]
+    fn sessions_have_safe_names_and_their_own_directories() {
+        for name in ["shop", "a", "Work_2-b", &"x".repeat(32)] {
+            assert!(valid_session_name(name), "{name}");
+        }
+        for name in ["", "a b", "a/b", "..", "é", &"x".repeat(33)] {
+            assert!(!valid_session_name(name), "{name}");
+        }
+        let base = tempfile::tempdir().unwrap();
+        assert_eq!(session_names(base.path()), Vec::<String>::new());
+        assert_eq!(
+            session_dir(base.path(), "shop"),
+            base.path().join("sessions/shop")
+        );
+        for name in ["b", "a", "not a name"] {
+            std::fs::create_dir_all(base.path().join(SESSIONS_DIR).join(name)).unwrap();
+        }
+        std::fs::write(base.path().join(SESSIONS_DIR).join("file"), "").unwrap();
+        assert_eq!(session_names(base.path()), ["a", "b"]);
     }
 
     #[test]

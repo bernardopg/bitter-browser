@@ -38,6 +38,7 @@ mod automation;
 mod automation_capture;
 mod automation_input;
 mod automation_net;
+mod automation_state;
 mod site_info;
 mod split;
 mod suggestions;

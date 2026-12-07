@@ -184,19 +184,26 @@ pub fn help() -> String {
          separate profile named Agent; your own profile is never used.\n\n\
          Browser:\n  \
          start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo]\n               \
-         [--profile NAME]\n                         \
+         [--profile NAME | --temporary] [--owner PID]\n                         \
          Start the browser with automation on; with --hosts, pages\n                         \
          load only from these hosts and their subdomains; with\n                         \
          --uploads, files of that folder can be given to pages.\n                         \
          --allow grants more: permissions, files, browser-pages,\n                         \
          uploads, profile; --yolo grants all of them.\n                         \
-         --timezone ZONE sets the time zone pages are told\n  \
+         --timezone ZONE sets the time zone pages are told;\n                         \
+         --temporary uses a profile that is removed at the end;\n                         \
+         --owner PID ends the browser when that process ends\n  \
          stop                   Close that browser\n  \
          status                 Say whether it runs, and what it has open\n  \
+         sessions               List the sessions that have a browser\n  \
+         state save FILE | load FILE\n                         \
+         Save the cookies and the local storage of the open sites to a\n                         \
+         file for you only, or load them into this session\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
-         mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]\n                         \
-         Serve the Model Context Protocol on standard input and output\n\n\
+         mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n                         \
+         Serve the Model Context Protocol on standard input and output;\n                         \
+         with --own, the browser it starts ends with it\n\n\
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -208,6 +215,8 @@ pub fn help() -> String {
     text.push_str(
         "\nOptions:\n  \
          --json                 Print the result as JSON\n  \
+         --session NAME         Work with the session of this name: a browser of its own,\n                         \
+         with its own profile, beside the others\n  \
          -o, --output FILE      Where `screenshot`, `pdf`, `har` and `body` write their file\n\n\
          Tool groups for --caps: read, navigate, input, script, network.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
@@ -274,6 +283,8 @@ struct StartOptions {
     allow: Option<String>,
     profile: Option<String>,
     timezone: Option<String>,
+    temporary: bool,
+    owner: Option<u32>,
 }
 
 impl StartOptions {
@@ -314,12 +325,29 @@ impl StartOptions {
                 "--timezone takes a time zone name such as America/Sao_Paulo or UTC.",
             ));
         }
+        let temporary = take_flag(words, "--temporary");
+        if temporary && profile.is_some() {
+            return Err(Failure::usage(
+                "--temporary makes a profile that is removed at the end: it does not go with \
+                 --profile.",
+            ));
+        }
+        let owner = take_value(words, &["--owner"])?
+            .map(|pid| {
+                pid.parse::<u32>()
+                    .ok()
+                    .filter(|pid| *pid > 1)
+                    .ok_or_else(|| Failure::usage("--owner takes the id of a running process."))
+            })
+            .transpose()?;
         Ok(Self {
             hosts,
             uploads,
             allow,
             profile,
             timezone,
+            temporary,
+            owner,
         })
     }
 }
@@ -336,10 +364,21 @@ fn nothing_left(command: &str, words: &[String]) -> Result<(), Failure> {
 struct Session<'a, 'b> {
     env: &'a mut Environment<'b>,
     json: bool,
+    /// The named session the command is for, when one was given.
+    name: Option<String>,
 }
 
 impl Session<'_, '_> {
+    /// The control directory of the session the command is for.
     fn directory(&self) -> Result<PathBuf, Failure> {
+        let base = self.base()?;
+        Ok(match &self.name {
+            Some(name) => crate::paths::session_dir(&base, name),
+            None => base,
+        })
+    }
+
+    fn base(&self) -> Result<PathBuf, Failure> {
         self.env.directory.clone().ok_or_else(|| Failure {
             code: EXIT_UNREACHABLE,
             kind: "not_running",
@@ -364,9 +403,129 @@ impl Session<'_, '_> {
             allow: options.allow.as_deref(),
             profile: options.profile.as_deref(),
             timezone: options.timezone.as_deref(),
+            session: self.name.as_deref(),
+            temporary: options.temporary,
+            owner: options.owner,
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
+    }
+
+    /// Saves the session's cookies and local storage to a file, or
+    /// loads them from one. The file holds what signs the person in, so
+    /// it is theirs only and its content is never printed.
+    fn state(&mut self, mut words: Vec<String>) -> Result<(), Failure> {
+        let usage = || Failure::usage("Usage: bitter-cli agent state save FILE | load FILE");
+        if words.len() != 2 {
+            return Err(usage());
+        }
+        let path = words.remove(1);
+        let io = |what: &str, error: std::io::Error| Failure {
+            code: EXIT_FAILED,
+            kind: "io",
+            message: format!("{path} could not be {what}: {error}"),
+        };
+        match words[0].as_str() {
+            "save" => {
+                let mut result = self
+                    .connect()?
+                    .call("browser.state", json!({ "action": "save" }))?;
+                let state = result
+                    .as_object_mut()
+                    .and_then(|result| result.remove("state"))
+                    .unwrap_or(Value::Null);
+                // A file of another mode is replaced, not written into.
+                match std::fs::remove_file(&path) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(io("replaced", error));
+                    }
+                    _ => {}
+                }
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&path)
+                    .map_err(|error| io("written", error))?;
+                file.write_all(format!("{state:#}\n").as_bytes())
+                    .map_err(|error| io("written", error))?;
+                result["path"] = json!(path);
+                result["message"] = json!(format!(
+                    "Saved {} cookie(s) and the local storage of {} site(s) to {path}. Keep the \
+                     file to yourself: it signs in as you.",
+                    result["cookies_saved"].as_u64().unwrap_or(0),
+                    result["origins_saved"].as_u64().unwrap_or(0),
+                ));
+                self.print(&result)
+            }
+            "load" => {
+                let text = std::fs::read_to_string(&path).map_err(|error| io("read", error))?;
+                let state: Value = serde_json::from_str(&text).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("{path} is not a storage state: {error}"),
+                })?;
+                let result = self
+                    .connect()?
+                    .call("browser.state", json!({ "action": "load", "state": state }))?;
+                self.print(&result)
+            }
+            _ => Err(usage()),
+        }
+    }
+
+    /// Lists the sessions and says which of them have a browser.
+    fn sessions(&mut self) -> Result<(), Failure> {
+        let base = self.base()?;
+        let mut sessions = Vec::new();
+        let places = std::iter::once((None, base.clone())).chain(
+            crate::paths::session_names(&base)
+                .into_iter()
+                .map(|name| (Some(name.clone()), crate::paths::session_dir(&base, &name))),
+        );
+        for (name, directory) in places {
+            let info = Client::connect(&directory, "bitter-cli agent")
+                .ok()
+                .and_then(|mut client| client.call("browser.info", json!({})).ok());
+            if info.is_none() && name.is_some() {
+                // What a stopped browser leaves is an empty directory.
+                let _ = std::fs::remove_file(directory.join(crate::paths::LOG_NAME));
+                let _ = std::fs::remove_dir(&directory);
+                continue;
+            }
+            let Some(info) = info else { continue };
+            sessions.push(json!({
+                "session": name,
+                "profile": info["profile"],
+                "headless": info["headless"],
+                "tabs": info["tabs"],
+            }));
+        }
+        if self.json {
+            return self.print(&json!({ "sessions": sessions }));
+        }
+        let lines: Vec<String> = sessions
+            .iter()
+            .map(|session| {
+                format!(
+                    "{}  profile {}, {} tab(s){}",
+                    session["session"].as_str().unwrap_or("(default)"),
+                    session["profile"].as_str().unwrap_or("?"),
+                    session["tabs"].as_u64().unwrap_or(0),
+                    if session["headless"] == true {
+                        ", headless"
+                    } else {
+                        ""
+                    }
+                )
+            })
+            .collect();
+        self.print(&json!({ "message": if lines.is_empty() {
+            "No browser with automation on is running.".to_owned()
+        } else {
+            lines.join("\n")
+        } }))
     }
 
     /// Prints a result: JSON on one line, or text for a person.
@@ -440,8 +599,13 @@ impl Session<'_, '_> {
                 );
                 self.print(&json!({ "message": message }))
             }
+            "sessions" => {
+                nothing_left(command, &words)?;
+                self.sessions()
+            }
             "fetch" => self.fetch(words),
             "mcp" => self.mcp(words),
+            "state" => self.state(words),
             "har" => {
                 let output = take_value(&mut words, &["--output", "-o"])?
                     .unwrap_or_else(|| DEFAULT_HAR.to_owned());
@@ -626,6 +790,7 @@ impl Session<'_, '_> {
     fn mcp(&mut self, mut words: Vec<String>) -> Result<(), Failure> {
         let headless = take_flag(&mut words, "--headless");
         let no_start = take_flag(&mut words, "--no-start");
+        let own = take_flag(&mut words, "--own");
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
         let options = StartOptions::take(&mut words)?;
@@ -659,7 +824,19 @@ impl Session<'_, '_> {
                 groups
             }
         };
+        if own && (no_start || options.owner.is_some()) {
+            return Err(Failure::usage(
+                "--own ends the browser this server starts with the server: it does not go \
+                 with --no-start or --owner.",
+            ));
+        }
+        let owner = if own {
+            Some(std::process::id())
+        } else {
+            options.owner
+        };
         let directory = self.directory()?;
+        let session = self.name.clone();
         let (browser, wait) = (self.env.browser.clone(), self.env.start_wait);
         let mut server = mcp::Server::new(mcp::Options { groups }, move || {
             if no_start {
@@ -674,6 +851,9 @@ impl Session<'_, '_> {
                 allow: options.allow.as_deref(),
                 profile: options.profile.as_deref(),
                 timezone: options.timezone.as_deref(),
+                session: session.as_deref(),
+                temporary: options.temporary,
+                owner,
                 wait,
                 client: "bitter-cli agent mcp",
             })
@@ -693,8 +873,29 @@ pub fn run(args: &[String], env: &mut Environment) -> i32 {
         let _ = write!(env.errors, "{}", help());
         return EXIT_USAGE;
     }
+    let name = match take_value(&mut words, &["--session"]) {
+        Ok(name) => name,
+        Err(failure) => {
+            let _ = writeln!(env.errors, "bitter-cli agent: {}", failure.message);
+            return failure.code;
+        }
+    };
+    if name
+        .as_deref()
+        .is_some_and(|name| !crate::paths::valid_session_name(name))
+    {
+        let _ = writeln!(
+            env.errors,
+            "bitter-cli agent: --session takes a name of 1 to 32 letters, digits, - and _."
+        );
+        return EXIT_USAGE;
+    }
+    if words.is_empty() {
+        let _ = write!(env.errors, "{}", help());
+        return EXIT_USAGE;
+    }
     let command = words.remove(0);
-    let mut session = Session { env, json };
+    let mut session = Session { env, json, name };
     match session.run(&command, words) {
         Ok(()) => EXIT_OK,
         Err(failure) => {
@@ -847,6 +1048,18 @@ mod tests {
             "start --yolo --allow files",
             "start --profile Work",
             "start --allow files --profile Work",
+            "start --temporary --yolo --profile Work",
+            "start --owner soon",
+            "start --owner 1",
+            "mcp --own --no-start",
+            "mcp --own --owner 77",
+            "--session",
+            "--session a/b tabs",
+            "sessions now",
+            "state",
+            "state keep file",
+            "state save",
+            "state save a b",
             "mcp --hosts",
         ] {
             let (status, _, errors) = agent(&browser, line);
@@ -1104,6 +1317,108 @@ mod tests {
         ] {
             assert_eq!(agent(&browser, line).0, EXIT_USAGE, "{line}");
         }
+    }
+
+    #[test]
+    fn the_storage_state_goes_to_a_private_file_and_back_without_being_printed() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = json!({
+            "version": 1,
+            "cookies": [{ "name": "sid", "value": "s3cret", "domain": "a.example" }],
+            "origins": [],
+        });
+        let saved = state.clone();
+        let browser = FakeBrowser::start(move |method, params| match method {
+            "browser.state" if params["action"] == "save" => Ok(json!({
+                "cookies_saved": 1, "origins_saved": 0, "state": saved,
+            })),
+            "browser.state" if params["state"]["cookies"][0]["value"] == "s3cret" => {
+                Ok(json!({ "message": "Stored 1 cookie(s)." }))
+            }
+            _ => Err(RpcError::invalid("unexpected")),
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state.json");
+        // An earlier file that others could read is replaced.
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        for line in ["state save", "state save --json"] {
+            let (status, output, errors) = agent(&browser, &format!("{line} {}", file.display()));
+            assert_eq!(status, 0, "{errors}");
+            assert!(output.contains("Saved 1 cookie(s)"), "{output}");
+            assert!(!output.contains("s3cret"), "{output}");
+        }
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap()).unwrap(),
+            state
+        );
+        let (status, output, _) = agent(&browser, &format!("state load {}", file.display()));
+        assert_eq!((status, output.as_str()), (0, "Stored 1 cookie(s).\n"));
+
+        std::fs::write(&file, "not json").unwrap();
+        let (status, _, errors) = agent(&browser, &format!("state load {}", file.display()));
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("is not a storage state"), "{errors}");
+        let (status, _, errors) = agent(&browser, "state load /nonexistent/state.json");
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("could not be read"), "{errors}");
+        let (status, _, errors) = agent(&browser, "state save /nonexistent/dir/state.json");
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("could not be written"), "{errors}");
+    }
+
+    #[test]
+    fn sessions_have_their_own_browser_beside_the_others() {
+        let main = browser();
+        let named = crate::paths::session_dir(main.path(), "shop");
+        crate::paths::prepare_dir(&named).unwrap();
+        let shop = FakeBrowser::start_in(&named, |method, _| match method {
+            "browser.info" => Ok(json!({ "profile": "Agent shop", "tabs": 1, "headless": false })),
+            "tabs.list" => Ok(json!({ "tabs": [
+                { "id": "s1", "title": "Shop", "url": "https://shop.example/", "active": true },
+            ] })),
+            _ => Ok(Value::Null),
+        });
+        // What a stopped session left behind is cleared away.
+        let stale = crate::paths::session_dir(main.path(), "old");
+        crate::paths::prepare_dir(&stale).unwrap();
+        std::fs::write(stale.join(crate::paths::LOG_NAME), "").unwrap();
+
+        assert!(agent(&main, "tabs").1.contains("t1  One"));
+        assert!(agent(&main, "--session shop tabs").1.contains("s1  Shop"));
+        assert!(agent(&main, "tabs --session=shop").1.contains("s1  Shop"));
+        assert_eq!(
+            agent(&main, "sessions").1,
+            "(default)  profile Agent, 2 tab(s), headless\nshop  profile Agent shop, 1 tab(s)\n"
+        );
+        assert!(!stale.exists());
+        let (_, output, _) = agent(&main, "sessions --json");
+        let listed: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(listed["sessions"][1]["session"], "shop");
+        assert_eq!(listed["sessions"][0]["session"], Value::Null);
+        // A session without a browser is not reached, and none is listed
+        // where nothing runs.
+        assert_eq!(agent(&main, "--session other tabs").0, EXIT_UNREACHABLE);
+        drop(shop);
+        let empty = tempfile::tempdir().unwrap();
+        let (status, output, _) = run_in(
+            Some(empty.path()),
+            Path::new("/nonexistent"),
+            "sessions",
+            "",
+        );
+        assert_eq!(
+            (status, output.as_str()),
+            (0, "No browser with automation on is running.\n")
+        );
+        assert_eq!(
+            run_in(None, Path::new("/nonexistent"), "sessions", "").0,
+            EXIT_UNREACHABLE
+        );
     }
 
     #[test]

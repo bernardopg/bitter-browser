@@ -1,0 +1,229 @@
+//! The storage state of an automation session: the cookies of the
+//! session and the local storage of its sites, saved to load again in
+//! another session.
+//!
+//! Cookies are stored at once. The engine has no way to write the local
+//! storage of a site that is not open, so a loaded state waits: a script
+//! gives each site its items when a page of that site next starts, before
+//! the page's own scripts run.
+
+use super::Browser;
+use super::automation::{failed, page_call, within};
+use super::automation_net::{cookie_json, engine};
+use crate::webview::agent_log::AgentLog;
+use crate::webview::tab::TabView;
+use bitter_agent::protocol::{
+    DEFAULT_TIMEOUT_MS, ErrorKind, RpcError, STATE_VERSION, StateCookie, StateOrigin,
+};
+use serde_json::{Map, Value, json};
+use std::rc::Rc;
+use webkit6::prelude::*;
+
+/// Writes the items of the page's site, at the start of a page.
+const STATE_SCRIPT: &str = "(() => { const items = (__CONFIG__)[location.origin]; \
+    if (!items) { return; } \
+    try { for (const [key, value] of items) { localStorage.setItem(key, value); } } catch {} })();";
+
+/// The origin of a web address, such as `https://example.org`.
+fn origin_of(uri: &str) -> Option<String> {
+    let url = url::Url::parse(uri).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+        .then(|| url.origin().ascii_serialization())
+}
+
+impl Browser {
+    /// Gives a page the script of the local storage that waits for its
+    /// site, or takes the script away when nothing waits.
+    pub(super) fn agent_state_script(&self, view: &TabView, log: &AgentLog) {
+        if let Some(old) = log.state_script.borrow_mut().take() {
+            view.content.remove_script(&old);
+        }
+        let pending = self.agent.pending_storage.borrow();
+        if pending.is_empty() {
+            return;
+        }
+        let config: Map<String, Value> = pending
+            .iter()
+            .map(|(origin, items)| (origin.clone(), json!(items)))
+            .collect();
+        let script = webkit6::UserScript::new(
+            &STATE_SCRIPT.replace("__CONFIG__", &Value::Object(config).to_string()),
+            webkit6::UserContentInjectedFrames::TopFrame,
+            webkit6::UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        );
+        view.content.add_script(&script);
+        log.state_script.replace(Some(script));
+    }
+
+    fn refresh_state_scripts(self: &Rc<Self>) {
+        for view in self.watched_views() {
+            let log = self.agent_watch(&view);
+            self.agent_state_script(&view, &log);
+        }
+    }
+
+    /// Forgets the local storage of the sites that have been opened since
+    /// it was loaded: they have it now, and what they change is theirs.
+    pub(super) fn settle_storage(self: &Rc<Self>) {
+        if self.agent.pending_storage.borrow().is_empty() {
+            return;
+        }
+        let shown: Vec<String> = self
+            .watched_views()
+            .iter()
+            .filter(|view| !view.web.is_loading())
+            .filter_map(|view| origin_of(&view.web.uri().unwrap_or_default()))
+            .collect();
+        let before = self.agent.pending_storage.borrow().len();
+        self.agent
+            .pending_storage
+            .borrow_mut()
+            .retain(|origin, _| !shown.contains(origin));
+        if self.agent.pending_storage.borrow().len() != before {
+            self.refresh_state_scripts();
+        }
+    }
+
+    /// The cookies of the session and the local storage of the open
+    /// sites.
+    pub(super) async fn state_save(self: &Rc<Self>) -> Result<Value, RpcError> {
+        let mut cookies = self.cookies(None).await?;
+        let cookies: Vec<Value> = cookies.iter_mut().map(cookie_json).collect();
+        // What was loaded and not opened yet is still part of the state.
+        let mut origins: std::collections::BTreeMap<String, Value> = self
+            .agent
+            .pending_storage
+            .borrow()
+            .iter()
+            .map(|(origin, items)| {
+                let items: Map<String, Value> = items
+                    .iter()
+                    .map(|(key, value)| (key.clone(), json!(value)))
+                    .collect();
+                (origin.clone(), Value::Object(items))
+            })
+            .collect();
+        for view in self.watched_views() {
+            if view.web.is_loading() || origin_of(&view.web.uri().unwrap_or_default()).is_none() {
+                continue;
+            }
+            // A page that cannot be asked, such as one that crashed, has
+            // no storage to save.
+            let Ok(read) = page_call(&view, "storage", json!({}), DEFAULT_TIMEOUT_MS).await else {
+                continue;
+            };
+            if let (Some(origin), Some(items)) = (read["origin"].as_str(), read.get("items"))
+                && items.as_object().is_some_and(|items| !items.is_empty())
+            {
+                origins.insert(origin.to_owned(), items.clone());
+            }
+        }
+        let origins: Vec<Value> = origins
+            .into_iter()
+            .map(|(origin, items)| json!({ "origin": origin, "local_storage": items }))
+            .collect();
+        Ok(json!({
+            "cookies_saved": cookies.len(),
+            "origins_saved": origins.len(),
+            "state": { "version": STATE_VERSION, "cookies": cookies, "origins": origins },
+        }))
+    }
+
+    /// Stores the cookies of a saved state and keeps the local storage of
+    /// its sites for when they are opened.
+    pub(super) async fn state_load(
+        self: &Rc<Self>,
+        cookies: Vec<StateCookie>,
+        origins: Vec<StateOrigin>,
+    ) -> Result<Value, RpcError> {
+        let manager = self.cookie_manager()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        let (mut stored, mut expired) = (0, 0);
+        for cookie in cookies {
+            let max_age = match cookie.expires {
+                Some(expires) if expires <= now => {
+                    expired += 1;
+                    continue;
+                }
+                Some(expires) => i32::try_from(expires - now).unwrap_or(i32::MAX),
+                None => -1,
+            };
+            let mut made = webkit6::soup::Cookie::new(
+                &cookie.name,
+                &cookie.value,
+                &cookie.domain,
+                &cookie.path,
+                max_age,
+            );
+            made.set_secure(cookie.secure);
+            made.set_http_only(cookie.http_only);
+            within(
+                DEFAULT_TIMEOUT_MS,
+                "Storing the cookie",
+                manager.add_cookie_future(&made),
+            )
+            .await?
+            .map_err(engine)?;
+            stored += 1;
+        }
+        let sites = origins.len();
+        {
+            let mut pending = self.agent.pending_storage.borrow_mut();
+            for origin in origins {
+                if !origin.local_storage.is_empty() {
+                    pending.insert(origin.origin, origin.local_storage);
+                }
+            }
+        }
+        // A site that is open gets its items now.
+        for view in self.watched_views() {
+            let Some(origin) = origin_of(&view.web.uri().unwrap_or_default()) else {
+                continue;
+            };
+            let items = self.agent.pending_storage.borrow().get(&origin).cloned();
+            if let Some(items) = items.filter(|_| !view.web.is_loading()) {
+                let items: Map<String, Value> = items
+                    .into_iter()
+                    .map(|(key, value)| (key, json!(value)))
+                    .collect();
+                page_call(
+                    &view,
+                    "storage",
+                    json!({ "items": items }),
+                    DEFAULT_TIMEOUT_MS,
+                )
+                .await
+                .map_err(|error| {
+                    failed(
+                        ErrorKind::Internal,
+                        format!(
+                            "The local storage of {origin} could not be written: {}",
+                            error.message
+                        ),
+                    )
+                })?;
+            }
+        }
+        self.refresh_state_scripts();
+        self.settle_storage();
+        let mut message = format!(
+            "Stored {stored} cookie(s); the local storage of {sites} site(s) is given to them \
+             when they are opened."
+        );
+        if expired > 0 {
+            message.push_str(&format!(
+                " {expired} cookie(s) had expired and were left out."
+            ));
+        }
+        Ok(json!({
+            "cookies_stored": stored,
+            "cookies_expired": expired,
+            "origins": sites,
+            "message": message,
+        }))
+    }
+}

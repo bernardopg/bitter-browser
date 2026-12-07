@@ -15,8 +15,13 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
   with `--automation`. A browser started any other way has no control socket.
 - **A separate profile.** Automation uses a profile named `Agent`, which
   the browser makes at the first use. It has its own history, cookies,
-  session and sign-ins. Your own profiles are not opened by an automated
-  browser unless you grant that (see [Grants](#grants-and-yolo-mode)).
+  session and sign-ins, and it is kept apart from your profiles, in
+  `bitter-browser/automation` of the configuration, data and cache
+  directories: your list of profiles does not name it, and the automated
+  browser runs while your own browser is open. Your own profiles are not
+  opened by an automated browser unless you grant that (see
+  [Grants](#grants-and-yolo-mode)); for that, your own browser must be
+  closed. See [Sessions and profiles](#sessions-and-profiles).
 - **Web pages only.** A client may open `http:` and `https:` addresses and
   the blank page. The browser's own pages (`bitter://`) and local files
   (`file:`) are refused unless you grant them. `javascript:`, `data:` and
@@ -105,11 +110,13 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode). |
+| `start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME \| --temporary] [--owner PID]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode); `--temporary` and `--owner` are in [Sessions and profiles](#sessions-and-profiles). |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
+| `sessions` | List the sessions that have a browser. |
+| `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start]` | Serve MCP on standard input and output. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own]` | Serve MCP on standard input and output. With `--own`, the browser it starts ends with it. |
 | `tabs` | List the open tabs with their ids. |
 | `open URL [--background] [--workspace main\|second]` | Open an address in a new tab and wait for the page. |
 | `workspace [main\|second]` | Show a workspace; without a name, say which one is on screen. |
@@ -304,6 +311,54 @@ stops the browser it started.
 - **Exit status.** 0 done; 1 the browser refused or failed the command; 2
   wrong usage; 3 no browser could be reached or started.
 
+### Sessions and profiles
+
+- **Named sessions.** `--session NAME` before or after any command works
+  with the session of that name: a browser of its own, with its own
+  profile (`Agent NAME`) and control socket, beside the others. Sessions
+  share nothing: not cookies, not history, not tabs.
+
+  ```sh
+  bitter-cli agent --session shop start --headless
+  bitter-cli agent --session shop goto https://example.org
+  bitter-cli agent sessions
+  bitter-cli agent --session shop stop
+  ```
+
+  A name has 1 to 32 letters, digits, `-` and `_`. Without `--session`,
+  commands go to the default session and its profile `Agent`. The profile
+  of a named session is kept between runs, like the default one.
+- **Temporary profiles.** `start --temporary` uses a profile that exists
+  for that browser only. It is removed, with everything the pages stored,
+  when the browser ends. A browser that was killed cannot remove its
+  profile; the next automated start removes what such browsers left.
+- **An owner.** `start --owner PID` ends the browser when the process with
+  that id ends, so a script that crashes leaves no browser behind
+  (`--owner $$` in a shell script). `mcp --own` does the same for the
+  browser an MCP server starts: it ends with the server.
+- **Storage state.** `state save FILE` writes the cookies of the session
+  and the local storage of the sites that are open in a tab to a JSON
+  file; `state load FILE` puts them into a session, for example a
+  temporary one that should start signed in:
+
+  ```sh
+  bitter-cli agent state save ~/shop-state.json
+  bitter-cli agent stop
+  bitter-cli agent start --headless --temporary
+  bitter-cli agent state load ~/shop-state.json
+  ```
+
+  Cookies are stored at once. A site gets its local storage when a page
+  of it next starts, before the page's own scripts run, and once: what
+  the site changes afterwards is kept. Cookies that have expired are left
+  out. The file signs in as you: it is written for its owner only (mode
+  0600), its content is never printed, and the MCP server has no tool for
+  it. Session storage and IndexedDB are not part of the state.
+- **Your own profile.** `--profile NAME` with the grant `profile` drives
+  one of your profiles instead. It does not go with `--session` or
+  `--temporary`, and your own browser must be closed: one browser at a
+  time opens your profiles.
+
 ### What a snapshot looks like
 
 ```text
@@ -492,6 +547,7 @@ from the same directory:
 | `cookies.set` | `url`, `name`, `value`, `path`, `secure`, `http_only`, `max_age` | `message` |
 | `cookies.delete` | `name`, `url` | `deleted`, `message` |
 | `cookies.clear` | | `deleted`, `message` |
+| `browser.state` | `action` (`save`, `load`), `state` | save: `state` (`version`, `cookies`, `origins`), `cookies_saved`, `origins_saved`; load: `cookies_stored`, `cookies_expired`, `origins`, `message` |
 | `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
 | `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme`, `scale`, `touch`, `reduced_motion`, `geolocation`, `languages` | the same, and `message` |
 
@@ -581,8 +637,10 @@ answered in order; several clients may be connected.
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
 - Frames of other sites are not read.
-- One automation profile (`Agent`), kept between runs. There are no
-  temporary profiles and no saved storage state.
+- The storage state holds cookies and local storage, not session storage
+  or IndexedDB, and only the local storage of sites open in a tab.
+- A client cannot attach to a browser that was started without
+  `--automation`.
 - MCP over standard input and output only; no HTTP transport, resources or
   prompts.
 - Headless mode needs Xvfb and is not available in the Flatpak package. The

@@ -69,7 +69,7 @@ fn filter_rules(patterns: &[String], offline: bool) -> Value {
         .collect()
 }
 
-fn cookie_json(cookie: &mut webkit6::soup::Cookie) -> Value {
+pub(super) fn cookie_json(cookie: &mut webkit6::soup::Cookie) -> Value {
     json!({
         "name": cookie.name().map(String::from),
         "value": cookie.value().map(String::from),
@@ -81,7 +81,7 @@ fn cookie_json(cookie: &mut webkit6::soup::Cookie) -> Value {
     })
 }
 
-fn engine(error: glib::Error) -> RpcError {
+pub(super) fn engine(error: glib::Error) -> RpcError {
     failed(ErrorKind::Internal, error.message().to_owned())
 }
 
@@ -173,7 +173,7 @@ impl Browser {
         }
     }
 
-    fn watched_views(&self) -> Vec<Rc<TabView>> {
+    pub(super) fn watched_views(&self) -> Vec<Rc<TabView>> {
         self.all_tabs()
             .into_iter()
             .filter_map(|(_, tab)| tab.view())
@@ -231,13 +231,16 @@ impl Browser {
         }
     }
 
-    fn cookie_manager(&self) -> Result<webkit6::CookieManager, RpcError> {
+    pub(super) fn cookie_manager(&self) -> Result<webkit6::CookieManager, RpcError> {
         self.network
             .cookie_manager()
             .ok_or_else(|| failed(ErrorKind::Internal, "This session keeps no cookies."))
     }
 
-    async fn cookies(&self, url: Option<&str>) -> Result<Vec<webkit6::soup::Cookie>, RpcError> {
+    pub(super) async fn cookies(
+        &self,
+        url: Option<&str>,
+    ) -> Result<Vec<webkit6::soup::Cookie>, RpcError> {
         let manager = self.cookie_manager()?;
         let found = match url {
             Some(url) => {
