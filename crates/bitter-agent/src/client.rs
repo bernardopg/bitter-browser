@@ -297,6 +297,35 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     #[test]
+    fn a_watched_call_ends_when_its_caller_stops_waiting() {
+        let browser = FakeBrowser::start(|method, _| {
+            if method == "page.wait" {
+                std::thread::sleep(Duration::from_millis(900));
+            }
+            Ok(json!({ "done": method }))
+        });
+        let mut client = Client::connect(browser.path(), "test").unwrap();
+        // Asked every interval, and it goes on while the answer is yes.
+        let mut asked = 0;
+        let answer = client.call_watched("page.wait", json!({}), &mut || {
+            asked += 1;
+            true
+        });
+        assert_eq!(answer, Ok(json!({ "done": "page.wait" })));
+        assert!(asked >= 2, "{asked}");
+        let started = std::time::Instant::now();
+        assert_eq!(
+            client.call_watched("page.wait", json!({}), &mut || false),
+            Err(ClientError::Cancelled)
+        );
+        assert!(started.elapsed() < Duration::from_millis(700));
+        assert_eq!(
+            ClientError::Cancelled.to_string(),
+            "The call was cancelled."
+        );
+    }
+
+    #[test]
     fn calls_reach_the_browser_and_bring_back_results_and_errors() {
         let browser = FakeBrowser::start(|method, params| match method {
             "tabs.list" => Ok(json!({ "tabs": [] })),

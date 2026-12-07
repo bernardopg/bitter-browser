@@ -702,17 +702,21 @@ fn page_mark() -> String {
     if cfg!(test) {
         return "mark".to_owned();
     }
-    crate::paths::new_token().map_or_else(
-        // Without random bytes, the time and the process still differ
-        // from call to call.
-        |_| {
+    mark_from(crate::paths::new_token())
+}
+
+/// A mark from random bytes, or without them from the time and the
+/// process, which still differ from call to call.
+fn mark_from(random: std::io::Result<String>) -> String {
+    match random {
+        Ok(token) if token.len() >= 12 => token[..12].to_owned(),
+        _ => {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.subsec_nanos());
             format!("{:x}{nanos:x}", std::process::id())
-        },
-        |token| token[..12].to_owned(),
-    )
+        }
+    }
 }
 
 /// The text of a result. Text that comes from a web page is framed as
@@ -1068,6 +1072,38 @@ mod tests {
             ),
             "Loaded."
         );
+    }
+
+    #[test]
+    fn a_mark_is_made_with_or_without_random_bytes() {
+        assert_eq!(mark_from(Ok("0123456789abcdef".to_owned())), "0123456789ab");
+        for missing in [
+            Err(std::io::Error::other("no random bytes")),
+            Ok("short".to_owned()),
+        ] {
+            let mark = mark_from(missing);
+            assert!(
+                mark.len() >= 2 && mark.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "{mark}"
+            );
+        }
+    }
+
+    #[test]
+    fn input_that_cannot_be_read_ends_the_server_with_its_error() {
+        struct Broken;
+        impl std::io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("the pipe broke"))
+            }
+        }
+        let browser = browser();
+        let mut server = Server::new(Options::default(), || {
+            Client::connect(browser.path(), "mcp")
+        });
+        let mut input = std::io::BufReader::new(Broken);
+        let error = server.serve(&mut input, &mut Vec::new()).unwrap_err();
+        assert_eq!(error.to_string(), "the pipe broke");
     }
 
     #[test]
