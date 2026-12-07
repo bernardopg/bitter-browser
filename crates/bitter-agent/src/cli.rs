@@ -1676,6 +1676,47 @@ mod tests {
     }
 
     #[test]
+    fn every_way_a_call_fails_has_a_status_and_a_kind() {
+        let of = |error: ClientError| {
+            let failure = Failure::from(error);
+            (failure.code, failure.kind)
+        };
+        assert_eq!(
+            of(ClientError::NotRunning("x".to_owned())),
+            (EXIT_UNREACHABLE, "not_running")
+        );
+        assert_eq!(
+            of(ClientError::Connection("x".to_owned())),
+            (EXIT_UNREACHABLE, "connection")
+        );
+        assert_eq!(of(ClientError::Cancelled), (EXIT_FAILED, "cancelled"));
+        assert_eq!(
+            of(ClientError::Rpc(RpcError::new(ErrorKind::Busy, "x"))),
+            (EXIT_FAILED, "busy")
+        );
+        let failure = Failure::from(std::io::Error::other("disk full"));
+        assert_eq!(
+            (failure.code, failure.kind, failure.message.as_str()),
+            (EXIT_FAILED, "io", "disk full")
+        );
+    }
+
+    #[test]
+    fn mcp_over_http_says_when_its_port_is_taken() {
+        let browser = browser();
+        let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let (status, _, errors) = agent(&browser, &format!("mcp --http {port} --no-start"));
+        assert_eq!(status, EXIT_FAILED);
+        assert!(
+            errors.contains(&format!(
+                "Port {port} of this machine cannot be listened on"
+            )),
+            "{errors}"
+        );
+    }
+
+    #[test]
     fn sessions_have_their_own_browser_beside_the_others() {
         let main = browser();
         let named = crate::paths::session_dir(main.path(), "shop");

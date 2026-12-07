@@ -428,6 +428,27 @@ command line).
 ```
 
 Elements a person can use carry a reference. Hidden elements are left out.
+
+A frame of the same site is part of the tree. A frame of another site is
+too, and says so: its line carries `[frame=f1]`, and the references of its
+elements start with that name, such as `[ref=f1.e3]`. They work with
+`click`, `fill`, `select-option`, `type`, `press`, `hover` and `scroll`
+like any other reference.
+
+```text
+- iframe "Pay" [ref=e1] [src=https://pay.example/form] [frame=f1]
+  - textbox "Card number" [ref=f1.e1]
+  - button "Pay" [ref=f1.e2]
+```
+
+A document cannot read a frame of another site; that separation is the
+engine's, and the browser keeps it. The frame runs the same page script
+and answers the document above it, under three rules: it answers only a
+request with a token made from a secret of the browser and the frame's own
+address, which no page knows; the token is sent so that only a frame of
+that address can receive it; and the answer travels through a channel
+that page scripts do not hear. A page cannot use this to read its frames,
+and a frame cannot use it to read its neighbors.
 The value of a password field is never read. Frames of the same site and
 open shadow roots are included; frames of other sites show only their
 address.
@@ -841,7 +862,10 @@ answered in order; several clients may be connected.
   Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-- Frames of other sites are not read.
+- `read` and `extract` do not go into frames of other sites; `snapshot`
+  does, and its references work with the input commands. `drag` and
+  `fill-form` do not reach into such a frame. A page that was open before
+  automation began shows its frames of other sites after its next load.
 - The storage state holds cookies and local storage, not session storage
   or IndexedDB, and only the local storage of sites open in a tab.
 - A window you let a program into has no real input (it is on your
