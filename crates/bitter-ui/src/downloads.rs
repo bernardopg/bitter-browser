@@ -183,6 +183,29 @@ impl Downloads {
         downloads
     }
 
+    /// The downloads, newest first: file, source, state and what the
+    /// list says about it.
+    pub fn listing(&self) -> Vec<(Option<PathBuf>, String, &'static str, String)> {
+        self.rows
+            .borrow()
+            .iter()
+            .rev()
+            .map(|row| {
+                let state = match (row.failed.get(), row.finished.get()) {
+                    (true, _) => "failed",
+                    (false, true) => "finished",
+                    (false, false) => "in progress",
+                };
+                (
+                    row.path.borrow().clone(),
+                    row.source.borrow().clone(),
+                    state,
+                    row.status.label().to_string(),
+                )
+            })
+            .collect()
+    }
+
     pub fn widget(&self) -> &gtk4::Widget {
         self.button.upcast_ref()
     }

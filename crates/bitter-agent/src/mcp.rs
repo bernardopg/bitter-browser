@@ -607,19 +607,13 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            names,
-            [
-                "browser_tabs",
-                "browser_wait",
-                "browser_snapshot",
-                "browser_read",
-                "browser_screenshot",
-                "browser_pdf",
-                "browser_console",
-                "browser_network",
-            ]
-        );
+        let read: Vec<String> = TOOLS
+            .iter()
+            .filter(|tool| tool.group == Group::Read)
+            .map(Tool::mcp_name)
+            .collect();
+        assert_eq!(names, read);
+        assert!(names.contains(&"browser_snapshot") && !names.contains(&"browser_click"));
         let refused = answer(
             &mut server,
             json!({ "id": 2, "method": "tools/call", "params": {

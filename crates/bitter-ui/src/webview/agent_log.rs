@@ -76,6 +76,33 @@ pub struct Request {
 pub struct AgentLog {
     pub console: Buffer<ConsoleMessage>,
     pub network: Buffer<Rc<RefCell<Request>>>,
+    /// How many requests are under way.
+    pub in_flight: Cell<u32>,
+    /// When a request last began or ended.
+    pub last_activity: Cell<Option<std::time::Instant>>,
+}
+
+impl AgentLog {
+    /// A request began.
+    pub fn began(&self) {
+        self.in_flight.set(self.in_flight.get() + 1);
+        self.last_activity.set(Some(std::time::Instant::now()));
+    }
+
+    /// A request ended.
+    pub fn ended(&self) {
+        self.in_flight.set(self.in_flight.get().saturating_sub(1));
+        self.last_activity.set(Some(std::time::Instant::now()));
+    }
+
+    /// Whether no request has been under way for `quiet`.
+    pub fn idle_for(&self, quiet: std::time::Duration) -> bool {
+        self.in_flight.get() == 0
+            && self
+                .last_activity
+                .get()
+                .is_none_or(|last| last.elapsed() >= quiet)
+    }
 }
 
 /// `text` cut to `TEXT_LIMIT` characters.
@@ -101,6 +128,21 @@ mod tests {
         assert_eq!((entries[0], dropped), (3, 3));
         assert_eq!(buffer.list(true).0.len(), CAPACITY);
         assert_eq!(buffer.list(false), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn the_network_is_idle_some_time_after_the_last_request() {
+        let log = AgentLog::default();
+        let quiet = std::time::Duration::from_millis(30);
+        assert!(log.idle_for(quiet));
+        log.began();
+        assert!(!log.idle_for(std::time::Duration::ZERO));
+        log.ended();
+        log.ended();
+        assert_eq!(log.in_flight.get(), 0);
+        assert!(!log.idle_for(quiet));
+        std::thread::sleep(quiet);
+        assert!(log.idle_for(quiet));
     }
 
     #[test]

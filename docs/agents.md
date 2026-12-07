@@ -76,10 +76,13 @@ stops the browser it started.
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start]` | Serve MCP on standard input and output. |
 | `tabs` | List the open tabs with their ids. |
-| `open URL [--background]` | Open an address in a new tab and wait for the page. |
+| `open URL [--background] [--workspace main\|second]` | Open an address in a new tab and wait for the page. |
+| `workspace [main\|second]` | Show a workspace; without a name, say which one is on screen. |
 | `select TAB`, `close TAB` | Put a tab on screen; close a tab. |
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
-| `wait [--selector CSS] [--text TEXT] [--script JS]` | Wait for an element, a text, a script that returns a true value, or (with none) the load. |
+| `stop` | Stop the load of a page. |
+| `downloads` | List the downloads with their file, source and state. |
+| `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
 | `snapshot` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html]` | The page's content. |
 | `eval SCRIPT` | Run JavaScript in the page and print its value as JSON. |
@@ -115,6 +118,13 @@ stops the browser it started.
   a form, the call returns after the new page has loaded. A navigation that
   a script of the page starts is noticed only when it begins within a
   moment; use `wait` after such a click.
+- **Idle network.** `wait --network-idle` returns when the page has loaded
+  and no request of the tab has been under way for half a second.
+- **Windows, files and downloads.** A window a page opens is a new tab:
+  the call that opened it lists it under `opened`, and `tabs` names its
+  opener. A file chooser is cancelled at once and recorded with the
+  dialogs. A download goes to the download directory under a safe, unique
+  name, as for a person; `downloads` lists it.
 - **Console and network.** A tab is recorded from the moment a program
   first works with it: requests at once, console messages from the next
   page load. Each list keeps the newest 500 entries.
@@ -202,7 +212,8 @@ VS Code (`.vscode/mcp.json`):
 
 The tools have the names of the commands with a `browser_` prefix:
 `browser_tabs`, `browser_open`, `browser_select`, `browser_close`,
-`browser_goto`, `browser_back`, `browser_forward`, `browser_reload`,
+`browser_workspace`, `browser_goto`, `browser_back`, `browser_forward`,
+`browser_reload`, `browser_stop`, `browser_downloads`,
 `browser_wait`, `browser_snapshot`, `browser_read`, `browser_eval`,
 `browser_click`, `browser_fill`, `browser_select_option`, `browser_press`,
 `browser_hover`, `browser_scroll`, `browser_screenshot` (which returns an
@@ -214,8 +225,8 @@ Tools are in four groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network |
-| `navigate` | open, select, close, goto, back, forward, reload, emulate |
+| `read` | tabs, wait, snapshot, read, screenshot, pdf, console, network, downloads |
+| `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
 | `input` | click, fill, select-option, press, hover, scroll, dialogs |
 | `script` | eval |
 
@@ -267,16 +278,19 @@ from the same directory:
 | --- | --- | --- |
 | `browser.info` | | `version`, `protocol`, `profile`, `headless`, `tabs` |
 | `browser.quit` | | `message` |
-| `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private` |
-| `tabs.open` | `url`, `background`, `timeout_ms` | `tab`, `url`, `title` |
+| `browser.workspace` | `workspace` | `workspaces`: `name`, `shown`, `tabs`; `message` |
+| `browser.downloads` | | `downloads`: `path`, `source`, `state`, `status` |
+| `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private`, `opener` |
+| `tabs.open` | `url`, `background`, `workspace`, `timeout_ms` | `tab`, `url`, `title` |
 | `tabs.select`, `tabs.close` | `tab` | `message` |
 | `page.navigate` | `url`, `tab`, `timeout_ms` | `tab`, `url`, `title` |
 | `page.back`, `page.forward`, `page.reload` | `tab`, `timeout_ms` | `tab`, `url`, `title` |
-| `page.wait` | `selector`, `text` or `script`, `tab`, `timeout_ms` | `message` |
+| `page.stop` | `tab` | `message`, `tab`, `url` |
+| `page.wait` | `selector`, `text`, `script` or `network_idle`, `tab`, `timeout_ms` | `message` |
 | `page.snapshot` | `tab`, `max_chars` | `snapshot`, `truncated`, `tab`, `url`, `title` |
 | `page.read` | `format`, `tab`, `max_chars` | `content`, `format`, `truncated`, `tab`, `url`, `title` |
 | `page.evaluate` | `script`, `tab`, `timeout_ms` | `value`, `url` |
-| `page.click` | `target`, `double`, `tab` | `message`, `url` |
+| `page.click` | `target`, `double`, `tab` | `message`, `url`, `opened` |
 | `page.hover` | `target`, `tab` | `message`, `url` |
 | `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
@@ -325,10 +339,11 @@ answered in order; several clients may be connected.
   that requires a real gesture (opening a pop-up, entering full screen,
   starting sound) does not accept them. `hover` reaches the page's scripts,
   not CSS `:hover`. There is no drag and no file upload yet.
-- Downloads, file choosers and permission questions are not handled: they
-  appear in the window and wait for a person. In headless mode nobody
+- Permission questions (location, camera, notifications) are not handled:
+  they appear in the window and wait for a person; in headless mode nobody
   answers them. Dialogs are answered by a rule set beforehand, not one by
-  one.
+  one. A download cannot be cancelled or given another destination by the
+  client.
 - The network list has no headers, bodies or timing, and a request that
   never connects may be missing from it. There is no request blocking or
   mocking, no HAR export and no throttling.

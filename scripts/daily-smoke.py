@@ -738,6 +738,14 @@ def agent_automation(binary, directory, base, launcher):
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
+        # A download lands in the download directory and is listed.
+        result("page.evaluate", script="(location.href = '/download', 1)")
+        eventually(lambda: [d["state"] for d in result("browser.downloads")["downloads"]] == ["finished"],
+                   "The download did not finish")
+        saved = Path(result("browser.downloads")["downloads"][0]["path"])
+        assert saved.parent == browser.downloads and saved.read_bytes() == DOWNLOAD_BODY, saved
+        assert result("page.wait", network_idle=True)["message"] == "The network is idle."
+        assert [w["name"] for w in result("browser.workspace")["workspaces"]] == ["main", "second"]
         forbidden = call("page.navigate", url="bitter://history")
         assert forbidden["error"]["data"]["kind"] == "forbidden_address", forbidden
         results["control_socket"] = True

@@ -12,7 +12,21 @@ pub struct ResultSet {
 }
 
 pub struct SuggestionWorker {
-    requests: Sender<(String, oneshot::Sender<ResultSet>)>,
+    /// Closed on drop, which ends the thread.
+    requests: Option<Sender<(String, oneshot::Sender<ResultSet>)>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for SuggestionWorker {
+    /// Waits for the thread to close its databases. Left running, it could
+    /// close them while the process exits and the database library is
+    /// already torn down, which crashed test runs (found on 2026-12-06).
+    fn drop(&mut self) {
+        self.requests.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl SuggestionWorker {
@@ -24,7 +38,7 @@ impl SuggestionWorker {
         key: Option<bitter_core::vault::Key>,
     ) -> io::Result<Self> {
         let (requests, incoming) = mpsc::channel::<(String, oneshot::Sender<ResultSet>)>();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("bitter-suggestions".into())
             .spawn(move || {
                 let bookmarks = Bookmarks::open_for_search_at(&bookmarks_db, key.as_ref()).ok();
@@ -47,12 +61,17 @@ impl SuggestionWorker {
                     let _ = outgoing.send(result);
                 }
             })?;
-        Ok(Self { requests })
+        Ok(Self {
+            requests: Some(requests),
+            thread: Some(thread),
+        })
     }
 
     pub fn submit(&self, input: String) -> oneshot::Receiver<ResultSet> {
         let (reply, receiver) = oneshot::channel();
-        let _ = self.requests.send((input, reply));
+        if let Some(requests) = &self.requests {
+            let _ = requests.send((input, reply));
+        }
         receiver
     }
 }
@@ -107,5 +126,8 @@ mod tests {
         );
         let result = wait_for(worker.submit("nothing".into()));
         assert!(result.bookmarks.is_empty() && result.history.is_empty());
+        // Dropping the worker ends its thread and closes the databases.
+        drop(worker);
+        assert!(std::fs::remove_dir_all(dir.path()).is_ok());
     }
 }
