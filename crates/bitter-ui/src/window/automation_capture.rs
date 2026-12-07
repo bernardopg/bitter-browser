@@ -53,9 +53,50 @@ fn encode(picture: &Pixbuf, format: ImageFormat, quality: u8) -> Result<Vec<u8>,
         ImageFormat::Png => &[],
         ImageFormat::Jpeg | ImageFormat::Webp => &[("quality", &quality)],
     };
+    // JPEG has no transparency, and some systems' encoders refuse a picture
+    // that has it (glycin on Ubuntu 26.04) instead of dropping it.
+    let opaque;
+    let picture = if format == ImageFormat::Jpeg && picture.has_alpha() {
+        opaque = without_alpha(picture);
+        &opaque
+    } else {
+        picture
+    };
     picture
         .save_to_bufferv(format.name(), options)
         .map_err(|error| failed(ErrorKind::Internal, error.message().to_owned()))
+}
+
+/// The picture on a white background, without transparency.
+fn without_alpha(picture: &Pixbuf) -> Pixbuf {
+    let width = usize::try_from(picture.width()).unwrap_or(0);
+    let height = usize::try_from(picture.height()).unwrap_or(0);
+    let stride = usize::try_from(picture.rowstride()).unwrap_or(0);
+    let pixels = picture.read_pixel_bytes();
+    let mut opaque = Vec::with_capacity(width * height * 3);
+    for row in 0..height {
+        for column in 0..width {
+            let at = row * stride + column * 4;
+            let Some(pixel) = pixels.get(at..at + 4) else {
+                opaque.extend_from_slice(&[255, 255, 255]);
+                continue;
+            };
+            let alpha = u32::from(pixel[3]);
+            for channel in &pixel[..3] {
+                let mixed = (u32::from(*channel) * alpha + 255 * (255 - alpha)) / 255;
+                opaque.push(u8::try_from(mixed).unwrap_or(255));
+            }
+        }
+    }
+    Pixbuf::from_bytes(
+        &gtk4::glib::Bytes::from_owned(opaque),
+        gtk4::gdk_pixbuf::Colorspace::Rgb,
+        false,
+        8,
+        picture.width(),
+        picture.height(),
+        picture.width() * 3,
+    )
 }
 
 impl Browser {
