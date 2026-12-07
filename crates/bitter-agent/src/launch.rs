@@ -26,6 +26,13 @@ pub struct Launch<'a> {
     pub profile: Option<&'a str>,
     /// The time zone pages are told, such as `America/Sao_Paulo`.
     pub timezone: Option<&'a str>,
+    /// The name of the session: it has its own profile and control
+    /// directory.
+    pub session: Option<&'a str>,
+    /// Use a profile that is removed when the browser ends.
+    pub temporary: bool,
+    /// The process the browser ends with.
+    pub owner: Option<u32>,
     /// How long a started browser may take to answer.
     pub wait: Duration,
     /// The name this client gives itself.
@@ -72,6 +79,15 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     }
     if let Some(timezone) = launch.timezone {
         command.arg("--automation-timezone").arg(timezone);
+    }
+    if let Some(session) = launch.session {
+        command.arg("--automation-session").arg(session);
+    }
+    if launch.temporary {
+        command.arg("--automation-temporary");
+    }
+    if let Some(owner) = launch.owner {
+        command.arg("--automation-owner").arg(owner.to_string());
     }
     let mut child = command
         .env(DIRECTORY_ENV, launch.directory)
@@ -160,6 +176,9 @@ mod tests {
             allow: Some("all"),
             profile: Some("Work"),
             timezone: Some("UTC"),
+            session: Some("shop"),
+            temporary: true,
+            owner: Some(42),
             wait: Duration::from_millis(wait),
             client: "test",
         }
@@ -198,7 +217,7 @@ mod tests {
                 .unwrap()
                 .trim(),
             format!(
-                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC {}",
+                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC --automation-session shop --automation-temporary --automation-owner 42 {}",
                 directory.display()
             )
         );

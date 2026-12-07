@@ -81,6 +81,8 @@ pub(super) struct AgentState {
     pub(super) capture: super::automation_capture::CaptureState,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
+    /// The local storage of a loaded state that its sites still wait for.
+    pub(super) pending_storage: RefCell<std::collections::BTreeMap<String, Vec<(String, String)>>>,
 }
 
 /// What the window tells the person when a program may control it.
@@ -535,6 +537,7 @@ impl Browser {
         self.agent_net_script(view, &log);
 
         self.agent_emulate_script(view, &log);
+        self.agent_state_script(view, &log);
 
         // Console messages, from the next page load on.
         view.content
@@ -841,6 +844,7 @@ impl Browser {
     /// Runs one call of an automation client.
     pub(super) async fn automate(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         self.begin_automation();
+        self.settle_storage();
         let traced = self.tracing() && !matches!(call, Call::Trace { .. } | Call::Hello { .. });
         // The call's name only: its parameters can hold typed text.
         let name: String = format!("{call:?}")
@@ -857,6 +861,8 @@ impl Browser {
     async fn automate_call(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         match call {
             Call::Trace { start } => self.trace(start),
+            Call::StateSave => self.state_save().await,
+            Call::StateLoad { cookies, origins } => self.state_load(cookies, origins).await,
             Call::Performance {
                 tab,
                 reload,
@@ -1741,6 +1747,12 @@ document.addEventListener("mouseup", (event) => {
             match path {
                 "/tools" => page("Tools", &[], &TOOLS.replace("PORT", &port)),
                 "/net" => page("Net", &[], NET),
+                "/stored" => page(
+                    "Stored",
+                    &[],
+                    "<p id=out></p><script>document.getElementById('out').textContent = \
+                     localStorage.getItem('token') || 'none';</script>",
+                ),
                 "/article" => {
                     crate::test_support::response("text/html; charset=utf-8", &[], ARTICLE)
                 }
@@ -2811,6 +2823,102 @@ document.addEventListener("mouseup", (event) => {
         load(&f, "page.reload", json!({}));
         let last = server.requests_for("/site.css").pop().unwrap();
         assert_eq!(crate::test_support::header(&last, "x-agent"), None);
+    }
+
+    #[gtk4::test]
+    fn the_storage_state_is_saved_and_loaded_into_cookies_and_local_storage() {
+        let (first, second) = (site(), site());
+        let f = Fixture::new();
+        let shown = |f: &Fixture| {
+            text(
+                &ok(
+                    f,
+                    "page.evaluate",
+                    json!({ "script": "document.getElementById('out').textContent" }),
+                )["value"],
+            )
+            .to_owned()
+        };
+        let stored = |f: &Fixture| {
+            ok(
+                f,
+                "page.evaluate",
+                json!({ "script": "localStorage.getItem('token')" }),
+            )["value"]
+                .clone()
+        };
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/stored", first.base) }),
+        );
+        assert_eq!(shown(&f), "none");
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script": "localStorage.setItem('token', 'abc')" }),
+        );
+        ok(
+            &f,
+            "cookies.set",
+            json!({ "url": first.base, "name": "sid", "value": "s1", "max_age": 3600 }),
+        );
+
+        let saved = ok(&f, "browser.state", json!({ "action": "save" }));
+        assert_eq!(saved["cookies_saved"], 1);
+        assert_eq!(saved["origins_saved"], 1);
+        let mut state = saved["state"].clone();
+        assert_eq!(state["version"], 1);
+        assert_eq!(state["cookies"][0]["name"], "sid");
+        assert_eq!(
+            state["origins"],
+            json!([{ "origin": first.base, "local_storage": { "token": "abc" } }])
+        );
+
+        // Another state: the open site gets its items at once, a site
+        // that is not open when a page of it starts.
+        ok(&f, "cookies.clear", json!({}));
+        state["origins"][0]["local_storage"]["token"] = json!("changed");
+        state["origins"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "origin": second.base, "local_storage": { "token": "from-state" } }));
+        state["cookies"].as_array_mut().unwrap().push(json!({
+            "name": "old", "value": "x", "domain": "127.0.0.1", "path": "/", "expires": 1000,
+        }));
+        let loaded = ok(
+            &f,
+            "browser.state",
+            json!({ "action": "load", "state": state }),
+        );
+        assert_eq!(loaded["cookies_stored"], 1);
+        assert_eq!(loaded["cookies_expired"], 1);
+        assert_eq!(loaded["origins"], 2);
+        assert_eq!(stored(&f), "changed");
+        let cookies = ok(&f, "cookies.list", json!({}));
+        assert_eq!(cookies["cookies"].as_array().unwrap().len(), 1);
+        assert_eq!(cookies["cookies"][0]["value"], "s1");
+        // What waits is part of a state saved in between.
+        let between = ok(&f, "browser.state", json!({ "action": "save" }));
+        assert_eq!(between["origins_saved"], 2);
+
+        // The page's own script already finds the item.
+        ok(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/stored", second.base) }),
+        );
+        assert_eq!(shown(&f), "from-state");
+        // From then on the storage is the site's: a later load does not
+        // write over what the site changed.
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script": "localStorage.setItem('token', 'mine')" }),
+        );
+        ok(&f, "page.reload", json!({}));
+        assert_eq!(shown(&f), "mine");
+        assert!(f.browser.agent.pending_storage.borrow().is_empty());
     }
 
     #[gtk4::test]

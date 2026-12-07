@@ -825,9 +825,28 @@ def agent_automation(binary, directory, base, launcher):
             assert read["isError"] is False and read["content"][0]["text"].endswith("Local browsing fixture"), read
             results["command_line_and_mcp"] = True
 
-        # The person's profile was never opened: only the list names it.
+            # The storage state goes to a file for its owner only, and a
+            # second session beside this one takes it into a profile that
+            # is gone when that session ends.
+            state = directory / "state.json"
+            agent("state", "save", str(state))
+            assert state.stat().st_mode & 0o777 == 0o600 and json.loads(state.read_text())["version"] == 1
+            side = json.loads(agent("--session", "side", "start", "--headless", "--temporary",
+                                    "--owner", str(os.getpid()), "--json"))
+            assert side["started"] and side["profile"] == "Agent temporary", side
+            assert "Stored" in agent("--session", "side", "state", "load", str(state))
+            sessions = json.loads(agent("sessions", "--json"))["sessions"]
+            assert [entry["session"] for entry in sessions] == [None, "side"], sessions
+            agent("--session", "side", "stop")
+            eventually(lambda: not list(directory.rglob("automation/temporary/*")),
+                       "The temporary profile was not removed")
+            results["sessions_and_storage_state"] = True
+
+        # The profile of automation is kept apart: the person's list of
+        # profiles does not name it, and their own profile was never opened.
         profiles = {entry["name"]: entry["protection"] for entry in browser.document("profiles")}
-        assert profiles == {"Default": None, "Agent": "key_file"}, profiles
+        assert profiles == {"Default": None}, profiles
+        assert len(list(directory.rglob("automation/default"))) == 3, list(directory.rglob("automation/*"))
         assert result("browser.quit")["message"] == "The browser is closing."
         assert process.wait(timeout=20) == 0, browser.log.read_text()
         assert not (control / "agent.sock").exists() and not (control / "agent.token").exists()

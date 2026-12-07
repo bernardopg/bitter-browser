@@ -391,6 +391,134 @@ pub struct Cookie {
     pub max_age: Option<u64>,
 }
 
+/// A cookie as a storage state holds it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StateCookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    /// Seconds since 1970; without it the cookie lasts for the session.
+    pub expires: Option<i64>,
+}
+
+// Never the value: a call is printed for the log and for errors.
+impl std::fmt::Debug for StateCookie {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "StateCookie({} for {})", self.name, self.domain)
+    }
+}
+
+/// What a site kept in its local storage.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StateOrigin {
+    /// Such as `https://example.org`.
+    pub origin: String,
+    pub local_storage: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for StateOrigin {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "StateOrigin({}, {} items)",
+            self.origin,
+            self.local_storage.len()
+        )
+    }
+}
+
+/// The version of the storage state format.
+pub const STATE_VERSION: u64 = 1;
+/// The most cookies and the most sites in a storage state.
+pub const MAX_STATE_ENTRIES: usize = 5_000;
+
+/// Reads a storage state: what `browser.state` saved.
+fn parse_state(state: &Value) -> Result<(Vec<StateCookie>, Vec<StateOrigin>), RpcError> {
+    let wrong = |what: &str| RpcError::invalid(format!("The storage state is not valid: {what}."));
+    let state = state
+        .as_object()
+        .ok_or_else(|| wrong("`state` must be an object"))?;
+    if state.get("version").and_then(Value::as_u64) != Some(STATE_VERSION) {
+        return Err(wrong("its `version` is not 1"));
+    }
+    let list = |name: &str| match state.get(name) {
+        None | Some(Value::Null) => Ok(&[][..]),
+        Some(Value::Array(list)) if list.len() <= MAX_STATE_ENTRIES => Ok(list.as_slice()),
+        Some(_) => Err(wrong(&format!(
+            "`{name}` must be a list of at most {MAX_STATE_ENTRIES} entries"
+        ))),
+    };
+    let text =
+        |entry: &Value, name: &str| entry.get(name).and_then(Value::as_str).map(str::to_owned);
+    let bad = |text: &str| text.chars().any(|c| c.is_control() || c == ';') || text.len() > 4096;
+    let mut cookies = Vec::new();
+    for entry in list("cookies")? {
+        let (Some(name), Some(domain)) = (text(entry, "name"), text(entry, "domain")) else {
+            return Err(wrong("a cookie needs a `name` and a `domain`"));
+        };
+        let value = text(entry, "value").unwrap_or_default();
+        let path = text(entry, "path").unwrap_or_else(|| "/".to_owned());
+        let host = domain.trim_start_matches('.');
+        if name.is_empty()
+            || name.contains('=')
+            || bad(&name)
+            || bad(&value)
+            || bad(&path)
+            || !path.starts_with('/')
+            || host.is_empty()
+            || url::Host::parse(host).is_err()
+        {
+            return Err(wrong(&format!(
+                "the cookie “{}” cannot be stored",
+                name.escape_debug()
+            )));
+        }
+        cookies.push(StateCookie {
+            name,
+            value,
+            domain,
+            path,
+            secure: entry.get("secure") == Some(&Value::Bool(true)),
+            http_only: entry.get("http_only") == Some(&Value::Bool(true)),
+            expires: entry.get("expires").and_then(Value::as_i64),
+        });
+    }
+    let mut origins = Vec::new();
+    for entry in list("origins")? {
+        let origin = text(entry, "origin").ok_or_else(|| wrong("a site needs an `origin`"))?;
+        let parsed = url::Url::parse(&origin)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+            .ok_or_else(|| {
+                wrong(&format!(
+                    "“{}” is not the origin of a site",
+                    origin.escape_debug()
+                ))
+            })?;
+        let items = match entry.get("local_storage") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(items)) => items
+                .iter()
+                .map(|(key, value)| {
+                    value
+                        .as_str()
+                        .map(|value| (key.clone(), value.to_owned()))
+                        .ok_or_else(|| wrong("local storage holds text only"))
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(wrong("`local_storage` must be an object")),
+        };
+        origins.push(StateOrigin {
+            origin: parsed.origin().ascii_serialization(),
+            local_storage: items,
+        });
+    }
+    Ok((cookies, origins))
+}
+
 /// The longest text `page.type` types in one call, in characters.
 pub const MAX_TYPED: usize = 10_000;
 /// The most bytes `page.upload` gives a page in one call.
@@ -677,6 +805,15 @@ pub enum Call {
         url: Option<String>,
     },
     CookiesClear,
+    /// The cookies and the local storage of the open sites, to load
+    /// again later.
+    StateSave,
+    /// Stores the cookies of a saved state, and gives its sites their
+    /// local storage when they are next opened.
+    StateLoad {
+        cookies: Vec<StateCookie>,
+        origins: Vec<StateOrigin>,
+    },
     /// Lists the dialogs pages opened, and sets how the next ones are
     /// answered when `policy` is given.
     Dialogs {
@@ -1315,6 +1452,14 @@ impl Call {
                 url: p.optional_address("url")?,
             },
             "cookies.clear" => Self::CookiesClear,
+            "browser.state" => match p.text("action")?.as_deref() {
+                Some("save") => Self::StateSave,
+                Some("load") => {
+                    let (cookies, origins) = parse_state(p.0.get("state").unwrap_or(&Value::Null))?;
+                    Self::StateLoad { cookies, origins }
+                }
+                _ => return Err(RpcError::invalid("`action` must be save or load.")),
+            },
             "browser.dialogs" => {
                 let (accept, text) = (p.optional_flag("accept")?, p.text("text")?);
                 let policy = match (accept, text) {
@@ -2265,6 +2410,88 @@ mod tests {
             })
         );
         assert_eq!(call("cookies.clear", json!({})), Ok(Call::CookiesClear));
+        assert_eq!(
+            call("browser.state", json!({ "action": "save" })),
+            Ok(Call::StateSave)
+        );
+        let state = json!({
+            "version": 1,
+            "cookies": [
+                { "name": "sid", "value": "s3cret", "domain": ".example.org", "path": "/app",
+                  "secure": true, "http_only": true, "expires": 1_900_000_000 },
+                { "name": "theme", "domain": "localhost" },
+            ],
+            "origins": [
+                { "origin": "https://example.org/some/page", "local_storage": { "token": "t0p" } },
+                { "origin": "http://localhost:8080" },
+            ],
+        });
+        let loaded = call("browser.state", json!({ "action": "load", "state": state })).unwrap();
+        assert_eq!(
+            loaded,
+            Call::StateLoad {
+                cookies: vec![
+                    StateCookie {
+                        name: "sid".to_owned(),
+                        value: "s3cret".to_owned(),
+                        domain: ".example.org".to_owned(),
+                        path: "/app".to_owned(),
+                        secure: true,
+                        http_only: true,
+                        expires: Some(1_900_000_000),
+                    },
+                    StateCookie {
+                        name: "theme".to_owned(),
+                        value: String::new(),
+                        domain: "localhost".to_owned(),
+                        path: "/".to_owned(),
+                        secure: false,
+                        http_only: false,
+                        expires: None,
+                    },
+                ],
+                origins: vec![
+                    StateOrigin {
+                        origin: "https://example.org".to_owned(),
+                        local_storage: vec![("token".to_owned(), "t0p".to_owned())],
+                    },
+                    StateOrigin {
+                        origin: "http://localhost:8080".to_owned(),
+                        local_storage: Vec::new(),
+                    },
+                ],
+            }
+        );
+        // What a call prints of itself has no secret in it.
+        let printed = format!("{loaded:?}");
+        assert!(
+            !printed.contains("s3cret") && !printed.contains("t0p"),
+            "{printed}"
+        );
+        assert!(printed.contains("sid for .example.org") && printed.contains("1 items"));
+        for wrong in [
+            json!({}),
+            json!({ "action": "keep" }),
+            json!({ "action": "load" }),
+            json!({ "action": "load", "state": { "version": 2 } }),
+            json!({ "action": "load", "state": { "version": 1, "cookies": {} } }),
+            json!({ "action": "load", "state": { "version": 1, "cookies": [{ "name": "a" }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "cookies": [{ "name": "a;b", "domain": "a.example" }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "cookies": [{ "name": "a", "domain": "a b" }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "cookies": [{ "name": "a", "domain": "a.example", "path": "x" }] } }),
+            json!({ "action": "load", "state": { "version": 1, "origins": [{}] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "file:///etc" }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "local_storage": [] }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "local_storage": { "a": 1 } }] } }),
+        ] {
+            assert!(call("browser.state", wrong.clone()).is_err(), "{wrong}");
+        }
         for (method, params) in [
             ("page.body", json!({})),
             ("network.block", json!({ "patterns": [1] })),

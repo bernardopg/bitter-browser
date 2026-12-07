@@ -11,7 +11,7 @@ use gtk4::{gio, glib, prelude::*};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
 pub struct BitterApp {
@@ -49,7 +49,76 @@ impl Roots {
     fn config_root(&self) -> PathBuf {
         self.config.join("bitter-browser")
     }
+
+    /// The same three places, moved below `part` of the browser's own
+    /// directory in each.
+    fn below(&self, part: &Path) -> Self {
+        let below = |base: &Path| base.join("bitter-browser").join(part);
+        Self {
+            config: below(&self.config),
+            data: below(&self.data),
+            cache: below(&self.cache),
+        }
+    }
+
+    /// Where an automation session keeps its profile: apart from the
+    /// person's profiles, so both browsers can run at the same time and
+    /// the person's list of profiles never names it.
+    fn for_automation(&self, automation: &Automation) -> Self {
+        let part = Path::new(AUTOMATION_DIR);
+        self.below(&if automation.temporary {
+            part.join(TEMPORARY_DIR)
+                .join(std::process::id().to_string())
+        } else if let Some(session) = &automation.session {
+            part.join("sessions").join(session)
+        } else {
+            part.join("default")
+        })
+    }
+
+    /// Removes the three places with everything in them.
+    fn remove(&self) {
+        for place in [&self.config, &self.data, &self.cache] {
+            match std::fs::remove_dir_all(place) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => tracing::warn!(
+                    "Could not remove the temporary profile in {}: {error}",
+                    place.display()
+                ),
+            }
+        }
+    }
+
+    /// Removes the temporary profiles of browsers that are gone: one that
+    /// was killed could not remove its own.
+    fn remove_left_temporary(&self) {
+        let temporary = Path::new(AUTOMATION_DIR).join(TEMPORARY_DIR);
+        let listed = self.below(&temporary);
+        let mut left = std::collections::BTreeSet::new();
+        for place in [&listed.config, &listed.data, &listed.cache] {
+            for entry in std::fs::read_dir(place).into_iter().flatten().flatten() {
+                if let Some(pid) = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.parse::<u32>().ok())
+                    .filter(|pid| *pid != std::process::id() && process_start(*pid).is_none())
+                {
+                    left.insert(pid);
+                }
+            }
+        }
+        for pid in left {
+            self.below(&temporary.join(pid.to_string())).remove();
+        }
+    }
 }
+
+/// The directory, in the browser's own, of the profiles of automation.
+const AUTOMATION_DIR: &str = "automation";
+/// The directory in it of the profiles that last for one session, each
+/// named by the id of its browser's process.
+const TEMPORARY_DIR: &str = "temporary";
 
 fn xdg(variable: &str, fallback: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
@@ -74,6 +143,18 @@ fn dirs_cache() -> Option<PathBuf> {
 /// and is separate from the person's own profiles.
 pub const AGENT_PROFILE: &str = "Agent";
 
+/// The name of a profile that lasts for one automation session.
+const TEMPORARY_PROFILE: &str = "Agent temporary";
+
+/// The time a process started, in the kernel's clock ticks since boot:
+/// with the id, it names one process even after the id is used again.
+fn process_start(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name, in brackets, may hold spaces and brackets itself.
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    after_name.split_whitespace().nth(19)?.parse().ok()
+}
+
 /// How this browser was asked to accept automation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Automation {
@@ -89,6 +170,12 @@ pub struct Automation {
     pub grants: Vec<Grant>,
     /// The person's profile to drive, when they granted that.
     pub profile: Option<String>,
+    /// The named session: it has a profile of its own.
+    pub session: Option<String>,
+    /// Use a profile that is removed when the browser ends.
+    pub temporary: bool,
+    /// The process this browser ends with.
+    pub owner: Option<u32>,
 }
 
 /// What the command line said about automation.
@@ -101,6 +188,9 @@ struct AutomationOptions {
     allow: Option<String>,
     profile: Option<String>,
     directory: Option<PathBuf>,
+    session: Option<String>,
+    temporary: bool,
+    owner: Option<String>,
 }
 
 /// The profile whose window is open.
@@ -208,6 +298,19 @@ impl Session {
         } else if self.automation.borrow().is_some() {
             // Without that choice, automation never touches the person's
             // profiles.
+            let (session, temporary) = self
+                .automation
+                .borrow()
+                .as_ref()
+                .map(|automation| (automation.session.clone(), automation.temporary))
+                .unwrap_or_default();
+            let name = if temporary {
+                TEMPORARY_PROFILE.to_owned()
+            } else if let Some(session) = session {
+                format!("{AGENT_PROFILE} {session}")
+            } else {
+                AGENT_PROFILE.to_owned()
+            };
             let problem = {
                 // A first start: the list of profiles has no directory yet.
                 let _ = std::os::unix::fs::DirBuilderExt::mode(
@@ -217,9 +320,9 @@ impl Session {
                 .create(self.roots.config_root());
                 let mut registry = self.registry.borrow_mut();
                 let registry = registry.as_mut().expect("the list was read");
-                match registry.find_by_name(AGENT_PROFILE) {
+                match registry.find_by_name(&name) {
                     Some(_) => None,
-                    None => registry.create(AGENT_PROFILE).err(),
+                    None => registry.create(&name).err(),
                 }
             };
             if let Some(error) = problem {
@@ -228,7 +331,7 @@ impl Session {
                     &error.to_string(),
                 );
             }
-            requested = Some(AGENT_PROFILE.to_owned());
+            requested = Some(name);
         }
         let id = {
             let registry = self.registry.borrow();
@@ -262,6 +365,43 @@ impl Session {
             .borrow()
             .as_ref()
             .and_then(|registry| registry.get(id).cloned())
+    }
+
+    /// Ends an automation session: closes the control socket and, when
+    /// the profile was temporary, the window, and removes that profile.
+    pub fn end_automation(&self) {
+        self.control.take();
+        let temporary = self
+            .automation
+            .borrow()
+            .as_ref()
+            .is_some_and(|automation| automation.temporary);
+        // Only what `Roots::for_automation` made for this process.
+        let own = Path::new(TEMPORARY_DIR).join(std::process::id().to_string());
+        if temporary && self.roots.data.ends_with(&own) {
+            self.close_current();
+            self.roots.remove();
+        }
+    }
+
+    /// Ends the browser when the process that owns the session is gone,
+    /// so a client that crashed leaves nothing running.
+    fn end_with_owner(self: &Rc<Self>, owner: u32) {
+        let started = process_start(owner);
+        let session = Rc::downgrade(self);
+        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            let Some(session) = session.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if started.is_some() && process_start(owner) == started {
+                return glib::ControlFlow::Continue;
+            }
+            tracing::info!("The process that owns this automation session ended.");
+            session.end_automation();
+            session.close_current();
+            gio::prelude::ActionGroupExt::activate_action(&session.app, "quit", None);
+            glib::ControlFlow::Break
+        });
     }
 
     /// Closes the open window and releases its profile.
@@ -468,6 +608,9 @@ impl Session {
             ) {
                 Ok(server) => {
                     self.control.replace(Some(server));
+                    if let Some(owner) = automation.owner {
+                        self.end_with_owner(owner);
+                    }
                 }
                 Err(reason) => {
                     self.current.replace(Some(Current {
@@ -761,6 +904,30 @@ impl BitterApp {
             Some("ZONE"),
         );
         app.add_main_option(
+            "automation-session",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: use the profile of this named session",
+            Some("NAME"),
+        );
+        app.add_main_option(
+            "automation-temporary",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            "With --automation: use a profile that is removed when the browser ends",
+            None,
+        );
+        app.add_main_option(
+            "automation-owner",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: end the browser when this process ends",
+            Some("PID"),
+        );
+        app.add_main_option(
             "automation-uploads",
             glib::Char::from(0),
             glib::OptionFlags::NONE,
@@ -814,6 +981,9 @@ impl BitterApp {
                 allow: text("automation-allow"),
                 profile: profile.clone(),
                 directory: bitter_agent::paths::control_dir_from_environment(),
+                session: text("automation-session"),
+                temporary: options.contains("automation-temporary"),
+                owner: text("automation-owner"),
             }) {
                 Ok(Some(request)) => {
                     // Its own instance: addresses of the person's browser
@@ -852,9 +1022,10 @@ impl BitterApp {
         let session: Rc<RefCell<Option<Rc<Session>>>> = Rc::default();
         let ending = session.clone();
         app.connect_shutdown(move |_| {
-            // Removes the control socket and the session token.
+            // Removes the control socket and the session token, and a
+            // temporary profile.
             if let Some(session) = ending.borrow().as_ref() {
-                session.control.take();
+                session.end_automation();
             }
         });
         app.connect_activate(move |app| {
@@ -874,8 +1045,17 @@ impl BitterApp {
                             return startup_error(app, "Browser profile unavailable", &detail);
                         }
                     };
-                    let keys = Box::new(SystemKeys::new(&roots.config_root()));
                     let automation = automation.borrow_mut().take();
+                    // A session in a profile of its own keeps it apart
+                    // from the person's profiles.
+                    let roots = match &automation {
+                        Some(automation) if automation.profile.is_none() => {
+                            roots.remove_left_temporary();
+                            roots.for_automation(automation)
+                        }
+                        _ => roots,
+                    };
+                    let keys = Box::new(SystemKeys::new(&roots.config_root()));
                     let storage = match &automation {
                         // No keyring question in a session nobody watches:
                         // the key of the automation profile is a file. A
@@ -937,12 +1117,22 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
         allow,
         profile,
         directory,
+        session,
+        temporary,
+        owner,
     } = options;
     if !automation {
-        return if headless || hosts.is_some() || uploads.is_some() || allow.is_some() {
+        return if headless
+            || hosts.is_some()
+            || uploads.is_some()
+            || allow.is_some()
+            || session.is_some()
+            || temporary
+            || owner.is_some()
+        {
             Err(
-                "--headless, --automation-hosts, --automation-uploads and --automation-allow \
-                 work with --automation only."
+                "--headless and the options that start with --automation- work with \
+                 --automation only."
                     .to_owned(),
             )
         } else {
@@ -961,6 +1151,29 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
              one of your own profiles, add --automation-allow profile."
         ));
     }
+    if session
+        .as_deref()
+        .is_some_and(|name| !bitter_agent::paths::valid_session_name(name))
+    {
+        return Err(
+            "--automation-session takes a name of 1 to 32 letters, digits, - and _.".to_owned(),
+        );
+    }
+    if profile.is_some() && (temporary || session.is_some()) {
+        return Err(
+            "--automation-temporary and --automation-session use a profile of their own: they \
+             do not go with --profile."
+                .to_owned(),
+        );
+    }
+    let owner = owner
+        .map(|pid| {
+            pid.parse::<u32>()
+                .ok()
+                .filter(|pid| process_start(*pid).is_some())
+                .ok_or_else(|| format!("--automation-owner: no process has the id {pid}."))
+        })
+        .transpose()?;
     let directory = directory.ok_or(
         "--automation needs a place for its control socket: set XDG_RUNTIME_DIR, HOME or \
          BITTER_AGENT_DIR.",
@@ -991,6 +1204,9 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
         uploads,
         grants,
         profile,
+        session,
+        temporary,
+        owner,
     }))
 }
 
@@ -1034,9 +1250,10 @@ fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
 mod tests {
     use super::*;
     use crate::profile_session::testing::{MemoryKeys, Roots as TestRoots};
-    use crate::test_support::{gtk_lock, settle};
+    use crate::test_support::{gtk_lock, settle, wait_until};
     use bitter_core::bookmarks::Bookmarks;
     use bitter_core::history::History;
+    use std::time::Duration;
 
     struct Setup {
         roots: TestRoots,
@@ -1131,6 +1348,9 @@ mod tests {
                 uploads: Some(uploads),
                 grants: vec![Grant::Permissions, Grant::Profile],
                 profile: Some("Work".to_owned()),
+                session: None,
+                temporary: false,
+                owner: None,
             }))
         );
         assert_eq!(
@@ -1147,10 +1367,43 @@ mod tests {
             |options| options.hosts = Some("a.example".to_owned()),
             |options| options.uploads = Some(PathBuf::from("/tmp")),
             |options| options.allow = Some("all".to_owned()),
+            |options| options.session = Some("shop".to_owned()),
+            |options| options.temporary = true,
+            |options| options.owner = Some("1".to_owned()),
         ] {
             let mut without = options(change);
             without.automation = false;
             assert!(refused(without).contains("with --automation only"));
+        }
+        let own = std::process::id();
+        let with = automation_request(options(|options| {
+            options.session = Some("shop_2".to_owned());
+            options.temporary = true;
+            options.owner = Some(std::process::id().to_string());
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (with.session.as_deref(), with.temporary, with.owner),
+            (Some("shop_2"), true, Some(own))
+        );
+        assert!(
+            refused(options(|options| options.session = Some("a/b".to_owned())))
+                .contains("1 to 32 letters")
+        );
+        for owner in ["soon", "0", "4294967295"] {
+            let mut asked = options(|_| {});
+            asked.owner = Some(owner.to_owned());
+            assert!(refused(asked).contains("no process has the id"), "{owner}");
+        }
+        for change in [
+            (|options| options.temporary = true) as fn(&mut AutomationOptions),
+            |options| options.session = Some("shop".to_owned()),
+        ] {
+            let mut asked = options(change);
+            asked.allow = Some("profile".to_owned());
+            asked.profile = Some("Work".to_owned());
+            assert!(refused(asked).contains("do not go with --profile"));
         }
         // A profile of the person is driven only when they grant it.
         assert!(
@@ -1199,6 +1452,9 @@ mod tests {
                 uploads: None,
                 grants: Vec::new(),
                 profile: None,
+                session: None,
+                temporary: false,
+                owner: None,
             }));
             session
         };
@@ -1250,6 +1506,152 @@ mod tests {
         assert_eq!(current_id(&session), Some(agent));
         assert_eq!(setup.registry().profiles().len(), 2);
         quit(session);
+    }
+
+    #[gtk4::test]
+    fn sessions_have_their_own_profiles_and_temporary_ones_are_removed() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let system = || Roots {
+            config: setup.roots.config(),
+            data: setup.roots.data(),
+            cache: setup.roots.cache(),
+        };
+        // A browser started with these automation options, as
+        // `connect_activate` makes it.
+        let automated = |change: fn(&mut Automation)| {
+            let mut automation = Automation {
+                directory: setup.roots.cache().join("control"),
+                headless: false,
+                hosts: None,
+                uploads: None,
+                grants: Vec::new(),
+                profile: None,
+                session: None,
+                temporary: false,
+                owner: None,
+            };
+            change(&mut automation);
+            system().remove_left_temporary();
+            let session = Session::new(
+                &crate::test_support::app(),
+                system().for_automation(&automation),
+                Box::new(setup.keys.clone()),
+                profile_session::KeyStorage::File,
+                setup.failed.clone(),
+            );
+            session.automation.replace(Some(automation));
+            session
+        };
+        let name_of = |session: &Session| {
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .map(|current| current.entry.name.clone())
+        };
+        let places = |part: &str| {
+            let roots = system().below(Path::new(part));
+            [roots.config, roots.data, roots.cache]
+        };
+
+        // The person's browser is open the whole time: automation in a
+        // profile of its own does not need it closed.
+        let person = setup.session();
+        person.start();
+        assert_eq!(current_id(&person).as_deref(), Some(DEFAULT_PROFILE));
+
+        // A named session keeps a profile of its own.
+        let session = automated(|automation| automation.session = Some("shop".to_owned()));
+        session.start();
+        assert!(!setup.failed.get(), "{:?}", session.failures.borrow());
+        assert_eq!(name_of(&session).as_deref(), Some("Agent shop"));
+        // Two sessions run side by side.
+        let default = automated(|automation| {
+            automation.directory = automation.directory.join("other");
+        });
+        default.start();
+        assert!(!setup.failed.get(), "{:?}", default.failures.borrow());
+        assert_eq!(name_of(&default).as_deref(), Some(AGENT_PROFILE));
+        default.end_automation();
+        quit(default);
+        session.end_automation();
+        quit(session);
+        for place in places("automation/sessions/shop")
+            .iter()
+            .chain(&places("automation/default"))
+        {
+            assert!(place.is_dir(), "{}", place.display());
+        }
+        // The person's list of profiles never names them.
+        assert_eq!(setup.registry().profiles().len(), 1);
+
+        // What a browser that was killed left: the temporary profile of
+        // a process that is gone. One of a living process stays.
+        for pid in ["4294967294", "1"] {
+            for place in places(&format!("automation/temporary/{pid}")) {
+                std::fs::create_dir_all(place.join("bitter-browser")).unwrap();
+            }
+        }
+        let own = format!("automation/temporary/{}", std::process::id());
+        let session = automated(|automation| automation.temporary = true);
+        session.start();
+        assert!(!setup.failed.get(), "{:?}", session.failures.borrow());
+        assert_eq!(name_of(&session).as_deref(), Some("Agent temporary"));
+        for place in places(&own).iter().chain(&places("automation/temporary/1")) {
+            assert!(place.is_dir(), "{}", place.display());
+        }
+        for place in places("automation/temporary/4294967294") {
+            assert!(!place.exists(), "{}", place.display());
+        }
+        // The end of the session removes the profile and its data.
+        session.end_automation();
+        settle();
+        assert_eq!(current_id(&session), None);
+        for place in places(&own) {
+            assert!(!place.exists(), "{}", place.display());
+        }
+        // Ending twice does nothing more.
+        session.end_automation();
+        quit(session);
+
+        // A session ends with the process that owns it.
+        let mut owner = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let session = automated(|automation| automation.temporary = true);
+        session.automation.borrow_mut().as_mut().unwrap().owner = Some(owner.id());
+        session.start();
+        assert!(session.accepts_automation());
+        assert!(!wait_until(Duration::from_millis(1200), || {
+            current_id(&session).is_none()
+        }));
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        assert!(wait_until(Duration::from_secs(10), || {
+            current_id(&session).is_none()
+        }));
+        assert!(!session.accepts_automation());
+        for place in places(&own) {
+            assert!(!place.exists(), "{}", place.display());
+        }
+        quit(session);
+        // A session that is not temporary keeps its profile at its end.
+        let kept = automated(|_| {});
+        kept.start();
+        kept.end_automation();
+        assert!(current_id(&kept).is_some());
+        quit(kept);
+        assert_eq!(current_id(&person).as_deref(), Some(DEFAULT_PROFILE));
+        quit(person);
+    }
+
+    #[test]
+    fn a_process_is_named_by_its_id_and_its_start() {
+        let own = process_start(std::process::id()).expect("this process runs");
+        assert_eq!(process_start(std::process::id()), Some(own));
+        assert_eq!(process_start(u32::MAX - 1), None);
     }
 
     #[gtk4::test]

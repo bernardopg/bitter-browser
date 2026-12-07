@@ -1657,11 +1657,39 @@ function audit() {
   return { problems, checked: document.querySelectorAll("*").length };
 }
 
+// ---- Local storage -------------------------------------------------------
+
+// Reads the local storage of the page's site, or writes items to it.
+function storage({ items }) {
+  let store;
+  try {
+    store = window.localStorage;
+  } catch {
+    store = null;
+  }
+  if (!store || location.origin === "null") {
+    return { origin: null, items: {} };
+  }
+  if (items) {
+    for (const [key, value] of Object.entries(items)) {
+      store.setItem(key, value);
+    }
+    return { origin: location.origin, written: Object.keys(items).length };
+  }
+  const read = {};
+  for (let index = 0; index < store.length; index += 1) {
+    const key = store.key(index);
+    read[key] = store.getItem(key);
+  }
+  return { origin: location.origin, items: read };
+}
+
 // ---- Dispatch ------------------------------------------------------------
 
 const operations = {
   snapshot,
   read,
+  storage,
   extract,
   check,
   click,
