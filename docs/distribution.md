@@ -16,10 +16,10 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 | One-line installer | picks the native package below | — | run it again |
 | AUR | `bitter-browser` (from source), `bitter-browser-bin` (prebuilt), `bitter-browser-git` (main) | Arch Linux | AUR helper (`yay`, `paru`) |
 | pacman repository | `bitter-browser`, signed | Arch Linux | `pacman -Syu` |
-| `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb` | Debian 13 | download the new release |
-| `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm` and `.src.rpm` | Fedora 44 | download the new release |
-| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak` | GNOME 51 runtime | download the new release |
-| Portable archive | `bitter-browser-X.Y.Z-linux-x86_64.tar.xz` | Debian 13 | download the new release |
+| `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | download the new release |
+| `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm`, `….aarch64.rpm` and `.src.rpm` | Fedora 44 | download the new release |
+| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | download the new release |
+| Portable archive | `bitter-browser-X.Y.Z-linux-x86_64.tar.xz`, `…-linux-aarch64.tar.xz` | Debian 13 | download the new release |
 | Source | `bitter-browser-X.Y.Z.tar.gz` | — | — |
 
 Every release asset has a SHA-256 checksum in `bitter-browser-X.Y.Z-sha256.txt`
@@ -30,7 +30,9 @@ SBOM, the release `PKGBUILD`, `install.sh` and the pacman signing key.
 
 The native packages use the distribution's GTK 4 (4.14 or newer), libadwaita
 (1.6 or newer) and WebKitGTK 6.0 (2.44 or newer), and need glibc 2.41 or newer
-for the prebuilt binaries. Only x86-64 is built today.
+for the prebuilt binaries. The `.deb`, the `.rpm`, the Flatpak bundle and the
+portable archive are built for x86-64 and, since version 0.8.0, for 64-bit
+ARM (aarch64). The Arch Linux packages and the pacman repository are x86-64.
 
 | Distribution | Recommended channel | Notes |
 | --- | --- | --- |
@@ -59,7 +61,7 @@ file before it installs anything.
 
 ```sh
 sh install.sh --method flatpak          # deb, rpm, pacman, tarball or flatpak
-sh install.sh --version 0.6.0           # a specific release
+sh install.sh --version 0.8.0           # a specific release
 sh install.sh --method tarball --uninstall
 sh install.sh --dry-run                 # fetch release metadata and print the commands
 ```
@@ -97,7 +99,7 @@ the key.
 ### Debian, Ubuntu and Linux Mint
 
 ```sh
-sudo apt install ./bitter-browser_0.6.0-1_amd64.deb
+sudo apt install ./bitter-browser_0.8.0-1_amd64.deb
 ```
 
 APT installs the library dependencies. The package registers the browser for
@@ -108,7 +110,7 @@ it does not replace a browser you already chose:
 ### Fedora
 
 ```sh
-sudo dnf install ./bitter-browser-0.6.0-1.fc44.x86_64.rpm
+sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm
 ```
 
 `packaging/rpm/bitter-browser.spec` builds the same package from source with
@@ -118,7 +120,7 @@ the crates pinned in `Cargo.lock`).
 ### Flatpak
 
 ```sh
-flatpak install --user ./bitter-browser-0.6.0-x86_64.flatpak
+flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak
 flatpak run br.com.bebitterbebetter.browser.Bitter
 ```
 
@@ -128,9 +130,9 @@ Flathub yet; see [Flathub](#flathub).
 ### Portable archive
 
 ```sh
-tar -xJf bitter-browser-0.6.0-linux-x86_64.tar.xz
-./bitter-browser-0.6.0-linux-x86_64/install.sh          # ~/.local
-sudo ./bitter-browser-0.6.0-linux-x86_64/install.sh     # /usr/local
+tar -xJf bitter-browser-0.8.0-linux-x86_64.tar.xz
+./bitter-browser-0.8.0-linux-x86_64/install.sh          # ~/.local
+sudo ./bitter-browser-0.8.0-linux-x86_64/install.sh     # /usr/local
 ```
 
 `install.sh` stops and names the packages to install when a library is
@@ -139,8 +141,8 @@ missing. `--uninstall` removes the files it installed.
 ### Verify a download
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.6.0-sha256.txt
-gh attestation verify bitter-browser_0.6.0-1_amd64.deb --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.8.0-sha256.txt
+gh attestation verify bitter-browser_0.8.0-1_amd64.deb --repo bernardopg/bitter-browser
 ```
 
 ## Desktop integration
@@ -279,10 +281,11 @@ and `sudo zypper install --from bitter-browser bitter-browser`.
 ### aarch64 packaging
 
 The pipeline has native ARM jobs for Debian packages, Fedora RPMs, portable
-archives and Flatpak bundles. The installer selects the host architecture.
-The ARM binaries need a successful hosted build and installation check
-before they can be advertised as available. The Arch Linux packages and
-the pacman repository are x86-64. AppImage remains blocked by the sandbox
+archives and Flatpak bundles, on GitHub's hosted ARM runners. They build
+on every pull request, and the packages are installed on Debian, Ubuntu,
+Fedora and openSUSE images of that architecture. Version 0.8.0 is the first
+release that carries them. The installer selects the host architecture.
+The Arch Linux packages and the pacman repository are x86-64. AppImage remains blocked by the sandbox
 requirements described below.
 
 ### Distribution validation on 2026-12-05
@@ -345,7 +348,7 @@ Building locally needs Docker; for example, the `.deb`:
 docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" debian:trixie sh -c '
   cp -a /src /work && cd /work && sh packaging/linux/install-build-deps.sh &&
   . /root/.cargo/env && sh packaging/linux/build-stage.sh /out/stage &&
-  sh packaging/debian/build-deb.sh 0.6.0 /out/stage /out'
+  sh packaging/debian/build-deb.sh 0.8.0 /out/stage /out'
 ```
 
 ### Secrets
@@ -392,4 +395,4 @@ AI-opened submissions, so the owner submits the app by hand following
 | Flathub | Owner submission (above). |
 | APT and DNF repositories, COPR, openSUSE Build Service, Launchpad PPA | Planned: they give automatic updates on Debian, Ubuntu, Fedora and openSUSE. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |
-| aarch64 | Native jobs are configured for Debian, RPM, portable and Flatpak. A hosted ARM run and Arch ARM packaging remain open. |
+| Arch Linux on aarch64 | The AUR recipes and the pacman repository are x86-64. Debian, RPM, portable and Flatpak packages for aarch64 ship since 0.8.0. |

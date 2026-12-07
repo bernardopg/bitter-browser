@@ -251,8 +251,10 @@ The full guide is [docs/distribution.md](docs/distribution.md).
   `branding/README.md#product-screenshots`. Regenerate them after visible UI
   changes.
 - The website lives in `site/`; `scripts/build-site.sh` assembles it with the
-  brand assets, the media kit zip and the brand book PDF, and the *Website*
-  workflow publishes it on pushes to `main`
+  brand assets, the media kit zip, the brand book PDF and the usage guides
+  of `docs/` as pages under `/docs/` (`scripts/build-site-docs.py`, which
+  needs Python-Markdown; its `GUIDES` list names the published files), and
+  the *Website* workflow publishes it on pushes to `main`
   (`scripts/deploy-site.sh` by hand, reading `.env`). The site must not load
   anything from third parties; the workflow checks it.
 - Release secrets (AUR account and SSH key, pacman signing key) are GitHub

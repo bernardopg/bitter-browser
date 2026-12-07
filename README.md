@@ -39,12 +39,15 @@ workspaces, and the interface follows the GNOME design language.
 | | |
 | --- | --- |
 | **Workspaces** | *Main* and *Second* keep their own tab order and selected tab. |
+| **Profiles** | Each profile has its own settings, history, bookmarks, tabs, sign-ins and site data, in encrypted databases unlocked by the system keyring or by a password. |
+| **Folders and pins** | Group tabs in folders with a name, an emoji and a color, pin a folder to keep it across restarts, and keep sites one click away in a quick-access grid (Ctrl+Shift+B). |
+| **Private tabs** | Ctrl+Shift+N opens a tab that keeps no history, cookies, site data or download record. |
 | **Session restore** | Reopens your tabs after a normal exit or a crash, and loads only the selected tab at startup. |
 | **Smart address bar** | Suggestions from local history, bookmarks and open tabs, queried off the UI thread. |
 | **Navigation feedback** | Loading progress, Stop, and native error pages with *Try Again*. |
 | **Tab control** | Reopen closed tabs, reorder from the keyboard, open links in the background, site icons. |
 | **Split view** | Two tabs side by side with a divider you can drag (Ctrl+Alt+S, or **Open in Split View** in a tab's menu); the pane in use drives the toolbar, and the pair is restored with the session. |
-| **Automation** | Scripts and AI agents drive a separate `Agent` profile, beside your own browser, through `bitter-cli agent`: tabs, page snapshots with element references, Markdown, values by schema, input, the console and the network, screenshots, PDF, named sessions, a headless mode and an MCP server over standard input and output or HTTP ([guide](docs/agents.md), [tools](docs/agent-tools.md)) |
+| **Automation** | Scripts and AI agents drive a separate `Agent` profile, beside your own browser, through `bitter-cli agent`: tabs, page snapshots with element references, Markdown, values by schema, input, the console and the network, mocked and redirected requests, screenshots, PDF, traces, named sessions, a headless mode and an MCP server over standard input and output or HTTP. Your own window is controlled only after you allow it in the window ([guide](docs/agents.md), [tools](docs/agent-tools.md)). |
 | **Memory saver** | Unload tabs by hand or after an idle time you choose; they load again with their history, and pages with typed text, sound or calls stay loaded. |
 | **Downloads** | Saved to your downloads folder under safe, unique names, or where you choose, with progress, cancel and open. |
 | **Layout and Zen Mode** | Comfortable, Compact and Ultra Compact densities, a sidebar and toolbar that hide until you point at the window edge (Ctrl+Alt+Z for both), and optional toolbar buttons. |
@@ -56,9 +59,9 @@ workspaces, and the interface follows the GNOME design language.
 | **Privacy controls** | Cross-site tracking prevention, third-party cookie blocking and clearing history, cookies, cache and downloads by time range, or single pages from the History page. |
 | **Context menu** | Open links and images in a new or background tab, and search the selected text. Hovered links show their address. |
 | **Developer tools** | Web Inspector with F12, Ctrl+Shift+I or Inspect Element. |
-| **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals. |
-| **Native preferences** | General, privacy, permissions and advanced pages, saved immediately and atomically. |
-| **Local data** | SQLite history and bookmarks with versioned migrations and a locked XDG profile. |
+| **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals, with shell completions and a manual page. |
+| **Native preferences** | General, appearance, privacy, permissions and advanced pages, saved immediately and atomically. |
+| **Local data** | History, bookmarks, settings and the session in SQLCipher-encrypted databases with versioned migrations, in a locked XDG profile; bookmarks and history can be exported and imported. |
 
 <table>
   <tr>
@@ -90,17 +93,21 @@ SHA-256 checksum before installing. Or choose a channel:
 | --- | --- |
 | Arch Linux (AUR) | `yay -S bitter-browser` (source) or `yay -S bitter-browser-bin` (prebuilt) |
 | Arch Linux (pacman) | [add the signed repository](docs/distribution.md#arch-linux-pacman-repository), then `sudo pacman -S bitter-browser` |
-| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_0.7.0-1_amd64.deb` |
-| Fedora 43+ | `sudo dnf install ./bitter-browser-0.7.0-1.fc44.x86_64.rpm` |
-| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.7.0-x86_64.flatpak` |
-| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.7.0-linux-x86_64.tar.xz`, then `./install.sh` |
+| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_0.8.0-1_amd64.deb` |
+| Fedora 43+ | `sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm` |
+| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak` |
+| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.8.0-linux-x86_64.tar.xz`, then `./install.sh` |
+
+The `.deb`, the `.rpm`, the Flatpak bundle and the portable archive are also
+built for 64-bit ARM (`aarch64`); the installer picks the one for your
+computer.
 
 Packages are on every [release](https://github.com/bernardopg/bitter-browser/releases/latest),
 with a checksum file, an SPDX SBOM and GitHub build provenance attestations:
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.7.0-sha256.txt
-gh attestation verify bitter-browser-0.7.0-x86_64.flatpak --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.8.0-sha256.txt
+gh attestation verify bitter-browser-0.8.0-x86_64.flatpak --repo bernardopg/bitter-browser
 ```
 
 To make Bitter Browser your default browser, open **Preferences > General >
@@ -123,9 +130,12 @@ from the old `com.bitterbrowser.Browser` ID and uninstalling.
 | Zoom in · out · reset | <kbd>Ctrl</kbd>+<kbd>+</kbd> · <kbd>Ctrl</kbd>+<kbd>-</kbd> · <kbd>Ctrl</kbd>+<kbd>0</kbd> |
 | Full screen · downloads | <kbd>F11</kbd> · <kbd>Ctrl</kbd>+<kbd>J</kbd> |
 | History · bookmarks · bookmark page | <kbd>Ctrl</kbd>+<kbd>H</kbd> · <kbd>Ctrl</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>D</kbd> |
+| Split view · other pane · Zen Mode | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Ctrl</kbd>+<kbd>F6</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd> |
+| Private tab · quick-access pin · mute tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>M</kbd> |
 | Preferences · quit | <kbd>Ctrl</kbd>+<kbd>,</kbd> · <kbd>Ctrl</kbd>+<kbd>Q</kbd> |
 
-See [daily browsing](docs/daily-browsing.md) for the full list.
+See [daily browsing](docs/daily-browsing.md) for the full list, or press
+<kbd>Ctrl</kbd>+<kbd>?</kbd> in the browser.
 
 ## Build from source
 
@@ -158,16 +168,20 @@ meson compile -C builddir
 meson install -C builddir
 ```
 
-This installs `bitter-ui` and the `bitter-cli` launcher.
+This installs `bitter-ui`, the `bitter-cli` launcher, its shell completions
+and its manual page.
 
 The browser needs a graphical session. The end-to-end WebKit smoke test runs
 under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 
 ## Documentation
 
+The usage guides are also on the website:
+<https://browser.bebitterbebetter.com.br/docs/>.
+
 | Guide | Covers |
 | --- | --- |
-| [Daily browsing](docs/daily-browsing.md) | Shortcuts, workspaces, suggestions, smoke test and startup baseline |
+| [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy and the command line |
 | [Profiles and local data](docs/profile.md) | Profiles, encrypted databases, key protection, file locations, migration and recovery |
 | [Architecture](docs/architecture.md) | Crate layout and current scope |
 | [Component inventory](docs/components.md) | Ownership, runtime dependencies, local state and entry points |
@@ -182,6 +196,14 @@ under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
 | [Automation tools](docs/agent-tools.md) | Every tool with its command line, MCP name, protocol method and parameters |
 | [Automation benchmark](docs/agent-benchmark.md) | The MCP server measured against Playwright MCP and Chrome DevTools MCP on the same pages |
 | [ADR 0001](docs/adr/0001-automation-interface.md) | Why the browser has its own control interface, with what WebDriver and the remote inspector can do on WebKitGTK |
+| [Threat model](docs/threat-model.md) | Trust boundaries, threats and what is verified |
+| [Web compatibility](docs/web-compatibility.md) | What was checked on local fixtures and real sites |
+| [Release gates](docs/release-gates.md) | What a production release must show |
+| [Coverage policy](docs/coverage.md) | How coverage is measured, the floors per crate and the exclusions |
+| [Logging and telemetry](docs/security-logging.md) | What the browser logs, and that it collects nothing |
+| [Diagnostics and incidents](docs/diagnostics-incident.md) | Bug reports, crashes and security incidents |
+| [Flathub](docs/flathub.md) | The steps the owner follows to submit the Flatpak |
+| [Changelog](CHANGELOG.md) | What changed in each release |
 | [Roadmap](TASKS.md) | Production readiness plan |
 
 ## Contributing

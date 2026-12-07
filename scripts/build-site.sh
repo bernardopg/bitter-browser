@@ -3,7 +3,8 @@
 # the media kit archive and the brand book PDF.
 #
 # Usage: scripts/build-site.sh OUT_DIR
-# Needs zip and Google Chrome or Chromium (for the PDF).
+# Needs zip, Python-Markdown (for the guides under /docs/) and Google Chrome
+# or Chromium (for the PDF).
 set -eu
 
 out=${1:?usage: build-site.sh OUT_DIR}
@@ -14,6 +15,9 @@ cp -a "$root/site/." "$out/"
 # site/assets/screens comes with site/ (branding/screenshots/compose.py).
 cp -a "$root/branding/logo" "$root/branding/icon" "$root/branding/social" "$root/branding/tokens" "$out/assets/"
 cp "$root/branding/icon/favicon.ico" "$out/favicon.ico"
+
+# The usage guides of docs/, as pages under /docs/.
+python3 "$root/scripts/build-site-docs.py" "$out"
 
 # Media kit: every asset plus the brand book source.
 kit=$(mktemp -d)

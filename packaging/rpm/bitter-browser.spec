@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.7.0
+Version:        0.8.0
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -79,6 +79,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Mon Dec 07 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.8.0-1
+- Automation for scripts and AI agents, split view, memory saver, layout density and Zen Mode
+
 * Sun Nov 29 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.7.0-1
 - Encrypted profiles, folders and pins in the sidebar, private tabs and a main menu
 

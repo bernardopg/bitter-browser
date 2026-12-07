@@ -96,6 +96,20 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.8.0" date="2026-12-07">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.8.0</url>
+      <description>
+        <p>Automation for scripts and AI agents, a split view, a memory saver and new layouts.</p>
+        <ul>
+          <li>Scripts and AI agents drive a separate browser profile through a command line and an MCP server, with or without a window</li>
+          <li>Two tabs side by side in a split view, with a divider you can drag</li>
+          <li>Tabs you do not use are unloaded to save memory, by hand or after a time you choose</li>
+          <li>Compact layouts, a sidebar and a toolbar that hide until you need them, and Zen Mode</li>
+          <li>Folders with colors and emoji that can be pinned, and quick-access pins you can customize</li>
+          <li>Packages for 64-bit ARM computers</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-11-29">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.7.0</url>
       <description>
