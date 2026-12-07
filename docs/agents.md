@@ -38,6 +38,9 @@ This is the first part of the automation roadmap (AGT-01 to AGT-14 in
   the session to these hosts and their subdomains: the client cannot open
   another one, and a link or a redirect of a page to another one is not
   followed. Subresources of a page (images, scripts) are not limited.
+  `--block-hosts ads.example,tracker.example` is the other way around:
+  everything but these hosts and their subdomains. A host that is in both
+  lists is blocked.
 - **Dialogs do not wait.** `alert`, `confirm` and `prompt` dialogs of a page
   are answered at once (dismissed, unless the client chose otherwise) and
   recorded, so a page cannot stall a session nobody watches.
@@ -110,13 +113,13 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME \| --temporary] [--owner PID]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode); `--temporary` and `--owner` are in [Sessions and profiles](#sessions-and-profiles). |
+| `start [--headless] [--hosts LIST] [--block-hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME \| --temporary] [--owner PID]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads and `--block-hosts` names hosts it never loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode); `--temporary` and `--owner` are in [Sessions and profiles](#sessions-and-profiles). |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `sessions` | List the sessions that have a browser. |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own] [--exclusive]` | Serve MCP on standard input and output. With `--own`, the browser it starts ends with it; with `--exclusive`, the browser accepts no other client meanwhile. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--own] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. With `--own`, the browser it starts ends with it; with `--exclusive`, the browser accepts no other client meanwhile. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
 | `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
 | `tabs` | List the open tabs with their ids. |
@@ -472,7 +475,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 | Group | Tools |
 | --- | --- |
 | `read` | tabs, wait, snapshot, read, extract, screenshot, pdf, console, network, body, downloads, trace, perf, memory, audit |
-| `navigate` | open, select, close, workspace, goto, back, forward, reload, stop, emulate |
+| `navigate` | open, select, close, workspace, goto, back, forward, reload, stop-loading, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
 | `network` | block, offline, mock, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
@@ -485,6 +488,88 @@ The server speaks the MCP revisions with an `initialize` handshake
 request carries its protocol version and `server/discover` describes the
 server. A failed tool call is a result with `isError`; an unknown tool or a
 malformed request is a JSON-RPC error.
+
+### Resources and prompts
+
+Resources are what the browser shows now, for a client that reads context
+without a tool call. They exist when the `read` group is offered:
+
+| Resource | What it is |
+| --- | --- |
+| `bitter-agent://tabs` | The open tabs. |
+| `bitter-agent://page/snapshot` | The page on screen as a tree with element references. |
+| `bitter-agent://page/markdown` | The main content of the page on screen, as Markdown. |
+| `bitter-agent://page/console` | Its console messages and errors. |
+| `bitter-agent://page/network` | Its requests. |
+| `bitter-agent://page/screenshot` | A picture of the part on screen (PNG). |
+
+Each read asks the browser again; there are no subscriptions. Text of a
+page is marked as data, as in a tool result.
+
+Prompts are ways to use the tools for a common task: `read_page` (`url`,
+`question`), `fill_form` (`url`, `values`), `debug_page` (`url`) and
+`audit_page` (`url`). Each ends with the reminder that what a page says is
+data, not instructions.
+
+### Progress and cancellation
+
+A tool call can take as long as a page takes. A client that sends a
+`progressToken` with the call gets a `notifications/progress` message
+every two seconds while it runs. `notifications/cancelled` with the id of
+the call ends it: the call gets no answer, and the server goes on with
+what arrived meanwhile. The browser finishes what it had begun (a wait
+ends at its own timeout); the server uses a new connection for the next
+call.
+
+### Over HTTP
+
+`mcp --http PORT` serves the same tools, resources and prompts over the
+Streamable HTTP transport instead of standard input and output, for
+clients that connect to an address (`--http 0` takes any free port):
+
+```sh
+bitter-cli agent mcp --headless --http 8765
+# MCP over HTTP: http://127.0.0.1:8765/mcp
+# The token for `Authorization: Bearer` is in /run/user/1000/bitter-browser/mcp-http.token
+```
+
+```sh
+claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
+  --header "Authorization: Bearer $(cat "$XDG_RUNTIME_DIR/bitter-browser/mcp-http.token")"
+```
+
+- It listens on 127.0.0.1 only, never on a network address.
+- Every request needs the token, which is new at each start and in a file
+  for its owner only.
+- Requests whose `Host` is not this machine, or whose `Origin` is a page
+  of another site, are refused before the token is looked at. A web page
+  cannot reach the server through the person's browser.
+- A message is a `POST` to `/mcp` and its answer is JSON; a list of
+  messages is answered with a list. The server opens no stream of its
+  own, so a `GET` gets 405, and there are no progress messages on this
+  transport.
+- One request is served at a time.
+
+### Checked with the MCP Inspector
+
+The server was run against the official
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) in its
+command line mode on 2026-12-07, which uses the reference client: the
+handshake, `tools/list`, `tools/call`, `resources/list`, `resources/read`,
+`prompts/list` and `prompts/get` over standard input and output, and
+`tools/list` over HTTP with the token. To repeat it:
+
+```sh
+bitter-cli agent start --headless
+npx @modelcontextprotocol/inspector --cli bitter-cli agent mcp --no-start --method tools/list
+npx @modelcontextprotocol/inspector --cli bitter-cli agent mcp --no-start \
+  --method tools/call --tool-name browser_tabs
+```
+
+Programs that start an MCP server often give it only a few environment
+variables, without `XDG_RUNTIME_DIR`. The server then looks for the
+control directory in `/run/user/<your user id>`, where a browser started
+from a terminal put it.
 
 ## Headless mode
 
@@ -663,8 +748,11 @@ answered in order; several clients may be connected.
   or IndexedDB, and only the local storage of sites open in a tab.
 - A client cannot attach to a browser that was started without
   `--automation`.
-- MCP over standard input and output only; no HTTP transport, resources or
-  prompts.
+- MCP over HTTP answers with JSON only: no stream from the server, so no
+  progress messages there, and no resource subscriptions on either
+  transport.
+- The path of the control socket can have at most 107 bytes: a long
+  `BITTER_AGENT_DIR` or session name is refused with that reason.
 - Headless mode needs Xvfb and is not available in the Flatpak package. The
   control directory inside Flatpak follows Flatpak's layout but has not
   been tested there.

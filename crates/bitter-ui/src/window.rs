@@ -381,6 +381,12 @@ impl BitterWindow {
         self.browser.agent.hosts.replace(Some(hosts));
     }
 
+    /// Keeps what an automation client loads away from these hosts and
+    /// their subdomains.
+    pub fn block_automation_hosts(&self, hosts: Vec<String>) {
+        self.browser.agent.blocked_hosts.replace(hosts);
+    }
+
     pub fn present(&self) {
         self.window.present();
     }

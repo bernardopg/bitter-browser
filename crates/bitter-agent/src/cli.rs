@@ -122,7 +122,11 @@ pub struct Environment<'a> {
     pub browser: PathBuf,
     /// How long a started browser may take to answer.
     pub start_wait: Duration,
-    pub input: &'a mut dyn BufRead,
+    /// How many HTTP connections `mcp --http` serves before it ends;
+    /// without a limit, for as long as the process runs. For tests.
+    pub http_limit: Option<usize>,
+    /// It can be read on another thread: the MCP server does.
+    pub input: &'a mut (dyn BufRead + Send),
     pub output: &'a mut dyn Write,
     pub errors: &'a mut dyn Write,
 }
@@ -162,6 +166,11 @@ impl From<ClientError> for Failure {
                 kind: error.kind.name(),
                 message: error.message,
             },
+            ClientError::Cancelled => Self {
+                code: EXIT_FAILED,
+                kind: "cancelled",
+                message: "The call was cancelled.".to_owned(),
+            },
         }
     }
 }
@@ -186,7 +195,8 @@ pub fn help() -> String {
          start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo]\n               \
          [--profile NAME | --temporary] [--owner PID]\n                         \
          Start the browser with automation on; with --hosts, pages\n                         \
-         load only from these hosts and their subdomains; with\n                         \
+         load only from these hosts and their subdomains, and with\n                         \
+         --block-hosts LIST never from those; with\n                         \
          --uploads, files of that folder can be given to pages.\n                         \
          --allow grants more: permissions, files, browser-pages,\n                         \
          uploads, profile; --yolo grants all of them.\n                         \
@@ -205,7 +215,9 @@ pub fn help() -> String {
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n      \
-         [--exclusive]      Serve the Model Context Protocol on standard input and output;\n                         \
+         [--exclusive] [--http PORT]\n                         \
+         Serve the Model Context Protocol on standard input and output,\n                         \
+         or with --http on that port of this machine, with a token;\n                         \
          with --own, the browser it starts ends with it; with\n                         \
          --exclusive, no other client is accepted meanwhile\n\n\
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
@@ -271,8 +283,8 @@ fn take_value(words: &mut Vec<String>, names: &[&str]) -> Result<Option<String>,
 }
 
 /// Takes `--hosts LIST` out of the words and checks the list.
-fn hosts_option(words: &mut Vec<String>) -> Result<Option<String>, Failure> {
-    let Some(list) = take_value(words, &["--hosts"])? else {
+fn hosts_option(words: &mut Vec<String>, name: &str) -> Result<Option<String>, Failure> {
+    let Some(list) = take_value(words, &[name])? else {
         return Ok(None);
     };
     crate::protocol::parse_hosts(&list).map_err(Failure::usage)?;
@@ -283,6 +295,7 @@ fn hosts_option(words: &mut Vec<String>) -> Result<Option<String>, Failure> {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct StartOptions {
     hosts: Option<String>,
+    block_hosts: Option<String>,
     uploads: Option<String>,
     allow: Option<String>,
     profile: Option<String>,
@@ -295,7 +308,8 @@ impl StartOptions {
     /// Takes `--hosts`, `--uploads`, `--allow`, `--yolo` and `--profile`
     /// out of the words.
     fn take(words: &mut Vec<String>) -> Result<Self, Failure> {
-        let hosts = hosts_option(words)?;
+        let hosts = hosts_option(words, "--hosts")?;
+        let block_hosts = hosts_option(words, "--block-hosts")?;
         let uploads = take_value(words, &["--uploads"])?;
         let yolo = take_flag(words, "--yolo");
         let allow = match (take_value(words, &["--allow"])?, yolo) {
@@ -346,6 +360,7 @@ impl StartOptions {
             .transpose()?;
         Ok(Self {
             hosts,
+            block_hosts,
             uploads,
             allow,
             profile,
@@ -403,6 +418,7 @@ impl Session<'_, '_> {
             directory: &directory,
             headless,
             hosts: options.hosts.as_deref(),
+            block_hosts: options.block_hosts.as_deref(),
             uploads: options.uploads.as_deref(),
             allow: options.allow.as_deref(),
             profile: options.profile.as_deref(),
@@ -818,6 +834,13 @@ impl Session<'_, '_> {
         let no_start = take_flag(&mut words, "--no-start");
         let own = take_flag(&mut words, "--own");
         let exclusive = take_flag(&mut words, "--exclusive");
+        let http = take_value(&mut words, &["--http"])?
+            .map(|port| {
+                port.parse::<u16>().map_err(|_| {
+                    Failure::usage("--http takes a port from 0 to 65535; 0 is any free port.")
+                })
+            })
+            .transpose()?;
         let read_only = take_flag(&mut words, "--read-only");
         let caps = take_value(&mut words, &["--caps"])?;
         let options = StartOptions::take(&mut words)?;
@@ -863,6 +886,7 @@ impl Session<'_, '_> {
             options.owner
         };
         let directory = self.directory()?;
+        let token_directory = directory.clone();
         let session = self.name.clone();
         let (browser, wait) = (self.env.browser.clone(), self.env.start_wait);
         let mut server = mcp::Server::new(mcp::Options { groups }, move || {
@@ -874,6 +898,7 @@ impl Session<'_, '_> {
                 directory: &directory,
                 headless,
                 hosts: options.hosts.as_deref(),
+                block_hosts: options.block_hosts.as_deref(),
                 uploads: options.uploads.as_deref(),
                 allow: options.allow.as_deref(),
                 profile: options.profile.as_deref(),
@@ -887,7 +912,26 @@ impl Session<'_, '_> {
             })
             .map(|(client, _)| client)
         });
-        server.serve(self.env.input, self.env.output)?;
+        let Some(port) = http else {
+            server.serve(self.env.input, self.env.output)?;
+            return Ok(());
+        };
+        let listener = crate::mcp_http::listen(port).map_err(|error| Failure {
+            code: EXIT_FAILED,
+            kind: "io",
+            message: format!("Port {port} of this machine cannot be listened on: {error}"),
+        })?;
+        let (token, file) = crate::mcp_http::new_token(&token_directory)?;
+        // To the error output: the standard output may be read by a
+        // program that expects only what it asked for.
+        writeln!(
+            self.env.errors,
+            "MCP over HTTP: http://127.0.0.1:{}{}\nThe token for `Authorization: Bearer` is in {}",
+            listener.local_addr()?.port(),
+            crate::mcp_http::ENDPOINT,
+            file.display()
+        )?;
+        crate::mcp_http::serve(&mut server, &listener, &token, self.env.http_limit)?;
         Ok(())
     }
 }
@@ -962,6 +1006,7 @@ mod tests {
                 directory: directory.map(Path::to_owned),
                 browser: browser.to_owned(),
                 start_wait: Duration::from_millis(400),
+                http_limit: Some(0),
                 input: &mut input,
                 output: &mut output,
                 errors: &mut errors,
@@ -1071,6 +1116,7 @@ mod tests {
             "start --loud",
             "status x",
             "start --hosts https://a.example",
+            "start --block-hosts a/b",
             "start --allow everything",
             "start --timezone /etc/passwd",
             "start --yolo --allow files",
@@ -1080,6 +1126,8 @@ mod tests {
             "start --owner soon",
             "start --owner 1",
             "mcp --own --no-start",
+            "mcp --http",
+            "mcp --http 70000",
             "mcp --own --owner 77",
             "--session",
             "--session a/b tabs",
@@ -1491,6 +1539,25 @@ mod tests {
             of(Group::Read) + of(Group::Script)
         );
         assert_eq!(names("mcp --caps=navigate --headless"), of(Group::Navigate));
+
+        // Over HTTP it says where it listens and where its token is.
+        let (status, output, errors) = run_in(
+            Some(browser.path()),
+            Path::new("/nonexistent"),
+            "mcp --http 0 --no-start",
+            "",
+        );
+        assert_eq!((status, output.as_str()), (0, ""), "{errors}");
+        assert!(
+            errors.starts_with("MCP over HTTP: http://127.0.0.1:"),
+            "{errors}"
+        );
+        let token = browser.path().join(crate::mcp_http::TOKEN_NAME);
+        assert!(
+            errors.trim_end().ends_with(&token.display().to_string()),
+            "{errors}"
+        );
+        assert_eq!(std::fs::read_to_string(token).unwrap().len(), 64);
 
         let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"browser_tabs\"}}\n";
         let (_, output, _) = run_in(Some(browser.path()), Path::new("/nonexistent"), "mcp", call);

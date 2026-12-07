@@ -29,6 +29,9 @@ All notable changes to Bitter Browser are documented here. The format follows
     cookies.
   - Screenshots in PNG, JPEG and WebP, PDF, session traces, device
     emulation, page performance, memory and an accessibility audit.
+  - The MCP server offers tools, resources and prompts, reports progress
+    and can be cancelled, over standard input and output or over HTTP on
+    loopback with a token.
   - A headless mode on a private display; named sessions that run side by
     side, temporary profiles, a browser that ends with its client, and a
     storage state file for cookies and local storage.

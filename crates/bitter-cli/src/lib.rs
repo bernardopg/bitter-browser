@@ -132,14 +132,16 @@ where
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
-        let stdin = std::io::stdin();
+        // Not the locked input: the MCP server reads it on another thread.
+        let mut input = std::io::BufReader::new(std::io::stdin());
         return bitter_agent::cli::run(
             &words,
             &mut bitter_agent::cli::Environment {
                 directory: bitter_agent::paths::control_dir_from_environment(),
                 browser: browser_binary(),
                 start_wait: std::time::Duration::from_secs(30),
-                input: &mut stdin.lock(),
+                http_limit: None,
+                input: &mut input,
                 output: &mut std::io::stdout(),
                 errors: &mut std::io::stderr(),
             },

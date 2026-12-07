@@ -63,6 +63,7 @@ complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and not __fish_
 complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and not __fish_seen_subcommand_from start stop status sessions state fetch mcp har completions man reference help tabs open select close goto back forward reload stop-loading workspace downloads wait snapshot extract read eval click fill select-option press screenshot type drag fill-form upload hover scroll pdf console network body block offline mock headers throttle cookies set-cookie delete-cookie clear-cookies permissions perf memory audit trace dialogs emulate' -a emulate -d 'Emulate a device'
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l headless
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l hosts
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l block-hosts
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l uploads
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l allow
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from start' -l yolo
@@ -79,8 +80,10 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l no-start
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l own
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l exclusive
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l http
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l headless
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l hosts
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l block-hosts
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l uploads
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l allow
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l yolo

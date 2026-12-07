@@ -20,13 +20,13 @@ _bitter_cli() {
         return
     fi
     case $command in
-        start) options="--headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
+        start) options="--headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
         stop) options=""; words="" ;;
         status) options=""; words="" ;;
         sessions) options=""; words="" ;;
         state) options=""; words="save load" ;;
         fetch) options="--dump --max-chars --timeout-ms"; words="" ;;
-        mcp) options="--read-only --caps --no-start --own --exclusive --headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
+        mcp) options="--read-only --caps --no-start --own --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
         har) options="--output --tab"; words="" ;;
         completions) options=""; words="bash zsh fish" ;;
         man) options=""; words="" ;;

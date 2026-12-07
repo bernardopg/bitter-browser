@@ -164,6 +164,8 @@ pub struct Automation {
     pub headless: bool,
     /// The hosts pages may load from, when the session is limited.
     pub hosts: Option<Vec<String>>,
+    /// The hosts pages may not load from.
+    pub blocked_hosts: Vec<String>,
     /// The folder whose files a client may give to pages.
     pub uploads: Option<PathBuf>,
     /// What the person lets the client do beyond the defaults.
@@ -184,6 +186,7 @@ struct AutomationOptions {
     automation: bool,
     headless: bool,
     hosts: Option<String>,
+    block_hosts: Option<String>,
     uploads: Option<PathBuf>,
     allow: Option<String>,
     profile: Option<String>,
@@ -596,6 +599,7 @@ impl Session {
             if let Some(hosts) = automation.hosts.clone() {
                 window.limit_automation_to(hosts);
             }
+            window.block_automation_hosts(automation.blocked_hosts.clone());
             window.configure_automation_input(automation.headless, automation.uploads.clone());
             let details = crate::automation::Details {
                 profile: entry.name.clone(),
@@ -888,6 +892,14 @@ impl BitterApp {
             Some("HOST,HOST"),
         );
         app.add_main_option(
+            "automation-block-hosts",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "With --automation: never load pages from these hosts and their subdomains",
+            Some("HOST,HOST"),
+        );
+        app.add_main_option(
             "automation-allow",
             glib::Char::from(0),
             glib::OptionFlags::NONE,
@@ -974,6 +986,7 @@ impl BitterApp {
                 automation: options.contains("automation"),
                 headless: options.contains("headless"),
                 hosts: text("automation-hosts"),
+                block_hosts: text("automation-block-hosts"),
                 uploads: options
                     .lookup::<PathBuf>("automation-uploads")
                     .ok()
@@ -1113,6 +1126,7 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
         automation,
         headless,
         hosts,
+        block_hosts,
         uploads,
         allow,
         profile,
@@ -1124,6 +1138,7 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
     if !automation {
         return if headless
             || hosts.is_some()
+            || block_hosts.is_some()
             || uploads.is_some()
             || allow.is_some()
             || session.is_some()
@@ -1183,6 +1198,12 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
         .map(bitter_agent::protocol::parse_hosts)
         .transpose()
         .map_err(|reason| format!("--automation-hosts: {reason}"))?;
+    let blocked_hosts = block_hosts
+        .as_deref()
+        .map(bitter_agent::protocol::parse_hosts)
+        .transpose()
+        .map_err(|reason| format!("--automation-block-hosts: {reason}"))?
+        .unwrap_or_default();
     let uploads = uploads
         .map(|folder| {
             folder
@@ -1201,6 +1222,7 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
         directory,
         headless,
         hosts,
+        blocked_hosts,
         uploads,
         grants,
         profile,
@@ -1335,6 +1357,7 @@ mod tests {
         let mut asked = options(|options| {
             options.headless = true;
             options.hosts = Some("example.org, localhost".to_owned());
+            options.block_hosts = Some("ads.example.org".to_owned());
             options.allow = Some("permissions,profile".to_owned());
             options.profile = Some("Work".to_owned());
         });
@@ -1345,6 +1368,7 @@ mod tests {
                 directory: PathBuf::from("/run/user/1/bitter-browser"),
                 headless: true,
                 hosts: Some(vec!["example.org".to_owned(), "localhost".to_owned()]),
+                blocked_hosts: vec!["ads.example.org".to_owned()],
                 uploads: Some(uploads),
                 grants: vec![Grant::Permissions, Grant::Profile],
                 profile: Some("Work".to_owned()),
@@ -1365,6 +1389,7 @@ mod tests {
         for change in [
             (|options| options.headless = true) as fn(&mut AutomationOptions),
             |options| options.hosts = Some("a.example".to_owned()),
+            |options| options.block_hosts = Some("a.example".to_owned()),
             |options| options.uploads = Some(PathBuf::from("/tmp")),
             |options| options.allow = Some("all".to_owned()),
             |options| options.session = Some("shop".to_owned()),
@@ -1449,6 +1474,7 @@ mod tests {
                 directory: control.clone(),
                 headless: false,
                 hosts: None,
+                blocked_hosts: Vec::new(),
                 uploads: None,
                 grants: Vec::new(),
                 profile: None,
@@ -1524,6 +1550,7 @@ mod tests {
                 directory: setup.roots.cache().join("control"),
                 headless: false,
                 hosts: None,
+                blocked_hosts: Vec::new(),
                 uploads: None,
                 grants: Vec::new(),
                 profile: None,

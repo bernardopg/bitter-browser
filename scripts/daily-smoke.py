@@ -17,7 +17,9 @@ import threading
 import time
 import struct
 import zlib
+import urllib.error
 import urllib.parse
+import urllib.request
 from collections import Counter
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -815,15 +817,55 @@ def agent_automation(binary, directory, base, launcher):
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                 {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                  "params": {"name": "browser_read", "arguments": {"format": "text"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "resources/read",
+                 "params": {"uri": "bitter-agent://page/markdown"}},
+                {"jsonrpc": "2.0", "id": 5, "method": "prompts/get",
+                 "params": {"name": "read_page", "arguments": {"url": page}}},
             ]
             answers = [json.loads(line) for line in agent(
                 "mcp", "--no-start", text="".join(json.dumps(request) + "\n" for request in requests)).splitlines()]
-            assert [answer["id"] for answer in answers] == [1, 2, 3], answers
+            assert [answer["id"] for answer in answers] == [1, 2, 3, 4, 5], answers
+            assert set(answers[0]["result"]["capabilities"]) == {"tools", "resources", "prompts"}, answers[0]
+            resource = answers[3]["result"]["contents"][0]
+            assert resource["mimeType"] == "text/markdown" and "Local browsing fixture" in resource["text"], resource
+            assert answers[4]["result"]["messages"][0]["content"]["text"].startswith(f"Open {page} with"), answers[4]
             assert answers[0]["result"]["serverInfo"]["name"] == "bitter-browser", answers[0]
             assert any(tool["name"] == "browser_snapshot" for tool in answers[1]["result"]["tools"])
             read = answers[2]["result"]
             assert read["isError"] is False and read["content"][0]["text"].endswith("Local browsing fixture"), read
             results["command_line_and_mcp"] = True
+
+            # The same server over HTTP on loopback: nothing without its
+            # token, nothing for a page of another site.
+            served = subprocess.Popen([launcher, "agent", "mcp", "--http", "0", "--no-start"], env=env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            try:
+                address = re.fullmatch(r"MCP over HTTP: (http://127\.0\.0\.1:\d+/mcp)\n", served.stderr.readline())
+                assert address, "The MCP server did not say where it listens"
+                token_file = served.stderr.readline().rsplit(" is in ", 1)[1].strip()
+                assert os.stat(token_file).st_mode & 0o777 == 0o600
+
+                def post(message, **headers):
+                    request = urllib.request.Request(
+                        address[1], data=json.dumps(message).encode(),
+                        headers={"Content-Type": "application/json"} | headers, method="POST")
+                    try:
+                        with urllib.request.urlopen(request, timeout=30) as answer:
+                            return answer.status, json.loads(answer.read() or b"null")
+                    except urllib.error.HTTPError as refused:
+                        return refused.code, json.loads(refused.read() or b"null")
+
+                bearer = {"Authorization": "Bearer " + Path(token_file).read_text()}
+                listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "browser_tabs"}}
+                assert post(listing)[0] == 401
+                assert post(listing, Origin="https://evil.example", **bearer)[0] == 403
+                status, answer = post(listing, **bearer)
+                assert status == 200 and page in answer["result"]["content"][0]["text"], (status, answer)
+                assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}, **bearer) == (202, None)
+            finally:
+                served.kill()
+                served.wait()
+            results["mcp_over_http"] = True
 
             # The storage state goes to a file for its owner only, and a
             # second session beside this one takes it into a profile that

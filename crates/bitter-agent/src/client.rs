@@ -15,6 +15,10 @@ use std::time::Duration;
 /// answer, so the browser's timeout error arrives first.
 const ANSWER_MARGIN: Duration = Duration::from_secs(15);
 
+/// How often a caller that watches a call is asked whether to go on
+/// waiting.
+pub const WATCH_INTERVAL: Duration = Duration::from_millis(200);
+
 /// Why a call did not return a result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
@@ -24,6 +28,9 @@ pub enum ClientError {
     Connection(String),
     /// The browser refused or failed the call.
     Rpc(RpcError),
+    /// The caller stopped waiting for the answer. The connection cannot
+    /// be used again: the answer may still arrive on it.
+    Cancelled,
 }
 
 impl std::fmt::Display for ClientError {
@@ -31,6 +38,7 @@ impl std::fmt::Display for ClientError {
         match self {
             Self::NotRunning(reason) | Self::Connection(reason) => f.write_str(reason),
             Self::Rpc(error) => error.fmt(f),
+            Self::Cancelled => f.write_str("The call was cancelled."),
         }
     }
 }
@@ -98,6 +106,19 @@ impl Client {
 
     /// Sends one request and waits for its answer.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, ClientError> {
+        self.call_watched(method, params, &mut || true)
+    }
+
+    /// Sends one request and waits for its answer, asking `go_on` every
+    /// [`WATCH_INTERVAL`] whether to keep waiting. When it says no, the
+    /// call ends with [`ClientError::Cancelled`] and this connection must
+    /// be dropped.
+    pub fn call_watched(
+        &mut self,
+        method: &str,
+        params: Value,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Value, ClientError> {
         let broken = |error: std::io::Error| {
             ClientError::Connection(format!("The connection to the browser broke: {error}"))
         };
@@ -105,8 +126,9 @@ impl Client {
             .get("timeout_ms")
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_TIMEOUT_MS);
+        let deadline = std::time::Instant::now() + Duration::from_millis(wait) + ANSWER_MARGIN;
         self.writer
-            .set_read_timeout(Some(Duration::from_millis(wait) + ANSWER_MARGIN))
+            .set_read_timeout(Some(WATCH_INTERVAL))
             .map_err(broken)?;
         let id = self.next_id;
         self.next_id += 1;
@@ -119,15 +141,33 @@ impl Client {
         line.push('\n');
         self.writer.write_all(line.as_bytes()).map_err(broken)?;
 
+        // Bytes, not text: a wait can end in the middle of a character.
         let mut answer = Vec::new();
-        let read = (&mut self.reader)
-            .take(MAX_RESPONSE_BYTES as u64 + 1)
-            .read_until(b'\n', &mut answer)
-            .map_err(broken)?;
-        if read == 0 {
-            return Err(ClientError::Connection(
-                "The browser closed the connection.".to_owned(),
-            ));
+        loop {
+            let room = (MAX_RESPONSE_BYTES + 1).saturating_sub(answer.len()) as u64;
+            match (&mut self.reader).take(room).read_until(b'\n', &mut answer) {
+                Ok(0) if answer.is_empty() => {
+                    return Err(ClientError::Connection(
+                        "The browser closed the connection.".to_owned(),
+                    ));
+                }
+                Ok(_) => break,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    if !go_on() {
+                        return Err(ClientError::Cancelled);
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err(broken(error));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(broken(error)),
+            }
         }
         if answer.len() > MAX_RESPONSE_BYTES {
             return Err(ClientError::Rpc(RpcError::new(
