@@ -61,6 +61,8 @@ pub(super) struct AgentState {
     pub(super) automated: Cell<bool>,
     /// The hosts a client may load, when the session is limited to some.
     pub(super) hosts: RefCell<Option<Vec<String>>>,
+    /// The hosts no page of the session loads from.
+    pub(super) blocked_hosts: RefCell<Vec<String>>,
     /// How the dialogs of pages are answered.
     dialog_policy: RefCell<DialogPolicy>,
     /// The dialogs pages opened and how they were answered.
@@ -461,16 +463,20 @@ impl Browser {
         true
     }
 
-    /// Whether automation's limit on hosts lets `uri` load. Without a
-    /// limit, and for addresses that name no host, it does.
+    /// Whether automation's limits on hosts let `uri` load. Without a
+    /// limit, and for addresses that name no host, they do. A host that
+    /// is both allowed and blocked is blocked.
     pub(super) fn agent_may_load(&self, uri: &str) -> bool {
-        let hosts = self.agent.hosts.borrow();
-        let Some(hosts) = hosts.as_ref() else {
+        let (hosts, blocked) = (self.agent.hosts.borrow(), self.agent.blocked_hosts.borrow());
+        if hosts.is_none() && blocked.is_empty() {
             return true;
-        };
+        }
         match url::Url::parse(uri) {
             Ok(url) if matches!(url.scheme(), "http" | "https") => {
-                url.host_str().is_some_and(|host| host_allowed(hosts, host))
+                url.host_str().is_some_and(|host| {
+                    !host_allowed(&blocked, host)
+                        && hosts.as_ref().is_none_or(|hosts| host_allowed(hosts, host))
+                })
             }
             _ => true,
         }
@@ -497,17 +503,29 @@ impl Browser {
         if self.agent_may_load(url) {
             return Ok(());
         }
+        let blocked = self.agent.blocked_hosts.borrow();
+        let is_blocked = url::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(|host| host_allowed(&blocked, host)))
+            .unwrap_or(false);
         Err(failed(
             ErrorKind::ForbiddenAddress,
-            format!(
-                "This automation session is limited to: {}.",
-                self.agent
-                    .hosts
-                    .borrow()
-                    .as_deref()
-                    .unwrap_or_default()
-                    .join(", ")
-            ),
+            if is_blocked {
+                format!(
+                    "This automation session may not load from: {}.",
+                    blocked.join(", ")
+                )
+            } else {
+                format!(
+                    "This automation session is limited to: {}.",
+                    self.agent
+                        .hosts
+                        .borrow()
+                        .as_deref()
+                        .unwrap_or_default()
+                        .join(", ")
+                )
+            },
         ))
     }
 
@@ -3622,6 +3640,33 @@ document.addEventListener("mouseup", (event) => {
         ok(&f, "page.click", json!({ "target": "#away" }));
         assert_eq!(f.active().uri(), tools);
         assert_eq!(server.requests_for("/about").len(), before);
+
+        // The other way around: everything but the hosts that are named.
+        f.browser.agent.hosts.replace(None);
+        f.browser
+            .agent
+            .blocked_hosts
+            .replace(vec!["localhost".to_owned()]);
+        ok(&f, "page.navigate", json!({ "url": tools }));
+        let refused = run(&f, "page.navigate", json!({ "url": other })).unwrap_err();
+        assert_eq!(
+            (refused.kind, refused.message.as_str()),
+            (
+                ErrorKind::ForbiddenAddress,
+                "This automation session may not load from: localhost."
+            )
+        );
+        ok(&f, "page.click", json!({ "target": "#away" }));
+        assert_eq!(f.active().uri(), tools);
+        assert_eq!(server.requests_for("/about").len(), before);
+        // A host that is both allowed and blocked is blocked.
+        f.browser
+            .agent
+            .hosts
+            .replace(Some(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]));
+        assert!(!f.browser.agent_may_load(&other));
+        assert!(f.browser.agent_may_load(&tools));
+        assert!(f.browser.agent_may_load("about:blank"));
     }
 
     #[gtk4::test]

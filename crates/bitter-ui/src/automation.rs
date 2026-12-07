@@ -24,6 +24,10 @@ pub mod throttle;
 pub mod webext;
 pub mod xinput;
 
+/// The longest path of a Unix socket: the kernel's address has room for
+/// 108 bytes, one of them for the end of the text.
+const MAX_SOCKET_PATH: usize = 107;
+
 /// The answer to one call.
 pub type Answer = Pin<Box<dyn Future<Output = Result<Value, RpcError>>>>;
 /// Runs the calls: the window.
@@ -114,6 +118,17 @@ impl Server {
             )
         })?;
         let socket = directory.join(SOCKET_NAME);
+        // The address of a Unix socket holds its whole path. A longer one
+        // would be cut short, and the socket made somewhere else.
+        let length = socket.as_os_str().len();
+        if length > MAX_SOCKET_PATH {
+            return Err(format!(
+                "The path of the control socket is too long: {} has {length} bytes, and a \
+                 socket's path at most {MAX_SOCKET_PATH}. Use a shorter control directory \
+                 (BITTER_AGENT_DIR) or a shorter session name.",
+                socket.display()
+            ));
+        }
         if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
             return Err(format!(
                 "Another browser with automation on is running: {} is in use.",
@@ -664,6 +679,24 @@ mod tests {
         assert_eq!(answers.len(), 2);
         assert_eq!(kind(&answers[1]), "too_large");
         drop(server);
+    }
+
+    #[gtk4::test]
+    fn a_path_too_long_for_a_socket_is_reported() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("x".repeat(MAX_SOCKET_PATH));
+        let handler: Handler = Rc::new(|_| Box::pin(async { Ok(Value::Null) }));
+        let details = Details {
+            profile: "Agent".to_owned(),
+            headless: true,
+        };
+        let reason = Server::start(&directory, details, handler)
+            .err()
+            .expect("refused");
+        assert!(reason.contains("too long"), "{reason}");
+        assert!(reason.contains("at most 107"), "{reason}");
+        assert!(!directory.join(TOKEN_NAME).exists());
     }
 
     #[gtk4::test]

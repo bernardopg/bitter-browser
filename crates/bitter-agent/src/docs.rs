@@ -23,6 +23,7 @@ pub struct Command {
 const START_OPTIONS: &[&str] = &[
     "--headless",
     "--hosts",
+    "--block-hosts",
     "--uploads",
     "--allow",
     "--yolo",
@@ -36,7 +37,7 @@ const START_OPTIONS: &[&str] = &[
 pub static COMMANDS: &[Command] = &[
     Command {
         name: "start",
-        usage: "start [--headless] [--hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo] \
+        usage: "start [--headless] [--hosts LIST] [--block-hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo] \
                 [--profile NAME | --temporary] [--owner PID] [--timezone ZONE]",
         summary: "Start the browser with automation on, or report that one is running.",
         options: START_OPTIONS,
@@ -81,7 +82,7 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "mcp",
         usage: "mcp [--read-only] [--caps GROUPS] [--headless] [--no-start] [--own] [--exclusive] \
-                [the options of start]",
+                [--http PORT] [the options of start]",
         summary: "Serve the Model Context Protocol on standard input and output.",
         options: &[
             "--read-only",
@@ -89,8 +90,10 @@ pub static COMMANDS: &[Command] = &[
             "--no-start",
             "--own",
             "--exclusive",
+            "--http",
             "--headless",
             "--hosts",
+            "--block-hosts",
             "--uploads",
             "--allow",
             "--yolo",

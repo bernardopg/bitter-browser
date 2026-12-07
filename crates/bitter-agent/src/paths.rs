@@ -79,11 +79,29 @@ pub fn session_names(base: &Path) -> Vec<String> {
     names
 }
 
+/// The runtime directory of this user when the environment does not
+/// name it: `<base>/<user id>`, if it is a directory of this user alone.
+///
+/// Programs that start an MCP server often give it a short list of
+/// environment variables without `XDG_RUNTIME_DIR`. Without this, such a
+/// server would look for the browser in the cache directory, and never
+/// find one that was started from a terminal.
+pub fn user_runtime_dir(base: &Path) -> Option<OsString> {
+    use std::os::unix::fs::MetadataExt;
+    let user = std::fs::metadata("/proc/self").ok()?.uid();
+    let directory = base.join(user.to_string());
+    let info = std::fs::metadata(&directory).ok()?;
+    (info.is_dir() && info.uid() == user && info.mode() & 0o077 == 0)
+        .then(|| directory.into_os_string())
+}
+
 /// The control directory of this process's environment.
 pub fn control_dir_from_environment() -> Option<PathBuf> {
     control_dir(
         std::env::var_os(DIRECTORY_ENV),
-        std::env::var_os("XDG_RUNTIME_DIR"),
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|runtime| !runtime.is_empty())
+            .or_else(|| user_runtime_dir(Path::new("/run/user"))),
         std::env::var_os("FLATPAK_ID"),
         std::env::var_os("XDG_CACHE_HOME"),
         std::env::var_os("HOME"),
@@ -151,6 +169,28 @@ mod tests {
 
     fn os(text: &str) -> Option<OsString> {
         Some(OsString::from(text))
+    }
+
+    #[test]
+    fn the_runtime_directory_is_found_without_the_environment() {
+        use std::os::unix::fs::MetadataExt;
+        let user = std::fs::metadata("/proc/self").unwrap().uid().to_string();
+        let base = tempfile::tempdir().unwrap();
+        assert_eq!(user_runtime_dir(base.path()), None);
+        // One that others can enter is not trusted with the token.
+        let directory = base.path().join(&user);
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(user_runtime_dir(base.path()), None);
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            user_runtime_dir(base.path()),
+            Some(directory.clone().into_os_string())
+        );
+        // A file of that name is not a directory.
+        std::fs::remove_dir(&directory).unwrap();
+        std::fs::write(&directory, "").unwrap();
+        assert_eq!(user_runtime_dir(base.path()), None);
     }
 
     #[test]

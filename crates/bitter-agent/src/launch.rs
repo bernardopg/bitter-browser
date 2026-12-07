@@ -18,6 +18,9 @@ pub struct Launch<'a> {
     pub headless: bool,
     /// The hosts the session is limited to, as the person wrote them.
     pub hosts: Option<&'a str>,
+    /// The hosts no page of the session loads from, as the person wrote
+    /// them.
+    pub block_hosts: Option<&'a str>,
     /// The folder whose files a client may give to pages.
     pub uploads: Option<&'a str>,
     /// What the person grants the client, as they wrote it.
@@ -69,6 +72,9 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     }
     if let Some(hosts) = launch.hosts {
         command.arg("--automation-hosts").arg(hosts);
+    }
+    if let Some(hosts) = launch.block_hosts {
+        command.arg("--automation-block-hosts").arg(hosts);
     }
     if let Some(uploads) = launch.uploads {
         command.arg("--automation-uploads").arg(uploads);
@@ -174,6 +180,7 @@ mod tests {
             directory,
             headless: true,
             hosts: Some("example.org"),
+            block_hosts: Some("ads.example.org"),
             uploads: Some("/srv/files"),
             allow: Some("all"),
             profile: Some("Work"),
@@ -220,7 +227,7 @@ mod tests {
                 .unwrap()
                 .trim(),
             format!(
-                "--automation --headless --automation-hosts example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC --automation-session shop --automation-temporary --automation-owner 42 {}",
+                "--automation --headless --automation-hosts example.org --automation-block-hosts ads.example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC --automation-session shop --automation-temporary --automation-owner 42 {}",
                 directory.display()
             )
         );

@@ -85,13 +85,13 @@ if [[ -z $command ]]; then
     return
 fi
 case $command in
-    start) options=(--headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    start) options=(--headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
     stop) options=(); choices=() ;;
     status) options=(); choices=() ;;
     sessions) options=(); choices=() ;;
     state) options=(); choices=(save load) ;;
     fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
-    mcp) options=(--read-only --caps --no-start --own --exclusive --headless --hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    mcp) options=(--read-only --caps --no-start --own --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
     har) options=(--output --tab); choices=() ;;
     completions) options=(); choices=(bash zsh fish) ;;
     man) options=(); choices=() ;;

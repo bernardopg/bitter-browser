@@ -13,6 +13,7 @@
 //! - [`docs`]: shell completions, the manual page and the tool reference.
 //! - [`har`]: the network list as a HAR document.
 //! - [`mcp`]: a Model Context Protocol server on standard input and output.
+//! - [`mcp_http`]: the same server over HTTP on loopback.
 
 pub mod base64;
 pub mod cli;
@@ -21,6 +22,7 @@ pub mod docs;
 pub mod har;
 pub mod launch;
 pub mod mcp;
+pub mod mcp_http;
 pub mod paths;
 pub mod protocol;
 pub mod tools;

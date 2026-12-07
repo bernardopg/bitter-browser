@@ -15,7 +15,7 @@ Without \fBagent\fR, \fBbitter\-cli\fR opens Bitter Browser, with the addresses 
 .SH COMMANDS
 .SS The browser
 .TP
-\fBstart [\-\-headless] [\-\-hosts LIST] [\-\-uploads DIR] [\-\-allow GRANTS | \-\-yolo] [\-\-profile NAME | \-\-temporary] [\-\-owner PID] [\-\-timezone ZONE]\fR
+\fBstart [\-\-headless] [\-\-hosts LIST] [\-\-block\-hosts LIST] [\-\-uploads DIR] [\-\-allow GRANTS | \-\-yolo] [\-\-profile NAME | \-\-temporary] [\-\-owner PID] [\-\-timezone ZONE]\fR
 Start the browser with automation on, or report that one is running.
 .TP
 \fBstop\fR
@@ -33,7 +33,7 @@ Save the cookies and the local storage of the open sites to a file for you only,
 \fBfetch URL [\-\-dump markdown|text|html|snapshot] [\-\-max\-chars N] [\-\-timeout\-ms N]\fR
 Print one page and leave nothing open.
 .TP
-\fBmcp [\-\-read\-only] [\-\-caps GROUPS] [\-\-headless] [\-\-no\-start] [\-\-own] [\-\-exclusive] [the options of start]\fR
+\fBmcp [\-\-read\-only] [\-\-caps GROUPS] [\-\-headless] [\-\-no\-start] [\-\-own] [\-\-exclusive] [\-\-http PORT] [the options of start]\fR
 Serve the Model Context Protocol on standard input and output.
 .TP
 \fBhar [\-o FILE] [\-\-tab TAB]\fR
