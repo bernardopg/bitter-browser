@@ -668,7 +668,15 @@ pub static TOOLS: &[Tool] = &[
         summary: "List the requests the tab made, with their number, method, status, type, \
                   size and time. The number names a request for `body`.",
         params: &[
-            flag("headers", "Include the request and response headers."),
+            flag(
+                "headers",
+                "Include the request and response headers, without the values of those that \
+                 sign the person in (Cookie, Authorization and the like).",
+            ),
+            flag(
+                "values",
+                "With --headers, show those values too. On the command line only.",
+            ),
             CLEAR,
             TAB,
         ],
@@ -805,13 +813,20 @@ pub static TOOLS: &[Tool] = &[
         method: "cookies.list",
         group: Group::Network,
         title: "List cookies",
-        summary: "List the cookies of the automation profile, or those sent to one address.",
-        params: &[text(
-            "url",
-            false,
-            false,
-            "Only the cookies sent to this address.",
-        )],
+        summary: "List the cookies of the automation profile, or those sent to one address, \
+                  without their values: a value often signs the person in.",
+        params: &[
+            text(
+                "url",
+                false,
+                false,
+                "Only the cookies sent to this address.",
+            ),
+            flag(
+                "values",
+                "Show the values too. On the command line only: the MCP server never gives them.",
+            ),
+        ],
         page_content: true,
     },
     Tool {
@@ -1032,6 +1047,12 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 }
 
 impl Param {
+    /// Whether only the command line takes this parameter, not the MCP
+    /// server: what a person may ask for and a model should not get.
+    pub fn command_line_only(&self) -> bool {
+        self.name == "values"
+    }
+
     /// The option on the command line, such as `--timeout-ms`.
     pub fn option(&self) -> String {
         format!("--{}", self.name.replace('_', "-"))
@@ -1049,7 +1070,11 @@ impl Tool {
         let mut properties = Map::new();
         // `dismiss` exists on the command line only: the protocol has
         // `accept` true or false.
-        for param in self.params.iter().filter(|param| param.name != "dismiss") {
+        for param in self
+            .params
+            .iter()
+            .filter(|param| param.name != "dismiss" && !param.command_line_only())
+        {
             let mut schema = match param.kind {
                 // A schema is JSON: an MCP client gives the object itself,
                 // the command line its text.
@@ -1321,10 +1346,17 @@ pub fn render(result: &Value) -> String {
         return text;
     }
     if let Some(text) = lines("cookies", "There are no cookies.", &|entry| {
+        // Without the value, its length says whether there is one.
+        let value = match entry.get("value").and_then(Value::as_str) {
+            Some(value) => value.to_owned(),
+            None => format!(
+                "({} characters)",
+                entry["value_length"].as_u64().unwrap_or(0)
+            ),
+        };
         let mut line = format!(
-            "{}={}  {}{}",
+            "{}={value}  {}{}",
             word(entry, "name"),
-            word(entry, "value"),
             word(entry, "domain"),
             word(entry, "path")
         );
@@ -1900,6 +1932,19 @@ Allowed: location."
                 "secure": true, "http_only": true,
             }] })),
             "sid=1  a.example/  secure  http-only"
+        );
+        assert_eq!(
+            render(&json!({ "cookies": [{
+                "name": "sid", "value_length": 32, "domain": "a.example", "path": "/",
+            }] })),
+            "sid=(32 characters)  a.example/"
+        );
+        // The MCP server does not offer the values.
+        let cookies = find("cookies").unwrap();
+        assert!(cookies.input_schema()["properties"].get("values").is_none());
+        assert_eq!(
+            cookies.arguments(&words("--values")),
+            Ok(json!({ "values": true }))
         );
         assert_eq!(
             render(&json!({ "rules": [

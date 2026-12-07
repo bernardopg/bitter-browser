@@ -139,14 +139,14 @@ List what the page wrote to its console and the errors its scripts did not catch
 
 List the requests the tab made, with their number, method, status, type, size and time. The number names a request for `body`.
 
-- Command line: `bitter-cli agent network [--headers] [--clear] [--tab TAB]`
+- Command line: `bitter-cli agent network [--headers] [--values] [--clear] [--tab TAB]`
 - MCP tool: `browser_network`
 - Protocol method: `page.network`
 - The result holds text of the web page. The MCP server marks it as data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `headers` | boolean | no | Include the request and response headers. |
+| `headers` | boolean | no | Include the request and response headers, without the values of those that sign the person in (Cookie, Authorization and the like). |
 | `clear` | boolean | no | Forget the entries after listing them. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -617,9 +617,9 @@ Slow the network down: a delay for each connection and a limit on the speed. Wit
 
 ### List cookies
 
-List the cookies of the automation profile, or those sent to one address.
+List the cookies of the automation profile, or those sent to one address, without their values: a value often signs the person in.
 
-- Command line: `bitter-cli agent cookies [--url URL]`
+- Command line: `bitter-cli agent cookies [--url URL] [--values]`
 - MCP tool: `browser_cookies`
 - Protocol method: `cookies.list`
 - The result holds text of the web page. The MCP server marks it as data.
