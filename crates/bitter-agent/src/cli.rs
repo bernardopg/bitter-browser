@@ -222,8 +222,8 @@ pub fn help() -> String {
          [--exclusive] [--http PORT]\n                         \
          Serve the Model Context Protocol on standard input and output,\n                         \
          or with --http on that port of this machine, with a token;\n                         \
-         with --own, the browser it starts ends with it; with\n                         \
-         --exclusive, no other client is accepted meanwhile\n\n\
+         the browser it starts ends with it unless --keep is given;\n                         \
+         with --exclusive, no other client is accepted meanwhile\n\n\
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -928,6 +928,7 @@ impl Session<'_, '_> {
         // A window the person let this program into is used as it is.
         let no_start = take_flag(&mut words, "--no-start") || self.attached;
         let own = take_flag(&mut words, "--own");
+        let keep = take_flag(&mut words, "--keep");
         let exclusive = take_flag(&mut words, "--exclusive");
         let http = take_value(&mut words, &["--http"])?
             .map(|port| {
@@ -969,16 +970,19 @@ impl Session<'_, '_> {
                 groups
             }
         };
-        if own && (no_start || options.owner.is_some()) {
+        if own && (no_start || options.owner.is_some() || keep) {
             return Err(Failure::usage(
                 "--own ends the browser this server starts with the server: it does not go \
-                 with --no-start or --owner.",
+                 with --no-start, --owner or --keep.",
             ));
         }
-        let owner = if own {
-            Some(std::process::id())
-        } else {
-            options.owner
+        // A browser this server starts ends with it, so a client that
+        // crashes leaves nothing behind. --keep leaves it running, and
+        // --owner names another process to end with.
+        let owner = match options.owner {
+            Some(owner) => Some(owner),
+            None if keep || no_start => None,
+            None => Some(std::process::id()),
         };
         let directory = self.directory()?;
         let token_directory = directory.clone();
@@ -1264,6 +1268,7 @@ mod tests {
             "mcp --http",
             "mcp --http 70000",
             "mcp --own --owner 77",
+            "mcp --own --keep",
             "--session",
             "--session a/b tabs",
             "sessions now",

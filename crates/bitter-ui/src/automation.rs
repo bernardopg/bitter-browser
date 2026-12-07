@@ -46,6 +46,8 @@ struct Shared {
     token: String,
     details: Details,
     handler: Handler,
+    /// The record of what clients did.
+    audit: Audit,
     /// The connections that are open.
     peers: RefCell<Vec<Peer>>,
     next_peer: Cell<u64>,
@@ -158,6 +160,7 @@ impl Server {
             token,
             details,
             handler,
+            audit: Audit::open(directory),
             peers: RefCell::default(),
             next_peer: Cell::new(1),
         });
@@ -227,8 +230,80 @@ fn same_user(connection: &gio::SocketConnection) -> bool {
         .credentials()
         .ok()
         .and_then(|credentials| credentials.unix_user().ok());
-    let own = gio::Credentials::new().unix_user().ok();
+    allowed_peer(peer, gio::Credentials::new().unix_user().ok())
+}
+
+/// Whether a peer with this user id may connect to a browser of `own`.
+/// A peer whose user cannot be told is refused, and so is every peer
+/// when the browser cannot tell its own.
+fn allowed_peer(peer: Option<u32>, own: Option<u32>) -> bool {
     peer.is_some() && peer == own
+}
+
+/// The file in the control directory that records what clients did.
+pub const AUDIT_NAME: &str = "agent-audit.log";
+/// The size at which the record starts again, keeping the last one as
+/// `agent-audit.log.1`.
+const AUDIT_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The record of what clients did: one line for each connection and each
+/// call, with the time, the client's name, the method and how it ended.
+/// Never parameters or results: they hold addresses, typed text and page
+/// content.
+struct Audit {
+    path: PathBuf,
+    file: RefCell<Option<std::fs::File>>,
+}
+
+impl Audit {
+    fn open(directory: &Path) -> Self {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = directory.join(AUDIT_NAME);
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|error| tracing::warn!("The automation record cannot be written: {error}"))
+            .ok();
+        Self {
+            path,
+            file: RefCell::new(file),
+        }
+    }
+
+    /// Adds a line. A name is the client's own word: it is kept to what
+    /// cannot break a line or pass for another field.
+    fn note(&self, client: &str, what: &str, outcome: &str) {
+        use std::io::Write;
+        let mut slot = self.file.borrow_mut();
+        let Some(file) = slot.as_mut() else {
+            return;
+        };
+        if file
+            .metadata()
+            .is_ok_and(|info| info.len() > AUDIT_MAX_BYTES)
+        {
+            let mut kept = self.path.clone().into_os_string();
+            kept.push(".1");
+            let _ = std::fs::rename(&self.path, kept);
+            *slot = Self::open(self.path.parent().unwrap_or(Path::new(".")))
+                .file
+                .take();
+        }
+        let Some(file) = slot.as_mut() else {
+            return;
+        };
+        let name: String = client
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+            .take(64)
+            .collect();
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let _ = writeln!(file, "{seconds}\t{name}\t{what}\t{outcome}");
+    }
 }
 
 async fn send(
@@ -332,6 +407,7 @@ async fn answer_or_leave(
 /// Answers the requests of one connection, one after the other.
 async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> Result<(), String> {
     if !same_user(connection) {
+        shared.audit.note("", "connection", "refused: another user");
         return Err("the client runs as another user".to_owned());
     }
     let (inbox, reader) = Inbox::read(connection.input_stream());
@@ -398,6 +474,9 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                         "The session token is wrong. It is in the control directory of the \
                          browser that is running.",
                     );
+                    shared
+                        .audit
+                        .note(&name, "session.hello", "refused: wrong token");
                     send(connection, Some(request.id), &Err(error)).await?;
                     return Err("a client gave a wrong token".to_owned());
                 }
@@ -414,6 +493,11 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     Err(busy)
                 } else {
                     tracing::info!("Automation client connected: {name}");
+                    shared.audit.note(
+                        &name,
+                        "session.hello",
+                        if exclusive { "ok, exclusive" } else { "ok" },
+                    );
                     if let Some(peer) = shared
                         .peers
                         .borrow_mut()
@@ -445,12 +529,24 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     client.as_deref().unwrap_or("")
                 );
                 let info = matches!(call, Call::Info);
+                let name = client.as_deref().unwrap_or("");
                 let Some(mut outcome) = answer_or_leave(&inbox, (shared.handler)(call)).await
                 else {
                     // Nobody waits for the answer: what the call was
                     // doing stops here.
+                    shared
+                        .audit
+                        .note(name, &request.method, "given up: the client left");
                     return Err("the client left during a call".to_owned());
                 };
+                shared.audit.note(
+                    name,
+                    &request.method,
+                    match &outcome {
+                        Ok(_) => "ok",
+                        Err(error) => error.kind.name(),
+                    },
+                );
                 if let (true, Ok(result)) = (info, &mut outcome) {
                     result["profile"] = json!(shared.details.profile);
                     result["headless"] = json!(shared.details.headless);
@@ -851,6 +947,78 @@ mod tests {
         assert_eq!(answers[0], Ok(json!({ "done": true })));
         assert!(answers[1].is_ok());
         drop(server);
+    }
+
+    #[test]
+    fn only_a_peer_of_the_same_user_may_connect() {
+        assert!(allowed_peer(Some(1000), Some(1000)));
+        assert!(!allowed_peer(Some(1001), Some(1000)));
+        // Root is another user too.
+        assert!(!allowed_peer(Some(0), Some(1000)));
+        // What cannot be told is refused.
+        assert!(!allowed_peer(None, Some(1000)));
+        assert!(!allowed_peer(Some(1000), None));
+        assert!(!allowed_peer(None, None));
+    }
+
+    #[gtk4::test]
+    fn what_clients_do_is_recorded_without_what_they_send() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        let server = echo(&directory);
+        let path = directory.clone();
+        with_client(move || {
+            let mut client = Client::connect(&path, "my\tscript\n<x>").unwrap();
+            let _ = client.call(
+                "page.navigate",
+                json!({ "url": "https://secret.example/token=abc" }),
+            );
+            let _ = client.call("tabs.close", json!({ "tab": "t9" }));
+            let _ = client.call("page.fly", json!({}));
+        });
+        // A wrong token is recorded too.
+        raw(
+            &directory,
+            vec![
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\",\"params\":{\"token\":\"guess\",\"client\":\"intruder\"}}\n"
+                    .to_vec(),
+            ],
+            1,
+        );
+        let file = directory.join(AUDIT_NAME);
+        assert!(wait_until(WAIT, || {
+            std::fs::read_to_string(&file).is_ok_and(|text| text.contains("intruder"))
+        }));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let lines: Vec<Vec<&str>> = text
+            .lines()
+            .map(|line| line.split('\t').skip(1).collect())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                vec!["myscriptx", "session.hello", "ok"],
+                vec!["myscriptx", "page.navigate", "ok"],
+                vec!["myscriptx", "tabs.close", "no_such_tab"],
+                vec!["intruder", "session.hello", "refused: wrong token"],
+            ]
+        );
+        // Each line starts with its time, and nothing a client sent is in
+        // the file.
+        assert!(text.lines().all(|line| {
+            line.split('\t')
+                .next()
+                .is_some_and(|time| time.parse::<u64>().is_ok())
+        }));
+        assert!(!text.contains("secret.example") && !text.contains("t9"));
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // The record stays when the browser stops.
+        drop(server);
+        assert!(file.exists());
     }
 
     #[gtk4::test]

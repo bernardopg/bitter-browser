@@ -902,6 +902,10 @@ def agent_automation(binary, directory, base, launcher):
         assert result("browser.quit")["message"] == "The browser is closing."
         assert process.wait(timeout=20) == 0, browser.log.read_text()
         assert not (control / "agent.sock").exists() and not (control / "agent.token").exists()
+        # The record of the session names calls, never what they carried.
+        record = (control / "agent-audit.log").read_text()
+        assert "\tpage.navigate\tok\n" in record and "\tbrowser.quit\tok\n" in record, record[-400:]
+        assert base not in record and (control / "agent-audit.log").stat().st_mode & 0o777 == 0o600
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
         results["quit_removes_the_socket"] = True
     finally:
