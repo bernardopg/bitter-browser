@@ -778,6 +778,8 @@ pub enum Call {
         clear: bool,
         /// Include the request and response headers.
         headers: bool,
+        /// Include the values of the headers that sign the person in.
+        values: bool,
     },
     /// The body of one response of the network list.
     Body {
@@ -811,6 +813,9 @@ pub enum Call {
     },
     CookiesList {
         url: Option<String>,
+        /// Include the cookies' values. Without it, only their length:
+        /// a value often signs the person in.
+        values: bool,
     },
     CookieSet {
         cookie: Cookie,
@@ -1328,6 +1333,7 @@ impl Call {
                 tab: p.tab()?,
                 clear: p.flag("clear")?,
                 headers: p.flag("headers")?,
+                values: p.flag("values")?,
             },
             "page.body" => Self::Body {
                 tab: p.tab()?,
@@ -1428,6 +1434,7 @@ impl Call {
             },
             "cookies.list" => Self::CookiesList {
                 url: p.optional_address("url")?,
+                values: p.flag("values")?,
             },
             "cookies.set" => {
                 let name = p.required("name")?;
@@ -1733,6 +1740,22 @@ pub fn allowed_address(text: &str) -> Result<String, RpcError> {
              when that was granted, not “{scheme}:”."
         ))),
     }
+}
+
+/// Whether a header's value signs the person in, so it is not listed
+/// unless asked for.
+pub fn secret_header(name: &str) -> bool {
+    [
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "x-auth-token",
+        "x-csrf-token",
+    ]
+    .iter()
+    .any(|secret| name.eq_ignore_ascii_case(secret))
 }
 
 /// Whether `host` is one of `hosts` or a subdomain of one.
@@ -2275,7 +2298,8 @@ mod tests {
             Ok(Call::Network {
                 tab: None,
                 clear: false,
-                headers: false
+                headers: false,
+                values: false,
             })
         );
         assert_eq!(
@@ -2440,7 +2464,8 @@ mod tests {
             Ok(Call::Network {
                 tab: None,
                 clear: false,
-                headers: true
+                headers: true,
+                values: false,
             })
         );
         assert_eq!(
@@ -2534,7 +2559,15 @@ mod tests {
         assert_eq!(
             call("cookies.list", json!({ "url": "https://a.example/x" })),
             Ok(Call::CookiesList {
-                url: Some("https://a.example/x".to_owned())
+                url: Some("https://a.example/x".to_owned()),
+                values: false,
+            })
+        );
+        assert_eq!(
+            call("cookies.list", json!({ "values": true })),
+            Ok(Call::CookiesList {
+                url: None,
+                values: true,
             })
         );
         assert_eq!(
@@ -2690,6 +2723,22 @@ mod tests {
             kind(call("cookies.list", json!({ "url": "data:text/plain,x" }))),
             ErrorKind::ForbiddenAddress
         );
+    }
+
+    #[test]
+    fn headers_that_sign_in_are_known_in_any_case() {
+        for name in [
+            "Cookie",
+            "set-cookie",
+            "AUTHORIZATION",
+            "Proxy-Authorization",
+            "X-Api-Key",
+        ] {
+            assert!(secret_header(name), "{name}");
+        }
+        for name in ["Accept", "Content-Type", "Cookie2x", ""] {
+            assert!(!secret_header(name), "{name}");
+        }
     }
 
     #[test]

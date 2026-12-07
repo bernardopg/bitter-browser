@@ -511,7 +511,14 @@ impl<'a> Server<'a> {
         };
         let arguments = match params.get("arguments") {
             None | Some(Value::Null) => Value::Object(Map::new()),
-            Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
+            Some(Value::Object(arguments)) => {
+                // What the tool list does not offer is not taken either.
+                let mut arguments = arguments.clone();
+                for param in tool.params.iter().filter(|param| param.command_line_only()) {
+                    arguments.remove(param.name);
+                }
+                Value::Object(arguments)
+            }
             Some(_) => {
                 return Err(error(
                     INVALID_PARAMS,
@@ -1196,6 +1203,29 @@ mod tests {
         let mut input = std::io::BufReader::new(Broken);
         let error = server.serve(&mut input, &mut Vec::new()).unwrap_err();
         assert_eq!(error.to_string(), "the pipe broke");
+    }
+
+    #[test]
+    fn a_model_cannot_ask_for_what_only_the_command_line_gives() {
+        let browser = FakeBrowser::start(|_, params| Ok(json!({ "message": params.to_string() })));
+        let mut server = Server::new(Options::default(), || {
+            Client::connect(browser.path(), "mcp")
+        });
+        let listed = answer(
+            &mut server,
+            json!({ "id": 1, "method": "tools/call", "params": {
+                "name": "browser_cookies",
+                "arguments": { "values": true, "url": "https://a.example/" },
+            } }),
+        );
+        assert_eq!(listed["result"]["isError"], false);
+        assert_eq!(
+            browser.calls(),
+            [(
+                "cookies.list".to_owned(),
+                json!({ "url": "https://a.example/" })
+            )]
+        );
     }
 
     #[test]

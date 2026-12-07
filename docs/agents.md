@@ -152,7 +152,7 @@ stops the browser it started.
 | `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
-| `network [--headers] [--clear]` | List the tab's requests with number, method, status, type, size and time. |
+| `network [--headers] [--values] [--clear]` | List the tab's requests with number, method, status, type, size and time. With `--headers`, the headers that sign you in (`Cookie`, `Authorization` and the like) show only their length; `--values` shows them, on the command line only. |
 | `body ID [-o FILE]` | Print or save the body of one response of the list. |
 | `har [-o FILE]` | Save the tab's network list as a HAR 1.2 file. |
 | `block [PATTERN...]` | Do not make requests whose address matches a pattern; without one, block nothing. |
@@ -160,7 +160,7 @@ stops the browser it started.
 | `mock [PATTERN] [--status N] [--content-type T] [--body TEXT] [--clear]` | Answer the page's own requests that match with a made-up response; without a pattern, list the rules. |
 | `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
-| `cookies [--url URL]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. |
+| `cookies [--url URL] [--values]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. The list has no values, only their length: a value often signs you in. `--values` shows them, on the command line only; the MCP server never gives them. |
 | `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
 | `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system] [--scale N] [--touch on\|off] [--reduced-motion on\|off] [--geolocation LAT,LON\|off] [--languages LIST]` | Set what pages see of the device; without options, report it. |
 
@@ -779,7 +779,7 @@ from the same directory:
 | `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type`; `reach` |
 | `network.headers` | `headers` (lines `Name: value`) or `clear` | `extra_headers` |
 | `network.throttle` | `latency_ms`, `kbps` | `message` |
-| `cookies.list` | `url` | `cookies`: `name`, `value`, `domain`, `path`, `secure`, `http_only`, `expires` |
+| `cookies.list` | `url`, `values` | `cookies`: `name`, `value_length` (or `value` with `values`), `domain`, `path`, `secure`, `http_only`, `expires` |
 | `cookies.set` | `url`, `name`, `value`, `path`, `secure`, `http_only`, `max_age` | `message` |
 | `cookies.delete` | `name`, `url` | `deleted`, `message` |
 | `cookies.clear` | | `deleted`, `message` |
