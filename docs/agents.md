@@ -165,9 +165,13 @@ stops the browser it started.
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
   the one `tabs` prints; its first four characters are enough.
 - **Targets.** `TARGET` is an element reference from the last `snapshot`,
-  such as `e12`, a CSS selector, or a place in the page area as `x,y` in
-  CSS pixels. `ref=e12` and `css=em` say which one is
-  meant when a selector looks like a reference.
+  such as `e12`, a CSS selector, a place in the page area as `x,y` in
+  CSS pixels, or `text=NAME`: the link, button or field a person would
+  call by that name (`click "text=Sign in"`). The whole name is looked for
+  first, without regard to case, then a part of it. When more than one
+  element has the name, the error lists them with their references.
+  `ref=e12` and `css=em` say which one is meant when a selector looks like
+  a reference.
 - **References.** An element keeps its reference while it stays in the page.
   After a navigation, take a new snapshot.
 - **Waiting.** `goto`, `open`, `back`, `forward` and `reload` return when the
@@ -432,8 +436,16 @@ Elements a person can use carry a reference. Hidden elements are left out.
 A frame of the same site is part of the tree. A frame of another site is
 too, and says so: its line carries `[frame=f1]`, and the references of its
 elements start with that name, such as `[ref=f1.e3]`. They work with
-`click`, `fill`, `select-option`, `type`, `press`, `hover` and `scroll`
-like any other reference.
+`click`, `fill`, `fill-form`, `select-option`, `type`, `press`, `hover`
+and `scroll` like any other reference.
+
+`read` as Markdown or text takes the content of frames in, of the same
+site and of others. `extract` reads inside a frame when a property names
+it with `frame`, a CSS selector of the `iframe` element:
+
+```json
+{ "properties": { "total": { "type": "number", "selector": ".total", "frame": "#checkout" } } }
+```
 
 ```text
 - iframe "Pay" [ref=e1] [src=https://pay.example/form] [frame=f1]
@@ -862,10 +874,12 @@ answered in order; several clients may be connected.
   Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-- `read` and `extract` do not go into frames of other sites; `snapshot`
-  does, and its references work with the input commands. `drag` and
-  `fill-form` do not reach into such a frame. A page that was open before
-  automation began shows its frames of other sites after its next load.
+- `read --format html` is the page's own document, without its frames.
+  `text=NAME` does not look into frames of other sites: use the
+  references of a snapshot there. A drag by script stays inside one
+  document; in headless mode with real input it crosses frames. A page
+  that was open before automation began shows its frames of other sites
+  after its next load.
 - The storage state holds cookies and local storage, not session storage
   or IndexedDB, and only the local storage of sites open in a tab.
 - A window you let a program into has no real input (it is on your

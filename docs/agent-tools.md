@@ -370,7 +370,7 @@ Click an element.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y. |
+| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y. |
 | `double` | boolean | no | Click twice, as a double click. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -384,7 +384,7 @@ Replace the text of an input, a text area or an editable element.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y. |
+| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y. |
 | `value` | string | yes | The new text. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -398,7 +398,7 @@ Choose an option of a drop-down list by its value or its label.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y. |
+| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y. |
 | `value` | string | yes | The option's value or label. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -467,7 +467,7 @@ Give files to a file field. The files must be in the upload folder the browser w
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y. |
+| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y. |
 | `files` | array of string | yes | Paths of files in the upload folder. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
@@ -481,7 +481,7 @@ Move the pointer over an element, as far as the page's scripts can tell.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, or a place as x,y. |
+| `target` | string | yes | The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
 ### Scroll
