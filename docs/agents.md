@@ -5,9 +5,10 @@ agent through the Model Context Protocol (MCP). The program opens tabs, loads
 pages, reads them, clicks, types and takes screenshots in a real browser
 window, or in a browser without a window (headless).
 
-This is the first part of the automation roadmap (AGT-01 to AGT-14 in
-[TASKS.md](../TASKS.md)). What is missing is listed in
-[Limits](#limits).
+This guide covers the whole automation roadmap (AGT-01 to AGT-14 in
+[TASKS.md](../TASKS.md)), available since version 0.8.0. What the engine
+does not allow is listed in [Limits](#limits). The
+[tool reference](agent-tools.md) lists every tool with its parameters.
 
 ## Safety model
 
@@ -815,7 +816,7 @@ from the same directory:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"token":"…","client":"my-script","protocol":1}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.7.0","profile":"Agent","headless":true}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.8.0","profile":"Agent","headless":true}}
 ```
 
 | Method | Parameters | Result |
@@ -927,16 +928,19 @@ answered in order; several clients may be connected.
   display's origin, which is what headless mode sets up.
 - An upload reads whole files into memory, at most 16 MiB in one call.
 - Permission requests and dialogs are answered by a rule set beforehand,
-  not one by one. A download can be cancelled, not given another
-  destination.
+  not one by one. A download is given another destination only with the
+  grant `files` (`downloads --to DIR`).
 - A mocked response has a `bitter-mock:` address, which a page can read
   from `response.url`, and a site with a strict content security policy
   can refuse it. Mocking a whole document shows that address in the tab.
-  A request's own body is not recorded, and requests cannot be changed in
-  other ways than headers and a made-up answer.
+  A request can be given other headers, a made-up answer or another
+  address (`redirect`); its method and its body cannot be changed, because
+  the engine gives no way to.
 - The network list shows the request headers the engine reports when a
-  request begins, a time from its start to its end, and no finer timing. A
-  request that never connects may be missing. A response body can be read
+  request begins. The bodies of `network --bodies` are those of requests
+  the page makes itself (fetch, XMLHttpRequest, beacons and forms), without
+  the passwords of a form, and the phases of `network --timing` are the
+  page's own timing entries. A request that never connects may be missing. A response body can be read
   while its page is shown.
 - Throttling slows connections, not single requests on a connection that
   is kept open, and it holds for the whole session.

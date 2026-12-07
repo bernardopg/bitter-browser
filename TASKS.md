@@ -2,7 +2,7 @@
 
 This is the tracked roadmap for bringing the current experimental Linux browser to an explicitly defined production release. Unchecked items are work to do, not promises of existing functionality; their status lines describe what already exists. Use GitHub issues for discussion and assignment; link issues and PRs to the stable task IDs below. A task is complete only when its acceptance evidence is linked from the issue or PR. Split large tasks into smaller issues as needed; do not treat this file as an automatically synchronized issue tracker.
 
-## Release baseline (v0.7.0, 2026-11-29)
+## Release baseline (v0.8.0, 2026-12-07)
 
 Status lines under each task say what exists today and what is still missing.
 `[x]` marks tasks whose acceptance work is implemented and tested, with the
@@ -11,26 +11,31 @@ most of it works, until its remaining gaps are closed.
 
 | Area | State |
 | --- | --- |
-| Browsing | Profiles, tabs in two workspaces with folders, quick-access pins, private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs with `window.opener`, context menu, Web Inspector, printing. |
+| Browsing | Profiles, tabs in two workspaces with folders that can be customized and pinned, quick-access pins, a split view, a memory saver that unloads idle tabs, layout densities with a sidebar and a toolbar that hide (Zen Mode), private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs with `window.opener`, context menu, Web Inspector, printing. |
 | Privacy and security | Per-site permissions, ad and tracker blocking (built-in list, EasyList, EasyPrivacy), HTTPS-only mode, tracking prevention, third-party cookie policy, permission expiry, a written navigation policy, clearing browsing data. No independent security review yet. |
 | Data | Profiles with SQLCipher-encrypted databases (history, bookmarks, settings, session, site settings, zoom and download records), keys in the system keyring or behind a password, locked XDG directories, versioned migrations, and a checked move of the plain files of earlier versions. Website data kept by WebKit is separate per profile and not encrypted. |
-| Packaging | Offline Flatpak, Debian and RPM packages, portable archive, signed pacman repository and three AUR packages. The v0.7.0 workflow verified native package installs on seven distribution images. Releases include signed tags, SBOMs, checksums and provenance attestations. |
-| Verification | v0.7.0 passed 305 automated tests and reached 90.03% line coverage. The suite includes browser tests on temporary profiles. CI enforces a coverage floor per crate and runs a separate Xvfb smoke test against loopback fixtures. |
-| Automation | A first version for scripts and AI agents: a control socket, `bitter-cli agent`, an MCP server and a headless mode, in a separate `Agent` profile. Input events are synthesized; dialogs, downloads, console and network are not covered yet (AGT-01 to AGT-14). |
-| Not started | Product contract, threat model, quality gates (PRD-01 to PRD-04), accessibility and localization, compatibility matrix, private windows, extensions decision. |
+| Packaging | Offline Flatpak, Debian and RPM packages and a portable archive for x86-64 and aarch64, a signed pacman repository and three AUR packages. The release workflow installs the native packages on the distribution images of both architectures. Releases include signed tags, SBOMs, checksums and provenance attestations. A generator for signed APT and RPM repositories exists; they are not published yet. |
+| Verification | v0.8.0 passed 475 automated tests and reached 92.85% line coverage. The suite includes browser tests on temporary profiles. CI enforces a coverage floor per crate and runs a separate Xvfb smoke test against loopback fixtures. |
+| Automation | Complete for scripts and AI agents (AGT-01 to AGT-14): a control socket with a documented protocol, `bitter-cli agent` with one command per tool, an MCP server over standard input and output and over HTTP, and a headless mode, in profiles kept apart from the person's. Page reading, real input, dialogs, downloads, console, network, screenshots, PDF, traces, emulation, performance, named sessions, storage state and consent in the window (`attach`). What the engine does not allow is in the [limits](docs/agents.md#limits). |
+| Not started | Engine and sandbox review (SEC-01), independent reviews of the threat model and the navigation policy, screen-reader review and localization, private windows, extensions decision. |
 
-Scope is Linux x86-64, Wayland and X11, and the documented Flatpak and Arch
-paths. No production readiness or security audit is implied.
+Scope is Linux x86-64 and aarch64, Wayland and X11, and the documented
+install channels. No production readiness or security audit is implied.
 
 Details: [Profiles and local data](docs/profile.md),
-[Daily browsing](docs/daily-browsing.md), [CI and releases](docs/ci-release.md).
+[Daily browsing](docs/daily-browsing.md), [Automation](docs/agents.md),
+[CI and releases](docs/ci-release.md). The same guides are on the website
+under <https://browser.bebitterbebetter.com.br/docs/>.
 
 ### Recommended next work
 
-0. DIST-01 to DIST-08 and BRAND-01: distribution on the main Linux
-   distributions and the brand come first (owner decision, 2026-11-24).
-1. PRD-01 and PRD-02: without a product contract and threat model, none of
-   the P0 gates can be signed off.
+0. DIST-04, DIST-06 and DIST-07: the five desktop-session checks of the
+   default browser, production signing and publication of the APT and RPM
+   repositories, and Arch packages for aarch64. Distribution stays first
+   (owner decision, 2026-11-24).
+1. PRD-02 and PRD-04: an independent review of the threat model and a run
+   of the release gates on a candidate; without them none of the P0 gates
+   can be signed off.
 2. TEST-03 with SEC-04 and SEC-05: a disposable local CA, invalid
    certificates, mixed content, and permission denial and origin changes in
    the smoke test.
@@ -41,10 +46,10 @@ Details: [Profiles and local data](docs/profile.md),
    pages, and externalized strings.
 5. UI-07: a compatibility matrix with sign-in pop-ups, video calls and media
    sites, now that the platform features exist.
-6. AGT-01 and AGT-02: the owner's review of the rules of agent
-   automation and the comparison of protocols, now that a first version
-   exists ([Automation](docs/agents.md)); then real input events (AGT-07)
-   and dialogs and downloads (AGT-06).
+6. Automation follow-ups, now that AGT-01 to AGT-14 are done: a run of
+   the published Flatpak package headless, and the tests that fail only on
+   a heavily loaded machine (real input on the private display, and the
+   download steps of the smoke test).
 
 ## P0 — Linux distribution (priority)
 
@@ -64,9 +69,9 @@ Decided on 2026-11-24 as the top priority. Details and status:
 - [ ] **DIST-06 — APT, DNF and openSUSE repositories.** Automatic updates for `.deb` and `.rpm` users through COPR, the openSUSE Build Service or signed repositories on the project site. Depends: DIST-01.
   *Status:* The [signed repository generator](docs/distribution.md#signed-apt-and-rpm-updates) produces APT and RPM repositories from release assets. Clean Debian, Fedora and openSUSE containers installed v0.6.2 and upgraded to v0.7.0 with a disposable signing key. Production signing and publication remain open.
 - [ ] **DIST-07 — AppImage and aarch64.** An AppImage that keeps WebKit's bubblewrap sandbox (private mount namespace for the helper path, AppArmor on Ubuntu 24.04+), and arm64 builds of every format on GitHub's arm64 runners. Depends: DIST-01.
-  *Status:* [Native ARM jobs](docs/distribution.md#aarch64-packaging) cover Debian, RPM, portable and Flatpak builds. The hosted run, Arch ARM packaging, and an AppImage that preserves the sandbox remain open.
+  *Status:* [Native ARM jobs](docs/distribution.md#aarch64-packaging) build Debian, RPM, portable and Flatpak packages on hosted ARM runners and install them on Debian, Ubuntu, Fedora and openSUSE on every pull request; v0.8.0 is the first release with them. Arch ARM packaging and an AppImage that preserves the sandbox remain open.
 - [ ] **DIST-08 — Project website.** `browser.bebitterbebetter.com.br` with the brand, downloads, `install.sh` redirect and the Flathub verification file; keep the owner's main site deploy from deleting it. Depends: BRAND-01.
-  *Status:* Live since 2026-11-24 (`site/`, *Website* workflow): landing page, install commands, `install.sh` redirect, brand page with media kit and brand book PDF, no third-party requests. BeBitter's deploy must exclude `public_html/browser` (bernardopg/BeBitter#159).
+  *Status:* Live since 2026-11-24 (`site/`, *Website* workflow): landing page, install commands, `install.sh` redirect, brand page with media kit and brand book PDF, no third-party requests. Since v0.8.0 the usage guides of `docs/` are published under `/docs/`, written from the Markdown files by `scripts/build-site-docs.py` at each deploy. BeBitter's deploy must exclude `public_html/browser` (bernardopg/BeBitter#159).
 - [x] **BRAND-01 — Visual identity.** Logo, icon set, typography, palette, slogan and media kit applied to the app icon, metainfo branding colors, README and website. Depends: none.
   *Status:* [Brand book](branding/README.md); every asset is generated by `branding/build.py`. The GitHub social preview image must be uploaded by hand in the repository settings.
 
@@ -165,9 +170,10 @@ server) and the act, extract and observe tools of Stagehand and Browserbase.
 Bitter Browser uses WebKitGTK, which does not speak the Chrome DevTools
 protocol. The plan is a native control interface with an MCP server and a
 CLI on top of it; AGT-02 decides how much protocol compatibility is worth
-adding. A first version exists ([Automation](docs/agents.md)); each task says
-what it covers and what is missing. None of this may weaken the browser for
-the person using it: automation is off until the person turns it on.
+adding. All fourteen tasks are done and were released in v0.8.0
+([Automation](docs/agents.md)); each task says what it covers and what the
+engine does not allow. None of this may weaken the browser for the person
+using it: automation is off until the person turns it on.
 
 - [x] **AGT-01 — Scope, consent and threat model.** Decide which profiles an agent may drive (default: a separate, ephemeral agent profile; the daily profile only after explicit consent in the window, per session), what an agent may never do (read saved keys, open `bitter://` pages with actions, read `file:` addresses outside granted roots, answer permission questions for the person), and how the window shows that an agent is in control. Extend [the threat model](docs/threat-model.md) with the agent as an actor, prompt injection from page content, and a local process that connects to the control interface. Depends: PRD-02.
   *Status:* Done; rules accepted by the owner on 2026-12-07 with one change: the person can grant more, up to everything ("yolo mode"). Defaults: automation is off unless the browser starts with `--automation`; it uses a separate profile, `Agent`; a client opens `http:` and `https:` addresses only; sites are refused what they ask permission for; the window is marked; calls are logged by name without content. Grants, given at start and never from inside the session: `permissions`, `files`, `browser-pages`, `uploads`, `profile`, or all of them with `--yolo` ([Grants](docs/agents.md#grants-and-yolo-mode)). The threat model has the boundary. Consent in the window (`attach`) and temporary profiles came with AGT-13.
@@ -198,14 +204,17 @@ the person using it: automation is off until the person turns it on.
 - [x] **AGT-14 — Tests, coverage and documentation.** Unit tests for the protocol and every tool; browser tests on loopback fixtures for each tool group, in a window and headless; a conformance run of the MCP server with the reference client and the MCP inspector; CLI tests of output, exit codes and errors; hostile fixtures for prompt injection, oversized pages and forbidden addresses; a benchmark against the reference tools on the same fixtures (start time, memory, time per action, snapshot size). Coverage floors for the new crates in `scripts/coverage-floors.json`. A guide `docs/agents.md`, a tool reference generated from the schemas, and packaging of the new binaries in every format. Depends: AGT-03–AGT-13, TEST-04.
   *Status:* Done. Unit tests for the protocol, client, launcher, command line and MCP server (both transports) against a stand-in browser; browser tests on loopback pages for every call, in a window and with real input on a private display; a smoke scenario with the real headless browser, the command line and the MCP server over both transports, with a frame of another site, a second session and the record of calls, and one where a program asks to control a person's window and is refused and then allowed; a run of the MCP server against the reference client of the MCP Inspector on both transports, as a script and a job of continuous integration ([how](docs/agents.md#checked-with-the-mcp-inspector)); hostile fixtures: a page with hidden orders and links to forbidden addresses, a page of over a million characters, a script value too large to return, and a page that prints the end of its own data frame; a [benchmark](docs/agent-benchmark.md) against Playwright MCP and Chrome DevTools MCP on the same pages (`scripts/agent-benchmark.py`); coverage floors for `bitter-agent` and `bitter-ui`; the guide [Automation](docs/agents.md), the [tool reference](docs/agent-tools.md) written from the tool schemas and kept up to date by a test, shell completions and a manual page in every package.
 
-Suggested order: AGT-01 and AGT-02 (review and protocol comparison), then
-real input events (AGT-07), dialogs, downloads and pop-ups (AGT-06), console
-and network (AGT-08), and the remaining tool groups one pull request each.
+What stays open after these tasks, because WebKitGTK gives no way to do
+it or because it needs the published package: changing the method or the
+body of a request, IndexedDB in the storage state, a time zone that
+changes during a session, a video recording, layout shift and interaction
+to next paint, CPU profiles and CPU throttling, resource subscriptions
+over HTTP, and a headless run of the published Flatpak package.
 
 ## P0 — Verification and observability
 
 - [ ] **TEST-01 — Unit and integration suite.** Add behavior-driven tests for URL handling, settings, data paths, storage and failure paths; isolate HOME/XDG and use temporary databases. Add regression tests for every confirmed bug. Depends: DATA-01–03, UI-01.
-  *Status:* Partial. 304 tests over URL handling, settings, storage, records, backups, filter conversion, HTTPS upgrades, the navigation policy, failure paths and the browser window itself (tabs, workspaces, private tabs, session, bookmarks, zoom, permissions, downloads, proxy, cookies, clearing data), with isolated profiles. Not every past bug has a regression test.
+  *Status:* Partial. 475 tests over URL handling, settings, storage, records, backups, filter conversion, HTTPS upgrades, the navigation policy, failure paths, the automation protocol with its command line and MCP server, and the browser window itself (tabs, workspaces, private tabs, session, bookmarks, zoom, permissions, downloads, proxy, cookies, clearing data), with isolated profiles. Not every past bug has a regression test.
 - [ ] **TEST-02 — GUI automation.** Establish reproducible isolated Wayland/X11 or virtual-display tests for launch, tabs, keyboard, internal pages, permissions and crash recovery using local fixtures. Do not use a real browsing profile. Depends: UI-01–06.
   *Status:* Partial. The Xvfb smoke test covers launch, tabs, workspaces, keyboard, internal pages, permissions, pop-ups, crash recovery, downloads and dialogs (#8, #10, #14, #15). Browser tests in the unit test binary drive the real window through its commands and actions on a temporary profile. No Wayland run.
 - [ ] **TEST-03 — Security integration.** Automate hostile local origins, redirects, certificate failures, permission requests and crafted saved content; record actual browser/engine versions, results and limits. Depends: SEC-01–06.
@@ -228,7 +237,7 @@ and network (AGT-08), and the remaining tool groups one pull request each.
 - [ ] **OPS-04 — Diagnostics and incident response.** Document privacy-preserving diagnostics, reproducible bug reports, crash handling, triage, maintainer ownership and security incident escalation; test recovery and release rollback. Depends: SEC-08, REL-01.
   *Status:* Partial. `docs/diagnostics-incident.md` is an initial draft grounded in current behavior and `SECURITY.md`. Missing: maintainer ownership/rotation, support/severity response targets, privacy-reviewed diagnostics bundle format, and tested rollback/incident drills.
 - [ ] **OPS-05 — Community and support.** Keep installation, known limitations, compatibility, accessibility, security and contribution docs accurate; define maintenance capacity, issue triage and support expectations. Test published links and package instructions. Depends: PRD-01.
-  *Status:* Partial. Install, usage, profile, release and security docs are kept current with each change. No support or triage policy.
+  *Status:* Partial. Install, usage, profile, automation, release and security docs are kept current with each change and are published on the website under `/docs/`. No support or triage policy.
 
 ## Release sequence
 

@@ -31,6 +31,7 @@
     <a class="logo" href="/" aria-label="Bitter Browser home"><img src="/assets/logo/lockup-paper.svg" alt="Bitter Browser" width="178" height="28"></a>
     <nav aria-label="Main">
       <a class="wide" href="#features">Features</a>
+      <a href="/docs/">Docs</a>
       <a class="wide" href="/brand/">Brand</a>
       <a class="wide" href="https://github.com/bernardopg/bitter-browser">GitHub</a>
       <a class="pill" href="#install">Install</a>
@@ -41,12 +42,12 @@
 <main id="main">
   <div class="dark hero">
     <div class="wrap">
-      <a class="badge" href="https://github.com/bernardopg/bitter-browser/releases/latest"><b>New</b> Native packages for every Linux</a>
+      <a class="badge" href="https://github.com/bernardopg/bitter-browser/releases/latest"><b>New</b> 0.8: automation, split view and a memory saver</a>
       <h1>The web,<br><em>unsweetened.</em></h1>
       <p class="lead">A native browser for Linux that takes out the trackers, the ads and the noise. Tabs live in a quiet sidebar, everything is one keystroke away, and nothing is added that you did not ask for.</p>
       <div class="actions">
         <a class="button primary" href="#install">Install Bitter Browser</a>
-        <a class="button ghost" href="#features">See what's inside</a>
+        <a class="button ghost" href="/docs/">Read the docs</a>
       </div>
       <div class="command" role="group" aria-label="Install command">
         <code id="cmd-hero">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh</code>
@@ -105,8 +106,8 @@
         <div class="copy-col">
           <p class="eyebrow">Two workspaces</p>
           <h2>Work and life, <em>apart.</em></h2>
-          <p>Tabs stack in a vertical sidebar with full titles and site icons. Main and Second keep their own order and selection, and the session comes back exactly as you left it — loading only the tab you look at.</p>
-          <ul class="chips"><li>Vertical tabs</li><li>Session restore</li><li>Reopen closed tabs</li></ul>
+          <p>Tabs stack in a vertical sidebar with full titles and site icons. Main and Second keep their own order and selection, folders group tabs under a name, an emoji and a color, and pinned sites stay one click away. The session comes back exactly as you left it — loading only the tab you look at.</p>
+          <ul class="chips"><li>Vertical tabs</li><li>Folders and pins</li><li>Profiles</li><li>Session restore</li><li>Reopen closed tabs</li></ul>
         </div>
         <img src="/assets/screens/workspaces-1600.webp" srcset="/assets/screens/workspaces-1600.webp 1600w, /assets/screens/workspaces-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The Second workspace with a recipe page in the light color scheme">
       </article>
@@ -125,8 +126,8 @@
         <div class="copy-col">
           <p class="eyebrow">Local first</p>
           <h2>Your history stays <em>yours.</em></h2>
-          <p>History, bookmarks and suggestions live in a local database on your disk. The address bar suggests from them as you type; nothing is sent to a server to be remembered.</p>
-          <ul class="chips"><li>Instant suggestions</li><li>Editable bookmarks</li><li>Remove any entry</li></ul>
+          <p>History, bookmarks and suggestions live in an encrypted database on your disk, one per profile. The address bar suggests from them as you type; nothing is sent to a server to be remembered. Private tabs keep nothing at all.</p>
+          <ul class="chips"><li>Encrypted profiles</li><li>Private tabs</li><li>Instant suggestions</li><li>Export and import</li></ul>
         </div>
         <img src="/assets/screens/history-1600.webp" srcset="/assets/screens/history-1600.webp 1600w, /assets/screens/history-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The History page in the dark color scheme with a filter field and recently visited sites">
       </article>
@@ -135,8 +136,8 @@
         <div class="copy-col">
           <p class="eyebrow">Native to Linux</p>
           <h2>Feels at home on <em>your</em> desktop.</h2>
-          <p>GTK 4 and libadwaita, light and dark schemes, Wayland and X11. It starts fast, follows your system fonts and colors, and becomes your default browser with a single click.</p>
-          <ul class="chips"><li>GNOME</li><li>KDE Plasma</li><li>Xfce</li><li>Cinnamon</li><li>Hyprland</li></ul>
+          <p>GTK 4 and libadwaita, light and dark schemes, Wayland and X11. It starts fast, follows your system fonts and colors, and becomes your default browser with a single click. Tabs you leave alone are unloaded to save memory, compact layouts give the page more room, and Zen Mode (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Z</kbd>) hides the sidebar and the toolbar until you point at the window edge.</p>
+          <ul class="chips"><li>Memory saver</li><li>Zen Mode</li><li>GNOME</li><li>KDE Plasma</li><li>Xfce</li><li>Cinnamon</li><li>Hyprland</li></ul>
         </div>
         <img src="/assets/screens/newtab-1600.webp" srcset="/assets/screens/newtab-1600.webp 1600w, /assets/screens/newtab-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The New Tab page with keyboard hints and frequently visited sites in the light color scheme">
       </article>
@@ -145,7 +146,7 @@
         <div class="copy-col">
           <p class="eyebrow">For scripts and AI agents</p>
           <h2>A browser your <em>agent</em> can drive.</h2>
-          <p>One command starts a browser with automation on, with or without a window. Scripts and AI agents open pages, read them as a tree or as Markdown, click, type, watch the network and take screenshots, through a command line or a built-in MCP server. They work in a separate profile beside your own browser; yours is opened only if you grant it. Sessions with a name run side by side, each with its own profile.</p>
+          <p>One command starts a browser with automation on, with or without a window. Scripts and AI agents open pages, read them as a tree or as Markdown, click, type, watch the network and take screenshots, through a command line or a built-in MCP server. They work in a separate profile beside your own browser; your own window is controlled only after you allow it in that window. Sessions with a name run side by side, each with its own profile. <a href="/docs/agents/">Read the automation guide</a> or the <a href="/docs/agent-tools/">list of tools</a>.</p>
           <ul class="chips"><li>MCP server</li><li>Headless mode</li><li>Page snapshots</li><li>Separate profile</li><li>Named sessions</li></ul>
         </div>
         <pre class="terminal" aria-label="Example of the automation command line"><code><b>$</b> bitter-cli agent start --headless
@@ -161,6 +162,24 @@ Filled the textbox “Search”.
 <b>$</b> bitter-cli agent click e8
 Clicked the button “Go”.</code></pre>
       </article>
+    </div>
+  </section>
+
+  <section id="docs" class="light" aria-labelledby="docs-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Documentation</p>
+        <h2 id="docs-title">Read how it <em>works.</em></h2>
+        <p>Every guide of the repository is published here, with each change.</p>
+      </div>
+      <div class="doc-cards">
+        <a class="doc-card" href="/docs/daily-browsing/"><strong>Using the browser</strong><span>Shortcuts, profiles, pins, folders, split view, memory saver, layout, privacy, downloads and bookmarks.</span></a>
+        <a class="doc-card" href="/docs/distribution/"><strong>Install and desktop integration</strong><span>Every install channel, verifying a download, the default browser, upgrading and uninstalling.</span></a>
+        <a class="doc-card" href="/docs/profile/"><strong>Profiles and local data</strong><span>Where your data is, how it is encrypted and how to recover it.</span></a>
+        <a class="doc-card" href="/docs/agents/"><strong>Automation</strong><span>The command line, the MCP server, headless mode, sessions and the safety model.</span></a>
+        <a class="doc-card" href="/docs/agent-tools/"><strong>Automation tools</strong><span>Every tool with its command, MCP name and parameters.</span></a>
+        <a class="doc-card" href="/docs/"><strong>All documentation</strong><span>Backup, navigation policy, support contract, threat model and the changelog.</span></a>
+      </div>
     </div>
   </section>
 
@@ -183,7 +202,7 @@ Clicked the button “Go”.</code></pre>
           <div class="command"><code id="c-any">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh</code><button class="copy" type="button" data-copy="c-any">Copy</button></div></div>
         <div class="distro"><header><strong>Arch Linux · AUR</strong><small>Manjaro, EndeavourOS, CachyOS</small></header>
           <div class="command"><code id="c-aur">yay -S bitter-browser-bin</code><button class="copy" type="button" data-copy="c-aur">Copy</button></div></div>
-        <div class="distro"><header><strong>Arch Linux · pacman</strong><small><a href="https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md#arch-linux-pacman-repository">Add the signed repository</a></small></header>
+        <div class="distro"><header><strong>Arch Linux · pacman</strong><small><a href="/docs/distribution/#arch-linux-pacman-repository">Add the signed repository</a></small></header>
           <div class="command"><code id="c-pac">sudo pacman -S bitter-browser</code><button class="copy" type="button" data-copy="c-pac">Copy</button></div></div>
         <div class="distro"><header><strong>Debian · Ubuntu · Mint</strong><small>Debian 13, Ubuntu 25.10+, Mint 23</small></header>
           <div class="command"><code id="c-deb">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method deb</code><button class="copy" type="button" data-copy="c-deb">Copy</button></div></div>
@@ -192,7 +211,7 @@ Clicked the button “Go”.</code></pre>
         <div class="distro"><header><strong>Flatpak</strong><small>Ubuntu 24.04, Mint 22 and everything else</small></header>
           <div class="command"><code id="c-flat">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method flatpak</code><button class="copy" type="button" data-copy="c-flat">Copy</button></div></div>
       </div>
-      <p class="note">Prefer to read before you run? <a href="https://github.com/bernardopg/bitter-browser/blob/main/scripts/install.sh">Read install.sh</a>, or download a package from the <a href="https://github.com/bernardopg/bitter-browser/releases/latest">latest release</a> and verify it with <code>sha256sum</code> and <code>gh attestation verify</code>. Desktop integration on GNOME, KDE Plasma, Xfce, Cinnamon and MATE is in the <a href="https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md">distribution guide</a>.</p>
+      <p class="note">Prefer to read before you run? <a href="https://github.com/bernardopg/bitter-browser/blob/main/scripts/install.sh">Read install.sh</a>, or download a package from the <a href="https://github.com/bernardopg/bitter-browser/releases/latest">latest release</a> and verify it with <code>sha256sum</code> and <code>gh attestation verify</code>. Packages are built for x86-64 and for 64-bit ARM. Desktop integration on GNOME, KDE Plasma, Xfce, Cinnamon and MATE is in the <a href="/docs/distribution/">install guide</a>.</p>
     </div>
   </section>
 
@@ -212,6 +231,7 @@ Clicked the button “Go”.</code></pre>
   <div class="wrap">
     <div><strong class="brand-name">Bitter Browser</strong> · The web, unsweetened. · MPL-2.0<br><small>This site sets no cookies, runs no analytics and loads nothing from third parties.</small></div>
     <nav aria-label="Footer">
+      <a href="/docs/">Documentation</a>
       <a href="https://github.com/bernardopg/bitter-browser">Source</a>
       <a href="https://github.com/bernardopg/bitter-browser/releases">Releases</a>
       <a href="/brand/">Brand &amp; media kit</a>

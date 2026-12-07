@@ -7,6 +7,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 
 - **Split view.** Two tabs of a workspace side by side, with a divider you
@@ -41,8 +43,63 @@ All notable changes to Bitter Browser are documented here. The format follows
   - Grants the person gives when starting the browser (`--allow`, or
     `--yolo` for all of them); without them a client opens web addresses
     only and sites are refused what they ask permission for.
+  - `redirect` sends the requests that match a pattern to another address;
+    `network --bodies` shows what a page sent and `--timing` the time of
+    each phase.
+  - A record of connections and calls in `agent-audit.log`: time, client,
+    method and outcome, never parameters or page content.
 - **Shell completions and a manual page** for `bitter-cli` (bash, zsh and
   fish), installed by every package.
+- **Memory saver.** **Unload Tab** in a tab's menu and **Unload Inactive
+  Tabs** in the command palette free a tab's page; Preferences → General →
+  Memory unloads tabs that were not used for 15 or 30 minutes or 1, 2 or 4
+  hours (off by default). An unloaded tab keeps its row, loads again when
+  shown and keeps its Back and Forward history. Pages with text you typed,
+  pages that load, play sound or use the camera, microphone or screen, and
+  sign-in pop-ups stay loaded.
+- **Layout and Zen Mode.** A new **Appearance** page in Preferences with
+  three densities (Comfortable, Compact and Ultra Compact), a sidebar and a
+  toolbar that hide until the pointer reaches their window edge (F9 shows
+  the sidebar), and switches for the Back and Forward, Reload and sidebar
+  buttons. Zen Mode (Ctrl+Alt+Z) turns both hiding options on or off.
+- **Folders you can customize and pin.** A folder has a name, an emoji and
+  one of six colors. **Pin Folder** sorts it first and keeps it and its
+  tabs across restarts, also when **Restore previous tabs** is off. **Open
+  All Tabs** loads every tab of a folder. A New Folder button sits beside
+  **New Tab**.
+- **Quick-access pins you can customize.** **Customize Pin…** changes the
+  name and sets an emoji; a pin without a site icon shows the first letter
+  of the site's name.
+- **Packages for 64-bit ARM (aarch64):** `.deb`, `.rpm`, the portable
+  archive and the Flatpak bundle, built and installed on ARM runners.
+- `install.sh` chooses the package for `x86_64` or `aarch64`, supports
+  `zypper`, installs the portable archive to `/usr/local` when run as root
+  and checks that the release and its asset exist with `--dry-run`.
+- `packaging/linux/build-update-repositories.sh` builds signed APT and RPM
+  repositories from the assets of a release
+  ([docs/distribution.md](docs/distribution.md#signed-apt-and-rpm-updates)).
+  The project does not publish them yet.
+- The usage guides are published on the website, under
+  `https://browser.bebitterbebetter.com.br/docs/`.
+
+### Changed
+
+- The color scheme and the default zoom moved from the General page of
+  Preferences to the new Appearance page.
+- Quick-access pins are kept across restarts when **Restore previous tabs**
+  is off.
+
+### Fixed
+
+- **Make Default** also updates the desktop's own list
+  (`<desktop>-mimeapps.list`), so GNOME no longer keeps another browser as
+  the default.
+- The menu of a quick-access pin no longer disappears when the pin is
+  moved or removed.
+
+### Security
+
+- `serde_json` was updated for the advisory RUSTSEC-2026-0649.
 
 ## [0.7.0] - 2026-11-29
 
@@ -416,6 +473,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.8.0]: https://github.com/bernardopg/bitter-browser/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/bernardopg/bitter-browser/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/bernardopg/bitter-browser/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/bernardopg/bitter-browser/compare/v0.6.0...v0.6.1
