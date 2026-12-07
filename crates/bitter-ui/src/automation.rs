@@ -20,6 +20,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 pub mod throttle;
+pub mod webext;
 pub mod xinput;
 
 /// The answer to one call.

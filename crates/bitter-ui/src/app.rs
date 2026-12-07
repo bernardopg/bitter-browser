@@ -418,6 +418,15 @@ impl Session {
             }
         }
         preferences::apply_theme(preferences::current(&unlocked.config).theme);
+        // Before the first page: the engine loads the extension into the
+        // web processes it starts from here on.
+        let extension = self.automation.borrow().as_ref().and_then(|automation| {
+            crate::automation::webext::WebExtension::install(&automation.directory.join("webext"))
+                .map_err(|reason| {
+                    tracing::warn!("Network rules will reach page scripts only: {reason}");
+                })
+                .ok()
+        });
         let host: Rc<dyn ProfileHost> = Rc::new(Host(Rc::downgrade(self)));
         let window = BitterWindow::new(
             &self.app,
@@ -441,6 +450,9 @@ impl Session {
         let automation = self.automation.borrow().clone();
         if let Some(automation) = automation {
             window.mark_automated(&automation.grants);
+            if let Some(extension) = extension {
+                window.use_web_extension(extension);
+            }
             if let Some(hosts) = automation.hosts.clone() {
                 window.limit_automation_to(hosts);
             }

@@ -1,0 +1,132 @@
+/*
+ * The web process extension of an automated Bitter Browser.
+ *
+ * WebKit runs pages in a separate process, and only code inside that
+ * process can see and change every request before it is sent. The browser
+ * loads this library into the web process when it was started with
+ * --automation, and never otherwise.
+ *
+ * The rules come from a file the browser writes next to this library. It
+ * is read again whenever it changes, so a rule holds from the next
+ * request on, also in a web process that was just created. Each line is
+ * tab-separated:
+ *
+ *   H <name> <value>    add or replace a request header
+ *   M <id>   <regex>    answer requests whose address matches with the
+ *                       browser's made-up response number <id>
+ *
+ * A matching request is sent to the bitter-mock: scheme, which the
+ * browser answers itself.
+ */
+#include <webkit/webkit-web-process-extension.h>
+
+#include <string.h>
+#include <sys/stat.h>
+
+typedef struct {
+    GRegex *regex;
+    char *id;
+} Mock;
+
+static char *rules_path = NULL;
+static GPtrArray *mocks = NULL;
+static GPtrArray *headers = NULL; /* name, value, name, value, ... */
+static gboolean loaded = FALSE;
+static struct stat loaded_stat;
+
+static void mock_free(gpointer data)
+{
+    Mock *mock = data;
+    g_regex_unref(mock->regex);
+    g_free(mock->id);
+    g_free(mock);
+}
+
+/* Reads the rules again when the file changed. */
+static void reload_rules(void)
+{
+    struct stat now;
+    g_autofree char *text = NULL;
+    g_auto(GStrv) lines = NULL;
+
+    if (rules_path == NULL || stat(rules_path, &now) != 0)
+        return;
+    if (loaded && now.st_ino == loaded_stat.st_ino && now.st_size == loaded_stat.st_size
+        && now.st_mtim.tv_sec == loaded_stat.st_mtim.tv_sec
+        && now.st_mtim.tv_nsec == loaded_stat.st_mtim.tv_nsec)
+        return;
+    if (!g_file_get_contents(rules_path, &text, NULL, NULL))
+        return;
+    loaded = TRUE;
+    loaded_stat = now;
+    g_ptr_array_set_size(mocks, 0);
+    g_ptr_array_set_size(headers, 0);
+
+    lines = g_strsplit(text, "\n", -1);
+    for (char **line = lines; *line != NULL; line++) {
+        g_auto(GStrv) fields = g_strsplit(*line, "\t", 3);
+        if (g_strv_length(fields) != 3)
+            continue;
+        if (strcmp(fields[0], "H") == 0) {
+            g_ptr_array_add(headers, g_strdup(fields[1]));
+            g_ptr_array_add(headers, g_strdup(fields[2]));
+        } else if (strcmp(fields[0], "M") == 0) {
+            GRegex *regex = g_regex_new(fields[2], G_REGEX_OPTIMIZE, 0, NULL);
+            if (regex != NULL) {
+                Mock *mock = g_new0(Mock, 1);
+                mock->regex = regex;
+                mock->id = g_strdup(fields[1]);
+                g_ptr_array_add(mocks, mock);
+            }
+        }
+    }
+}
+
+static gboolean on_send_request(WebKitWebPage *page, WebKitURIRequest *request,
+                                WebKitURIResponse *redirected, gpointer data)
+{
+    const char *uri = webkit_uri_request_get_uri(request);
+    SoupMessageHeaders *list;
+
+    (void)page;
+    (void)redirected;
+    (void)data;
+    if (uri == NULL || (!g_str_has_prefix(uri, "http:") && !g_str_has_prefix(uri, "https:")))
+        return FALSE;
+    reload_rules();
+
+    for (guint i = 0; i < mocks->len; i++) {
+        Mock *mock = g_ptr_array_index(mocks, i);
+        if (g_regex_match(mock->regex, uri, 0, NULL)) {
+            g_autofree char *escaped = g_uri_escape_string(uri, NULL, FALSE);
+            g_autofree char *target = g_strdup_printf("bitter-mock://rule/%s?%s", mock->id, escaped);
+            webkit_uri_request_set_uri(request, target);
+            return FALSE;
+        }
+    }
+
+    list = webkit_uri_request_get_http_headers(request);
+    if (list != NULL) {
+        for (guint i = 0; i + 1 < headers->len; i += 2)
+            soup_message_headers_replace(list, g_ptr_array_index(headers, i),
+                                         g_ptr_array_index(headers, i + 1));
+    }
+    return FALSE;
+}
+
+static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage *page, gpointer data)
+{
+    (void)extension;
+    (void)data;
+    g_signal_connect(page, "send-request", G_CALLBACK(on_send_request), NULL);
+}
+
+G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(
+    WebKitWebProcessExtension *extension, const GVariant *user_data)
+{
+    mocks = g_ptr_array_new_with_free_func(mock_free);
+    headers = g_ptr_array_new_with_free_func(g_free);
+    if (user_data != NULL && g_variant_is_of_type((GVariant *)user_data, G_VARIANT_TYPE_STRING))
+        rules_path = g_variant_dup_string((GVariant *)user_data, NULL);
+    g_signal_connect(extension, "page-created", G_CALLBACK(on_page_created), NULL);
+}

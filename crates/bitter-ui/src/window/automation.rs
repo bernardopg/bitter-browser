@@ -1704,6 +1704,16 @@ document.addEventListener("mouseup", (event) => {
                 "/lib.js" => {
                     crate::test_support::response("text/javascript", &[], "window.lib = 1;")
                 }
+                "/pixel.png" => crate::test_support::response("image/png", &[], "real"),
+                "/styled" => page(
+                    "Styled",
+                    &[],
+                    "<link rel=stylesheet href=/site.css><p id=p>text</p><img id=img src=/pixel.png>\
+                     <script src=/lib.js></script>",
+                ),
+                "/site.css" => {
+                    crate::test_support::response("text/css", &[], "p { color: rgb(0, 0, 255); }")
+                }
                 "/echo" => {
                     crate::test_support::response("text/plain", &[], &head.to_ascii_lowercase())
                 }
@@ -2496,6 +2506,82 @@ document.addEventListener("mouseup", (event) => {
         );
         assert_eq!(eval("navigator.onLine"), true);
         assert!(text(&eval("window.report('/echo')")).starts_with("200|"));
+    }
+
+    #[gtk4::test]
+    fn with_the_extension_rules_reach_every_request() {
+        let server = site();
+        let folder = tempfile::tempdir().unwrap();
+        let extension =
+            crate::automation::webext::WebExtension::install(&folder.path().join("webext"))
+                .unwrap();
+        // The directory lives as long as the test process: later web
+        // processes load the extension from it.
+        std::mem::forget(folder);
+        let f = Fixture::new();
+        f.browser.agent.net.extension.replace(Some(extension));
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+
+        // A style sheet and a script, which the engine loads itself, are
+        // answered by the rules.
+        let rules = ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/site.css", "content_type": "text/css", "body": "p { color: rgb(255, 0, 0); }" }),
+        );
+        assert_eq!(rules["reach"], "every request");
+        ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/lib.js", "content_type": "text/javascript", "body": "window.lib = 'mocked';" }),
+        );
+        ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/api/user", "status": 201, "body": "{\"id\":7}" }),
+        );
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/styled", server.base) }),
+        );
+        assert_eq!(
+            eval("getComputedStyle(document.getElementById('p')).color"),
+            "rgb(255, 0, 0)"
+        );
+        assert_eq!(eval("window.lib"), "mocked");
+        assert_eq!(
+            eval("fetch('/api/user').then(async (answer) => [answer.status, await answer.json()])"),
+            json!([201, { "id": 7 }])
+        );
+        assert!(server.requests_for("/site.css").is_empty());
+        assert!(server.requests_for("/lib.js").is_empty());
+
+        // Extra headers go with every request, the engine's own included.
+        ok(
+            &f,
+            "network.headers",
+            json!({ "headers": ["X-Agent: yes"] }),
+        );
+        ok(&f, "network.mock", json!({ "clear": true }));
+        load(&f, "page.reload", json!({}));
+        assert_eq!(
+            eval("getComputedStyle(document.getElementById('p')).color"),
+            "rgb(0, 0, 255)"
+        );
+        for target in ["/styled", "/site.css", "/pixel.png", "/lib.js"] {
+            let last = server.requests_for(target).pop().expect(target);
+            assert_eq!(
+                crate::test_support::header(&last, "x-agent"),
+                Some("yes"),
+                "{target}"
+            );
+        }
+        ok(&f, "network.headers", json!({ "clear": true }));
+        load(&f, "page.reload", json!({}));
+        let last = server.requests_for("/site.css").pop().unwrap();
+        assert_eq!(crate::test_support::header(&last, "x-agent"), None);
     }
 
     #[gtk4::test]

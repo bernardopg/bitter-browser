@@ -194,12 +194,12 @@ stops the browser it started.
   name, as for a person; `downloads` lists it.
 - **Patterns.** A pattern is an address with `*` for any text, such as
   `*.png` or `https://api.example/v1/*`. It must match the whole address.
-- **What the network rules reach.** `block`, `offline` and `throttle` hold
-  for every load of every tab. `mock` and `headers` are the work of a
-  script in the page: they reach the page's own requests (`fetch` and
-  `XMLHttpRequest`), not the documents, images and style sheets the engine
-  loads itself. `headers` are also sent with the navigations you start
-  (`goto`, `open`).
+- **What the network rules reach.** `block`, `offline`, `throttle`, `mock`
+  and `headers` hold for every request of every tab: documents, images,
+  style sheets and scripts as well as the page's own `fetch` and
+  `XMLHttpRequest` calls. A mocked request is answered by the browser
+  itself and never reaches the network; the page sees the answer under a
+  `bitter-mock:` address.
 - **Throttling** sends the session's traffic through a small proxy of the
   browser on loopback, which exists only while throttling is on. Each
   connection waits `--latency-ms` before it starts, and data moves no
@@ -395,7 +395,7 @@ from the same directory:
 | `page.body` | `id`, `tab` | `base64`, `text` (when the body is text), `mime`, `size`, `url` |
 | `network.block` | `patterns` | `patterns`, `message` |
 | `network.offline` | `offline` | `offline`, `message` |
-| `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type` |
+| `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type`; `reach` |
 | `network.headers` | `headers` (lines `Name: value`) or `clear` | `extra_headers` |
 | `network.throttle` | `latency_ms`, `kbps` | `message` |
 | `cookies.list` | `url` | `cookies`: `name`, `value`, `domain`, `path`, `secure`, `http_only`, `expires` |
@@ -424,6 +424,17 @@ answered in order; several clients may be connected.
   the MCP server are clients of it. Compatibility with WebDriver BiDi or
   with a subset of the DevTools protocol is still an open question
   (AGT-02).
+- **A web process extension for network rules.** WebKit lets only code
+  inside the web process see and change every request. The browser
+  therefore carries a small extension (`automation/webext.c`), compiled
+  with the browser and embedded in its executable, so no package installs
+  another file. A browser started with `--automation` writes it to its
+  private control directory and has the engine load it; other browsers
+  never do. The extension reads its rules from a file beside it, so a rule
+  holds from the next request on. If it cannot be installed, `mock` and
+  `headers` fall back to a script in the page and reach `fetch` and
+  `XMLHttpRequest` only; `mock` says which of the two is in effect
+  (`reach`).
 - **One crate without GTK.** `bitter-agent` holds the protocol, the client,
   the command line and the MCP server. `bitter-cli` uses it without linking
   the browser, and the browser uses it for the protocol types.
@@ -453,11 +464,11 @@ answered in order; several clients may be connected.
 - Permission requests and dialogs are answered by a rule set beforehand,
   not one by one. A download can be cancelled, not given another
   destination.
-- The engine does not let the browser rewrite requests, so `mock` and
-  `headers` reach only the page's `fetch` and `XMLHttpRequest` calls (and
-  `headers` the navigations you start). A page can see and change the
-  script that does it. Requests cannot be changed in other ways, and a
-  request's own body is not recorded.
+- A mocked response has a `bitter-mock:` address, which a page can read
+  from `response.url`, and a site with a strict content security policy
+  can refuse it. Mocking a whole document shows that address in the tab.
+  A request's own body is not recorded, and requests cannot be changed in
+  other ways than headers and a made-up answer.
 - The network list shows the request headers the engine reports when a
   request begins, a time from its start to its end, and no finer timing. A
   request that never connects may be missing. A response body can be read

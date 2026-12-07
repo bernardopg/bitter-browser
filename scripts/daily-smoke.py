@@ -748,7 +748,8 @@ def agent_automation(binary, directory, base, launcher):
             "value"] == ["ok", "click:true", "keydown:true"]
         # Network rules: a mock for the page's own request, a cookie, and
         # the headers of the list.
-        result("network.mock", pattern="*/api/thing", body='{"ok":true}')
+        mocked = result("network.mock", pattern="*/api/thing", body='{"ok":true}')
+        assert mocked["reach"] == "every request", mocked
         assert result("page.evaluate", script="fetch('/api/thing').then(r => r.json())")["value"] == {"ok": True}
         result("network.mock", clear=True)
         result("cookies.set", url=page, name="smoke", value="1")

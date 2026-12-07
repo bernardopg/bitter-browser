@@ -1,0 +1,193 @@
+//! The browser's side of the web process extension (`webext.c`).
+//!
+//! The extension sees every request of every page before it is sent. The
+//! browser tells it, through a rules file, which headers to add and which
+//! requests to answer with a made-up response; the responses themselves
+//! are served here, under the `bitter-mock:` scheme.
+//!
+//! All of it exists only in a browser started with `--automation`.
+
+use bitter_agent::protocol::{MockRule, pattern_to_regex};
+use gtk4::prelude::*;
+use gtk4::{gio, glib};
+use std::cell::RefCell;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// The extension, as the build compiled it.
+const LIBRARY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libbitter-webext.so"));
+const LIBRARY_NAME: &str = "libbitter-webext.so";
+const RULES_NAME: &str = "rules";
+/// The scheme of made-up responses.
+pub const MOCK_SCHEME: &str = "bitter-mock";
+
+thread_local! {
+    /// The installed extension: one per process, like the web context.
+    static INSTALLED: RefCell<Option<Rc<WebExtension>>> = const { RefCell::new(None) };
+}
+
+/// The installed extension and its rules.
+pub struct WebExtension {
+    directory: PathBuf,
+    mocks: RefCell<Vec<MockRule>>,
+}
+
+/// The rules file for the extension: a line for each header and mock.
+pub fn rules_text(headers: &[(String, String)], mocks: &[MockRule]) -> String {
+    let mut text = String::new();
+    // A tab or a line end would break the format; neither belongs in a
+    // header or a pattern.
+    let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
+    for (name, value) in headers {
+        text.push_str(&format!("H\t{}\t{}\n", clean(name), clean(value)));
+    }
+    for (index, mock) in mocks.iter().enumerate() {
+        text.push_str(&format!(
+            "M\t{index}\t^{}$\n",
+            clean(&pattern_to_regex(&mock.pattern))
+        ));
+    }
+    text
+}
+
+impl WebExtension {
+    /// Puts the extension in `directory` and tells the engine to load it
+    /// into the web processes it starts from now on. Returns the one
+    /// already installed when there is one.
+    pub fn install(directory: &Path) -> Result<Rc<Self>, String> {
+        // The engine takes one directory for the life of the process: a
+        // later call gets the same extension, with its files put back
+        // when something removed them.
+        if let Some(installed) = INSTALLED.with(|installed| installed.borrow().clone()) {
+            installed.write_library()?;
+            installed.write_rules(&[], &[])?;
+            installed.mocks.borrow_mut().clear();
+            return Ok(installed);
+        }
+        let context = webkit6::WebContext::default().ok_or("There is no web context.")?;
+        let extension = Rc::new(Self {
+            directory: directory.to_owned(),
+            mocks: RefCell::default(),
+        });
+        extension.write_library()?;
+        extension.write_rules(&[], &[])?;
+
+        let folder = directory.to_string_lossy().into_owned();
+        let rules = extension.rules_path().to_string_lossy().into_owned();
+        context.connect_initialize_web_process_extensions(move |context| {
+            context.set_web_process_extensions_directory(&folder);
+            context.set_web_process_extensions_initialization_user_data(&rules.to_variant());
+        });
+        // Also for processes this signal already passed by.
+        context.set_web_process_extensions_directory(&directory.to_string_lossy());
+
+        let serving = Rc::downgrade(&extension);
+        context.register_uri_scheme(MOCK_SCHEME, move |request| {
+            let rule = serving.upgrade().and_then(|extension| {
+                let id: usize = request.path()?.trim_start_matches('/').parse().ok()?;
+                extension.mocks.borrow().get(id).cloned()
+            });
+            let Some(rule) = rule else {
+                let mut gone = glib::Error::new(gio::IOErrorEnum::NotFound, "No such mock rule.");
+                request.finish_error(&mut gone);
+                return;
+            };
+            let body = glib::Bytes::from_owned(rule.body.into_bytes());
+            let length = body.len() as i64;
+            let stream = gio::MemoryInputStream::from_bytes(&body);
+            let response = webkit6::URISchemeResponse::new(&stream, length);
+            response.set_status(u32::from(rule.status), None);
+            response.set_content_type(&rule.content_type);
+            // A page of any site may read the answer, as it could read
+            // the real one it stands for.
+            let headers =
+                webkit6::soup::MessageHeaders::new(webkit6::soup::MessageHeadersType::Response);
+            headers.append("Access-Control-Allow-Origin", "*");
+            headers.append("Cache-Control", "no-store");
+            response.set_http_headers(headers);
+            request.finish_with_response(&response);
+        });
+        if let Some(security) = context.security_manager() {
+            security.register_uri_scheme_as_cors_enabled(MOCK_SCHEME);
+            security.register_uri_scheme_as_secure(MOCK_SCHEME);
+        }
+        INSTALLED.with(|installed| installed.replace(Some(extension.clone())));
+        Ok(extension)
+    }
+
+    /// Writes the library into the directory, which it makes when needed.
+    fn write_library(&self) -> Result<(), String> {
+        let failed = |what: &str, error: std::io::Error| format!("{what}: {error}");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.directory)
+            .map_err(|error| failed("The extension directory could not be made", error))?;
+        let library = self.directory.join(LIBRARY_NAME);
+        // A library of an earlier run may be mapped by a process that is
+        // still ending: replace the file, do not write into it.
+        let _ = std::fs::remove_file(&library);
+        std::io::Write::write_all(
+            &mut std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o500)
+                .open(&library)
+                .map_err(|error| failed("The extension could not be written", error))?,
+            LIBRARY,
+        )
+        .map_err(|error| failed("The extension could not be written", error))
+    }
+
+    fn rules_path(&self) -> PathBuf {
+        self.directory.join(RULES_NAME)
+    }
+
+    fn write_rules(&self, headers: &[(String, String)], mocks: &[MockRule]) -> Result<(), String> {
+        // Written beside and moved over: the web process never reads half
+        // a file.
+        let fresh = self.directory.join(format!("{RULES_NAME}.new"));
+        std::fs::write(&fresh, rules_text(headers, mocks))
+            .and_then(|()| std::fs::rename(&fresh, self.rules_path()))
+            .map_err(|error| format!("The rules of the extension could not be written: {error}"))
+    }
+
+    /// Gives the extension the headers to add and the requests to mock.
+    pub fn set_rules(
+        &self,
+        headers: &[(String, String)],
+        mocks: &[MockRule],
+    ) -> Result<(), String> {
+        self.mocks.replace(mocks.to_vec());
+        self.write_rules(headers, mocks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_are_lines_of_three_fields() {
+        let mock = |pattern: &str| MockRule {
+            pattern: pattern.to_owned(),
+            status: 200,
+            content_type: "text/plain".to_owned(),
+            body: "x".to_owned(),
+        };
+        assert_eq!(rules_text(&[], &[]), "");
+        assert_eq!(
+            rules_text(
+                &[("X-Agent".to_owned(), "a\tb".to_owned())],
+                &[mock("*/api/user"), mock("https://a.example/x.png")]
+            ),
+            "H\tX-Agent\ta b\nM\t0\t^.*\\/api\\/user$\nM\t1\t^https:\\/\\/a\\.example\\/x\\.png$\n"
+        );
+    }
+
+    #[test]
+    fn the_embedded_library_is_a_shared_object() {
+        assert_eq!(&LIBRARY[..4], b"\x7fELF");
+    }
+}
