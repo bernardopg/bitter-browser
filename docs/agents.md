@@ -123,7 +123,7 @@ stops the browser it started.
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--prewarm] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. `--prewarm` starts the browser with the server instead of at the first tool call. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
 | `COMMAND --help`, `help COMMAND` | Print the usage of one command and its arguments. |
 | `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
@@ -374,7 +374,14 @@ stops the browser it started.
   (`--owner $$` in a shell script). The browser an MCP server starts ends
   with the server, without being asked: `mcp --keep` leaves it running.
   A browser that was running before the server started is never ended by
-  it.
+  it. When the owner ends while other clients are connected, for example
+  a second MCP server that found the browser running, the browser stays
+  until the last of them disconnects, so they do not lose it in the middle
+  of their work.
+- **A fresh start.** A browser with automation on opens its profile
+  without the tabs of its last run: their pages would load before the
+  first call. Cookies, storage and history stay. Your own profile
+  (`--profile`) keeps its tabs.
 - **Storage state.** `state save FILE` writes the cookies of the session
   and the local storage of the sites that are open in a tab to a JSON
   file; `state load FILE` puts them into a session, for example a
@@ -538,6 +545,14 @@ The server's tabs close when it ends. `mcp --shared` uses every tab of the
 browser instead, as a command of `bitter-cli agent` does; `mcp --attached`
 always does. See [Several clients](#several-clients) for what clients still
 share.
+
+The browser takes about a second to start (measured in
+[the benchmark](agent-benchmark.md)), which the first tool call waits for.
+`mcp --prewarm` starts it with the server instead, in the background:
+clients start their MCP servers when a session begins, so the browser is
+usually ready before the first call. It costs the memory of a browser for
+every session that never uses one. Calls made while it starts wait for
+that start; nothing is started twice.
 
 Claude Code:
 

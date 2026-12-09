@@ -18,6 +18,8 @@ higher than on an idle machine.
 | --- | ---: | ---: | ---: |
 | Tools offered | 47 | 25 | 33 |
 | First page, with the start (ms) | 950 | 4537 | 7357 |
+| Browser start with `--prewarm` (ms) | 386 | — | — |
+| First page after a prewarmed start (ms) | 308 | — | — |
 | Navigate, median (ms) | 66.9 | 69.0 | 132.5 |
 | Snapshot, median (ms) | 12.8 | 14.4 | 16.4 |
 | Evaluate, median (ms) | 1.5 | 509.3 | 207.5 |
@@ -28,6 +30,9 @@ higher than on an idle machine.
 | Snapshot of the table (characters) | 255686 | 392175 | 188377 |
 | Memory at the end (MiB, proportional) | 776 | 813 | 1035 |
 | Processes | 10 | 12 | 12 |
+
+The two `--prewarm` rows were measured on 2026-12-09 on the same machine,
+with the release build of that day, in a separate run of three rounds.
 
 Versions: Bitter Browser from this repository (release build, WebKitGTK
 2.54.4, headless on its private display); `@playwright/mcp` 0.0.86 with
@@ -40,7 +45,12 @@ Google Chrome 158, headless and isolated.
 does, on standard input and output, and sends the same steps:
 
 1. **First page.** From starting the server to the answer of the first
-   navigation. It includes starting the browser.
+   navigation. It includes starting the browser. For Bitter Browser, a
+   second server is started with `--prewarm`: the script notes when its
+   browser listens (*Browser start with `--prewarm`*) and then times the
+   first navigation alone (*First page after a prewarmed start*), which is
+   what a client waits for when it calls a tool some time after its
+   session began. That navigation opens the server's own tab.
 2. **Rounds.** For each of three pages, navigate, take a snapshot,
    evaluate `document.title` and take a screenshot. Then open the form and
    click its button, and check that the page changed.

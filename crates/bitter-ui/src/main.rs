@@ -30,7 +30,19 @@ mod window;
 
 use app::BitterApp;
 
+/// When the process started, for the startup times in the log.
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Notes in the log how long after the start of the process a step of
+/// the startup was done, so a slow first call of an automation client
+/// can be traced to its step (`RUST_LOG=bitter_ui=debug`).
+pub(crate) fn startup_step(step: &str) {
+    let elapsed = STARTED.get_or_init(std::time::Instant::now).elapsed();
+    tracing::debug!("Startup: {step} after {} ms", elapsed.as_millis());
+}
+
 fn main() -> gtk4::glib::ExitCode {
+    STARTED.get_or_init(std::time::Instant::now);
     tracing_subscriber::fmt::init();
 
     // The time zone of an automated browser, before anything reads the
@@ -43,7 +55,10 @@ fn main() -> gtk4::glib::ExitCode {
     // Before GTK looks for a display.
     let _display = if std::env::args().any(|argument| argument == "--headless") {
         match headless::enter() {
-            Ok(display) => Some(display),
+            Ok(display) => {
+                startup_step("private display ready");
+                Some(display)
+            }
             Err(reason) => {
                 eprintln!("bitter-ui: {reason}");
                 return gtk4::glib::ExitCode::FAILURE;
@@ -54,6 +69,7 @@ fn main() -> gtk4::glib::ExitCode {
     };
 
     let app = BitterApp::new();
+    startup_step("application made");
     app.run()
 }
 

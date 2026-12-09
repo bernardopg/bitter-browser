@@ -57,6 +57,8 @@ PROFILES = {
         "screenshot": ("browser_screenshot", lambda: {}),
         "click": ("browser_click", lambda ref: {"target": ref}),
         "button": r'button "Send" \[ref=([\w.]+)\]',
+        # Started with the server: the socket appears when it listens.
+        "prewarm": "--prewarm",
     },
     "playwright": {
         "command": "npx -y @playwright/mcp@latest --headless --isolated",
@@ -239,11 +241,42 @@ def measure(profile, command, base, rounds, env, directory):
         server.close()
 
 
+def measure_prewarmed(profile, command, base, env, directory):
+    """The first page of a server that started its browser with itself.
+
+    The time to the browser's socket is the cold start of the browser; the
+    first page after it is what a client that connects later waits for.
+    """
+    started = time.monotonic()
+    server = Server(command + [profile["prewarm"]], env, directory)
+    try:
+        socket = Path(directory) / "agent.sock"
+        while not socket.exists():
+            if time.monotonic() - started > 60:
+                raise AssertionError("The prewarmed browser never listened")
+            time.sleep(0.01)
+        browser_start_ms = (time.monotonic() - started) * 1000
+        server.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                      "clientInfo": {"name": "agent-benchmark", "version": "1"}})
+        server.notify("notifications/initialized")
+        tool, make = profile["navigate"]
+        before = time.monotonic()
+        server.call(tool, make(f"{base}/form"))
+        return {
+            "browser_start_ms": round(browser_start_ms),
+            "first_page_prewarmed_ms": round((time.monotonic() - before) * 1000),
+        }
+    finally:
+        server.close()
+
+
 def table(results):
     names = list(results)
     rows = [
         ("Tools offered", lambda r: r["tools"]),
         ("First page, with the start (ms)", lambda r: r["first_page_ms"]),
+        ("Browser start with `--prewarm` (ms)", lambda r: r.get("browser_start_ms", "—")),
+        ("First page after a prewarmed start (ms)", lambda r: r.get("first_page_prewarmed_ms", "—")),
         ("Navigate, median (ms)", lambda r: r["median_ms"]["navigate"]),
         ("Snapshot, median (ms)", lambda r: r["median_ms"]["snapshot"]),
         ("Evaluate, median (ms)", lambda r: r["median_ms"]["evaluate"]),
@@ -284,6 +317,10 @@ def main():
             env = os.environ | {"BITTER_AGENT_DIR": control}
             print(f"Measuring {name}: {' '.join(command)}", file=sys.stderr)
             results[name] = measure(profile, command, base, args.rounds, env, control)
+        if "prewarm" in profile:
+            with tempfile.TemporaryDirectory(prefix="bb-", dir="/tmp") as control:
+                env = os.environ | {"BITTER_AGENT_DIR": control}
+                results[name] |= measure_prewarmed(profile, command, base, env, control)
     print(json.dumps(results, indent=2) if args.json else table(results))
 
 
