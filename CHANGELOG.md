@@ -7,6 +7,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Agent tool inputs.** `browser_fill_form` also takes its fields as
+  objects, `[{"target": "#name", "value": "Ada"}]`, the shape other MCP
+  servers use, and every `bitter-cli agent` command prints its usage with
+  `--help` (AGT-18).
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
