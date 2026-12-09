@@ -55,6 +55,8 @@ struct Shared {
     next_peer: Cell<u64>,
     /// The client contexts, by name: the tabs each one opened.
     contexts: RefCell<HashMap<String, Context>>,
+    /// Where the socket and the token are.
+    directory: PathBuf,
 }
 
 /// One open connection.
@@ -193,6 +195,7 @@ impl Server {
             peers: RefCell::default(),
             next_peer: Cell::new(1),
             contexts: RefCell::default(),
+            directory: directory.to_owned(),
         });
         let accepting = shared.clone();
         service.connect_incoming(move |_, connection, _| {
@@ -608,6 +611,7 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     client.as_deref().unwrap_or("")
                 );
                 let info = matches!(call, Call::Info);
+                let quitting = matches!(call, Call::Quit);
                 let name = client.as_deref().unwrap_or("");
                 let Some(mut outcome) = answer_or_leave(&inbox, (shared.handler)(call)).await
                 else {
@@ -629,6 +633,13 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                 if let (true, Ok(result)) = (info, &mut outcome) {
                     result["profile"] = json!(shared.details.profile);
                     result["headless"] = json!(shared.details.headless);
+                }
+                // A browser that is closing takes no new client: the next
+                // one finds no socket and starts a browser of its own,
+                // instead of reaching this one as it ends.
+                if quitting && outcome.is_ok() {
+                    let _ = std::fs::remove_file(shared.directory.join(SOCKET_NAME));
+                    let _ = std::fs::remove_file(shared.directory.join(TOKEN_NAME));
                 }
                 outcome
             }

@@ -8,6 +8,7 @@ commands=(
     'status:Say whether it runs, with its version, profile and tab count.'
     'sessions:List the sessions that have a browser.'
     'attach:Ask the person, in the browser window that is open, to let this program control it. Commands then take --attached.'
+    'sign-ins:Copy your sign-ins of these sites, such as github.com,npmjs.com, from the browser window you have open into the Agent profile, after you allow it in that window.'
     'state:Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.'
     'fetch:Print one page and leave nothing open.'
     'mcp:Serve the Model Context Protocol on standard input and output. The server uses only the tabs it opens, unless --shared is given.'
@@ -92,6 +93,7 @@ case $command in
     status) options=(); choices=() ;;
     sessions) options=(); choices=() ;;
     attach) options=(); choices=() ;;
+    sign-ins) options=(); choices=() ;;
     state) options=(); choices=(save load) ;;
     fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
     mcp) options=(--read-only --caps --no-start --own --keep --exclusive --shared --prewarm --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;

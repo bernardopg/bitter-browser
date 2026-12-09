@@ -335,6 +335,21 @@ for one session, run `bitter-cli agent attach` and allow it in the window;
 then configure the server with `--attached` (see
 [Sessions and profiles](agents.md#sessions-and-profiles)).
 
+To copy sign-ins you already have instead, keep your own browser open
+with the profile you are signed in with and run:
+
+```sh
+bitter-cli agent sign-ins github.com,npmjs.com
+```
+
+Your window asks whether to share the sign-ins of those sites with the
+`Agent` profile; **Refuse** is the default answer. When you allow it, the
+cookies those sites get (and their subdomains, and the domains they
+belong to) are copied into the `Agent` profile, and the command says how
+many. Their values are never printed. Sites that keep a sign-in in local
+storage instead of a cookie need the visible window above. The copy
+lasts until the site ends it or you sign out in an `Agent` window.
+
 ## 5. When something does not work
 
 | What you see | What to do |

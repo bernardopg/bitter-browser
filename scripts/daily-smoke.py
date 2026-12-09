@@ -1015,14 +1015,50 @@ def attached_window(binary, directory, base, launcher):
         assert asking.wait(timeout=30) == 0, asking.stderr.read()
         listed = agent("tabs")
         assert listed.returncode == 0 and page in listed.stdout, (listed.stdout, listed.stderr)
+        # A sign-in of the person, to share below.
+        signed = agent("eval", "() => { document.cookie = 'sid=person; max-age=3600'; return document.cookie; }")
+        assert signed.returncode == 0 and "sid=person" in signed.stdout, (signed.stdout, signed.stderr)
         assert "window stays open" in agent("stop").stdout
         time.sleep(1.0)
         assert browser.process.poll() is None, "The browser ended with the program's control"
         assert agent("tabs").returncode == 3
+
+        # The person shares the sign-ins of the site with the Agent
+        # profile, in the window, and the Agent profile has them after.
+        host = re.match(r"https?://([^/:]+)", base)[1]
+
+        def share():
+            return subprocess.Popen([launcher, "agent", "sign-ins", host], env=browser.env, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def plain(*words):
+            return subprocess.run([launcher, "agent", *words], env=browser.env,
+                                  capture_output=True, text=True, timeout=120)
+
+        sharing = share()
+        time.sleep(2.5)
+        browser.plain_key(RETURN)
+        assert sharing.wait(timeout=30) == 1 and "refused" in sharing.stderr.read(), "Enter did not refuse"
+        sharing = share()
+        time.sleep(2.5)
+        browser.plain_key(TAB)
+        time.sleep(0.3)
+        browser.plain_key(RETURN)
+        assert sharing.wait(timeout=120) == 0, sharing.stderr.read()
+        said = sharing.stdout.read()
+        assert "Copied 1 cookie(s)" in said and "person" not in said, said
+        started = plain("start", "--headless", "--json")
+        assert started.returncode == 0, started.stderr
+        cookies = json.loads(plain("cookies", "--json").stdout)["cookies"]
+        assert [cookie["name"] for cookie in cookies] == ["sid"], cookies
+        stopped = plain("stop")
+        assert stopped.returncode == 0, (started.stdout, stopped.stdout, stopped.stderr)
+        assert not list((directory / "control").glob("shared-sign-ins*"))
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
     finally:
         browser.stop()
-    return {"asked_in_the_window": True, "refused_by_default": True, "stop_leaves_the_browser": True}
+    return {"asked_in_the_window": True, "refused_by_default": True, "stop_leaves_the_browser": True,
+            "sign_ins_shared_after_consent": True}
 
 
 def tab_paths(session, workspace):

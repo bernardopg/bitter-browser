@@ -121,6 +121,7 @@ stops the browser it started.
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `sessions` | List the sessions that have a browser. |
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
+| `sign-ins HOSTS` | Copy your sign-ins of these sites, such as `github.com,npmjs.com`, from the browser window you have open into the `Agent` profile, after you allow it in that window. See [Sessions and profiles](#sessions-and-profiles). |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--prewarm] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. `--prewarm` starts the browser with the server instead of at the first tool call. |
@@ -402,6 +403,27 @@ stops the browser it started.
   it. The session storage of a site's tab is saved and given back the
   same way. IndexedDB is not part of the state: it cannot be written
   before a page's own scripts open it.
+- **Your sign-ins, for the agent.** `sign-ins HOSTS` asks you, in the
+  browser window you have open, whether to share your sign-ins of these
+  sites with the `Agent` profile:
+
+  ```sh
+  bitter-cli agent sign-ins github.com,npmjs.com
+  bitter-cli agent --session shop sign-ins shop.example   # into that session's profile
+  ```
+
+  The default answer is **Refuse**, and nothing is copied without your
+  click on **Share**. Then your browser writes the cookies those sites get
+  (their own, their subdomains' and those of the domains they belong to,
+  such as `.google.com` for `accounts.google.com`) to a file for you only
+  in the control directory; the command loads them into the profile,
+  starting a headless browser for it if none runs, and removes the file.
+  Values are never printed. Cookies of your session (without an expiry
+  date) are copied too, and last until that browser ends. Local storage
+  is not copied: a site that keeps its sign-in there needs a sign-in in a
+  visible `Agent` window (`bitter-cli agent start`, then sign in, then
+  `stop`), which headless sessions then reuse. Anything that drives the
+  `Agent` profile can act as you on those sites afterwards.
 - **Your own profile.** `--profile NAME` with the grant `profile` drives
   one of your profiles instead. It does not go with `--session` or
   `--temporary`, and your own browser must be closed: one browser at a

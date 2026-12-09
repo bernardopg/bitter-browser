@@ -361,6 +361,19 @@ impl BitterWindow {
         })
     }
 
+    /// The cookies the person's sites get, for `hosts` and their
+    /// subdomains, as a storage state: what `share_sign_ins` hands to the
+    /// `Agent` profile.
+    pub fn sign_ins(
+        &self,
+        hosts: Vec<String>,
+    ) -> impl std::future::Future<
+        Output = Result<serde_json::Value, bitter_agent::protocol::RpcError>,
+    > + 'static {
+        let browser = self.browser.clone();
+        async move { browser.sign_in_state(&hosts).await }
+    }
+
     /// Shows that a program can control this window.
     pub fn mark_automated(&self, grants: &[bitter_agent::protocol::Grant]) {
         self.window.set_title(Some("Bitter Browser (automation)"));

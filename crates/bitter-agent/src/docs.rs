@@ -73,6 +73,15 @@ pub static COMMANDS: &[Command] = &[
         words: &[],
     },
     Command {
+        name: "sign-ins",
+        usage: "sign-ins HOSTS",
+        summary: "Copy your sign-ins of these sites, such as github.com,npmjs.com, from the \
+                  browser window you have open into the Agent profile, after you allow it in \
+                  that window.",
+        options: &[],
+        words: &[],
+    },
+    Command {
         name: "state",
         usage: "state save FILE | load FILE",
         summary: "Save the cookies and the local storage of the open sites to a file for you \

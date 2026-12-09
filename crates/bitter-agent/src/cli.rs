@@ -219,6 +219,9 @@ pub fn help() -> String {
          completions bash|zsh|fish\n                         \
          Print the completion script of a shell\n  \
          man | reference        Print the manual page, or the tool reference in Markdown\n  \
+         sign-ins HOSTS         Copy your sign-ins of these sites, such as github.com, from\n                         \
+         the browser window you have open into the Agent profile,\n                         \
+         after you allow it in that window\n  \
          state save FILE | load FILE\n                         \
          Save the cookies and the local storage of the open sites to a\n                         \
          file for you only, or load them into this session\n  \
@@ -586,8 +589,123 @@ impl Session<'_, '_> {
         }
         let refused = directory.join(crate::paths::REFUSED_NAME);
         let _ = std::fs::remove_file(&refused);
+        self.ask_window(&["--request-automation"])?;
+        let started = std::time::Instant::now();
+        loop {
+            if Client::connect(&directory, name).is_ok() {
+                return self.print(&json!({
+                    "attached": true,
+                    "message": "The window accepts automation, with the profile that is open \
+                                in it. Use --attached with the commands; `--attached stop` ends it.",
+                }));
+            }
+            if refused.exists() {
+                let _ = std::fs::remove_file(&refused);
+                return Err(Failure {
+                    code: EXIT_FAILED,
+                    kind: "unauthorized",
+                    message: "The person refused: the window stays theirs alone.".to_owned(),
+                });
+            }
+            self.waited_for_an_answer(started)?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Fails when the person has not answered the question in the window
+    /// in time.
+    fn waited_for_an_answer(&self, started: std::time::Instant) -> Result<(), Failure> {
+        if started.elapsed() >= self.env.attach_wait {
+            return Err(Failure {
+                code: EXIT_FAILED,
+                kind: "timeout",
+                message: format!(
+                    "Nobody answered the question in the browser window within {} seconds.",
+                    self.env.attach_wait.as_secs()
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Copies the person's sign-ins of some sites into the `Agent`
+    /// profile (or the profile of the session), after they allow it in
+    /// the window of their own browser.
+    fn sign_ins(&mut self, words: Vec<String>) -> Result<(), Failure> {
+        if self.attached {
+            return Err(Failure::usage(
+                "`sign-ins` copies sign-ins into the Agent profile: it does not go with --attached.",
+            ));
+        }
+        let [list] = words.as_slice() else {
+            return Err(Failure::usage(
+                "Usage: bitter-cli agent sign-ins HOSTS, such as github.com,npmjs.com",
+            ));
+        };
+        let hosts = crate::protocol::parse_sign_in_hosts(list).map_err(Failure::usage)?;
+        let base = self.base()?;
+        let file = base.join(crate::paths::SIGN_INS_NAME);
+        let refused = base.join(crate::paths::SIGN_INS_REFUSED_NAME);
+        for old in [&file, &refused] {
+            let _ = std::fs::remove_file(old);
+        }
+        self.ask_window(&["--share-sign-ins", &hosts.join(",")])?;
+        let started = std::time::Instant::now();
+        let text = loop {
+            if let Ok(text) = std::fs::read_to_string(&file) {
+                let _ = std::fs::remove_file(&file);
+                break text;
+            }
+            if refused.exists() {
+                let _ = std::fs::remove_file(&refused);
+                return Err(Failure {
+                    code: EXIT_FAILED,
+                    kind: "unauthorized",
+                    message: "The person refused, or their sign-ins could not be read: nothing \
+                              was copied."
+                        .to_owned(),
+                });
+            }
+            self.waited_for_an_answer(started)?;
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let state: Value = serde_json::from_str(&text).map_err(|error| Failure {
+            code: EXIT_FAILED,
+            kind: "internal",
+            message: format!("The browser shared something that is not a storage state: {error}"),
+        })?;
+        let shared = state["cookies"].as_array().map_or(0, Vec::len);
+        if shared == 0 {
+            return self.print(&json!({
+                "message": format!(
+                    "Your profile has no cookies of {}: sign in there first.",
+                    hosts.join(", ")
+                ),
+                "cookies_stored": 0,
+            }));
+        }
+        // A browser started here only to store them ends again.
+        let (mut client, started) = self.start(true, &StartOptions::default())?;
+        let stored = client.call("browser.state", json!({ "action": "load", "state": state }));
+        if started {
+            let _ = client.call("browser.quit", json!({}));
+        }
+        let mut result = stored?;
+        result["message"] = json!(format!(
+            "Copied {} cookie(s) of {} into the profile {}. Programs that drive it can now act \
+             as you there, until you sign out in it.",
+            result["cookies_stored"].as_u64().unwrap_or(0),
+            hosts.join(", "),
+            client.browser["profile"].as_str().unwrap_or("Agent"),
+        ));
+        self.print(&result)
+    }
+
+    /// Hands a question to the browser window the person has open:
+    /// `bitter-ui` with `arguments` passes it on and ends.
+    fn ask_window(&self, arguments: &[&str]) -> Result<(), Failure> {
         let asked = std::process::Command::new(&self.env.browser)
-            .arg("--request-automation")
+            .args(arguments)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .output()
@@ -618,35 +736,7 @@ impl Session<'_, '_> {
                 },
             });
         }
-        let started = std::time::Instant::now();
-        loop {
-            if Client::connect(&directory, name).is_ok() {
-                return self.print(&json!({
-                    "attached": true,
-                    "message": "The window accepts automation, with the profile that is open \
-                                in it. Use --attached with the commands; `--attached stop` ends it.",
-                }));
-            }
-            if refused.exists() {
-                let _ = std::fs::remove_file(&refused);
-                return Err(Failure {
-                    code: EXIT_FAILED,
-                    kind: "unauthorized",
-                    message: "The person refused: the window stays theirs alone.".to_owned(),
-                });
-            }
-            if started.elapsed() >= self.env.attach_wait {
-                return Err(Failure {
-                    code: EXIT_FAILED,
-                    kind: "timeout",
-                    message: format!(
-                        "Nobody answered the question in the browser window within {} seconds.",
-                        self.env.attach_wait.as_secs()
-                    ),
-                });
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        Ok(())
     }
 
     /// Lists the sessions and says which of them have a browser.
@@ -820,6 +910,7 @@ impl Session<'_, '_> {
                 Ok(())
             }
             "fetch" => self.fetch(words),
+            "sign-ins" => self.sign_ins(words),
             "mcp" => self.mcp(words),
             "state" => self.state(words),
             "har" => {
@@ -1912,6 +2003,88 @@ mod tests {
         // no browser here.
         assert_eq!(with("tabs").0, EXIT_UNREACHABLE);
         drop(window);
+    }
+
+    #[test]
+    fn sign_ins_are_copied_after_the_person_allows_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("control");
+        crate::paths::prepare_dir(&base).unwrap();
+        let binary = |body: &str| {
+            let path = root.path().join("fake-browser");
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let shared = base.join(crate::paths::SIGN_INS_NAME);
+        let refused = base.join(crate::paths::SIGN_INS_REFUSED_NAME);
+        let sign_ins = |browser: &Path, line: &str| run_in(Some(&base), browser, line, "");
+
+        for line in [
+            "sign-ins",
+            "sign-ins a b",
+            "sign-ins com",
+            "--attached sign-ins github.com",
+        ] {
+            let (status, _, errors) = sign_ins(Path::new("/nonexistent"), line);
+            assert_eq!(status, EXIT_USAGE, "{line}: {errors}");
+        }
+        // The person refuses; the question names the sites, cleaned up.
+        let refusing = binary(&format!(
+            "echo \"$@\" > {}/asked; : > {}",
+            root.path().display(),
+            refused.display()
+        ));
+        let (status, _, errors) = sign_ins(&refusing, "sign-ins GitHub.com,https://npmjs.com:443");
+        assert_eq!(status, EXIT_FAILED, "{errors}");
+        assert!(errors.contains("refused"), "{errors}");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("asked"))
+                .unwrap()
+                .trim(),
+            "--share-sign-ins github.com,npmjs.com"
+        );
+        assert!(!refused.exists());
+
+        // The person allows: the cookies go into the running Agent
+        // session, and the file is gone.
+        let state = json!({ "version": 1, "origins": [], "cookies": [
+            { "name": "user_session", "value": "s3cret", "domain": "github.com", "path": "/",
+              "secure": true, "http_only": true, "expires": 4_102_444_800_u64 },
+        ] });
+        let allowing = binary(&format!("cat > {} <<'END'\n{state}\nEND", shared.display()));
+        let agent_session = FakeBrowser::start_in(&base, |method, params| match method {
+            "browser.state" if params["action"] == "load" => Ok(json!({
+                "cookies_stored": params["state"]["cookies"].as_array().unwrap().len(),
+                "message": "Stored.",
+            })),
+            _ => Ok(Value::Null),
+        });
+        let (status, output, errors) = sign_ins(&allowing, "sign-ins github.com");
+        assert_eq!(status, 0, "{errors}");
+        assert!(
+            output.contains("Copied 1 cookie(s) of github.com"),
+            "{output}"
+        );
+        assert!(!output.contains("s3cret"), "{output}");
+        assert!(!shared.exists());
+        let loaded = agent_session.calls();
+        assert_eq!(loaded.last().unwrap().0, "browser.state");
+        assert_eq!(
+            loaded.last().unwrap().1["state"]["cookies"][0]["value"],
+            "s3cret"
+        );
+
+        // A profile without cookies of the site: nothing to store.
+        let empty = binary(&format!(
+            "echo '{{\"version\": 1, \"cookies\": [], \"origins\": []}}' > {}",
+            shared.display()
+        ));
+        let (status, output, _) = sign_ins(&empty, "sign-ins github.com");
+        assert_eq!(status, 0);
+        assert!(output.contains("sign in there first"), "{output}");
+        drop(agent_session);
     }
 
     #[test]

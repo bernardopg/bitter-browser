@@ -224,6 +224,8 @@ pub struct Session {
     attached: Cell<bool>,
     /// The question about that, while it is open.
     attach_question: RefCell<Option<adw::AlertDialog>>,
+    /// The open question about sharing sign-ins with the Agent profile.
+    sign_ins_question: RefCell<Option<adw::AlertDialog>>,
     failed: Rc<Cell<bool>>,
     /// The window that asks for a password or a protection, for tests.
     #[cfg(test)]
@@ -253,6 +255,7 @@ impl Session {
             control: RefCell::new(None),
             attached: Cell::new(false),
             attach_question: RefCell::new(None),
+            sign_ins_question: RefCell::new(None),
             failed,
             #[cfg(test)]
             gate: RefCell::new(None),
@@ -424,6 +427,103 @@ impl Session {
             current.window.present();
             current.window.ask(&question);
         }
+    }
+
+    /// A program asks for the person's sign-ins of some sites, for the
+    /// `Agent` profile. The person is asked in the window that is open;
+    /// on their answer, the cookies those sites get go to a file for this
+    /// user only, which the program loads into the `Agent` profile.
+    pub fn share_sign_ins(self: &Rc<Self>, hosts: &str) {
+        let Ok(hosts) = bitter_agent::protocol::parse_sign_in_hosts(hosts) else {
+            return;
+        };
+        // A browser of the automation has no sign-ins of the person, and
+        // one question at a time.
+        if self.automation.borrow().is_some() || self.sign_ins_question.borrow().is_some() {
+            return;
+        }
+        let Some(directory) = bitter_agent::paths::control_dir_from_environment() else {
+            return self.notify("Sharing sign-ins needs a place for the control directory.");
+        };
+        if bitter_agent::paths::prepare_dir(&directory).is_err() {
+            return self.notify("The control directory cannot be used.");
+        }
+        for name in [
+            bitter_agent::paths::SIGN_INS_NAME,
+            bitter_agent::paths::SIGN_INS_REFUSED_NAME,
+        ] {
+            let _ = std::fs::remove_file(directory.join(name));
+        }
+        let profile = match self.current.borrow().as_ref() {
+            Some(current) => current.entry.name.clone(),
+            None => return,
+        };
+        let question = adw::AlertDialog::builder()
+            .heading("Share your sign-ins with the Agent profile?")
+            .body(format!(
+                "A program on this computer asks for your sign-ins of {} from the profile \
+                 “{profile}”. They are copied into the Agent profile, which scripts and AI \
+                 agents use: anything that drives the Agent profile can then act as you on \
+                 these sites, until you sign out there.\n\nAllow this only if you started that \
+                 program yourself.",
+                hosts.join(", ")
+            ))
+            .build();
+        question.add_response("refuse", "Refuse");
+        question.add_response("allow", "Share");
+        question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
+        question.set_close_response("refuse");
+        question.set_default_response(Some("refuse"));
+        let session = Rc::downgrade(self);
+        question.connect_response(None, move |_, response| {
+            if let Some(session) = session.upgrade() {
+                session.answer_sign_ins(&directory, hosts.clone(), response == "allow");
+            }
+        });
+        self.sign_ins_question.replace(Some(question.clone()));
+        if let Some(current) = self.current.borrow().as_ref() {
+            current.window.present();
+            current.window.ask(&question);
+        }
+    }
+
+    /// Carries out the person's answer to the question of
+    /// `share_sign_ins`.
+    fn answer_sign_ins(self: &Rc<Self>, directory: &Path, hosts: Vec<String>, allow: bool) {
+        if self.sign_ins_question.borrow_mut().take().is_none() {
+            return;
+        }
+        let refused = directory.join(bitter_agent::paths::SIGN_INS_REFUSED_NAME);
+        if !allow {
+            let _ = std::fs::write(&refused, "");
+            return;
+        }
+        let Some(reading) = self
+            .current
+            .borrow()
+            .as_ref()
+            .map(|current| current.window.sign_ins(hosts))
+        else {
+            let _ = std::fs::write(&refused, "");
+            return;
+        };
+        let (session, file) = (
+            Rc::downgrade(self),
+            directory.join(bitter_agent::paths::SIGN_INS_NAME),
+        );
+        glib::spawn_future_local(async move {
+            let written = match reading.await {
+                Ok(state) => write_private(&file, &format!("{state:#}\n")),
+                Err(error) => Err(error.message),
+            };
+            if let Err(reason) = written {
+                tracing::warn!("The sign-ins could not be shared: {reason}");
+                let _ = std::fs::write(&refused, "");
+                if let Some(session) = session.upgrade() {
+                    session.notify("Your sign-ins could not be shared.");
+                }
+            }
+        });
     }
 
     /// Carries out the person's answer to the question of
@@ -1089,6 +1189,14 @@ impl BitterApp {
             None,
         );
         app.add_main_option(
+            "share-sign-ins",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::String,
+            "Ask the person, in the open window, to share their sign-ins of these sites with the Agent profile",
+            Some("HOSTS"),
+        );
+        app.add_main_option(
             "automation-session",
             glib::Char::from(0),
             glib::OptionFlags::NONE,
@@ -1132,6 +1240,30 @@ impl BitterApp {
             if options.contains("version") {
                 println!("Bitter Browser {}", env!("CARGO_PKG_VERSION"));
                 return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            if let Ok(Some(hosts)) = options.lookup::<String>("share-sign-ins") {
+                if let Err(reason) = bitter_agent::protocol::parse_sign_in_hosts(&hosts) {
+                    eprintln!("bitter-ui: {reason}");
+                    return std::ops::ControlFlow::Break(glib::ExitCode::from(2));
+                }
+                // Like the request for control: the open browser asks.
+                return std::ops::ControlFlow::Break(match app.register(gio::Cancellable::NONE) {
+                    Ok(()) if app.is_remote() => {
+                        app.activate_action("share-sign-ins", Some(&hosts.to_variant()));
+                        glib::ExitCode::SUCCESS
+                    }
+                    Ok(()) => {
+                        eprintln!(
+                            "bitter-ui: No Bitter Browser window is open. Open the browser with \
+                             the profile you are signed in with first."
+                        );
+                        glib::ExitCode::from(3)
+                    }
+                    Err(error) => {
+                        eprintln!("bitter-ui: The browser could not be reached: {error}");
+                        glib::ExitCode::from(3)
+                    }
+                });
             }
             if options.contains("request-automation") {
                 // Only a browser that is open can be asked: this process
@@ -1240,6 +1372,17 @@ impl BitterApp {
             }
         });
         app.add_action(&request);
+        let sharing = session.clone();
+        let share = gio::SimpleAction::new("share-sign-ins", Some(glib::VariantTy::STRING));
+        share.connect_activate(move |_, hosts| {
+            let running = sharing.borrow().clone();
+            if let (Some(running), Some(hosts)) =
+                (running, hosts.and_then(|hosts| hosts.get::<String>()))
+            {
+                running.share_sign_ins(&hosts);
+            }
+        });
+        app.add_action(&share);
         let ending = session.clone();
         app.connect_shutdown(move |_| {
             // Removes the control socket and the session token, and a
@@ -1440,6 +1583,24 @@ fn automation_request(options: AutomationOptions) -> Result<Option<Automation>, 
     }))
 }
 
+/// Writes a file only this user can read, in place of one that was there.
+/// It is written beside and then renamed, so a reader never sees half of
+/// it.
+fn write_private(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let partial = path.with_extension("partial");
+    let _ = std::fs::remove_file(&partial);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&partial)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .and_then(|()| std::fs::rename(&partial, path))
+        .map_err(|error| format!("{} could not be written: {error}", path.display()))
+}
+
 fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -1481,6 +1642,7 @@ mod tests {
     use super::*;
     use crate::profile_session::testing::{MemoryKeys, Roots as TestRoots};
     use crate::test_support::{gtk_lock, settle, wait_until};
+    use bitter_agent::protocol::Call;
     use bitter_core::bookmarks::Bookmarks;
     use bitter_core::history::History;
     use std::time::Duration;
@@ -1999,6 +2161,92 @@ mod tests {
         automated.request_automation();
         assert!(automated.attach_question.borrow().is_none());
         quit(automated);
+        quit(session);
+    }
+
+    #[gtk4::test]
+    fn sign_ins_are_shared_only_after_the_person_allows_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let directory = bitter_agent::paths::control_dir_from_environment()
+            .expect("the test session has a runtime directory");
+        let file = directory.join(bitter_agent::paths::SIGN_INS_NAME);
+        let refused = directory.join(bitter_agent::paths::SIGN_INS_REFUSED_NAME);
+        let session = setup.session();
+        session.start();
+        settle();
+        // Cookies of the person's profile: two of the site, one of
+        // another.
+        let handler = session
+            .current
+            .borrow()
+            .as_ref()
+            .map(|current| current.window.automation_handler())
+            .unwrap();
+        for (name, url) in [
+            ("sid", "https://github.com/"),
+            ("api", "https://api.github.com/"),
+            ("other", "https://example.org/"),
+        ] {
+            let call = Call::parse(
+                "cookies.set",
+                &serde_json::json!({ "name": name, "value": "v", "url": url, "max_age": 3600 }),
+            )
+            .unwrap();
+            let done = Rc::new(Cell::new(false));
+            let flag = done.clone();
+            let answer = handler(call);
+            glib::spawn_future_local(async move {
+                answer.await.unwrap();
+                flag.set(true);
+            });
+            assert!(wait_until(Duration::from_secs(10), || done.get()));
+        }
+
+        // Wrong hosts are not asked about.
+        session.share_sign_ins("com");
+        assert!(session.sign_ins_question.borrow().is_none());
+        // The person is asked, once, and refuses.
+        session.share_sign_ins("github.com");
+        let question = session.sign_ins_question.borrow().clone().expect("asked");
+        assert_eq!(
+            question.heading().as_deref(),
+            Some("Share your sign-ins with the Agent profile?")
+        );
+        assert!(
+            question.body().contains("github.com"),
+            "{}",
+            question.body()
+        );
+        assert_eq!(question.default_response().as_deref(), Some("refuse"));
+        assert_eq!(question.close_response(), "refuse");
+        session.share_sign_ins("example.org");
+        session.answer_sign_ins(&directory, vec!["github.com".to_owned()], false);
+        assert!(refused.exists() && !file.exists());
+
+        // Asked again, the person allows it: the cookies of the site, for
+        // this user only.
+        session.share_sign_ins("github.com");
+        assert!(!refused.exists());
+        session.answer_sign_ins(&directory, vec!["github.com".to_owned()], true);
+        assert!(wait_until(Duration::from_secs(10), || file.exists()));
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let state: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let mut names: Vec<&str> = state["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cookie| cookie["name"].as_str().unwrap())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["api", "sid"]);
+        assert_eq!(state["origins"], serde_json::json!([]));
+        let _ = std::fs::remove_file(&file);
         quit(session);
     }
 
