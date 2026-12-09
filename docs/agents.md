@@ -1140,8 +1140,11 @@ answered in order; several clients may be connected.
   and no grants.
 - MCP over HTTP has no stream that the server opens by itself, so no
   resource subscriptions there.
-- The path of the control socket can have at most 107 bytes: a long
-  `BITTER_AGENT_DIR` or session name is refused with that reason.
+- A socket address holds at most 107 bytes of path. A longer control
+  socket path (a long `BITTER_AGENT_DIR` or session name) is reached
+  through its directory as `/proc/self/fd/N/agent.sock`, by the browser
+  and by `bitter-cli`; other programs that connect to the socket
+  themselves need the same, or a shorter directory.
 - Headless mode without Xvfb has no real input and no exact window size.
 - The published Flatpak package itself was not run headless, only a
   build inside its runtime's sandbox; reaching a browser inside Flatpak
