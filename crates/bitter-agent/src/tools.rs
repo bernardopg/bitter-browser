@@ -806,6 +806,47 @@ pub static TOOLS: &[Tool] = &[
         page_content: false,
     },
     Tool {
+        name: "rewrite",
+        method: "network.rewrite",
+        group: Group::Network,
+        title: "Rewrite requests",
+        summary: "Change the method or the body of the page's own requests to the addresses \
+                  that match a pattern: fetch, XMLHttpRequest, beacons and form submissions. \
+                  Fields given as name=value are set in a JSON, URL-encoded or form body; \
+                  name=null removes one. Without a pattern, list the rules.",
+        params: &[
+            text(
+                "pattern",
+                false,
+                true,
+                "The address pattern, such as https://shop.example/api/*.",
+            ),
+            Param {
+                name: "set",
+                kind: Kind::List,
+                required: false,
+                positional: true,
+                help: "Fields to set in the body, as name=value. The value is read as JSON \
+                       when it is JSON (3, true, null, [\"a\"]), otherwise as text.",
+                choices: &[],
+            },
+            text(
+                "method",
+                false,
+                false,
+                "The method to send instead, such as PUT. A form is sent as GET or POST only.",
+            ),
+            text(
+                "body",
+                false,
+                false,
+                "The body to send instead, in place of the page's.",
+            ),
+            flag("clear", "Remove every rule."),
+        ],
+        page_content: false,
+    },
+    Tool {
         name: "headers",
         method: "network.headers",
         group: Group::Network,
@@ -1460,6 +1501,25 @@ pub fn render(result: &Value) -> String {
             }
         }
         line
+    }) {
+        return text;
+    }
+    if let Some(text) = lines("rewrites", "No requests are rewritten.", &|entry| {
+        let mut changes = Vec::new();
+        if let Some(method) = entry["method"].as_str() {
+            changes.push(format!("method {method}"));
+        }
+        if entry["body"].is_string() {
+            changes.push("body replaced".to_owned());
+        }
+        if let Some(set) = entry["set"].as_object().filter(|set| !set.is_empty()) {
+            let fields: Vec<String> = set
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            changes.push(format!("set {}", fields.join(" ")));
+        }
+        format!("{}  ->  {}", word(entry, "pattern"), changes.join(", "))
     }) {
         return text;
     }

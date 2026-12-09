@@ -18,7 +18,7 @@ use crate::webview::agent_log::AgentLog;
 use crate::webview::tab::TabView;
 use bitter_agent::base64;
 use bitter_agent::protocol::{
-    Call, Cookie, DEFAULT_TIMEOUT_MS, ErrorKind, MockRule, RpcError, pattern_to_regex,
+    Call, Cookie, DEFAULT_TIMEOUT_MS, ErrorKind, MockRule, RewriteRule, RpcError, pattern_to_regex,
 };
 use gtk4::glib;
 use serde_json::{Value, json};
@@ -39,6 +39,8 @@ pub(super) struct NetState {
     mocks: RefCell<Vec<MockRule>>,
     /// Patterns and the addresses their requests are sent to instead.
     redirects: RefCell<Vec<(String, String)>>,
+    /// How the page's own requests to some addresses are changed.
+    rewrites: RefCell<Vec<RewriteRule>>,
     pub(super) extra_headers: RefCell<Vec<(String, String)>>,
     /// The compiled filter of `blocked` and `offline`.
     filter: RefCell<Option<webkit6::UserContentFilter>>,
@@ -88,15 +90,35 @@ pub(super) fn engine(error: glib::Error) -> RpcError {
 }
 
 impl Browser {
+    /// The rewrite rules as the page script reads them.
+    fn rewrite_config(&self) -> Vec<Value> {
+        self.agent
+            .net
+            .rewrites
+            .borrow()
+            .iter()
+            .map(|rule| {
+                json!({
+                    "regex": pattern_to_regex(&rule.pattern),
+                    "method": rule.method,
+                    "body": rule.body,
+                    "set": rule.set,
+                })
+            })
+            .collect()
+    }
+
     /// The page script's view of the rules, as JSON.
     fn net_config(&self) -> Value {
         // With the extension, the script only tells pages about offline
-        // mode; the extension does the rest for every request.
+        // mode and changes their own requests; the extension does the
+        // rest for every request.
         if self.agent.net.extension.borrow().is_some() {
             return json!({
                 "mocks": [],
                 "headers": [],
                 "redirects": [],
+                "rewrites": self.rewrite_config(),
                 "offline": self.agent.net.offline.get(),
             });
         }
@@ -135,6 +157,7 @@ impl Browser {
             "mocks": mocks,
             "headers": headers,
             "redirects": redirects,
+            "rewrites": self.rewrite_config(),
             "offline": self.agent.net.offline.get(),
         })
     }
@@ -142,9 +165,10 @@ impl Browser {
     fn net_is_plain(&self) -> bool {
         let net = &self.agent.net;
         if net.extension.borrow().is_some() {
-            return !net.offline.get();
+            return !net.offline.get() && net.rewrites.borrow().is_empty();
         }
-        net.mocks.borrow().is_empty()
+        net.rewrites.borrow().is_empty()
+            && net.mocks.borrow().is_empty()
             && net.extra_headers.borrow().is_empty()
             && net.redirects.borrow().is_empty()
             && !net.offline.get()
@@ -154,14 +178,16 @@ impl Browser {
     fn apply_net_rules(self: &Rc<Self>) -> Result<(), RpcError> {
         let net = &self.agent.net;
         if let Some(extension) = net.extension.borrow().as_ref() {
-            return extension
+            extension
                 .set_rules(
                     &net.extra_headers.borrow(),
                     &net.mocks.borrow(),
                     &net.redirects.borrow(),
                 )
-                .map_err(|reason| failed(ErrorKind::Internal, reason));
+                .map_err(|reason| failed(ErrorKind::Internal, reason))?;
         }
+        // The page script changes the page's own requests, and tells
+        // pages about offline mode, also with the extension.
         self.refresh_net_scripts();
         Ok(())
     }
@@ -460,6 +486,46 @@ impl Browser {
                     } else {
                         "fetch and XMLHttpRequest"
                     },
+                }))
+            }
+            Call::Rewrite { rule, clear } => {
+                if clear {
+                    net.rewrites.borrow_mut().clear();
+                }
+                let added = rule.is_some();
+                if let Some(rule) = rule {
+                    let mut rewrites = net.rewrites.borrow_mut();
+                    // A new rule for a pattern replaces the old one.
+                    rewrites.retain(|old| old.pattern != rule.pattern);
+                    if rewrites.len() >= bitter_agent::protocol::MAX_RULES {
+                        return Err(failed(
+                            ErrorKind::InvalidParams,
+                            "There are too many rewrite rules. Clear them first.",
+                        ));
+                    }
+                    rewrites.push(rule);
+                }
+                if clear || added {
+                    self.apply_net_rules()?;
+                }
+                let rules: Vec<Value> = net
+                    .rewrites
+                    .borrow()
+                    .iter()
+                    .map(|rule| {
+                        let set: serde_json::Map<String, Value> =
+                            rule.set.iter().cloned().collect();
+                        json!({
+                            "pattern": rule.pattern,
+                            "method": rule.method,
+                            "body": rule.body,
+                            "set": set,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "rewrites": rules,
+                    "reach": "fetch, XMLHttpRequest, beacons and form submissions",
                 }))
             }
             Call::ExtraHeaders { headers } => {
