@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Agent tool inputs.** `browser_fill_form` also takes its fields as
+  objects, `[{"target": "#name", "value": "Ada"}]`, the shape other MCP
+  servers use, and every `bitter-cli agent` command prints its usage with
+  `--help` (AGT-18).
 - **One context per MCP server.** Each `bitter-cli agent mcp` sees and
   uses only the tabs it opens, so two agents on one browser no longer
   navigate each other's pages, and its tabs close when it ends.

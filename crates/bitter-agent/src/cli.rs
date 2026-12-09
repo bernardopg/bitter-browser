@@ -231,7 +231,7 @@ pub fn help() -> String {
          the browser it starts ends with it unless --keep is given;\n                         \
          with --exclusive, no other client is accepted meanwhile;\n                         \
          the server uses only the tabs it opens, which close when it\n                         \
-         ends; with --shared, every tab of the browser\n\n\
+         ends; with --shared, every tab of the browser\n  \
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -252,6 +252,64 @@ pub fn help() -> String {
          3 no browser could be reached.\n",
     );
     text
+}
+
+/// The help of one command, for `bitter-cli agent COMMAND --help`: the
+/// usage and the arguments of a tool, or the lines of the general help
+/// that describe a browser command.
+pub fn command_help(command: &str) -> Option<String> {
+    if let Some(tool) = find(command) {
+        let mut text = format!(
+            "Usage: bitter-cli agent {} [--json] [--session NAME | --attached]\n\n{}\n",
+            tool.usage(),
+            tool.summary
+        );
+        let params: Vec<_> = tool
+            .params
+            .iter()
+            .filter(|param| !param.command_line_only())
+            .collect();
+        if !params.is_empty() {
+            text.push_str("\nArguments:\n");
+        }
+        for param in params {
+            let name = if param.positional {
+                param.name.to_uppercase()
+            } else {
+                param.option()
+            };
+            text.push_str(&format!("  {name}\n      {}", param.help));
+            if !param.choices.is_empty() {
+                text.push_str(&format!(" One of: {}.", param.choices.join(", ")));
+            }
+            text.push('\n');
+        }
+        text.push_str(&format!("\nMCP tool: {}\n", tool.mcp_name()));
+        return Some(text);
+    }
+    // A browser command: its block of the general help, from its first
+    // line to the next line that starts another command or a section.
+    let general = help();
+    let mut lines = general.lines().skip_while(|line| {
+        !(line.starts_with("  ")
+            && !line.starts_with("   ")
+            && line[2..].split([' ', '|']).next() == Some(command))
+    });
+    let first = lines.next()?;
+    let mut text = format!("Usage: bitter-cli agent {}\n", first.trim());
+    for line in lines.take_while(|line| line.starts_with("   ")) {
+        text.push_str(&format!("  {}\n", line.trim()));
+    }
+    text.push_str("\nRun `bitter-cli agent help` for every command and option.\n");
+    Some(text)
+}
+
+/// Whether the words ask for help, before any `--`.
+fn wants_help(words: &[String]) -> bool {
+    words
+        .iter()
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--help" || word == "-h")
 }
 
 /// Takes `--name` out of the words. Returns whether it was there.
@@ -659,9 +717,21 @@ impl Session<'_, '_> {
                 "`{command}` starts a browser of its own: it does not go with --attached."
             )));
         }
+        if !matches!(command, "help" | "--help" | "-h") && wants_help(&words) {
+            let text = command_help(command).ok_or_else(|| {
+                Failure::usage(format!(
+                    "There is no command `{command}`. Run `bitter-cli agent help` for the list."
+                ))
+            })?;
+            write!(self.env.output, "{text}")?;
+            return Ok(());
+        }
         match command {
             "help" | "--help" | "-h" => {
-                write!(self.env.output, "{}", help())?;
+                match words.first().and_then(|name| command_help(name)) {
+                    Some(text) => write!(self.env.output, "{text}")?,
+                    None => write!(self.env.output, "{}", help())?,
+                }
                 Ok(())
             }
             "start" => {
@@ -1360,6 +1430,60 @@ mod tests {
                 assert!(output.contains(word), "{word}");
             }
         }
+        assert!(browser.calls().is_empty());
+    }
+
+    #[test]
+    fn every_command_prints_its_usage_with_help() {
+        let browser = browser();
+        // Every tool, with --help, -h or after `help`, and never reaching
+        // the browser.
+        for tool in TOOLS {
+            for line in [
+                format!("{} --help", tool.name),
+                format!("{} -h", tool.name),
+                format!("help {}", tool.name),
+            ] {
+                let (status, output, errors) = agent(&browser, &line);
+                assert_eq!((status, errors.as_str()), (0, ""), "{line}");
+                assert!(
+                    output.starts_with(&format!("Usage: bitter-cli agent {}", tool.usage())),
+                    "{line}: {output}"
+                );
+                assert!(output.contains(tool.summary), "{line}");
+                assert!(output.contains(&tool.mcp_name()), "{line}");
+            }
+        }
+        let (_, fill, _) = agent(&browser, "fill-form --help");
+        assert!(fill.contains("FIELDS"), "{fill}");
+        assert!(fill.contains("--tab"), "{fill}");
+        // The browser commands, from their lines of the general help.
+        for (command, expected) in [
+            ("mcp", "--exclusive"),
+            ("start", "--owner PID"),
+            ("stop", "Close that browser"),
+            ("status", "Say whether it runs"),
+            ("sessions", "List the sessions"),
+            ("attach", "--attached"),
+            ("completions", "bash|zsh|fish"),
+            ("man", "manual page"),
+            ("state", "load FILE"),
+            ("fetch", "--dump"),
+            ("har", "HAR file"),
+        ] {
+            let (status, output, errors) = agent(&browser, &format!("{command} --help"));
+            assert_eq!((status, errors.as_str()), (0, ""), "{command}");
+            assert!(
+                output.starts_with(&format!("Usage: bitter-cli agent {command}")),
+                "{command}: {output}"
+            );
+            assert!(output.contains(expected), "{command}: {output}");
+            assert!(!output.contains("Tabs and pages:"), "{command}: {output}");
+        }
+        // An unknown command is wrong usage, with or without --help.
+        let (status, _, errors) = agent(&browser, "nothing-like-this --help");
+        assert_eq!(status, 2, "{errors}");
+        assert!(errors.contains("There is no command"), "{errors}");
         assert!(browser.calls().is_empty());
     }
 

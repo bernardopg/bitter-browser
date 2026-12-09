@@ -587,7 +587,8 @@ pub static TOOLS: &[Tool] = &[
                 kind: Kind::List,
                 required: true,
                 positional: true,
-                help: "Pairs: a target, then its value, for each field.",
+                help: "Pairs: a target, then its value, for each field. MCP clients may \
+                       also give objects: {\"target\": \"#name\", \"value\": \"Ada\"}.",
                 choices: &[],
             },
             TAB,
@@ -1132,6 +1133,28 @@ impl Tool {
                     json!({ "type": "integer", "minimum": -limit, "maximum": limit })
                 }
                 Kind::Amount(max) => json!({ "type": "integer", "minimum": 0, "maximum": max }),
+                // `fields` also takes the objects other MCP servers send.
+                Kind::List if param.name == "fields" => json!({
+                    "type": "array",
+                    "items": { "anyOf": [
+                        { "type": "string" },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "target": {
+                                    "type": "string",
+                                    "description": "A reference, a selector or text=...",
+                                },
+                                "value": {
+                                    "type": ["string", "boolean", "number"],
+                                    "description": "The value: text, an option, or true \
+                                                    or false for a check box.",
+                                },
+                            },
+                            "required": ["target", "value"],
+                        },
+                    ] },
+                }),
                 Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
                 Kind::Flag | Kind::Switch => json!({ "type": "boolean" }),
             };
