@@ -177,6 +177,10 @@ stops the browser it started.
   call by that name (`click "text=Sign in"`). The whole name is looked for
   first, without regard to case, then a part of it. When more than one
   element has the name, the error lists them with their references.
+  When the page itself has no element by that name, its frames of other
+  sites are asked, and the one frame that has it does the work, as with a
+  reference such as `f1.e2`; more than one such element is an error that
+  asks for a reference.
   `ref=e12` and `css=em` say which one is meant when a selector looks like
   a reference.
 - **References.** An element keeps its reference while it stays in the page.
@@ -1101,8 +1105,7 @@ answered in order; several clients may be connected.
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
 - `read --format html` is the page's own document, without its frames.
-  `text=NAME` does not look into frames of other sites: use the
-  references of a snapshot there. A drag by script stays inside one
+  A drag by script stays inside one
   document; in headless mode with real input it crosses frames. A page
   that was open before automation began shows its frames of other sites
   after its next load.

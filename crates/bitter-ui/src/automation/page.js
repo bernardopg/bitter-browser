@@ -382,6 +382,30 @@ function resolve(target) {
 // are compared without regard to case. More than one match is an error
 // that lists them, so the client can choose by reference.
 function byText(wanted) {
+  const { exact, partial } = textMatches(wanted);
+  const found = exact.length ? exact : partial;
+  if (found.length === 1) {
+    return found[0];
+  }
+  if (!found.length) {
+    throw new Failure(
+      "no_such_element",
+      `No link, button or field is named “${clip(clean(wanted), 80)}”. Take a snapshot to see the names.`,
+    );
+  }
+  const listed = found
+    .slice(0, 5)
+    .map((element) => `${describe(element)} [ref=${referenceOf(element)}]`)
+    .join(", ");
+  throw new Failure(
+    "no_such_element",
+    `${found.length} elements are named “${clip(clean(wanted), 80)}”: ${listed}. Use a reference.`,
+  );
+}
+
+// The elements of this document and its frames of the same site whose
+// name is the text, and those whose name contains it.
+function textMatches(wanted) {
   const text = clean(wanted).toLowerCase();
   const exact = [];
   const partial = [];
@@ -415,24 +439,74 @@ function byText(wanted) {
   if (text && document.body) {
     visit(document);
   }
-  const found = exact.length ? exact : partial;
-  if (found.length === 1) {
-    return found[0];
+  return { exact, partial };
+}
+
+// How many elements of this document, and of the frames of other sites
+// below it, are named by the text: exactly, and in part.
+async function countText({ text, depth = 0 }) {
+  const { exact, partial } = textMatches(text);
+  const counts = { exact: exact.length, partial: partial.length };
+  if (depth < MAX_FRAME_DEPTH && document.body) {
+    const answers = await Promise.all(
+      foreignFrames(document).map((frame) =>
+        askFrame(frame, "count_text", { text, depth: depth + 1 }).then(
+          (answer) => {
+            try {
+              return JSON.parse(answer).ok;
+            } catch {
+              return null;
+            }
+          },
+        ),
+      ),
+    );
+    for (const answer of answers) {
+      counts.exact += answer?.exact || 0;
+      counts.partial += answer?.partial || 0;
+    }
   }
-  if (!found.length) {
+  return counts;
+}
+
+// The frame of another site that holds the one element named by the text,
+// when this document holds none. The frame then resolves the text itself,
+// and its own frames in turn. Null when the text is for this document.
+async function textFrame(text) {
+  const { exact, partial } = textMatches(text);
+  if (exact.length || partial.length || !document.body) {
+    return null;
+  }
+  const frames = foreignFrames(document);
+  if (!frames.length) {
+    return null;
+  }
+  const counts = await Promise.all(
+    frames.map((frame) =>
+      askFrame(frame, "count_text", { text, depth: 1 }).then((answer) => {
+        try {
+          return JSON.parse(answer).ok || { exact: 0, partial: 0 };
+        } catch {
+          return { exact: 0, partial: 0 };
+        }
+      }),
+    ),
+  );
+  const exactly = counts.reduce((sum, count) => sum + count.exact, 0);
+  const kind = exactly ? "exact" : "partial";
+  const holding = frames.filter((_, index) => counts[index][kind] > 0);
+  const total = counts.reduce((sum, count) => sum + count[kind], 0);
+  if (!holding.length) {
+    return null;
+  }
+  if (total > 1) {
     throw new Failure(
       "no_such_element",
-      `No link, button or field is named “${clip(clean(wanted), 80)}”. Take a snapshot to see the names.`,
+      `${total} elements in frames of other sites are named “${clip(clean(text), 80)}”. ` +
+        "Take a snapshot and use a reference.",
     );
   }
-  const listed = found
-    .slice(0, 5)
-    .map((element) => `${describe(element)} [ref=${referenceOf(element)}]`)
-    .join(", ");
-  throw new Failure(
-    "no_such_element",
-    `${found.length} elements are named “${clip(clean(wanted), 80)}”: ${listed}. Use a reference.`,
-  );
+  return holding[0];
 }
 
 function isVisible(element) {
@@ -2541,6 +2615,7 @@ const operations = {
   locate,
   measure,
   audit,
+  count_text: countText,
   rect,
   outcome,
   focus,
@@ -2630,8 +2705,16 @@ try {
         from: from.target,
         to: to.target,
       });
+    } else if (framed) {
+      result = await forward(operation, given, framed);
     } else {
-      result = framed ? await forward(operation, given, framed) : await run(given);
+      // A text that names nothing here may name an element of a frame of
+      // another site, which then does the work.
+      const elsewhere =
+        given.target?.text !== undefined ? await textFrame(given.target.text) : null;
+      result = elsewhere
+        ? await forward(operation, given, { frame: elsewhere, target: given.target })
+        : await run(given);
     }
   } finally {
     removeEventListener("click", note, true);
