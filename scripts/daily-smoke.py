@@ -838,8 +838,10 @@ def agent_automation(binary, directory, base, launcher):
                 {"jsonrpc": "2.0", "id": 5, "method": "prompts/get",
                  "params": {"name": "read_page", "arguments": {"url": page}}},
             ]
+            # --shared: this server reads the tab the browser has open.
             answers = [json.loads(line) for line in agent(
-                "mcp", "--no-start", text="".join(json.dumps(request) + "\n" for request in requests)).splitlines()]
+                "mcp", "--no-start", "--shared",
+                text="".join(json.dumps(request) + "\n" for request in requests)).splitlines()]
             assert [answer["id"] for answer in answers] == [1, 2, 3, 4, 5], answers
             assert set(answers[0]["result"]["capabilities"]) == {"tools", "resources", "prompts"}, answers[0]
             resource = answers[3]["result"]["contents"][0]
@@ -851,9 +853,31 @@ def agent_automation(binary, directory, base, launcher):
             assert read["isError"] is False and "Local browsing fixture\nEND-OF-PAGE-CONTENT " in read["content"][0]["text"], read
             results["command_line_and_mcp"] = True
 
+            # Without --shared, a server sees only the tabs it opens, and
+            # they close when it ends.
+            own = [
+                requests[0], requests[1],
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                 "params": {"name": "browser_tabs", "arguments": {}}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": {"name": "browser_goto", "arguments": {"url": f"{base}/framed"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                 "params": {"name": "browser_tabs", "arguments": {}}},
+            ]
+            answers = [json.loads(line) for line in agent(
+                "mcp", "--no-start", text="".join(json.dumps(request) + "\n" for request in own)).splitlines()]
+            listed_before = answers[1]["result"]["content"][0]["text"]
+            assert page not in listed_before, listed_before
+            assert answers[2]["result"]["isError"] is False, answers[2]
+            listed_after = answers[3]["result"]["content"][0]["text"]
+            assert f"{base}/framed" in listed_after and page not in listed_after, listed_after
+            eventually(lambda: [tab["url"] for tab in json.loads(agent("tabs", "--json"))["tabs"]] == [page],
+                       "The tab of an MCP server stayed open after it ended")
+            results["mcp_client_context"] = True
+
             # The same server over HTTP on loopback: nothing without its
             # token, nothing for a page of another site.
-            served = subprocess.Popen([launcher, "agent", "mcp", "--http", "0", "--no-start"], env=env,
+            served = subprocess.Popen([launcher, "agent", "mcp", "--http", "0", "--no-start", "--shared"], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             try:
                 address = re.fullmatch(r"MCP over HTTP: (http://127\.0\.0\.1:\d+/mcp)\n", served.stderr.readline())

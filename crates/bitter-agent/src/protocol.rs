@@ -622,6 +622,10 @@ pub enum Call {
         /// Be the only client: others are refused while this one is
         /// connected.
         exclusive: bool,
+        /// The client context this connection works in: it sees and uses
+        /// only the tabs of that context ([`crate::scope`]). None for the
+        /// whole browser.
+        context: Option<String>,
     },
     Info,
     Quit,
@@ -1102,6 +1106,14 @@ impl Call {
                 protocol: p.number("protocol", u64::from(PROTOCOL_VERSION), u64::from(u32::MAX))?
                     as u32,
                 exclusive: p.flag("exclusive")?,
+                context: match p.text("context")? {
+                    Some(name) if !crate::scope::valid_name(&name) => {
+                        return Err(RpcError::invalid(
+                            "`context` takes a name of 1 to 32 letters, digits, - and _.",
+                        ));
+                    }
+                    context => context,
+                },
             },
             "browser.info" => Self::Info,
             "browser.quit" => Self::Quit,
@@ -2140,7 +2152,28 @@ mod tests {
                 client: "unnamed".to_owned(),
                 protocol: PROTOCOL_VERSION,
                 exclusive: false,
+                context: None,
             })
+        );
+        assert_eq!(
+            call(
+                "session.hello",
+                json!({ "token": "abc", "context": "mcp-42" })
+            ),
+            Ok(Call::Hello {
+                token: "abc".to_owned(),
+                client: "unnamed".to_owned(),
+                protocol: PROTOCOL_VERSION,
+                exclusive: false,
+                context: Some("mcp-42".to_owned()),
+            })
+        );
+        assert_eq!(
+            kind(call(
+                "session.hello",
+                json!({ "token": "abc", "context": "two words" })
+            )),
+            ErrorKind::InvalidParams
         );
         assert!(matches!(
             call(

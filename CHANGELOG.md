@@ -7,6 +7,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **One context per MCP server.** Each `bitter-cli agent mcp` sees and
+  uses only the tabs it opens, so two agents on one browser no longer
+  navigate each other's pages, and its tabs close when it ends.
+  `mcp --shared` uses every tab, as before. Protocol clients get the same
+  with `"context"` in `session.hello` (AGT-16).
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

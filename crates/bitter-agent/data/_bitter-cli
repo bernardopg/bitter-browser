@@ -10,7 +10,7 @@ commands=(
     'attach:Ask the person, in the browser window that is open, to let this program control it. Commands then take --attached.'
     'state:Save the cookies and the local storage of the open sites to a file for you only, or load them into the session.'
     'fetch:Print one page and leave nothing open.'
-    'mcp:Serve the Model Context Protocol on standard input and output.'
+    'mcp:Serve the Model Context Protocol on standard input and output. The server uses only the tabs it opens, unless --shared is given.'
     'har:Save the network list of the tab as a HAR file.'
     'completions:Print the completion script of a shell.'
     'man:Print the manual page, in the format of man.'
@@ -94,7 +94,7 @@ case $command in
     attach) options=(); choices=() ;;
     state) options=(); choices=(save load) ;;
     fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
-    mcp) options=(--read-only --caps --no-start --own --keep --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    mcp) options=(--read-only --caps --no-start --own --keep --exclusive --shared --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
     har) options=(--output --tab); choices=() ;;
     completions) options=(); choices=(bash zsh fish) ;;
     man) options=(); choices=() ;;

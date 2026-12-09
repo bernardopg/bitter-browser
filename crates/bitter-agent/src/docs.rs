@@ -90,8 +90,9 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "mcp",
         usage: "mcp [--read-only] [--caps GROUPS] [--headless] [--no-start] [--keep] [--exclusive] \
-                [--http PORT] [the options of start]",
-        summary: "Serve the Model Context Protocol on standard input and output.",
+                [--shared] [--http PORT] [the options of start]",
+        summary: "Serve the Model Context Protocol on standard input and output. The server \
+                  uses only the tabs it opens, unless --shared is given.",
         options: &[
             "--read-only",
             "--caps",
@@ -99,6 +100,7 @@ pub static COMMANDS: &[Command] = &[
             "--own",
             "--keep",
             "--exclusive",
+            "--shared",
             "--http",
             "--headless",
             "--hosts",

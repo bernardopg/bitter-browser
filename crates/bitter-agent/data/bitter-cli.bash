@@ -27,7 +27,7 @@ _bitter_cli() {
         attach) options=""; words="" ;;
         state) options=""; words="save load" ;;
         fetch) options="--dump --max-chars --timeout-ms"; words="" ;;
-        mcp) options="--read-only --caps --no-start --own --keep --exclusive --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
+        mcp) options="--read-only --caps --no-start --own --keep --exclusive --shared --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone"; words="" ;;
         har) options="--output --tab"; words="" ;;
         completions) options=""; words="bash zsh fish" ;;
         man) options=""; words="" ;;
