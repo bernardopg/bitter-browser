@@ -436,6 +436,11 @@ impl Browser {
         })
     }
 
+    /// Whether pages are told of a touch screen.
+    pub(super) fn emulates_touch(&self) -> bool {
+        self.agent.capture.touch.get()
+    }
+
     fn emulates_by_script(&self) -> bool {
         let capture = &self.agent.capture;
         capture.scale_percent.get().is_some()

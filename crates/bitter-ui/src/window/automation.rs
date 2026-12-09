@@ -1960,6 +1960,13 @@ impl Browser {
         operation: &str,
         input: Value,
     ) -> Result<Value, RpcError> {
+        let mut input = input;
+        // A touch screen taps where a mouse clicks.
+        if self.emulates_touch()
+            && let Some(input) = input.as_object_mut()
+        {
+            input.insert("touch".to_owned(), Value::Bool(true));
+        }
         let watch = self.begin_input(view);
         let mut result = page_call(view, operation, input, DEFAULT_TIMEOUT_MS).await?;
         let navigates = result
@@ -2159,6 +2166,25 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 ),
                 "/submit" => page("Submitted", &[], "<p>Thanks</p>"),
                 "/shift" => page("Shift", &[], SHIFT),
+                "/device" => page(
+                    "Device",
+                    &[],
+                    "<style>#hot { color: rgb(0, 0, 0); } #hot:hover { color: rgb(255, 0, 0); } \
+                     @media (pointer: coarse) { #m { color: rgb(0, 128, 0); } } \
+                     @media (min-resolution: 2dppx) { #r { color: rgb(0, 0, 255); } }</style>\
+                     <p id=hot>hover me</p><p id=m>media</p><p id=r>sharp</p>\
+                     <button id=b onclick=\"window.events.push('click')\" ontouchstart=\"window.events.push('touchstart:' + event.touches.length)\" \
+                     ontouchend=\"window.events.push('touchend')\" onpointerdown=\"window.events.push('pointer:' + event.pointerType)\">B</button>\
+                     <script>window.events = [];</script>",
+                ),
+                "/gesture" => page(
+                    "Gesture",
+                    &[],
+                    "<button id=full onclick=\"document.documentElement.requestFullscreen().then(() => window.events.push('fs:yes'), (e) => window.events.push('fs:' + e.name + ':' + e.message));\">Full</button>\
+                     <button id=sound onclick=\"const a = new AudioContext(); window.events.push('audio0:' + a.state); a.resume().then(() => window.events.push('audio:' + a.state)); \
+                     const v = document.createElement('video'); v.muted = false; v.src = '/pixel.png'; v.play().then(() => window.events.push('play:ok'), (e) => window.events.push('play:' + e.name));\">Sound</button>\
+                     <script>window.events = [];</script>",
+                ),
                 "/other.js" => crate::test_support::response(
                     "text/javascript",
                     &[],
@@ -5369,6 +5395,82 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 .unwrap()
                 >= 140
         );
+    }
+
+    #[gtk4::test]
+    fn script_input_counts_as_a_gesture_hovers_in_css_and_taps_on_a_touch_screen() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/gesture", server.base) }),
+        );
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        // Input made by script is a person's gesture to the page: it may
+        // go to full screen and start sound.
+        ok(&f, "page.click", json!({ "target": "#full" }));
+        ok(&f, "page.click", json!({ "target": "#sound" }));
+        let mut events = Value::Null;
+        assert!(
+            crate::test_support::wait_until(Duration::from_secs(5), || {
+                events = value("window.events");
+                events.to_string().contains("audio:running")
+            }),
+            "{events}"
+        );
+        assert!(events.to_string().contains("fs:yes"), "{events}");
+        assert_eq!(value("document.fullscreenElement?.tagName"), "HTML");
+        value("document.exitFullscreen().then(() => true)");
+
+        // :hover in the style sheets follows the pointer of the script.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/device", server.base) }),
+        );
+        let color = |id: &str| {
+            value(&format!(
+                "getComputedStyle(document.getElementById('{id}')).color"
+            ))
+        };
+        assert_eq!(color("hot"), "rgb(0, 0, 0)");
+        ok(&f, "page.hover", json!({ "target": "#hot" }));
+        assert_eq!(color("hot"), "rgb(255, 0, 0)");
+        ok(&f, "page.hover", json!({ "target": "#m" }));
+        assert_eq!(color("hot"), "rgb(0, 0, 0)");
+
+        // A touch screen: taps, a coarse pointer and a sharper screen in
+        // the style sheets and in matchMedia.
+        assert_eq!(color("m"), "rgb(0, 0, 0)");
+        ok(
+            &f,
+            "browser.emulate",
+            json!({ "touch": true, "scale": 2 }),
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(color("m"), "rgb(0, 128, 0)");
+        assert_eq!(color("r"), "rgb(0, 0, 255)");
+        assert_eq!(value("matchMedia('(hover: none)').matches"), true);
+        assert_eq!(value("matchMedia('(pointer: fine)').matches"), false);
+        assert_eq!(
+            value("matchMedia('(-webkit-min-device-pixel-ratio: 2)').matches"),
+            true
+        );
+        ok(&f, "page.click", json!({ "target": "#b" }));
+        assert_eq!(
+            value("window.events"),
+            json!(["touchstart:1", "touchend", "pointer:touch", "click"])
+        );
+        ok(
+            &f,
+            "browser.emulate",
+            json!({ "touch": false, "scale": 1 }),
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(color("m"), "rgb(0, 0, 0)");
+        assert_eq!(value("matchMedia('(pointer: fine)').matches"), true);
     }
 
     #[gtk4::test]

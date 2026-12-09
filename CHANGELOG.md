@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Script input in your window behaves more like a person's.** A click
+  made by script still counts as a gesture (pop-ups, full screen,
+  sound), CSS `:hover` now follows `hover` and `click`, and with touch
+  emulation a click is a tap with touch events, while `pointer: coarse`,
+  `hover: none` and the emulated resolution apply to style sheets and
+  `matchMedia`.
 - **Phone sizes in `emulate`.** A page area narrower or lower than the
   window can be, such as 390 by 700 pixels, is given to the pages
   themselves, in the middle of the area, so pages, media queries and
