@@ -119,6 +119,8 @@ fn iso_time(seconds: u64) -> String {
 
 /// The file a PDF goes to when no other is named.
 pub const DEFAULT_PDF: &str = "bitter-page.pdf";
+/// Where `video stop` writes the video without `--output`.
+pub const DEFAULT_VIDEO: &str = "bitter-video.webm";
 
 /// What the command line works with. Tests give their own.
 pub struct Environment<'a> {
@@ -250,7 +252,8 @@ pub fn help() -> String {
          --session NAME         Work with the session of this name: a browser of its own,\n                         \
          with its own profile, beside the others\n  \
          --attached             Work with the window the person let this program control\n  \
-         -o, --output FILE      Where `screenshot`, `pdf`, `har` and `body` write their file\n\n\
+         -o, --output FILE      Where `screenshot`, `pdf`, `har`, `body` and `video stop` write\n                         \
+         their file\n\n\
          Tool groups for --caps: read, navigate, input, script, network.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
          3 no browser could be reached.\n",
@@ -990,6 +993,38 @@ impl Session<'_, '_> {
                     "message": format!("Saved {output} ({} bytes).", bytes.len()),
                     "path": output,
                     "bytes": bytes.len(),
+                }))
+            }
+            "video" if words.iter().any(|word| word == "stop") => {
+                let output = take_value(&mut words, &["--output", "-o"])?
+                    .unwrap_or_else(|| DEFAULT_VIDEO.to_owned());
+                let tool = find("video").expect("the tool exists");
+                let arguments = tool.arguments(&words).map_err(Failure::usage)?;
+                let result = self.connect()?.call(tool.method, arguments)?;
+                let bytes = result
+                    .get("video_base64")
+                    .and_then(Value::as_str)
+                    .and_then(base64::decode)
+                    .ok_or_else(|| Failure {
+                        code: EXIT_FAILED,
+                        kind: "internal",
+                        message: "The browser sent no video.".to_owned(),
+                    })?;
+                std::fs::write(&output, &bytes).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("{output} could not be written: {error}"),
+                })?;
+                let seconds = result["duration_ms"].as_u64().unwrap_or(0) as f64 / 1000.0;
+                self.print(&json!({
+                    "message": format!(
+                        "Saved {output} ({seconds:.1} s, {} pictures, {} by {} pixels).",
+                        result["frames"], result["width"], result["height"]
+                    ),
+                    "path": output,
+                    "bytes": bytes.len(),
+                    "frames": result["frames"],
+                    "duration_ms": result["duration_ms"],
                 }))
             }
             "trace" if words.first().is_some_and(|word| word == "stop") => {

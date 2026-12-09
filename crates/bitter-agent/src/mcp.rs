@@ -888,6 +888,28 @@ fn tool_result(tool: &Tool, result: &Value) -> Value {
             "isError": false,
         });
     }
+    if let Some(video) = result.get("video_base64").and_then(Value::as_str) {
+        return json!({
+            "content": [
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "bitter-agent://page.webm",
+                        "mimeType": "video/webm",
+                        "blob": video,
+                    },
+                },
+                {
+                    "type": "text",
+                    "text": format!(
+                        "A video of the page: {} pictures in {} ms, {} by {} pixels.",
+                        result["frames"], result["duration_ms"], result["width"], result["height"]
+                    ),
+                },
+            ],
+            "isError": false,
+        });
+    }
     if let Some(pdf) = result.get("pdf_base64").and_then(Value::as_str) {
         return json!({
             "content": [

@@ -176,7 +176,7 @@ fn tool_options(tool: &Tool) -> Vec<String> {
         .filter(|param| !param.positional)
         .map(crate::tools::Param::option)
         .collect();
-    if ["screenshot", "pdf", "body", "trace"].contains(&tool.name) {
+    if ["screenshot", "pdf", "body", "trace", "video"].contains(&tool.name) {
         options.push("--output".to_owned());
     }
     options

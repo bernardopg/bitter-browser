@@ -206,6 +206,21 @@ Check the page for common accessibility problems: images and controls without a 
 | --- | --- | --- | --- |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
+### Record a video
+
+Record a video of a tab: `start` begins, and `stop` returns it as a WebM file (VP8), with what the page showed a number of times a second. On the command line, `stop` saves it (-o FILE, bitter-video.webm by default).
+
+- Command line: `bitter-cli agent video ACTION [--fps FPS] [--tab TAB]`
+- MCP tool: `browser_video`
+- Protocol method: `page.video`
+- The result holds text of the web page. The MCP server marks it as data.
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `action` | one of start, stop | yes | start or stop. |
+| `fps` | integer, 1 to 30 | no | Pictures a second, from 1 to 30. The default is 10. |
+| `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
+
 ### Record a trace
 
 Record the session: `start` begins, and `stop` returns every call made since, with its result and a picture of the page after it.

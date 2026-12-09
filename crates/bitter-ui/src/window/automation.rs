@@ -90,6 +90,8 @@ pub(super) struct AgentState {
     pub(super) input: super::automation_input::InputState,
     /// Device emulation and the trace under way.
     pub(super) capture: super::automation_capture::CaptureState,
+    /// The video under way.
+    pub(super) video: super::automation_video::VideoState,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
     /// The local storage of a loaded state that its sites still wait for.
@@ -971,6 +973,7 @@ impl Browser {
     async fn automate_call(self: &Rc<Self>, call: Call) -> Result<Value, RpcError> {
         match call {
             Call::Trace { start } => self.trace(start),
+            Call::Video { start, fps, tab } => self.video(start, fps, tab).await,
             Call::StateSave => self.state_save().await,
             Call::StateLoad { cookies, origins } => self.state_load(cookies, origins).await,
             Call::Performance {
@@ -4870,6 +4873,56 @@ document.addEventListener("mouseup", (event) => {
         );
         assert_eq!(
             kind(&f, "page.performance", json!({ "record": "pause" })),
+            ErrorKind::InvalidParams
+        );
+    }
+
+    #[gtk4::test]
+    fn a_video_of_a_tab_is_recorded_as_webm() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/styled", server.base) }),
+        );
+        assert_eq!(
+            kind(&f, "page.video", json!({ "action": "stop" })),
+            ErrorKind::InvalidParams
+        );
+        let started = ok(&f, "page.video", json!({ "action": "start", "fps": 10 }));
+        assert!(text(&started["message"]).starts_with("Recording a video"));
+        assert_eq!(
+            kind(&f, "page.video", json!({ "action": "start" })),
+            ErrorKind::InvalidParams
+        );
+        // The page changes while it is recorded.
+        for round in 0..6 {
+            ok(
+                &f,
+                "page.evaluate",
+                json!({ "script": format!("document.body.style.background = 'hsl({} 80% 50%)'", round * 60) }),
+            );
+            let until = Instant::now() + Duration::from_millis(200);
+            crate::test_support::wait_until(Duration::from_secs(2), || Instant::now() > until);
+        }
+        let video = ok(&f, "page.video", json!({ "action": "stop" }));
+        assert_eq!(video["mime"], "video/webm");
+        assert!(
+            video["frames"].as_u64().unwrap() >= 5,
+            "{}",
+            video["frames"]
+        );
+        assert!(video["duration_ms"].as_u64().unwrap() >= 1000);
+        assert!(video["width"].as_u64().unwrap() > 100);
+        assert_eq!(video["width"].as_u64().unwrap() % 2, 0);
+        let bytes = bitter_agent::base64::decode(text(&video["video_base64"])).unwrap();
+        // A Matroska (WebM) file starts with the EBML header.
+        assert_eq!(&bytes[..4], [0x1a, 0x45, 0xdf, 0xa3]);
+        assert!(bytes.windows(4).any(|window| window == b"webm"));
+        assert_eq!(video["bytes"], bytes.len());
+        assert_eq!(
+            kind(&f, "page.video", json!({ "action": "stop" })),
             ErrorKind::InvalidParams
         );
     }

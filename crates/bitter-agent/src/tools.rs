@@ -989,6 +989,35 @@ pub static TOOLS: &[Tool] = &[
         page_content: true,
     },
     Tool {
+        name: "video",
+        method: "page.video",
+        group: Group::Read,
+        title: "Record a video",
+        summary: "Record a video of a tab: `start` begins, and `stop` returns it as a WebM \
+                  file (VP8), with what the page showed a number of times a second. On the \
+                  command line, `stop` saves it (-o FILE, bitter-video.webm by default).",
+        params: &[
+            Param {
+                name: "action",
+                kind: Kind::Text,
+                required: true,
+                positional: true,
+                help: "start or stop.",
+                choices: &["start", "stop"],
+            },
+            Param {
+                name: "fps",
+                kind: Kind::Number(30),
+                required: false,
+                positional: false,
+                help: "Pictures a second, from 1 to 30. The default is 10.",
+                choices: &[],
+            },
+            TAB,
+        ],
+        page_content: true,
+    },
+    Tool {
         name: "trace",
         method: "browser.trace",
         group: Group::Read,

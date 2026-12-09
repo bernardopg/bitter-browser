@@ -62,6 +62,7 @@ commands=(
     'perf:Page performance'
     'memory:Memory use'
     'audit:Accessibility audit'
+    'video:Record a video'
     'trace:Record a trace'
     'dialogs:Page dialogs'
     'emulate:Emulate a device'
@@ -147,6 +148,7 @@ case $command in
     perf) options=(--reload --record --tab --timeout-ms); choices=() ;;
     memory) options=(); choices=() ;;
     audit) options=(--tab); choices=() ;;
+    video) options=(--fps --tab --output); choices=(start stop) ;;
     trace) options=(--output); choices=(start stop) ;;
     dialogs) options=(--accept --dismiss --text --clear); choices=() ;;
     emulate) options=(--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages); choices=() ;;

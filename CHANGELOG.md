@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Videos of automated tabs.** `bitter-cli agent video start` and
+  `video stop -o FILE` (MCP `browser_video`) record what a tab shows as a
+  WebM file with VP8 video, 1 to 30 pictures a second. The engine records
+  no video: the browser draws the page as screenshots do and GStreamer,
+  which WebKitGTK already uses, encodes the pictures. Building the browser
+  now needs the GStreamer development files.
 - **IndexedDB in the storage state.** `state save` keeps the IndexedDB
   databases of the sites, with their stores, indexes and records (dates,
   binary data, blobs, maps and sets included), and `state load` writes

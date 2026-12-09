@@ -16,7 +16,7 @@ _bitter_cli() {
         esac
     done
     if [[ -z $command ]]; then
-        COMPREPLY=($(compgen -W "start stop status sessions attach sign-ins state fetch mcp har completions man reference help tabs open select close goto back forward reload stop-loading workspace downloads wait snapshot extract read eval click fill select-option press screenshot type drag fill-form upload hover scroll pdf console network body block offline mock redirect headers throttle cookies set-cookie delete-cookie clear-cookies permissions perf memory audit trace dialogs emulate --json --session --attached" -- "$cur"))
+        COMPREPLY=($(compgen -W "start stop status sessions attach sign-ins state fetch mcp har completions man reference help tabs open select close goto back forward reload stop-loading workspace downloads wait snapshot extract read eval click fill select-option press screenshot type drag fill-form upload hover scroll pdf console network body block offline mock redirect headers throttle cookies set-cookie delete-cookie clear-cookies permissions perf memory audit video trace dialogs emulate --json --session --attached" -- "$cur"))
         return
     fi
     case $command in
@@ -79,6 +79,7 @@ _bitter_cli() {
         perf) options="--reload --record --tab --timeout-ms"; words="" ;;
         memory) options=""; words="" ;;
         audit) options="--tab"; words="" ;;
+        video) options="--fps --tab --output"; words="start stop" ;;
         trace) options="--output"; words="start stop" ;;
         dialogs) options="--accept --dismiss --text --clear"; words="" ;;
         emulate) options="--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages"; words="" ;;

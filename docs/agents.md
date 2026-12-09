@@ -153,6 +153,7 @@ stops the browser it started.
 | `memory` | The memory of the browser and its web and network processes, and the tab counts. |
 | `audit` | Check the page for common accessibility problems. |
 | `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
+| `video start [--fps N]`, `video stop [-o FILE]` | Record a video of a tab as WebM (VP8), 10 pictures a second by default. |
 | `pdf [-o FILE]` | Print the page to a PDF file. |
 | `console [--clear]` | List the page's console messages and uncaught errors. |
 | `network [--headers] [--values] [--bodies] [--timing] [--clear]` | List the tab's requests with number, method, status, type, size and time. With `--headers`, the headers that sign you in (`Cookie`, `Authorization` and the like) show only their length; `--values` shows them, on the command line only. `--bodies` adds what the page sent with its own requests, and `--timing` the time each request spent in each phase. |
@@ -344,6 +345,20 @@ stops the browser it started.
   after it, for at most 300 calls. Parameters are not kept, so typed text
   is in no step. `trace stop -o DIR` writes `trace.json`, the pictures and
   an `index.html` to look through them.
+- **Videos.** `video start [--fps N] [--tab TAB]` records what a tab shows,
+  1 to 30 pictures a second (10 by default), and `video stop [-o FILE]`
+  writes it as a WebM file with VP8 video (`bitter-video.webm` by
+  default). The engine records no video, so the browser draws the page
+  the way `screenshot` does, every tenth of a second at 10 pictures a
+  second, and GStreamer, which WebKitGTK already uses for media, encodes
+  the pictures as they come. One video is recorded at a time, of one tab,
+  for at most 10 minutes; while that tab is not on screen, or shows a
+  page of the browser the client may not see, the video holds its last
+  picture. A picture that takes longer to draw than the time between two
+  is skipped, so a busy page gives fewer pictures than asked for. MCP
+  clients get the video as a `video/webm` resource, of at most 40 MiB.
+  Encoding needs GStreamer's `vp8enc` and `webmmux`, from
+  gst-plugins-good, which most systems install with WebKitGTK.
 - **Output.** Text for people; `--json` prints the result as one JSON line
   (and failures as `{"error": {"kind": …, "message": …}}`).
 - **Exit status.** 0 done; 1 the browser refused or failed the command; 2
@@ -650,7 +665,7 @@ The tools have the names of the commands with a `browser_` prefix:
 image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
 `browser_emulate`, `browser_perf`, `browser_memory`, `browser_audit`,
-`browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
+`browser_trace`, `browser_video`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
 `browser_mock`, `browser_redirect`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
@@ -663,7 +678,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
 | --- | --- |
-| `read` | tabs, wait, snapshot, read, extract, screenshot, pdf, console, network, body, downloads, trace, perf, memory, audit |
+| `read` | tabs, wait, snapshot, read, extract, screenshot, pdf, console, network, body, downloads, trace, video, perf, memory, audit |
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop-loading, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
@@ -947,6 +962,7 @@ from the same directory:
 | `page.audit` | `tab` | `problems`: `rule`, `message`, `ref`; `checked` |
 | `browser.trace` | `action`: `start` or `stop` | `message`, or `steps`: `at_ms`, `call`, `outcome`, `url`, `image_base64` |
 | `page.pdf` | `tab` | `pdf_base64`, `bytes` |
+| `page.video` | `action` (`start`, `stop`), `fps`, `tab` | start: `message`, `tab`; stop: `video_base64`, `mime`, `bytes`, `frames`, `fps`, `duration_ms`, `width`, `height`, `truncated` |
 | `page.console` | `clear`, `tab` | `messages`: `level`, `text`, `source`; `dropped` |
 | `page.network` | `headers`, `values`, `bodies`, `timing`, `clear`, `tab` | `requests`: `id`, `method`, `url`, `status`, `mime`, `size`, `started_ms`, `duration_ms`, `error`, `request_headers`, `response_headers`, `request_body`, `timing` (`start_ms`, `dns_ms`, `connect_ms`, `tls_ms`, `wait_ms`, `receive_ms`, `total_ms`, `protocol`, `transferred`); `dropped` |
 | `page.body` | `id`, `tab` | `base64`, `text` (when the body is text), `mime`, `size`, `url` |
@@ -1045,7 +1061,8 @@ answered in order; several clients may be connected.
 - The pixel ratio, touch and geolocation are told to scripts only: style
   sheets and the engine's own behavior (touch events, `pointer: coarse`)
   do not change. The window cannot be narrower than about 600 pixels.
-- A trace is a list of pictures, not a video.
+- A video shows the page as `screenshot` draws it: the tab's page area,
+  without the browser window, the pointer or sound.
 - Performance comes from the page's own timing entries. With WebKitGTK
   2.54 that excludes what Chrome's trace offers and WebKit does not:
   cumulative layout shift, long tasks (the pauses of `perf --record` stand in for them) and interaction to next paint; a CPU

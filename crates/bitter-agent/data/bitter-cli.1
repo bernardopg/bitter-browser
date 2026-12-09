@@ -100,6 +100,9 @@ Report the memory of the browser and its web and network processes, and how many
 \fBaudit [\-\-tab TAB]\fR
 Check the page for common accessibility problems: images and controls without a name, a missing language or title, repeated ids and skipped heading levels. Each problem names an element reference.
 .TP
+\fBvideo ACTION [\-\-fps FPS] [\-\-tab TAB]\fR
+Record a video of a tab: `start` begins, and `stop` returns it as a WebM file (VP8), with what the page showed a number of times a second. On the command line, `stop` saves it (\-o FILE, bitter\-video.webm by default).
+.TP
 \fBtrace ACTION\fR
 Record the session: `start` begins, and `stop` returns every call made since, with its result and a picture of the page after it.
 .SS Tools of the group navigate
