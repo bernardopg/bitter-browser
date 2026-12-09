@@ -47,6 +47,8 @@ mod web;
 mod window_state;
 
 const MAX_CLOSED_TABS: usize = 20;
+/// The file of the profile's cookies, in its website data directory.
+pub(crate) const COOKIES_FILE: &str = "cookies.sqlite";
 
 pub struct BitterWindow {
     window: adw::ApplicationWindow,
@@ -230,6 +232,16 @@ impl BitterWindow {
             webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir));
         if let Some(data) = network.website_data_manager() {
             data.set_favicons_enabled(true);
+        }
+        // The engine keeps cookies in memory only unless it is given a
+        // file: without it, every sign-in ended with the browser.
+        if let Some(cookies) = network.cookie_manager() {
+            cookies.set_persistent_storage(
+                &std::path::Path::new(&profile.web_data_dir)
+                    .join(COOKIES_FILE)
+                    .to_string_lossy(),
+                webkit6::CookiePersistentStorage::Sqlite,
+            );
         }
         let initial = preferences::current(&config);
         let web_settings = webkit6::Settings::new();
