@@ -90,7 +90,18 @@ impl Server {
                             _ => return,
                         }
                     }
-                    let head = String::from_utf8_lossy(&head).into_owned();
+                    let mut head = String::from_utf8_lossy(&head).into_owned();
+                    // The body, after the head: requests are logged and
+                    // answered with it.
+                    let length = header(&head, "content-length")
+                        .and_then(|length| length.parse::<usize>().ok())
+                        .unwrap_or(0)
+                        .min(1024 * 1024);
+                    let mut body = vec![0u8; length];
+                    if stream.read_exact(&mut body).is_err() {
+                        return;
+                    }
+                    head.push_str(&String::from_utf8_lossy(&body));
                     let response = respond(&head);
                     log.lock()
                         .unwrap_or_else(PoisonError::into_inner)

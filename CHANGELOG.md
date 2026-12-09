@@ -15,6 +15,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   them before the page's own scripts open them. Sites that are not open
   in a tab are saved too: the browser reads their storage in an empty
   document of the site, loaded from no server.
+- **`rewrite`: another method or body for a request.** The page's own
+  fetch, XMLHttpRequest, beacon and form submission requests to the
+  addresses that match a pattern are sent with another method, another
+  body, or fields set or removed in their JSON, URL-encoded or form body
+  (`rewrite '*/api/order' qty=3 note=null --method PUT`), and
+  `network --bodies` shows what was really sent. The engine has no way
+  to change a request's method or body; the browser does it in the page.
 - **Layout shift, long tasks and interaction to next paint in `perf`.**
   WebKitGTK reports neither layout shifts nor long tasks, so the browser
   measures them itself from the start of every load, the way Chrome

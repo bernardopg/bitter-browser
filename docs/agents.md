@@ -161,6 +161,7 @@ stops the browser it started.
 | `block [PATTERN...]` | Do not make requests whose address matches a pattern; without one, block nothing. |
 | `offline on\|off` | Cut pages off from the network, or connect them again. |
 | `mock [PATTERN] [--status N] [--content-type T] [--body TEXT] [--clear]` | Answer the page's own requests that match with a made-up response; without a pattern, list the rules. |
+| `rewrite [PATTERN] [NAME=VALUE...] [--method M] [--body TEXT] [--clear]` | Change the method or the body of the page's own requests to the addresses that match a pattern: fetch, XMLHttpRequest, beacons and form submissions. `name=value` sets a field in a JSON, URL-encoded or form body (the value is JSON when it is JSON, else text) and `name=null` removes one; `--body` replaces the body. Without a pattern, list the rules. |
 | `redirect [PATTERN TO] [--clear]` | Send the requests that match a pattern to another web address instead: a local copy of a script, a test server in place of the real one. Without a pattern, list the rules. The session's host limits hold for the target. |
 | `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
@@ -526,7 +527,7 @@ last connection does. Every MCP server works in a context of its own
 (`mcp-` and its process id) unless it was started with `--shared`; its
 workers over HTTP share that one context. What is set for the whole
 browser stays shared between contexts: the rules for dialogs, permissions
-and downloads, network rules (`block`, `mock`, `redirect`, `headers`,
+and downloads, network rules (`block`, `mock`, `redirect`, `rewrite`, `headers`,
 `offline`, `throttle`), emulation, cookies, the trace and the workspace on
 screen. Use [named sessions](#sessions-and-profiles) when clients need
 those apart too.
@@ -682,7 +683,7 @@ image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_console`, `browser_network`, `browser_dialogs` and
 `browser_emulate`, `browser_perf`, `browser_memory`, `browser_audit`,
 `browser_trace`, `browser_permissions`, `browser_body`, `browser_block`, `browser_offline`,
-`browser_mock`, `browser_redirect`, `browser_headers`, `browser_throttle`, `browser_cookies`,
+`browser_mock`, `browser_redirect`, `browser_rewrite`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
 `browser_fill_form` takes `fields` in either of two shapes: a flat list of
@@ -698,7 +699,7 @@ Tools are in five groups, and `--caps` chooses which ones are offered:
 | `navigate` | open, select, close, workspace, goto, back, forward, reload, stop-loading, emulate |
 | `input` | click, fill, fill-form, type, upload, drag, select-option, press, hover, scroll, dialogs, permissions |
 | `script` | eval |
-| `network` | block, offline, mock, redirect, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
+| `network` | block, offline, mock, redirect, rewrite, headers, throttle, cookies, set-cookie, delete-cookie, clear-cookies |
 
 `--read-only` is the same as `--caps read`: the client can look at the tabs
 that are open, and change nothing.
@@ -985,6 +986,7 @@ from the same directory:
 | `network.offline` | `offline` | `offline`, `message` |
 | `network.mock` | `pattern`, `status`, `content_type`, `body`, or `clear` | `rules`: `pattern`, `status`, `content_type`; `reach` |
 | `network.redirect` | `pattern`, `to`, `clear` | `redirects`: `pattern`, `to`; `reach` |
+| `network.rewrite` | `pattern`, `method`, `body`, `set` (`name=value` texts), `clear` | `rewrites`: `pattern`, `method`, `body`, `set`; `reach` |
 | `network.headers` | `headers` (lines `Name: value`) or `clear` | `extra_headers` |
 | `network.throttle` | `latency_ms`, `kbps` | `message` |
 | `cookies.list` | `url`, `values` | `cookies`: `name`, `value_length` (or `value` with `values`), `domain`, `path`, `secure`, `http_only`, `expires` |
@@ -1060,8 +1062,17 @@ answered in order; several clients may be connected.
   from `response.url`, and a site with a strict content security policy
   can refuse it. Mocking a whole document shows that address in the tab.
   A request can be given other headers, a made-up answer or another
-  address (`redirect`); its method and its body cannot be changed, because
-  the engine gives no way to.
+  address (`redirect`). The engine gives no way to change a request's
+  method or body, so `rewrite` does it in the page, before the request
+  leaves: for the page's own fetch, XMLHttpRequest, beacon and form
+  submission requests, not for the loads the engine makes itself
+  (documents, images, scripts, style sheets), which carry no body. A
+  form goes as GET or POST only, the methods a form has, and is sent
+  again as a copy with the rule's fields once the page's listeners let
+  it go; a listener that stops the event before it reaches the window
+  keeps the form as it was. A beacon with another method than POST is
+  sent as a `fetch` that outlives the page, as a beacon does. The page
+  can see the script that does this.
 - The network list shows the request headers the engine reports when a
   request begins. The bodies of `network --bodies` are those of requests
   the page makes itself (fetch, XMLHttpRequest, beacons and forms), without
