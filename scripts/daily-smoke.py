@@ -934,6 +934,32 @@ def agent_automation(binary, directory, base, launcher):
                        "The temporary profile was not removed")
             results["sessions_and_storage_state"] = True
 
+            # A browser whose owner ended stays while a client is still
+            # connected, and ends when that client leaves.
+            owner = subprocess.Popen(["sleep", "2"])
+            heir = json.loads(agent("--session", "heir", "start", "--headless", "--temporary",
+                                    "--owner", str(owner.pid), "--json"))
+            assert heir["started"], heir
+            client = subprocess.Popen([launcher, "agent", "--session", "heir", "mcp", "--no-start", "--shared"],
+                                      env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True)
+            try:
+                client.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                               "params": {"name": "browser_tabs", "arguments": {}}}) + "\n")
+                client.stdin.flush()
+                assert json.loads(client.stdout.readline())["result"]["isError"] is False
+                owner.wait()
+                time.sleep(1.5)
+                sessions = json.loads(agent("sessions", "--json"))["sessions"]
+                assert "heir" in [entry["session"] for entry in sessions], sessions
+            finally:
+                client.stdin.close()
+                client.wait(timeout=30)
+            eventually(lambda: "heir" not in [entry["session"] for entry in
+                                              json.loads(agent("sessions", "--json"))["sessions"]],
+                       "The browser stayed after its last client left")
+            results["owner_hands_over_to_clients"] = True
+
         # The profile of automation is kept apart: the person's list of
         # profiles does not name it, and their own profile was never opened.
         profiles = {entry["name"]: entry["protection"] for entry in browser.document("profiles")}

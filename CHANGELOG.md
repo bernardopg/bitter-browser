@@ -7,6 +7,17 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`mcp --prewarm`.** The MCP server starts the browser with itself, in
+  the background, so the first tool call does not wait for it (0.3 s
+  instead of 1.8 s on the owner's machine) (AGT-17).
+- **Set up for AI agents.** A guide that installs the browser and connects
+  it to Claude Code, Codex, Gemini CLI, Qwen Code, Cursor, Windsurf, Cline,
+  Kilo Code, Copilot CLI, VS Code, Zed, OpenCode, Goose, Continue and
+  clients that take an address, with any model provider
+  ([docs/agent-setup.md](docs/agent-setup.md)).
+
 ### Changed
 
 - **Agent tool inputs.** `browser_fill_form` also takes its fields as
@@ -18,6 +29,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   navigate each other's pages, and its tabs close when it ends.
   `mcp --shared` uses every tab, as before. Protocol clients get the same
   with `"context"` in `session.hello` (AGT-16).
+- **Faster automated starts.** A browser with automation on no longer
+  reopens the tabs of its last run, and a browser whose owner ended stays
+  while other clients are connected, so an MCP server restarted at once
+  does not lose it in the middle of a call (AGT-17).
 
 ### Fixed
 

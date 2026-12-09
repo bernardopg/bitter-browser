@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install and desktop integration — Bitter Browser</title>
+<meta name="description" content="Every install channel and supported system, how to verify a download, the default browser on each desktop, upgrading and uninstalling.">
+<meta name="theme-color" content="#1c110d">
+<link rel="canonical" href="https://browser.bebitterbebetter.com.br/docs/distribution/">
+<link rel="icon" href="/assets/icon/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/icon/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/assets/icon/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Install and desktop integration — Bitter Browser">
+<meta property="og:image" content="https://browser.bebitterbebetter.com.br/assets/social/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Bitter Browser home"><img src="/assets/logo/lockup-paper.svg" alt="Bitter Browser" width="178" height="28"></a>
+    <nav aria-label="Main">
+      <a class="wide" href="/#features">Features</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a class="wide" href="/brand/">Brand</a>
+      <a class="wide" href="https://github.com/bernardopg/bitter-browser">GitHub</a>
+      <a class="pill" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="paper docs">
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Browse</p>
+      <ul>
+        <li><a href="/docs/daily-browsing/">Using the browser</a></li>
+        <li><a href="/docs/distribution/" aria-current="page">Install and desktop integration</a></li>
+        <li><a href="/docs/profile/">Profiles and local data</a></li>
+        <li><a href="/docs/backup/">Backup, export and import</a></li>
+        <li><a href="/docs/navigation-policy/">Navigation policy</a></li>
+      </ul>
+      <p>Automate</p>
+      <ul>
+        <li><a href="/docs/agents/">Automation for scripts and AI agents</a></li>
+        <li><a href="/docs/agent-setup/">Set up for AI agents</a></li>
+        <li><a href="/docs/agent-tools/">Automation tools</a></li>
+        <li><a href="/docs/agent-benchmark/">Automation benchmark</a></li>
+      </ul>
+      <p>Project</p>
+      <ul>
+        <li><a href="/docs/support/">Release and support contract</a></li>
+        <li><a href="/docs/threat-model/">Threat model</a></li>
+        <li><a href="/docs/changelog/">Changelog</a></li>
+      </ul>
+    </nav>
+    <article class="prose">
+<h1 id="distribution-and-desktop-integration">Distribution and desktop integration</h1>
+<details class="contents"><summary>On this page</summary><div class="toc">
+<ul>
+<li><a href="#channels">Channels</a></li>
+<li><a href="#supported-systems">Supported systems</a></li>
+<li><a href="#install">Install</a><ul>
+<li><a href="#one-line-installer">One-line installer</a></li>
+<li><a href="#arch-linux-aur">Arch Linux: AUR</a></li>
+<li><a href="#arch-linux-pacman-repository">Arch Linux: pacman repository</a></li>
+<li><a href="#debian-ubuntu-and-linux-mint">Debian, Ubuntu and Linux Mint</a></li>
+<li><a href="#fedora">Fedora</a></li>
+<li><a href="#flatpak">Flatpak</a></li>
+<li><a href="#portable-archive">Portable archive</a></li>
+<li><a href="#verify-a-download">Verify a download</a></li>
+</ul>
+</li>
+<li><a href="#desktop-integration">Desktop integration</a><ul>
+<li><a href="#make-bitter-browser-the-default-browser">Make Bitter Browser the default browser</a></li>
+</ul>
+</li>
+<li><a href="#upgrading-from-combitterbrowserbrowser">Upgrading from com.bitterbrowser.Browser</a></li>
+<li><a href="#maintainer-guide">Maintainer guide</a><ul>
+<li><a href="#signed-apt-and-rpm-updates">Signed APT and RPM updates</a></li>
+<li><a href="#aarch64-packaging">aarch64 packaging</a></li>
+<li><a href="#distribution-validation-on-2026-12-05">Distribution validation on 2026-12-05</a></li>
+<li><a href="#pipeline">Pipeline</a></li>
+<li><a href="#secrets">Secrets</a></li>
+<li><a href="#version-bump">Version bump</a></li>
+<li><a href="#flathub">Flathub</a></li>
+<li><a href="#not-shipped-yet">Not shipped yet</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</details>
+<p>Every release is built, tested and published by the <em>Release</em> workflow
+(<code>.github/workflows/release.yml</code>), which calls the <em>Packages</em> workflow
+(<code>.github/workflows/packages.yml</code>). This page lists the install channels, the
+supported systems, how the browser integrates with each desktop, and what a
+maintainer needs to keep the pipeline running.</p>
+<p>Application ID: <code>br.com.bebitterbebetter.browser.Bitter</code>
+(website: <a href="https://browser.bebitterbebetter.com.br/">https://browser.bebitterbebetter.com.br/</a>).</p>
+<h2 id="channels">Channels</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>Package</th>
+<th>Built on</th>
+<th>Updates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One-line installer</td>
+<td>picks the native package below</td>
+<td>—</td>
+<td>run it again</td>
+</tr>
+<tr>
+<td>AUR</td>
+<td><code>bitter-browser</code> (from source), <code>bitter-browser-bin</code> (prebuilt), <code>bitter-browser-git</code> (main)</td>
+<td>Arch Linux</td>
+<td>AUR helper (<code>yay</code>, <code>paru</code>)</td>
+</tr>
+<tr>
+<td>pacman repository</td>
+<td><code>bitter-browser</code>, signed</td>
+<td>Arch Linux</td>
+<td><code>pacman -Syu</code></td>
+</tr>
+<tr>
+<td><code>.deb</code></td>
+<td><code>bitter-browser_X.Y.Z-1_amd64.deb</code>, <code>…_arm64.deb</code></td>
+<td>Debian 13</td>
+<td>download the new release</td>
+</tr>
+<tr>
+<td><code>.rpm</code></td>
+<td><code>bitter-browser-X.Y.Z-1.fc44.x86_64.rpm</code>, <code>….aarch64.rpm</code> and <code>.src.rpm</code></td>
+<td>Fedora 44</td>
+<td>download the new release</td>
+</tr>
+<tr>
+<td>Flatpak bundle</td>
+<td><code>bitter-browser-X.Y.Z-x86_64.flatpak</code>, <code>…-aarch64.flatpak</code></td>
+<td>GNOME 51 runtime</td>
+<td>download the new release</td>
+</tr>
+<tr>
+<td>Portable archive</td>
+<td><code>bitter-browser-X.Y.Z-linux-x86_64.tar.xz</code>, <code>…-linux-aarch64.tar.xz</code></td>
+<td>Debian 13</td>
+<td>download the new release</td>
+</tr>
+<tr>
+<td>Source</td>
+<td><code>bitter-browser-X.Y.Z.tar.gz</code></td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every release asset has a SHA-256 checksum in <code>bitter-browser-X.Y.Z-sha256.txt</code>
+and a GitHub build provenance attestation. The release also carries an SPDX
+SBOM, the release <code>PKGBUILD</code>, <code>install.sh</code> and the pacman signing key.</p>
+<h2 id="supported-systems">Supported systems</h2>
+<p>The native packages use the distribution's GTK 4 (4.14 or newer), libadwaita
+(1.6 or newer) and WebKitGTK 6.0 (2.44 or newer), and need glibc 2.41 or newer
+for the prebuilt binaries. The <code>.deb</code>, the <code>.rpm</code>, the Flatpak bundle and the
+portable archive are built for x86-64 and, since version 0.8.0, for 64-bit
+ARM (aarch64). The Arch Linux packages and the pacman repository are x86-64.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Distribution</th>
+<th>Recommended channel</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arch Linux, EndeavourOS, Manjaro, CachyOS</td>
+<td>AUR or pacman repository</td>
+<td>Tested on Arch in CI on every release.</td>
+</tr>
+<tr>
+<td>Debian 13 (trixie) and newer</td>
+<td><code>.deb</code></td>
+<td>Tested in CI.</td>
+</tr>
+<tr>
+<td>Ubuntu 25.10, 26.04 LTS and newer</td>
+<td><code>.deb</code></td>
+<td>Tested on 26.04 in CI, including a full browser smoke test.</td>
+</tr>
+<tr>
+<td>Linux Mint 23, Pop!_OS and other Ubuntu 26.04 derivatives</td>
+<td><code>.deb</code></td>
+<td>Mint 23 install is tested in CI.</td>
+</tr>
+<tr>
+<td>Fedora 43, 44 and newer</td>
+<td><code>.rpm</code></td>
+<td>Tested on 44 and Rawhide in CI.</td>
+</tr>
+<tr>
+<td>openSUSE Tumbleweed</td>
+<td>portable archive or Flatpak</td>
+<td>Tested in CI.</td>
+</tr>
+<tr>
+<td>Ubuntu 24.04, Linux Mint 22, Debian 12</td>
+<td>Flatpak</td>
+<td>Their libadwaita and glibc are too old for the native packages.</td>
+</tr>
+<tr>
+<td>Anything else with Flatpak</td>
+<td>Flatpak</td>
+<td>Brings its own libraries.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="install">Install</h2>
+<h3 id="one-line-installer">One-line installer</h3>
+<pre><code class="language-sh">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh
+</code></pre>
+<p>The installer is <code>scripts/install.sh</code>; read it before you pipe it to <code>sh</code>. It
+detects Debian/Ubuntu, Fedora and Arch and installs the native package; on
+other systems it installs the portable archive into <code>~/.local</code>. It downloads
+from the GitHub release and checks each file against the release checksum
+file before it installs anything.</p>
+<pre><code class="language-sh">sh install.sh --method flatpak          # deb, rpm, pacman, tarball or flatpak
+sh install.sh --version 0.8.0           # a specific release
+sh install.sh --method tarball --uninstall
+sh install.sh --dry-run                 # fetch release metadata and print the commands
+</code></pre>
+<h3 id="arch-linux-aur">Arch Linux: AUR</h3>
+<pre><code class="language-sh">yay -S bitter-browser        # builds the release from source
+yay -S bitter-browser-bin    # the prebuilt portable binary, no Rust toolchain needed
+yay -S bitter-browser-git    # the latest commit on main
+</code></pre>
+<p><code>paru</code>, <code>pikaur</code> and <code>makepkg -si</code> work the same way. The three packages
+conflict with each other.</p>
+<h3 id="arch-linux-pacman-repository">Arch Linux: pacman repository</h3>
+<p>The release workflow signs the package and the repository database with the
+<em>Bitter Browser Packages</em> key
+(<code>A22A FBDC DAA1 4B69 5822  8038 CAEA 8702 9C2D 9818</code>, also in
+<code>packaging/arch/bitter-browser-packages.asc</code>).</p>
+<pre><code class="language-sh">curl -fsSL https://github.com/bernardopg/bitter-browser/releases/latest/download/bitter-browser-packages.asc \
+  | sudo pacman-key --add -
+sudo pacman-key --lsign-key A22AFBDCDAA14B6958228038CAEA87029C2D9818
+printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/bernardopg/bitter-browser/releases/latest/download\n' \
+  | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu bitter-browser
+</code></pre>
+<p>Compare the fingerprint <code>pacman-key</code> prints with the one above before you sign
+the key.</p>
+<h3 id="debian-ubuntu-and-linux-mint">Debian, Ubuntu and Linux Mint</h3>
+<pre><code class="language-sh">sudo apt install ./bitter-browser_0.8.0-1_amd64.deb
+</code></pre>
+<p>APT installs the library dependencies. The package registers the browser for
+the <code>x-www-browser</code> and <code>gnome-www-browser</code> alternatives with priority 40, so
+it does not replace a browser you already chose:
+<code>sudo update-alternatives --config x-www-browser</code> selects it.</p>
+<h3 id="fedora">Fedora</h3>
+<pre><code class="language-sh">sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm
+</code></pre>
+<p><code>packaging/rpm/bitter-browser.spec</code> builds the same package from source with
+<code>rpmbuild</code> or in COPR (enable network access for the build: Cargo downloads
+the crates pinned in <code>Cargo.lock</code>).</p>
+<h3 id="flatpak">Flatpak</h3>
+<pre><code class="language-sh">flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak
+flatpak run br.com.bebitterbebetter.browser.Bitter
+</code></pre>
+<p>The bundle pulls the GNOME runtime from Flathub. Bitter Browser is not on
+Flathub yet; see <a href="#flathub">Flathub</a>.</p>
+<h3 id="portable-archive">Portable archive</h3>
+<pre><code class="language-sh">tar -xJf bitter-browser-0.8.0-linux-x86_64.tar.xz
+./bitter-browser-0.8.0-linux-x86_64/install.sh          # ~/.local
+sudo ./bitter-browser-0.8.0-linux-x86_64/install.sh     # /usr/local
+</code></pre>
+<p><code>install.sh</code> stops and names the packages to install when a library is
+missing. <code>--uninstall</code> removes the files it installed.</p>
+<h3 id="verify-a-download">Verify a download</h3>
+<pre><code class="language-sh">sha256sum -c --ignore-missing bitter-browser-0.8.0-sha256.txt
+gh attestation verify bitter-browser_0.8.0-1_amd64.deb --repo bernardopg/bitter-browser
+</code></pre>
+<h2 id="desktop-integration">Desktop integration</h2>
+<p>Every native package installs the same files (<code>meson.build</code>):</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/usr/share/applications/br.com.bebitterbebetter.browser.Bitter.desktop</code></td>
+<td>Menu entry, <code>WebBrowser</code> category, <code>http</code>, <code>https</code> and HTML MIME types, <code>StartupWMClass</code> for docks</td>
+</tr>
+<tr>
+<td><code>/usr/share/icons/hicolor/{16..512}/apps/…png</code>, <code>scalable/apps/…svg</code></td>
+<td>Icons for menus, docks and window switchers on every desktop</td>
+</tr>
+<tr>
+<td><code>/usr/share/metainfo/br.com.bebitterbebetter.browser.Bitter.metainfo.xml</code></td>
+<td>Listing in GNOME Software and KDE Discover</td>
+</tr>
+<tr>
+<td><code>/usr/share/glib-2.0/schemas/…gschema.xml</code></td>
+<td>Window size and maximized state</td>
+</tr>
+<tr>
+<td><code>/usr/share/xfce4/helpers/bitter-browser.desktop</code></td>
+<td>Xfce <em>Default Applications</em> web browser entry</td>
+</tr>
+<tr>
+<td><code>/usr/share/licenses/bitter-browser/LICENSE</code></td>
+<td>License (Debian: <code>/usr/share/doc/bitter-browser/copyright</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Package triggers refresh the desktop database, icon cache and GSettings
+schemas after install and removal.</p>
+<h3 id="make-bitter-browser-the-default-browser">Make Bitter Browser the default browser</h3>
+<p>In the browser: <strong>Preferences &gt; General &gt; System &gt; Default browser &gt; Make
+Default</strong>. It registers the browser for <code>http</code>, <code>https</code>, <code>text/html</code> and
+<code>application/xhtml+xml</code> in <code>~/.config/mimeapps.list</code>. It also updates
+existing overrides for the active desktop and keeps other handlers as
+fallbacks. It then runs <code>xdg-settings</code> for additional desktop settings.
+In the Flatpak the row points to the system settings instead, because the
+sandbox cannot change them.</p>
+<p>From a terminal on any desktop:</p>
+<pre><code class="language-sh">xdg-settings set default-web-browser br.com.bebitterbebetter.browser.Bitter.desktop
+xdg-settings get default-web-browser
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Desktop</th>
+<th>Where to choose it</th>
+<th>Stored in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GNOME</td>
+<td>Settings &gt; Apps &gt; Default Apps &gt; Web</td>
+<td><code>mimeapps.list</code></td>
+</tr>
+<tr>
+<td>KDE Plasma</td>
+<td>System Settings &gt; Default Applications &gt; Web browser</td>
+<td><code>kdeglobals</code> and <code>mimeapps.list</code></td>
+</tr>
+<tr>
+<td>Xfce</td>
+<td>Settings &gt; Default Applications &gt; Internet &gt; Web Browser</td>
+<td>exo helpers and <code>mimeapps.list</code></td>
+</tr>
+<tr>
+<td>Cinnamon</td>
+<td>System Settings &gt; Preferred Applications &gt; Web</td>
+<td><code>mimeapps.list</code></td>
+</tr>
+<tr>
+<td>MATE</td>
+<td>Preferred Applications &gt; Internet &gt; Web Browser</td>
+<td><code>mimeapps.list</code></td>
+</tr>
+<tr>
+<td>Budgie, Hyprland, Sway and others</td>
+<td><code>xdg-settings</code> (above) or <code>handlr</code></td>
+<td><code>mimeapps.list</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>On Debian-based systems, <code>sudo update-alternatives --config x-www-browser</code>
+also chooses the browser for programs that call <code>x-www-browser</code> or
+<code>sensible-browser</code>.</p>
+<h2 id="upgrading-from-combitterbrowserbrowser">Upgrading from com.bitterbrowser.Browser</h2>
+<p>Before 0.6.0 the application ID was <code>com.bitterbrowser.Browser</code>. The domain
+<code>bitterbrowser.com</code> belongs to another product, so the ID moved to a domain
+the project controls.</p>
+<ul>
+<li>Native packages: the browser profile (<code>~/.config/bitter-browser</code>,
+  <code>~/.local/share/bitter-browser</code>) is unchanged. The saved window size resets
+  once. Choose the browser as default again if it was the default.</li>
+<li>Flatpak: the profile moves with the ID. Remove the old app and copy its
+  data before the first start of the new one:</li>
+</ul>
+<p><code>sh
+  flatpak uninstall --user com.bitterbrowser.Browser
+  mkdir -p ~/.var/app/br.com.bebitterbebetter.browser.Bitter
+  cp -a ~/.var/app/com.bitterbrowser.Browser/. ~/.var/app/br.com.bebitterbebetter.browser.Bitter/</code></p>
+<p>The metainfo lists the old ID in <code>&lt;provides&gt;</code> and <code>&lt;replaces&gt;</code>, so software
+centers treat the new ID as its successor.</p>
+<h2 id="maintainer-guide">Maintainer guide</h2>
+<h3 id="signed-apt-and-rpm-updates">Signed APT and RPM updates</h3>
+<p><code>packaging/linux/build-update-repositories.sh</code> creates a flat APT repository
+for each available Debian architecture and one RPM repository. It checks
+the input packages against the release checksums. APT verifies the signed
+index and the package checksums. DNF and Zypper verify both repository
+metadata and RPM signatures. RPM files in the repository are signed copies,
+with a different checksum from the GitHub assets.</p>
+<p>Use a dedicated OpenPGP signing key and verify the release attestations
+before giving the generator access to the key:</p>
+<pre><code class="language-sh">version=0.7.0
+gh release download &quot;v$version&quot; --repo bernardopg/bitter-browser --dir &quot;release-$version&quot;
+for package in &quot;release-$version&quot;/*.deb &quot;release-$version&quot;/*.x86_64.rpm &quot;release-$version&quot;/*.aarch64.rpm; do
+  [ -f &quot;$package&quot; ] || continue
+  gh attestation verify &quot;$package&quot; --repo bernardopg/bitter-browser || exit 1
+done
+packaging/linux/build-update-repositories.sh &quot;$version&quot; &quot;release-$version&quot; \
+  &quot;repositories-$version&quot; &quot;$REPOSITORY_SIGNING_FINGERPRINT&quot;
+</code></pre>
+<p>The generator needs GnuPG, <code>apt-ftparchive</code> (from <code>apt-utils</code>), <code>dpkg-deb</code>,
+<code>createrepo_c</code>, RPM and <code>rpmsign</code>. It stages the entire tree before renaming
+it to its output path. Keep the same key across updates and publish its full
+fingerprint through an independent project channel.</p>
+<p>Stage the tree on the static host at a versioned URL. Verify installs at
+that URL, then atomically switch the stable repository URL to the snapshot.
+Keep the previous snapshot for rollback. The website upload preserves the
+<code>/packages/</code> subtree so it can hold the repositories. The production
+signing key and stable URL still need to be provisioned.</p>
+<p>For APT, put the verified <code>bitter-browser-repositories.gpg</code> key at
+<code>/usr/share/keyrings/bitter-browser.gpg</code> and set <code>REPOSITORY_URL</code> to
+the stable HTTPS base URL:</p>
+<pre><code class="language-sh">arch=$(dpkg --print-architecture)
+printf 'deb [arch=%s signed-by=/usr/share/keyrings/bitter-browser.gpg] %s/apt/%s/ ./\n' \
+  &quot;$arch&quot; &quot;$REPOSITORY_URL&quot; &quot;$arch&quot; | sudo tee /etc/apt/sources.list.d/bitter-browser.list
+sudo apt update
+sudo apt install bitter-browser
+</code></pre>
+<p>For DNF, add <code>/etc/yum.repos.d/bitter-browser.repo</code> with the following
+settings, replacing <code>REPOSITORY_URL</code> with the stable HTTPS base URL.
+Compare the fingerprint shown during key import with the published value.</p>
+<pre><code class="language-ini">[bitter-browser]
+name=Bitter Browser
+baseurl=REPOSITORY_URL/rpm/
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=REPOSITORY_URL/bitter-browser-repositories.asc
+</code></pre>
+<p>Run <code>sudo dnf install bitter-browser</code>. On openSUSE, import the verified
+armored key with <code>sudo rpm --import</code>, then use
+<code>sudo zypper addrepo --refresh --gpgcheck "$REPOSITORY_URL/rpm/" bitter-browser</code>
+and <code>sudo zypper install --from bitter-browser bitter-browser</code>.</p>
+<h3 id="aarch64-packaging">aarch64 packaging</h3>
+<p>The pipeline has native ARM jobs for Debian packages, Fedora RPMs, portable
+archives and Flatpak bundles, on GitHub's hosted ARM runners. They build
+on every pull request, and the packages are installed on Debian, Ubuntu,
+Fedora and openSUSE images of that architecture. Version 0.8.0 is the first
+release that carries them. The installer selects the host architecture.
+The Arch Linux packages and the pacman repository are x86-64. AppImage remains blocked by the sandbox
+requirements described below.</p>
+<h3 id="distribution-validation-on-2026-12-05">Distribution validation on 2026-12-05</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v0.7.0 published package checksums and attestations</td>
+<td>All 17 checksums matched. The Debian and Fedora packages used for the repository tests passed GitHub attestation verification.</td>
+</tr>
+<tr>
+<td>Published installer and AUR</td>
+<td>The site returned the published v0.7.0 script. The three AUR recipes reported v0.7.0. The release workflow installed packages on seven distribution images.</td>
+</tr>
+<tr>
+<td>Published installs in clean containers</td>
+<td>Debian 13 installed the .deb, Fedora 44 installed the RPM, and openSUSE Tumbleweed installed the portable archive. Arch installed via the latest pacman repository with both signatures required.</td>
+</tr>
+<tr>
+<td>Updated portable installer on openSUSE Tumbleweed</td>
+<td>Dry run left the install prefix untouched. Installation from the real release produced a working <code>--version</code> command, and uninstall removed the binary.</td>
+</tr>
+<tr>
+<td>Default browser registration</td>
+<td>An isolated GIO subprocess resolved Bitter Browser as the default for HTTP, HTTPS, HTML and XHTML. The GNOME-specific file retained its comments, the previous browser as a fallback, and unrelated MIME associations. Desktop-session verification remains open.</td>
+</tr>
+<tr>
+<td>Rust workspace</td>
+<td>306 tests passed with the updated headless wrapper. The prior 400 ms delay in the bookmarks import test failed in both the full suite and in isolation, and the test now waits for the WebKit title. One run timed out while reopening a private tab on loopback. That test then passed in isolation and in the full rerun. Clippy passed.</td>
+</tr>
+<tr>
+<td>Line coverage</td>
+<td>90.09% across the workspace and 85.60% for <code>bitter-ui</code>. The <code>bitter-ui</code> floor rose from 85.4% to 85.6%. The coverage run reused the pinned OpenSSL 3.6.3 static build after the vendored rebuild stalled in the make jobserver.</td>
+</tr>
+<tr>
+<td>Local smoke test on Arch, WebKitGTK 2.54.4</td>
+<td>The first two attachment downloads completed. The loopback server saw the request for <code>/archive.zip</code>, and no archive file was created. An isolated probe reproduced that result with both the current debug binary and the published v0.7.0 binary. The updated headless wrapper started the GTK portal without activating the Hyprland backend.</td>
+</tr>
+<tr>
+<td>Signed update repositories in clean containers</td>
+<td>APT on Debian 13, DNF on Fedora 44 and Zypper on openSUSE Tumbleweed installed v0.6.2 and upgraded to v0.7.0 with the same disposable signing key. All three ran the new binary to verify its version.</td>
+</tr>
+<tr>
+<td>ARM installer selection</td>
+<td>A controlled shell fixture selected an arm64 Debian asset, downloaded only metadata in dry run and stopped before invoking APT for a modified package or a duplicate checksum. The arm64 Debian image returned <code>exec format error</code> on the local x86-64 Docker host.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="pipeline">Pipeline</h3>
+<p>The <em>Packages</em> workflow runs on every pull request (its first job skips the
+build when only documentation, the website or the brand book changed; the
+final <em>Packages result</em> job is a required check for <code>main</code>) and
+from the <em>Release</em> workflow:</p>
+<ol>
+<li><strong>source</strong>: validates the desktop file, the metainfo and every packaging
+   script (<code>shellcheck</code>), and makes the source archive with <code>git archive</code>.</li>
+<li><strong>linux</strong> (Debian 13 container): builds from the source archive
+   (<code>packaging/linux/build-stage.sh</code>), then makes the <code>.deb</code>
+   (<code>packaging/debian/build-deb.sh</code>, checked with <code>lintian</code>) and the portable
+   archive (<code>packaging/linux/build-tarball.sh</code>).</li>
+<li><strong>rpm</strong> (Fedora 44 container): <code>packaging/rpm/build-rpm.sh</code> builds the spec
+   from the source archive and runs <code>rpmlint</code>.</li>
+<li><strong>arch</strong> (Arch container): <code>packaging/arch/build-arch.sh</code> pins the release
+   checksums into the three AUR recipes, builds <code>bitter-browser</code> and
+   <code>bitter-browser-bin</code> with <code>makepkg</code>, runs <code>namcap</code>, writes each <code>.SRCINFO</code>
+   and installs both packages. On a release, <code>packaging/arch/make-repo.sh</code>
+   signs the package and builds the signed pacman repository.</li>
+<li><strong>flatpak</strong>: builds the bundle offline, installs it and checks the version.</li>
+<li><strong>install</strong>: installs each package on Debian 13, Ubuntu 26.04, Linux Mint
+   23, Fedora 44, Fedora Rawhide, Arch and openSUSE Tumbleweed, checks the
+   installed files, then removes it (<code>packaging/linux/test-install.sh</code>).</li>
+<li><strong>smoke</strong>: installs the <code>.deb</code> on Ubuntu 26.04 and drives the installed
+   browser with <code>scripts/daily-smoke.py</code>.</li>
+</ol>
+<p>The <em>Release</em> workflow then publishes the GitHub release with all assets,
+checksums, SBOM and attestations; installs the published release with the
+one-line installer and the pacman repository on each distribution
+(<code>packaging/linux/verify-published.sh</code>); and only then pushes the three
+recipes to the AUR with
+<a href="https://github.com/KSXGitHub/github-actions-deploy-aur"><code>KSXGitHub/github-actions-deploy-aur</code></a>,
+which regenerates <code>.SRCINFO</code>. The first push creates each AUR package.
+The AUR step is its own workflow, <code>.github/workflows/aur.yml</code>: it takes the
+recipes from the tag and the checksums from the published, attested assets.
+To publish an existing release again (for example after an AUR outage), run
+<code>gh workflow run aur.yml -f tag=vX.Y.Z</code>.</p>
+<p>Building locally needs Docker; for example, the <code>.deb</code>:</p>
+<pre><code class="language-sh">docker run --rm -v &quot;$PWD:/src:ro&quot; -v &quot;$PWD/out:/out&quot; debian:trixie sh -c '
+  cp -a /src /work &amp;&amp; cd /work &amp;&amp; sh packaging/linux/install-build-deps.sh &amp;&amp;
+  . /root/.cargo/env &amp;&amp; sh packaging/linux/build-stage.sh /out/stage &amp;&amp;
+  sh packaging/debian/build-deb.sh 0.8.0 /out/stage /out'
+</code></pre>
+<h3 id="secrets">Secrets</h3>
+<p>The release needs these repository secrets (Settings &gt; Secrets and
+variables &gt; Actions). The owner keeps the values in <code>.env</code> at the repository
+root, which git ignores; <code>.env.example</code> lists the names.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Secret</th>
+<th>Value</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AUR_USERNAME</code></td>
+<td>AUR account name</td>
+<td>AUR job</td>
+</tr>
+<tr>
+<td><code>AUR_EMAIL</code></td>
+<td>AUR commit email</td>
+<td>AUR job</td>
+</tr>
+<tr>
+<td><code>AUR_SSH_PRIVATE_KEY</code></td>
+<td>Private SSH key registered on the AUR account</td>
+<td>AUR job</td>
+</tr>
+<tr>
+<td><code>PACMAN_GPG_PRIVATE_KEY</code></td>
+<td>Armored secret key of <em>Bitter Browser Packages</em></td>
+<td>arch job (<code>make-repo.sh</code>)</td>
+</tr>
+<tr>
+<td><code>PACMAN_GPG_FINGERPRINT</code></td>
+<td><code>A22AFBDCDAA14B6958228038CAEA87029C2D9818</code></td>
+<td>arch job</td>
+</tr>
+<tr>
+<td><code>SITE_SSH_PRIVATE_KEY</code>, <code>SITE_SSH_KNOWN_HOSTS</code></td>
+<td>Hostinger SSH key and the server's host keys</td>
+<td><em>Website</em> workflow</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <em>Website</em> workflow also reads the repository variables <code>SITE_SSH_HOST</code>,
+<code>SITE_SSH_PORT</code>, <code>SITE_SSH_USER</code> and <code>SITE_REMOTE_DIR</code>.</p>
+<p>The signing key expires on 2029-11-23. To rotate it, generate a new ed25519
+signing key, replace <code>packaging/arch/bitter-browser-packages.asc</code>, update both
+secrets and <code>.env</code>, and announce the new fingerprint in the release notes. If
+the key leaks, import the revocation certificate kept in <code>.env</code>, publish the
+revoked public key, and rotate.</p>
+<h3 id="version-bump">Version bump</h3>
+<p><code>scripts/check-version.py</code> also checks <code>packaging/arch-bin/PKGBUILD</code> and
+<code>packaging/rpm/bitter-browser.spec</code>. Bump them with the other version files
+(see <a href="https://github.com/bernardopg/bitter-browser/blob/main/docs/ci-release.md#releases">CI, coverage and releases</a>).</p>
+<h3 id="flathub">Flathub</h3>
+<p>Not submitted yet (DIST-05). Flathub forbids AI-written manifests and
+AI-opened submissions, so the owner submits the app by hand following
+<a href="https://github.com/bernardopg/bitter-browser/blob/main/docs/flathub.md">docs/flathub.md</a>.</p>
+<h3 id="not-shipped-yet">Not shipped yet</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AppImage</td>
+<td>Blocked. WebKitGTK 6.0 starts its helper processes from a path compiled into the library and always confines them with bubblewrap. A relocatable AppImage needs a private mount namespace (host <code>bwrap</code>) to keep that sandbox, which Ubuntu 24.04+ restricts with AppArmor. Shipping it with the sandbox off is not acceptable for a browser.</td>
+</tr>
+<tr>
+<td>Flathub</td>
+<td>Owner submission (above).</td>
+</tr>
+<tr>
+<td>APT and DNF repositories, COPR, openSUSE Build Service, Launchpad PPA</td>
+<td>Planned: they give automatic updates on Debian, Ubuntu, Fedora and openSUSE.</td>
+</tr>
+<tr>
+<td>Snap Store</td>
+<td>Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0.</td>
+</tr>
+<tr>
+<td>Arch Linux on aarch64</td>
+<td>The AUR recipes and the pacman repository are x86-64. Debian, RPM, portable and Flatpak packages for aarch64 ship since 0.8.0.</td>
+</tr>
+</tbody>
+</table></div>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><strong class="brand-name">Bitter Browser</strong> · The web, unsweetened. · MPL-2.0<br><small>This site sets no cookies, runs no analytics and loads nothing from third parties.</small></div>
+    <nav aria-label="Footer">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/bernardopg/bitter-browser">Source</a>
+      <a href="https://github.com/bernardopg/bitter-browser/releases">Releases</a>
+      <a href="/brand/">Brand &amp; media kit</a>
+      <a href="https://bebitterbebetter.com.br/">Be Bitter, Be Better</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

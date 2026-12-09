@@ -130,6 +130,16 @@ pub struct Server {
 }
 
 impl Server {
+    /// How many clients are connected and said hello.
+    pub fn clients(&self) -> usize {
+        self.shared
+            .peers
+            .borrow()
+            .iter()
+            .filter(|peer| peer.client.is_some())
+            .count()
+    }
+
     /// Starts listening in `directory`.
     pub fn start(directory: &Path, details: Details, handler: Handler) -> Result<Self, String> {
         paths::prepare_dir(directory).map_err(|error| {

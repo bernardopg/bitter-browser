@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Backup, export and import — Bitter Browser</title>
+<meta name="description" content="Moving bookmarks and history between browsers and computers.">
+<meta name="theme-color" content="#1c110d">
+<link rel="canonical" href="https://browser.bebitterbebetter.com.br/docs/backup/">
+<link rel="icon" href="/assets/icon/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/icon/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/assets/icon/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Backup, export and import — Bitter Browser">
+<meta property="og:image" content="https://browser.bebitterbebetter.com.br/assets/social/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Bitter Browser home"><img src="/assets/logo/lockup-paper.svg" alt="Bitter Browser" width="178" height="28"></a>
+    <nav aria-label="Main">
+      <a class="wide" href="/#features">Features</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a class="wide" href="/brand/">Brand</a>
+      <a class="wide" href="https://github.com/bernardopg/bitter-browser">GitHub</a>
+      <a class="pill" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="paper docs">
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Browse</p>
+      <ul>
+        <li><a href="/docs/daily-browsing/">Using the browser</a></li>
+        <li><a href="/docs/distribution/">Install and desktop integration</a></li>
+        <li><a href="/docs/profile/">Profiles and local data</a></li>
+        <li><a href="/docs/backup/" aria-current="page">Backup, export and import</a></li>
+        <li><a href="/docs/navigation-policy/">Navigation policy</a></li>
+      </ul>
+      <p>Automate</p>
+      <ul>
+        <li><a href="/docs/agents/">Automation for scripts and AI agents</a></li>
+        <li><a href="/docs/agent-setup/">Set up for AI agents</a></li>
+        <li><a href="/docs/agent-tools/">Automation tools</a></li>
+        <li><a href="/docs/agent-benchmark/">Automation benchmark</a></li>
+      </ul>
+      <p>Project</p>
+      <ul>
+        <li><a href="/docs/support/">Release and support contract</a></li>
+        <li><a href="/docs/threat-model/">Threat model</a></li>
+        <li><a href="/docs/changelog/">Changelog</a></li>
+      </ul>
+    </nav>
+    <article class="prose">
+<h1 id="backup-export-and-import">Backup, export and import</h1>
+<details class="contents"><summary>On this page</summary><div class="toc">
+<ul>
+<li><a href="#what-an-import-does">What an import does</a></li>
+<li><a href="#what-is-left-out">What is left out</a></li>
+<li><a href="#the-json-backup-format">The JSON backup format</a></li>
+<li><a href="#moving-to-another-computer">Moving to another computer</a></li>
+</ul>
+</div>
+</details>
+<p>Preferences → Advanced → <strong>Backup</strong> exports and imports bookmarks and
+history. Nothing is uploaded: the files stay where you save them.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>File</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Export bookmarks</td>
+<td><code>bitter-browser-bookmarks.html</code></td>
+<td>Bookmarks, in the HTML bookmark format that Firefox, Chrome and other browsers import</td>
+</tr>
+<tr>
+<td>Export bookmarks and history</td>
+<td><code>bitter-browser-backup.json</code></td>
+<td>Bookmarks and history with their times and visit counts</td>
+</tr>
+<tr>
+<td>Import</td>
+<td>Either file, or a bookmark file exported by another browser</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>Cookies, sign-ins, site data, permissions, settings and open tabs are not
+part of a backup.</p>
+<h2 id="what-an-import-does">What an import does</h2>
+<p>The browser reads the file first and asks before changing anything. The
+question says how many bookmarks and history entries the file holds and how
+many entries were left out.</p>
+<ul>
+<li><strong>Bookmarks you already have are kept as they are.</strong> An import never
+  changes a title or the order of your list. New bookmarks keep the date
+  they were added.</li>
+<li><strong>History is merged.</strong> For a page you already visited, the newer visit
+  time and the larger visit count win, and your title is kept unless it is
+  empty.</li>
+<li><strong>Folders are flattened.</strong> Bitter Browser keeps one list of bookmarks.</li>
+<li>An import runs as one transaction per list: it finishes or changes nothing.</li>
+</ul>
+<p>Importing the same file twice adds nothing the second time.</p>
+<h2 id="what-is-left-out">What is left out</h2>
+<p>A backup file is treated as untrusted, also when Bitter Browser wrote it:
+it may have been edited, or come from someone else.</p>
+<ul>
+<li>Only <code>http:</code> and <code>https:</code> addresses with a host are imported. Bookmarklets
+  (<code>javascript:</code>), <code>file:</code> addresses, <code>place:</code> queries, internal <code>bitter:</code>
+  addresses and addresses with a user name or password are left out.</li>
+<li>An address repeated in the file is taken once.</li>
+<li>Titles lose control characters and are cut to 512 characters. Addresses
+  over 4,096 bytes are left out.</li>
+<li>A file over 32 MiB is refused. At most 100,000 bookmarks and 100,000
+  history entries are taken from one file.</li>
+<li>Dates before 1970 or after the year 9999 are set to the nearest limit.</li>
+<li>Titles are stored as text. Markup in a title is shown, never run.</li>
+</ul>
+<h2 id="the-json-backup-format">The JSON backup format</h2>
+<pre><code class="language-json">{
+  &quot;format&quot;: &quot;bitter-browser-backup&quot;,
+  &quot;version&quot;: 1,
+  &quot;exported&quot;: 1795000000,
+  &quot;bookmarks&quot;: [
+    { &quot;url&quot;: &quot;https://example.org/&quot;, &quot;title&quot;: &quot;Example&quot;, &quot;added&quot;: 1794000000 }
+  ],
+  &quot;history&quot;: [
+    { &quot;url&quot;: &quot;https://example.org/read&quot;, &quot;title&quot;: &quot;Reading&quot;, &quot;visits&quot;: 7, &quot;last_visit&quot;: 1794900000 }
+  ]
+}
+</code></pre>
+<p>Times are Unix seconds. <code>title</code>, <code>added</code>, <code>visits</code> and <code>last_visit</code> may be
+missing. A file with a <code>version</code> newer than the browser understands is
+refused with a message that says so. The code is in
+<code>crates/bitter-core/src/backup.rs</code>.</p>
+<h2 id="moving-to-another-computer">Moving to another computer</h2>
+<ol>
+<li>On the old computer: Preferences → Advanced → Export bookmarks and
+   history.</li>
+<li>Copy <code>bitter-browser-backup.json</code> to the new computer.</li>
+<li>On the new computer: Preferences → Advanced → Import, choose the file
+   and confirm.</li>
+</ol>
+<p>To copy a whole profile instead, with settings and site data, close the
+browser and copy the directories listed in
+<a href="/docs/profile/">Profiles and local data</a>. The databases are encrypted: the
+copy opens only with the profile's key. Copy <code>keyring-id</code> with them. A profile protected by a password
+moves with its password; for one whose key is in the keyring, set a
+password first (Profiles → Password), move it, and remove the password on
+the new computer if you want. An exported backup file is <strong>not</strong> encrypted.</p>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><strong class="brand-name">Bitter Browser</strong> · The web, unsweetened. · MPL-2.0<br><small>This site sets no cookies, runs no analytics and loads nothing from third parties.</small></div>
+    <nav aria-label="Footer">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/bernardopg/bitter-browser">Source</a>
+      <a href="https://github.com/bernardopg/bitter-browser/releases">Releases</a>
+      <a href="/brand/">Brand &amp; media kit</a>
+      <a href="https://bebitterbebetter.com.br/">Be Bitter, Be Better</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

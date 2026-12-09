@@ -511,15 +511,33 @@ impl Session {
     }
 
     /// Ends the browser when the process that owns the session is gone,
-    /// so a client that crashed leaves nothing running.
+    /// so a client that crashed leaves nothing running. Clients that are
+    /// still connected then, such as a second MCP server that found this
+    /// browser running, keep it until the last of them leaves: they would
+    /// otherwise lose it in the middle of their work.
     fn end_with_owner(self: &Rc<Self>, owner: u32) {
         let started = process_start(owner);
         let session = Rc::downgrade(self);
+        let waiting = Cell::new(false);
         glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
             let Some(session) = session.upgrade() else {
                 return glib::ControlFlow::Break;
             };
             if started.is_some() && process_start(owner) == started {
+                return glib::ControlFlow::Continue;
+            }
+            let clients = session
+                .control
+                .borrow()
+                .as_ref()
+                .map_or(0, crate::automation::Server::clients);
+            if clients > 0 {
+                if !waiting.replace(true) {
+                    tracing::info!(
+                        "The process that owns this automation session ended; the browser \
+                         stays until its {clients} client(s) leave."
+                    );
+                }
                 return glib::ControlFlow::Continue;
             }
             tracing::info!("The process that owns this automation session ended.");
@@ -554,8 +572,10 @@ impl Session {
             Ok(paths) => paths,
             Err(error) => return self.fail("Browser profile unavailable", &error.to_string()),
         };
+        crate::startup_step("profile directories open");
         match profile_session::plan_key_with(&entry, &paths, self.keys.as_ref(), self.storage) {
             KeyPlan::Ready(key, protection) => {
+                crate::startup_step("profile key read");
                 if let Err(error) = self.show(paths, &entry, key, protection) {
                     self.fail("This profile could not be opened", &error.to_string());
                 }
@@ -675,6 +695,7 @@ impl Session {
         protection: Protection,
     ) -> Result<(), OpenError> {
         let unlocked = unlock(&paths, entry, key.clone())?;
+        crate::startup_step("profile unlocked");
         if let Some(registry) = self.registry.borrow_mut().as_mut() {
             for result in [
                 registry.set_protection(&entry.id, protection),
@@ -695,6 +716,22 @@ impl Session {
                 })
                 .ok()
         });
+        // A profile of the automation starts without the tabs of its last
+        // run: their pages would load before the first call, and no
+        // client opened them. A person's own profile (`--profile`) keeps
+        // its tabs.
+        if self
+            .automation
+            .borrow()
+            .as_ref()
+            .is_some_and(|automation| automation.profile.is_none())
+            && let Err(error) = bitter_core::session::save_to(
+                &unlocked.data.store("session.json"),
+                bitter_core::session::Session::default(),
+            )
+        {
+            tracing::warn!("The tabs of the last automated run could not be dropped: {error}");
+        }
         let host: Rc<dyn ProfileHost> = Rc::new(Host(Rc::downgrade(self)));
         let window = BitterWindow::new(
             &self.app,
@@ -704,7 +741,9 @@ impl Session {
             unlocked.config,
             Some(host),
         );
+        crate::startup_step("window built");
         window.present();
+        crate::startup_step("window presented");
         let report = &unlocked.migration;
         if report.moved_anything() {
             window.notify("Your data from the earlier version is now encrypted in this profile.");
@@ -736,6 +775,7 @@ impl Session {
                 window.automation_handler(),
             ) {
                 Ok(server) => {
+                    crate::startup_step("automation socket listening");
                     self.control.replace(Some(server));
                     if let Some(owner) = automation.owner {
                         self.end_with_owner(owner);
@@ -1170,7 +1210,11 @@ impl BitterApp {
             std::ops::ControlFlow::Continue(())
         });
 
-        app.connect_startup(|_| crate::style::load());
+        app.connect_startup(|_| {
+            crate::startup_step("toolkit started");
+            crate::style::load();
+            crate::startup_step("style loaded");
+        });
         app.set_accels_for_action("win.preferences", &["<Control>comma"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         let quit = gio::SimpleAction::new("quit", None);
@@ -1209,6 +1253,7 @@ impl BitterApp {
                 window.present();
                 return;
             }
+            crate::startup_step("application registered");
             let existing = session.borrow().clone();
             let running = match existing {
                 Some(running) => running,

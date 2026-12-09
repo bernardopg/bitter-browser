@@ -84,6 +84,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l keep
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l exclusive
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l shared
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l prewarm
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l http
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l headless
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from mcp' -l hosts

@@ -225,13 +225,14 @@ pub fn help() -> String {
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n      \
-         [--exclusive] [--shared] [--http PORT]\n                         \
+         [--exclusive] [--shared] [--prewarm] [--http PORT]\n                         \
          Serve the Model Context Protocol on standard input and output,\n                         \
          or with --http on that port of this machine, with a token;\n                         \
          the browser it starts ends with it unless --keep is given;\n                         \
          with --exclusive, no other client is accepted meanwhile;\n                         \
          the server uses only the tabs it opens, which close when it\n                         \
-         ends; with --shared, every tab of the browser\n  \
+         ends; with --shared, every tab of the browser; with\n                         \
+         --prewarm, the browser starts with the server\n  \
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -363,7 +364,7 @@ fn hosts_option(words: &mut Vec<String>, name: &str) -> Result<Option<String>, F
 }
 
 /// The limits and grants a browser is started with.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct StartOptions {
     hosts: Option<String>,
     block_hosts: Option<String>,
@@ -1014,6 +1015,9 @@ impl Session<'_, '_> {
         // not navigate each other's pages. --shared, and a window the
         // person let this program into, use every tab.
         let shared = take_flag(&mut words, "--shared") || self.attached;
+        // Start the browser with the server instead of at the first tool
+        // call, so that call does not wait for it.
+        let prewarm = take_flag(&mut words, "--prewarm");
         let context = (!shared).then(|| format!("mcp-{}", std::process::id()));
         let http = take_value(&mut words, &["--http"])?
             .map(|port| {
@@ -1064,6 +1068,12 @@ impl Session<'_, '_> {
         // A browser this server starts ends with it, so a client that
         // crashes leaves nothing behind. --keep leaves it running, and
         // --owner names another process to end with.
+        if prewarm && no_start {
+            return Err(Failure::usage(
+                "--prewarm starts the browser with the server: it does not go with --no-start \
+                 or --attached.",
+            ));
+        }
         let owner = match options.owner {
             Some(owner) => Some(owner),
             None if keep || no_start => None,
@@ -1073,11 +1083,50 @@ impl Session<'_, '_> {
         let token_directory = directory.clone();
         let session = self.name.clone();
         let (browser, wait) = (self.env.browser.clone(), self.env.start_wait);
+        // The browser starts at once in the background; the first tool
+        // call waits for that start instead of making a second one.
+        let warming = std::sync::Mutex::new(prewarm.then(|| {
+            let (browser, directory, session, options) = (
+                browser.clone(),
+                directory.clone(),
+                session.clone(),
+                options.clone(),
+            );
+            std::thread::spawn(move || {
+                let started = connect_or_start(&Launch {
+                    browser: &browser,
+                    directory: &directory,
+                    headless,
+                    hosts: options.hosts.as_deref(),
+                    block_hosts: options.block_hosts.as_deref(),
+                    uploads: options.uploads.as_deref(),
+                    allow: options.allow.as_deref(),
+                    profile: options.profile.as_deref(),
+                    timezone: options.timezone.as_deref(),
+                    session: session.as_deref(),
+                    temporary: options.temporary,
+                    owner,
+                    exclusive: false,
+                    context: None,
+                    wait,
+                    client: "bitter-cli agent mcp (prewarm)",
+                });
+                // A failure is told at the first tool call, which tries
+                // again.
+                drop(started);
+            })
+        }));
         // A server for each worker of the HTTP transport, and the one of
         // standard input and output: each has its own connection.
         let make = |subscriptions: bool| {
-            let (directory, browser, session, groups, context) =
-                (&directory, &browser, &session, groups.clone(), &context);
+            let (directory, browser, session, groups, context, warming) = (
+                &directory,
+                &browser,
+                &session,
+                groups.clone(),
+                &context,
+                &warming,
+            );
             let options = &options;
             mcp::Server::new(
                 mcp::Options {
@@ -1085,6 +1134,13 @@ impl Session<'_, '_> {
                     subscriptions,
                 },
                 move || {
+                    let started = warming
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    if let Some(started) = started {
+                        let _ = started.join();
+                    }
                     if no_start {
                         return Client::connect_in(
                             directory,
@@ -1947,6 +2003,47 @@ mod tests {
             run_in(None, Path::new("/nonexistent"), "sessions", "").0,
             EXIT_UNREACHABLE
         );
+    }
+
+    #[test]
+    fn mcp_prewarm_starts_the_browser_with_the_server() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let control = folder.path().join("control");
+        let started = folder.path().join("started");
+        // A browser that notes its start and never listens.
+        let program = folder.path().join("bitter-ui");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\necho \"$@\" > {}\nexec sleep 5\n",
+                started.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The client says nothing: without --prewarm, nothing starts.
+        let (status, _, errors) = run_in(Some(&control), &program, "mcp --headless", "");
+        assert_eq!(status, 0, "{errors}");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!started.exists());
+        // With it, the browser starts before any tool call, with the
+        // server as its owner.
+        let (status, _, errors) = run_in(Some(&control), &program, "mcp --headless --prewarm", "");
+        assert_eq!(status, 0, "{errors}");
+        let began = std::time::Instant::now();
+        while !started.exists() && began.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let arguments = std::fs::read_to_string(&started).unwrap();
+        assert!(arguments.contains("--automation --headless"), "{arguments}");
+        assert!(
+            arguments.contains(&format!("--automation-owner {}", std::process::id())),
+            "{arguments}"
+        );
+        let (status, _, errors) = run_in(Some(&control), &program, "mcp --prewarm --no-start", "");
+        assert_eq!(status, EXIT_USAGE);
+        assert!(errors.contains("--prewarm starts the browser"), "{errors}");
     }
 
     #[test]

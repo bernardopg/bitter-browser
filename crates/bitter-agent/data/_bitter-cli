@@ -94,7 +94,7 @@ case $command in
     attach) options=(); choices=() ;;
     state) options=(); choices=(save load) ;;
     fetch) options=(--dump --max-chars --timeout-ms); choices=() ;;
-    mcp) options=(--read-only --caps --no-start --own --keep --exclusive --shared --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
+    mcp) options=(--read-only --caps --no-start --own --keep --exclusive --shared --prewarm --http --headless --hosts --block-hosts --uploads --allow --yolo --profile --temporary --owner --timezone); choices=() ;;
     har) options=(--output --tab); choices=() ;;
     completions) options=(); choices=(bash zsh fish) ;;
     man) options=(); choices=() ;;
