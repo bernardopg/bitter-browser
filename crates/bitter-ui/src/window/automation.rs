@@ -4294,7 +4294,13 @@ document.getElementById("slow").addEventListener("click", (event) => {
             ok(&f, "cookies.delete", json!({ "name": "seen" }))["deleted"],
             1
         );
-        assert_eq!(eval("document.cookie"), "");
+        // The web process learns of the deletion a moment later.
+        assert!(
+            crate::test_support::wait_until(Duration::from_secs(5), || eval("document.cookie")
+                == ""),
+            "{}",
+            eval("document.cookie")
+        );
         assert_eq!(
             ok(&f, "cookies.delete", json!({ "name": "seen", "url": net }))["deleted"],
             0
