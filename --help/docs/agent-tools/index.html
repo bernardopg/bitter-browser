@@ -1,0 +1,1820 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Automation tools — Bitter Browser</title>
+<meta name="description" content="Every tool with its command, MCP name, protocol method and parameters.">
+<meta name="theme-color" content="#1c110d">
+<link rel="canonical" href="https://browser.bebitterbebetter.com.br/docs/agent-tools/">
+<link rel="icon" href="/assets/icon/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/icon/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/assets/icon/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Automation tools — Bitter Browser">
+<meta property="og:image" content="https://browser.bebitterbebetter.com.br/assets/social/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Bitter Browser home"><img src="/assets/logo/lockup-paper.svg" alt="Bitter Browser" width="178" height="28"></a>
+    <nav aria-label="Main">
+      <a class="wide" href="/#features">Features</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a class="wide" href="/brand/">Brand</a>
+      <a class="wide" href="https://github.com/bernardopg/bitter-browser">GitHub</a>
+      <a class="pill" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="paper docs">
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Browse</p>
+      <ul>
+        <li><a href="/docs/daily-browsing/">Using the browser</a></li>
+        <li><a href="/docs/distribution/">Install and desktop integration</a></li>
+        <li><a href="/docs/profile/">Profiles and local data</a></li>
+        <li><a href="/docs/backup/">Backup, export and import</a></li>
+        <li><a href="/docs/navigation-policy/">Navigation policy</a></li>
+      </ul>
+      <p>Automate</p>
+      <ul>
+        <li><a href="/docs/agents/">Automation for scripts and AI agents</a></li>
+        <li><a href="/docs/agent-setup/">Set up for AI agents</a></li>
+        <li><a href="/docs/agent-tools/" aria-current="page">Automation tools</a></li>
+        <li><a href="/docs/agent-benchmark/">Automation benchmark</a></li>
+      </ul>
+      <p>Project</p>
+      <ul>
+        <li><a href="/docs/support/">Release and support contract</a></li>
+        <li><a href="/docs/threat-model/">Threat model</a></li>
+        <li><a href="/docs/changelog/">Changelog</a></li>
+      </ul>
+    </nav>
+    <article class="prose">
+<h1 id="automation-tools">Automation tools</h1>
+<details class="contents"><summary>On this page</summary><div class="toc">
+<ul>
+<li><a href="#group-read">Group read</a><ul>
+<li><a href="#list-tabs">List tabs</a></li>
+<li><a href="#downloads">Downloads</a></li>
+<li><a href="#wait">Wait</a></li>
+<li><a href="#page-snapshot">Page snapshot</a></li>
+<li><a href="#extract-values">Extract values</a></li>
+<li><a href="#read-the-page">Read the page</a></li>
+<li><a href="#screenshot">Screenshot</a></li>
+<li><a href="#save-as-pdf">Save as PDF</a></li>
+<li><a href="#console-messages">Console messages</a></li>
+<li><a href="#network-requests">Network requests</a></li>
+<li><a href="#response-body">Response body</a></li>
+<li><a href="#page-performance">Page performance</a></li>
+<li><a href="#memory-use">Memory use</a></li>
+<li><a href="#accessibility-audit">Accessibility audit</a></li>
+<li><a href="#record-a-trace">Record a trace</a></li>
+</ul>
+</li>
+<li><a href="#group-navigate">Group navigate</a><ul>
+<li><a href="#open-a-tab">Open a tab</a></li>
+<li><a href="#select-a-tab">Select a tab</a></li>
+<li><a href="#close-a-tab">Close a tab</a></li>
+<li><a href="#go-to-an-address">Go to an address</a></li>
+<li><a href="#go-back">Go back</a></li>
+<li><a href="#go-forward">Go forward</a></li>
+<li><a href="#reload">Reload</a></li>
+<li><a href="#stop-loading">Stop loading</a></li>
+<li><a href="#show-a-workspace">Show a workspace</a></li>
+<li><a href="#emulate-a-device">Emulate a device</a></li>
+</ul>
+</li>
+<li><a href="#group-input">Group input</a><ul>
+<li><a href="#click">Click</a></li>
+<li><a href="#fill-a-field">Fill a field</a></li>
+<li><a href="#select-an-option">Select an option</a></li>
+<li><a href="#press-a-key">Press a key</a></li>
+<li><a href="#type-text">Type text</a></li>
+<li><a href="#drag">Drag</a></li>
+<li><a href="#fill-a-form">Fill a form</a></li>
+<li><a href="#upload-files">Upload files</a></li>
+<li><a href="#hover">Hover</a></li>
+<li><a href="#scroll">Scroll</a></li>
+<li><a href="#site-permissions">Site permissions</a></li>
+<li><a href="#page-dialogs">Page dialogs</a></li>
+</ul>
+</li>
+<li><a href="#group-script">Group script</a><ul>
+<li><a href="#run-a-script">Run a script</a></li>
+</ul>
+</li>
+<li><a href="#group-network">Group network</a><ul>
+<li><a href="#block-requests">Block requests</a></li>
+<li><a href="#offline-mode">Offline mode</a></li>
+<li><a href="#mock-responses">Mock responses</a></li>
+<li><a href="#redirect-requests">Redirect requests</a></li>
+<li><a href="#extra-request-headers">Extra request headers</a></li>
+<li><a href="#throttle-the-network">Throttle the network</a></li>
+<li><a href="#list-cookies">List cookies</a></li>
+<li><a href="#set-a-cookie">Set a cookie</a></li>
+<li><a href="#delete-a-cookie">Delete a cookie</a></li>
+<li><a href="#clear-cookies">Clear cookies</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</details>
+<!-- Written by `bitter-cli agent reference`. Do not edit: change `crates/bitter-agent/src/tools.rs` and run `BITTER_UPDATE_DOCS=1 cargo test -p bitter-agent generated_files`. -->
+
+<p>Every tool of <a href="/docs/agents/">automation</a>, as the command line, the MCP server and the control protocol name it. The guide explains how they work together.</p>
+<h2 id="group-read">Group <code>read</code></h2>
+<h3 id="list-tabs">List tabs</h3>
+<p>List the open tabs with their ids, titles and addresses.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent tabs</code></li>
+<li>MCP tool: <code>browser_tabs</code></li>
+<li>Protocol method: <code>tabs.list</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<p>It takes no parameters.</p>
+<h3 id="downloads">Downloads</h3>
+<p>List the downloads with their file, source and state.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent downloads [--cancel] [--to TO]</code></li>
+<li>MCP tool: <code>browser_downloads</code></li>
+<li>Protocol method: <code>browser.downloads</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cancel</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Stop the downloads that are under way first.</td>
+</tr>
+<tr>
+<td><code>to</code></td>
+<td>string</td>
+<td>no</td>
+<td>Save the next downloads to this directory instead of the download directory (needs the grant files); an empty text ends that.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="wait">Wait</h3>
+<p>Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent wait [--selector SELECTOR] [--text TEXT] [--script SCRIPT] [--network-idle] [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_wait</code></li>
+<li>Protocol method: <code>page.wait</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>selector</code></td>
+<td>string</td>
+<td>no</td>
+<td>A CSS selector that must match an element.</td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>string</td>
+<td>no</td>
+<td>A text the page must show.</td>
+</tr>
+<tr>
+<td><code>script</code></td>
+<td>string</td>
+<td>no</td>
+<td>An expression or a function that must return a true value.</td>
+</tr>
+<tr>
+<td><code>network_idle</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Wait until the page has loaded and no request has been under way for half a second.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="page-snapshot">Page snapshot</h3>
+<p>Describe the page as a tree of headings, text, links and form fields. Elements that can be used carry a reference such as [ref=e12] for <code>click</code>, <code>fill</code>, <code>select-option</code> and <code>press</code>.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent snapshot [--tab TAB] [--max-chars MAX_CHARS] [--offset OFFSET]</code></li>
+<li>MCP tool: <code>browser_snapshot</code></li>
+<li>Protocol method: <code>page.snapshot</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>max_chars</code></td>
+<td>integer, 1 to 2000000</td>
+<td>no</td>
+<td>The most characters to return. The default is 100000.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td>integer, 0 to 100000000</td>
+<td>no</td>
+<td>Where to go on from in a long page: the next_offset of the answer before.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="extract-values">Extract values</h3>
+<p>Read named values from the page into the shape of a JSON schema. A property says where its value is with <code>selector</code> (CSS) and, for something other than the text, <code>attribute</code>; an array takes one item per element its <code>selector</code> matches, and its items look inside that element. Without a selector, a property is looked for by name in the page's structured data, <code>itemprop</code> attributes and meta tags. Values are converted to the schema's types; what is not found is null.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent extract SCHEMA [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_extract</code></li>
+<li>Protocol method: <code>page.extract</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>schema</code></td>
+<td>object</td>
+<td>yes</td>
+<td>The JSON schema, as text: an object with <code>properties</code>.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="read-the-page">Read the page</h3>
+<p>Return the page's content as Markdown, plain text or HTML.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent read [--format FORMAT] [--main] [--tab TAB] [--max-chars MAX_CHARS] [--offset OFFSET]</code></li>
+<li>MCP tool: <code>browser_read</code></li>
+<li>Protocol method: <code>page.read</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td>one of markdown, text, html</td>
+<td>no</td>
+<td>markdown (the default), text or html.</td>
+</tr>
+<tr>
+<td><code>main</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Only the main content: without navigation, sidebars, banners and footers.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>max_chars</code></td>
+<td>integer, 1 to 2000000</td>
+<td>no</td>
+<td>The most characters to return. The default is 100000.</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td>integer, 0 to 100000000</td>
+<td>no</td>
+<td>Where to go on from in a long page: the next_offset of the answer before.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="screenshot">Screenshot</h3>
+<p>Take a picture of the page, of the whole document or of one element.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent screenshot [--full-page] [--target TARGET] [--format FORMAT] [--quality QUALITY] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_screenshot</code></li>
+<li>Protocol method: <code>page.screenshot</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>full_page</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>The whole page instead of the part on screen.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>no</td>
+<td>Only this element: a reference, a selector or a place.</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>one of png, jpeg, webp</td>
+<td>no</td>
+<td>png (the default), jpeg or webp.</td>
+</tr>
+<tr>
+<td><code>quality</code></td>
+<td>integer, 1 to 100</td>
+<td>no</td>
+<td>From 1 to 100, for jpeg and webp. The default is 85.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="save-as-pdf">Save as PDF</h3>
+<p>Print the page to a PDF file.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent pdf [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_pdf</code></li>
+<li>Protocol method: <code>page.pdf</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="console-messages">Console messages</h3>
+<p>List what the page wrote to its console and the errors its scripts did not catch, since the tab came under automation.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent console [--clear] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_console</code></li>
+<li>Protocol method: <code>page.console</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Forget the entries after listing them.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="network-requests">Network requests</h3>
+<p>List the requests the tab made, with their number, method, status, type, size and time. The number names a request for <code>body</code>.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent network [--headers] [--values] [--bodies] [--timing] [--clear] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_network</code></li>
+<li>Protocol method: <code>page.network</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>headers</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Include the request and response headers, without the values of those that sign the person in (Cookie, Authorization and the like).</td>
+</tr>
+<tr>
+<td><code>bodies</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Include what the page sent with its own requests (fetch, XMLHttpRequest, beacons and forms), up to 65536 characters each. Passwords of forms are left out.</td>
+</tr>
+<tr>
+<td><code>timing</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Include the time each request spent waiting for a name, a connection, the first byte and the rest, as the page measured it.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Forget the entries after listing them.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="response-body">Response body</h3>
+<p>Return the body of one response of the network list.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent body ID [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_body</code></li>
+<li>Protocol method: <code>page.body</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>integer, 0 to 18446744073709551615</td>
+<td>yes</td>
+<td>The number of the request, from <code>network</code>.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="page-performance">Page performance</h3>
+<p>Measure how the page loaded: time to first byte, first and largest contentful paint, layout shift, load time, and the slowest and largest requests. With --reload, load the page again first for a clean measurement.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent perf [--reload] [--record RECORD] [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_perf</code></li>
+<li>Protocol method: <code>page.performance</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reload</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Load the page again before measuring.</td>
+</tr>
+<tr>
+<td><code>record</code></td>
+<td>one of start, stop</td>
+<td>no</td>
+<td>start records what the page does from now on; stop ends the recording and reports it: the pauses of the page's thread, the requests and the nodes added while it ran.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="memory-use">Memory use</h3>
+<p>Report the memory of the browser and its web and network processes, and how many tabs are open and loaded.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent memory</code></li>
+<li>MCP tool: <code>browser_memory</code></li>
+<li>Protocol method: <code>browser.memory</code></li>
+</ul>
+<p>It takes no parameters.</p>
+<h3 id="accessibility-audit">Accessibility audit</h3>
+<p>Check the page for common accessibility problems: images and controls without a name, a missing language or title, repeated ids and skipped heading levels. Each problem names an element reference.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent audit [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_audit</code></li>
+<li>Protocol method: <code>page.audit</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="record-a-trace">Record a trace</h3>
+<p>Record the session: <code>start</code> begins, and <code>stop</code> returns every call made since, with its result and a picture of the page after it.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent trace ACTION</code></li>
+<li>MCP tool: <code>browser_trace</code></li>
+<li>Protocol method: <code>browser.trace</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code></td>
+<td>one of start, stop</td>
+<td>yes</td>
+<td>start or stop.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="group-navigate">Group <code>navigate</code></h2>
+<h3 id="open-a-tab">Open a tab</h3>
+<p>Open an address in a new tab and wait until it has loaded.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent open URL [--background] [--workspace WORKSPACE] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_open</code></li>
+<li>Protocol method: <code>tabs.open</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The address, starting with https:// or http://.</td>
+</tr>
+<tr>
+<td><code>background</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Keep the tab on screen where it is.</td>
+</tr>
+<tr>
+<td><code>workspace</code></td>
+<td>one of main, second</td>
+<td>no</td>
+<td>The workspace: main or second. Without it, the one on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="select-a-tab">Select a tab</h3>
+<p>Put a tab on screen.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent select TAB</code></li>
+<li>MCP tool: <code>browser_select</code></li>
+<li>Protocol method: <code>tabs.select</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The id of the tab, from <code>tabs</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="close-a-tab">Close a tab</h3>
+<p>Close a tab.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent close TAB</code></li>
+<li>MCP tool: <code>browser_close</code></li>
+<li>Protocol method: <code>tabs.close</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The id of the tab, from <code>tabs</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="go-to-an-address">Go to an address</h3>
+<p>Load an address in a tab and wait until it has loaded.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent goto URL [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_goto</code></li>
+<li>Protocol method: <code>page.navigate</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The address, starting with https:// or http://.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="go-back">Go back</h3>
+<p>Go back one page in the tab's history.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent back [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_back</code></li>
+<li>Protocol method: <code>page.back</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="go-forward">Go forward</h3>
+<p>Go forward one page in the tab's history.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent forward [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_forward</code></li>
+<li>Protocol method: <code>page.forward</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="reload">Reload</h3>
+<p>Load the page again.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent reload [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_reload</code></li>
+<li>Protocol method: <code>page.reload</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="stop-loading">Stop loading</h3>
+<p>Stop the load of a page.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent stop-loading [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_stop_loading</code></li>
+<li>Protocol method: <code>page.stop</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="show-a-workspace">Show a workspace</h3>
+<p>Show the main or the second workspace. Without a name, say which one is on screen and how many tabs each has.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent workspace [WORKSPACE]</code></li>
+<li>MCP tool: <code>browser_workspace</code></li>
+<li>Protocol method: <code>browser.workspace</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>workspace</code></td>
+<td>one of main, second</td>
+<td>no</td>
+<td>main or second.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="emulate-a-device">Emulate a device</h3>
+<p>Set what pages see of the device: the size of the page area, the user agent, the color scheme, the pixel ratio, touch, reduced motion, the place and the languages. Without options, report the current ones.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent emulate [--width WIDTH] [--height HEIGHT] [--user-agent USER_AGENT] [--color-scheme COLOR_SCHEME] [--scale SCALE] [--touch TOUCH] [--reduced-motion REDUCED_MOTION] [--geolocation GEOLOCATION] [--languages LANGUAGES]</code></li>
+<li>MCP tool: <code>browser_emulate</code></li>
+<li>Protocol method: <code>browser.emulate</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>width</code></td>
+<td>integer, 1 to 8192</td>
+<td>no</td>
+<td>The width of the page area in pixels.</td>
+</tr>
+<tr>
+<td><code>height</code></td>
+<td>integer, 1 to 8192</td>
+<td>no</td>
+<td>The height of the page area in pixels.</td>
+</tr>
+<tr>
+<td><code>user_agent</code></td>
+<td>string</td>
+<td>no</td>
+<td>The user agent to send. An empty text restores the browser's own.</td>
+</tr>
+<tr>
+<td><code>color_scheme</code></td>
+<td>one of light, dark, system</td>
+<td>no</td>
+<td>light, dark or system.</td>
+</tr>
+<tr>
+<td><code>scale</code></td>
+<td>string</td>
+<td>no</td>
+<td>The device pixel ratio pages are told, from 0.5 to 4.</td>
+</tr>
+<tr>
+<td><code>touch</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>on to tell pages the device has a touch screen, off to stop.</td>
+</tr>
+<tr>
+<td><code>reduced_motion</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>on to tell pages the person prefers reduced motion, off to stop.</td>
+</tr>
+<tr>
+<td><code>geolocation</code></td>
+<td>string</td>
+<td>no</td>
+<td>The place pages are told the device is at, as latitude,longitude, or off.</td>
+</tr>
+<tr>
+<td><code>languages</code></td>
+<td>string</td>
+<td>no</td>
+<td>The languages pages are told the person prefers, such as pt-BR,en.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="group-input">Group <code>input</code></h2>
+<h3 id="click">Click</h3>
+<p>Click an element.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent click TARGET [--double] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_click</code></li>
+<li>Protocol method: <code>page.click</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y.</td>
+</tr>
+<tr>
+<td><code>double</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Click twice, as a double click.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="fill-a-field">Fill a field</h3>
+<p>Replace the text of an input, a text area or an editable element.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent fill TARGET VALUE [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_fill</code></li>
+<li>Protocol method: <code>page.fill</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y.</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The new text.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="select-an-option">Select an option</h3>
+<p>Choose an option of a drop-down list by its value or its label.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent select-option TARGET VALUE [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_select_option</code></li>
+<li>Protocol method: <code>page.select_option</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y.</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The option's value or label.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="press-a-key">Press a key</h3>
+<p>Press a key, such as Enter, Tab, Escape, ArrowDown or a character, on an element or on the element that has the focus.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent press KEY [--target TARGET] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_press</code></li>
+<li>Protocol method: <code>page.press</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The key's name, as in KeyboardEvent.key.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>no</td>
+<td>The element to press the key on. Without it, the element with the focus.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="type-text">Type text</h3>
+<p>Type text key by key into an element, or where the focus is. Unlike <code>fill</code>, it keeps what the field holds and the page sees each key.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent type TEXT [--target TARGET] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_type</code></li>
+<li>Protocol method: <code>page.type</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>text</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The text to type.</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>no</td>
+<td>The element to type into. Without it, the element with the focus.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="drag">Drag</h3>
+<p>Press the pointer on one element or place, move it to another and release it.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent drag FROM TO [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_drag</code></li>
+<li>Protocol method: <code>page.drag</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>from</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Where the drag starts: a reference, a selector or x,y.</td>
+</tr>
+<tr>
+<td><code>to</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Where it ends: a reference, a selector or x,y.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="fill-a-form">Fill a form</h3>
+<p>Fill several fields in one call. Give a target and its value for each field: text for a text field, an option for a list, true or false for a check box.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent fill-form [FIELDS...] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_fill_form</code></li>
+<li>Protocol method: <code>page.fill_form</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fields</code></td>
+<td>array of string or object</td>
+<td>yes</td>
+<td>Pairs: a target, then its value, for each field. MCP clients may also give objects: {"target": "#name", "value": "Ada"}.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="upload-files">Upload files</h3>
+<p>Give files to a file field. The files must be in the upload folder the browser was started with.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent upload TARGET [FILES...] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_upload</code></li>
+<li>Protocol method: <code>page.upload</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y.</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td>array of string</td>
+<td>yes</td>
+<td>Paths of files in the upload folder.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="hover">Hover</h3>
+<p>Move the pointer over an element, as far as the page's scripts can tell.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent hover TARGET [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_hover</code></li>
+<li>Protocol method: <code>page.hover</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The element: a reference from the last snapshot, such as e12, a CSS selector, text=NAME for the link, button or field of that name, or a place as x,y.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="scroll">Scroll</h3>
+<p>Bring an element into view, or scroll the page (or the element) by a number of pixels.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent scroll [--target TARGET] [--dx DX] [--dy DY] [--tab TAB]</code></li>
+<li>MCP tool: <code>browser_scroll</code></li>
+<li>Protocol method: <code>page.scroll</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td>no</td>
+<td>The element to bring into view, or to scroll when --dx or --dy is given.</td>
+</tr>
+<tr>
+<td><code>dx</code></td>
+<td>integer, -1000000 to 1000000</td>
+<td>no</td>
+<td>Pixels to the right; negative to the left.</td>
+</tr>
+<tr>
+<td><code>dy</code></td>
+<td>integer, -1000000 to 1000000</td>
+<td>no</td>
+<td>Pixels down; negative up.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="site-permissions">Site permissions</h3>
+<p>List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With --allow or --deny, set how the next requests are answered; requests are denied unless allowed. Allowing needs the grant <code>permissions</code>.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent permissions [--allow ALLOW] [--deny DENY] [--clear]</code></li>
+<li>MCP tool: <code>browser_permissions</code></li>
+<li>Protocol method: <code>browser.permissions</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allow</code></td>
+<td>string</td>
+<td>no</td>
+<td>Permissions to allow, separated by commas, or all.</td>
+</tr>
+<tr>
+<td><code>deny</code></td>
+<td>string</td>
+<td>no</td>
+<td>Permissions to deny again, separated by commas, or all.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Forget the entries after listing them.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="page-dialogs">Page dialogs</h3>
+<p>List the alert, confirm and prompt dialogs pages opened and how they were answered. With --accept or --dismiss, set how the next ones are answered; without a choice they are dismissed.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent dialogs [--accept] [--dismiss] [--text TEXT] [--clear]</code></li>
+<li>MCP tool: <code>browser_dialogs</code></li>
+<li>Protocol method: <code>browser.dialogs</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accept</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Answer the next dialogs with OK.</td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>string</td>
+<td>no</td>
+<td>What to type in a prompt that is accepted.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Forget the entries after listing them.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="group-script">Group <code>script</code></h2>
+<h3 id="run-a-script">Run a script</h3>
+<p>Run JavaScript in the page and return its value as JSON. The script is an expression or a function, which may be async.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent eval SCRIPT [--isolated] [--tab TAB] [--timeout-ms TIMEOUT_MS]</code></li>
+<li>MCP tool: <code>browser_eval</code></li>
+<li>Protocol method: <code>page.evaluate</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>script</code></td>
+<td>string</td>
+<td>yes</td>
+<td>An expression such as <code>document.title</code>, or a function such as <code>() =&gt; location.href</code>.</td>
+</tr>
+<tr>
+<td><code>isolated</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Run apart from the page's own scripts: the document is shared, the JavaScript objects are not.</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>string</td>
+<td>no</td>
+<td>The id of the tab, from <code>tabs</code>. Without it, the tab on screen.</td>
+</tr>
+<tr>
+<td><code>timeout_ms</code></td>
+<td>integer, 1 to 300000</td>
+<td>no</td>
+<td>How long to wait, in milliseconds. The default is 30000.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="group-network">Group <code>network</code></h2>
+<h3 id="block-requests">Block requests</h3>
+<p>Do not make requests whose address matches one of the patterns (<code>*</code> stands for any text). The list replaces the one before; without a pattern nothing is blocked any more.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent block [PATTERNS...]</code></li>
+<li>MCP tool: <code>browser_block</code></li>
+<li>Protocol method: <code>network.block</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>patterns</code></td>
+<td>array of string</td>
+<td>no</td>
+<td>Address patterns such as <em>.png or https://ads.example/</em>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="offline-mode">Offline mode</h3>
+<p>Cut pages off from the network, or connect them again.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent offline on|off</code></li>
+<li>MCP tool: <code>browser_offline</code></li>
+<li>Protocol method: <code>network.offline</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>offline</code></td>
+<td>boolean</td>
+<td>yes</td>
+<td>on to cut the network off, off to connect it again.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="mock-responses">Mock responses</h3>
+<p>Answer the page's own requests (fetch and XMLHttpRequest) that match a pattern with a made-up response, without asking the network. Without a pattern, list the rules.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent mock [PATTERN] [--status STATUS] [--content-type CONTENT_TYPE] [--body BODY] [--clear]</code></li>
+<li>MCP tool: <code>browser_mock</code></li>
+<li>Protocol method: <code>network.mock</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pattern</code></td>
+<td>string</td>
+<td>no</td>
+<td>The address pattern, such as */api/user.</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>integer, 1 to 599</td>
+<td>no</td>
+<td>The HTTP status. The default is 200.</td>
+</tr>
+<tr>
+<td><code>content_type</code></td>
+<td>string</td>
+<td>no</td>
+<td>The Content-Type. The default is application/json.</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>string</td>
+<td>no</td>
+<td>The body of the response.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Remove every rule.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="redirect-requests">Redirect requests</h3>
+<p>Send the requests that match a pattern to another address instead: a local copy of a script, a test server in place of the real one. Without a pattern, list the rules.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent redirect [PATTERN] [TO] [--clear]</code></li>
+<li>MCP tool: <code>browser_redirect</code></li>
+<li>Protocol method: <code>network.redirect</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pattern</code></td>
+<td>string</td>
+<td>no</td>
+<td>The address pattern, such as https://cdn.example/app.js.</td>
+</tr>
+<tr>
+<td><code>to</code></td>
+<td>string</td>
+<td>no</td>
+<td>The web address to ask instead.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Remove every rule.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="extra-request-headers">Extra request headers</h3>
+<p>Add headers to the navigations you start and to the page's fetch and XMLHttpRequest calls. The list replaces the one before; without a header, list them.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent headers [HEADERS...] [--clear]</code></li>
+<li>MCP tool: <code>browser_headers</code></li>
+<li>Protocol method: <code>network.headers</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>headers</code></td>
+<td>array of string</td>
+<td>no</td>
+<td>Headers written as 'Name: value'.</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Remove every extra header.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="throttle-the-network">Throttle the network</h3>
+<p>Slow the network down: a delay for each connection and a limit on the speed. Without options, the network is as fast as it is.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent throttle [--latency-ms LATENCY_MS] [--kbps KBPS]</code></li>
+<li>MCP tool: <code>browser_throttle</code></li>
+<li>Protocol method: <code>network.throttle</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>latency_ms</code></td>
+<td>integer, 0 to 60000</td>
+<td>no</td>
+<td>Milliseconds each connection waits before it starts.</td>
+</tr>
+<tr>
+<td><code>kbps</code></td>
+<td>integer, 0 to 1000000</td>
+<td>no</td>
+<td>The speed limit in kilobits per second.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="list-cookies">List cookies</h3>
+<p>List the cookies of the automation profile, or those sent to one address, without their values: a value often signs the person in.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent cookies [--url URL] [--values]</code></li>
+<li>MCP tool: <code>browser_cookies</code></li>
+<li>Protocol method: <code>cookies.list</code></li>
+<li>The result holds text of the web page. The MCP server marks it as data.</li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>no</td>
+<td>Only the cookies sent to this address.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="set-a-cookie">Set a cookie</h3>
+<p>Store a cookie for the site of an address.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent set-cookie URL NAME [VALUE] [--path PATH] [--secure] [--http-only] [--max-age MAX_AGE]</code></li>
+<li>MCP tool: <code>browser_set_cookie</code></li>
+<li>Protocol method: <code>cookies.set</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The address, starting with https:// or http://.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The cookie's name.</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>string</td>
+<td>no</td>
+<td>The cookie's value.</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>string</td>
+<td>no</td>
+<td>The path. The default is /.</td>
+</tr>
+<tr>
+<td><code>secure</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Send it over HTTPS only.</td>
+</tr>
+<tr>
+<td><code>http_only</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Hide it from the page's scripts.</td>
+</tr>
+<tr>
+<td><code>max_age</code></td>
+<td>integer, 0 to 34560000</td>
+<td>no</td>
+<td>Seconds to live. Without it, until the browser closes.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="delete-a-cookie">Delete a cookie</h3>
+<p>Delete the cookies with a name, everywhere or for one address.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent delete-cookie NAME [--url URL]</code></li>
+<li>MCP tool: <code>browser_delete_cookie</code></li>
+<li>Protocol method: <code>cookies.delete</code></li>
+</ul>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Required</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The cookie's name.</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>no</td>
+<td>Only the cookies sent to this address.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="clear-cookies">Clear cookies</h3>
+<p>Delete every cookie of the automation profile.</p>
+<ul>
+<li>Command line: <code>bitter-cli agent clear-cookies</code></li>
+<li>MCP tool: <code>browser_clear_cookies</code></li>
+<li>Protocol method: <code>cookies.clear</code></li>
+</ul>
+<p>It takes no parameters.</p>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><strong class="brand-name">Bitter Browser</strong> · The web, unsweetened. · MPL-2.0<br><small>This site sets no cookies, runs no analytics and loads nothing from third parties.</small></div>
+    <nav aria-label="Footer">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/bernardopg/bitter-browser">Source</a>
+      <a href="https://github.com/bernardopg/bitter-browser/releases">Releases</a>
+      <a href="/brand/">Brand &amp; media kit</a>
+      <a href="https://bebitterbebetter.com.br/">Be Bitter, Be Better</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

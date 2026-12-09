@@ -531,6 +531,9 @@ address.
 
 ## MCP server
 
+[Set up for AI agents](agent-setup.md) has the configuration of every
+agent tool, step by step.
+
 `bitter-cli agent mcp` is an MCP server on standard input and output. It
 starts the browser at the first tool call (with `--headless`, without a
 window) unless `--no-start` is given.

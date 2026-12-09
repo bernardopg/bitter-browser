@@ -47,6 +47,9 @@ GUIDES = [
     ("agents", "docs/agents.md", "Automation for scripts and AI agents",
      "The safety model, the command line, sessions and profiles, the MCP server, headless mode, "
      "the control protocol and the limits.", "Automate"),
+    ("agent-setup", "docs/agent-setup.md", "Set up for AI agents",
+     "Install the browser and connect it to Claude Code, Codex, Gemini CLI, Cursor, VS Code, Zed, "
+     "OpenCode and other agent tools, with any model provider.", "Automate"),
     ("agent-tools", "docs/agent-tools.md", "Automation tools",
      "Every tool with its command, MCP name, protocol method and parameters.", "Automate"),
     ("agent-benchmark", "docs/agent-benchmark.md", "Automation benchmark",

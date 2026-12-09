@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Changelog — Bitter Browser</title>
+<meta name="description" content="What changed in each release.">
+<meta name="theme-color" content="#1c110d">
+<link rel="canonical" href="https://browser.bebitterbebetter.com.br/docs/changelog/">
+<link rel="icon" href="/assets/icon/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/icon/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/assets/icon/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<meta property="og:title" content="Changelog — Bitter Browser">
+<meta property="og:image" content="https://browser.bebitterbebetter.com.br/assets/social/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Bitter Browser home"><img src="/assets/logo/lockup-paper.svg" alt="Bitter Browser" width="178" height="28"></a>
+    <nav aria-label="Main">
+      <a class="wide" href="/#features">Features</a>
+      <a href="/docs/" aria-current="page">Docs</a>
+      <a class="wide" href="/brand/">Brand</a>
+      <a class="wide" href="https://github.com/bernardopg/bitter-browser">GitHub</a>
+      <a class="pill" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="paper docs">
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Browse</p>
+      <ul>
+        <li><a href="/docs/daily-browsing/">Using the browser</a></li>
+        <li><a href="/docs/distribution/">Install and desktop integration</a></li>
+        <li><a href="/docs/profile/">Profiles and local data</a></li>
+        <li><a href="/docs/backup/">Backup, export and import</a></li>
+        <li><a href="/docs/navigation-policy/">Navigation policy</a></li>
+      </ul>
+      <p>Automate</p>
+      <ul>
+        <li><a href="/docs/agents/">Automation for scripts and AI agents</a></li>
+        <li><a href="/docs/agent-setup/">Set up for AI agents</a></li>
+        <li><a href="/docs/agent-tools/">Automation tools</a></li>
+        <li><a href="/docs/agent-benchmark/">Automation benchmark</a></li>
+      </ul>
+      <p>Project</p>
+      <ul>
+        <li><a href="/docs/support/">Release and support contract</a></li>
+        <li><a href="/docs/threat-model/">Threat model</a></li>
+        <li><a href="/docs/changelog/" aria-current="page">Changelog</a></li>
+      </ul>
+    </nav>
+    <article class="prose">
+<!-- markdownlint-disable MD024 -->
+<h1 id="changelog">Changelog</h1>
+<details class="contents"><summary>On this page</summary><div class="toc">
+<ul>
+<li><a href="#unreleased">[Unreleased]</a><ul>
+<li><a href="#added">Added</a></li>
+<li><a href="#changed">Changed</a></li>
+</ul>
+</li>
+<li><a href="#080---2026-12-07">0.8.0 - 2026-12-07</a><ul>
+<li><a href="#added_1">Added</a></li>
+<li><a href="#changed_1">Changed</a></li>
+<li><a href="#fixed">Fixed</a></li>
+<li><a href="#security">Security</a></li>
+</ul>
+</li>
+<li><a href="#070---2026-11-29">0.7.0 - 2026-11-29</a><ul>
+<li><a href="#added_2">Added</a></li>
+<li><a href="#changed_2">Changed</a></li>
+<li><a href="#fixed_1">Fixed</a></li>
+<li><a href="#tests">Tests</a></li>
+</ul>
+</li>
+<li><a href="#062---2026-11-25">0.6.2 - 2026-11-25</a><ul>
+<li><a href="#fixed_2">Fixed</a></li>
+</ul>
+</li>
+<li><a href="#061---2026-11-25-not-published">0.6.1 - 2026-11-25 (not published)</a><ul>
+<li><a href="#changed_3">Changed</a></li>
+<li><a href="#fixed_3">Fixed</a></li>
+</ul>
+</li>
+<li><a href="#060---2026-11-24">0.6.0 - 2026-11-24</a><ul>
+<li><a href="#added_3">Added</a></li>
+<li><a href="#changed_4">Changed</a></li>
+</ul>
+</li>
+<li><a href="#050---2026-11-23">0.5.0 - 2026-11-23</a><ul>
+<li><a href="#added_4">Added</a></li>
+<li><a href="#fixed_4">Fixed</a></li>
+<li><a href="#changed_5">Changed</a></li>
+</ul>
+</li>
+<li><a href="#040---2026-11-22">0.4.0 - 2026-11-22</a><ul>
+<li><a href="#added_5">Added</a></li>
+<li><a href="#security_1">Security</a></li>
+<li><a href="#fixed_5">Fixed</a></li>
+<li><a href="#changed_6">Changed</a></li>
+</ul>
+</li>
+<li><a href="#030---2026-11-19">0.3.0 - 2026-11-19</a><ul>
+<li><a href="#added_6">Added</a></li>
+<li><a href="#changed_7">Changed</a></li>
+<li><a href="#fixed_6">Fixed</a></li>
+</ul>
+</li>
+<li><a href="#021---2026-11-19">0.2.1 - 2026-11-19</a><ul>
+<li><a href="#fixed_7">Fixed</a></li>
+</ul>
+</li>
+<li><a href="#020---2026-11-19">0.2.0 - 2026-11-19</a><ul>
+<li><a href="#added_7">Added</a></li>
+<li><a href="#changed_8">Changed</a></li>
+<li><a href="#fixed_8">Fixed</a></li>
+</ul>
+</li>
+<li><a href="#011---2026-11-17">0.1.1 - 2026-11-17</a><ul>
+<li><a href="#changed_9">Changed</a></li>
+<li><a href="#fixed_9">Fixed</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</details>
+<p>All notable changes to Bitter Browser are documented here. The format follows
+<a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
+<a href="https://semver.org/">Semantic Versioning</a>.</p>
+<h2 id="unreleased">[Unreleased]</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li><strong><code>mcp --prewarm</code>.</strong> The MCP server starts the browser with itself, in
+  the background, so the first tool call does not wait for it (0.3 s
+  instead of 1.8 s on the owner's machine) (AGT-17).</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong>Agent tool inputs.</strong> <code>browser_fill_form</code> also takes its fields as
+  objects, <code>[{"target": "#name", "value": "Ada"}]</code>, the shape other MCP
+  servers use, and every <code>bitter-cli agent</code> command prints its usage with
+  <code>--help</code> (AGT-18).</li>
+<li><strong>One context per MCP server.</strong> Each <code>bitter-cli agent mcp</code> sees and
+  uses only the tabs it opens, so two agents on one browser no longer
+  navigate each other's pages, and its tabs close when it ends.
+  <code>mcp --shared</code> uses every tab, as before. Protocol clients get the same
+  with <code>"context"</code> in <code>session.hello</code> (AGT-16).</li>
+<li><strong>Faster automated starts.</strong> A browser with automation on no longer
+  reopens the tabs of its last run, and a browser whose owner ended stays
+  while other clients are connected, so an MCP server restarted at once
+  does not lose it in the middle of a call (AGT-17).</li>
+</ul>
+<h2 id="080---2026-12-07"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.7.0...v0.8.0">0.8.0</a> - 2026-12-07</h2>
+<h3 id="added_1">Added</h3>
+<ul>
+<li><strong>Split view.</strong> Two tabs of a workspace side by side, with a divider you
+  can drag: Ctrl+Alt+S, or <strong>Open in Split View</strong> in a tab's menu. Ctrl+F6
+  moves to the other pane, the pane in use drives the toolbar, and the pair
+  is restored with the session.</li>
+<li><strong>Automation.</strong> Scripts and AI agents drive the browser through
+  <code>bitter-cli agent</code>, a command line with one command per tool, and through
+  an MCP server (<code>bitter-cli agent mcp</code>). The browser accepts commands only
+  when it was started with <code>--automation</code>, and then uses a separate profile
+  that is kept apart from yours, so both browsers run at the same time. The
+  guide is <a href="/docs/agents/">docs/agents.md</a>; the
+  <a href="/docs/agent-tools/">tool reference</a> lists every tool.</li>
+<li>Tabs, navigation and waiting; a page as a snapshot with element
+    references, as Markdown, text or HTML, in parts, as its main content
+    only, or as values in the shape of a JSON schema.</li>
+<li>Clicks, typing, keys, drags, forms and uploads, as real input in
+    headless mode; scripts, the console, the network list with bodies and
+    HAR export; blocked, made-up and slowed requests, extra headers and
+    cookies.</li>
+<li>Screenshots in PNG, JPEG and WebP, PDF, session traces, device
+    emulation, page performance, memory and an accessibility audit.</li>
+<li>The MCP server offers tools, resources and prompts, reports progress
+    and can be cancelled, over standard input and output or over HTTP on
+    loopback with a token.</li>
+<li>A headless mode on a private display (Xvfb, or GTK's Broadway where
+    there is no Xvfb); named sessions that run side by side, temporary
+    profiles, a browser that ends with its client, and a storage state
+    file for cookies and local storage.</li>
+<li><code>attach</code> asks you, in your open browser window, whether a program may
+    control it; nothing is granted without your answer.</li>
+<li>Grants the person gives when starting the browser (<code>--allow</code>, or
+    <code>--yolo</code> for all of them); without them a client opens web addresses
+    only and sites are refused what they ask permission for.</li>
+<li><code>redirect</code> sends the requests that match a pattern to another address;
+    <code>network --bodies</code> shows what a page sent and <code>--timing</code> the time of
+    each phase.</li>
+<li>A record of connections and calls in <code>agent-audit.log</code>: time, client,
+    method and outcome, never parameters or page content.</li>
+<li><strong>Shell completions and a manual page</strong> for <code>bitter-cli</code> (bash, zsh and
+  fish), installed by every package.</li>
+<li><strong>Memory saver.</strong> <strong>Unload Tab</strong> in a tab's menu and <strong>Unload Inactive
+  Tabs</strong> in the command palette free a tab's page; Preferences → General →
+  Memory unloads tabs that were not used for 15 or 30 minutes or 1, 2 or 4
+  hours (off by default). An unloaded tab keeps its row, loads again when
+  shown and keeps its Back and Forward history. Pages with text you typed,
+  pages that load, play sound or use the camera, microphone or screen, and
+  sign-in pop-ups stay loaded.</li>
+<li><strong>Layout and Zen Mode.</strong> A new <strong>Appearance</strong> page in Preferences with
+  three densities (Comfortable, Compact and Ultra Compact), a sidebar and a
+  toolbar that hide until the pointer reaches their window edge (F9 shows
+  the sidebar), and switches for the Back and Forward, Reload and sidebar
+  buttons. Zen Mode (Ctrl+Alt+Z) turns both hiding options on or off.</li>
+<li><strong>Folders you can customize and pin.</strong> A folder has a name, an emoji and
+  one of six colors. <strong>Pin Folder</strong> sorts it first and keeps it and its
+  tabs across restarts, also when <strong>Restore previous tabs</strong> is off. <strong>Open
+  All Tabs</strong> loads every tab of a folder. A New Folder button sits beside
+  <strong>New Tab</strong>.</li>
+<li><strong>Quick-access pins you can customize.</strong> <strong>Customize Pin…</strong> changes the
+  name and sets an emoji; a pin without a site icon shows the first letter
+  of the site's name.</li>
+<li><strong>Packages for 64-bit ARM (aarch64):</strong> <code>.deb</code>, <code>.rpm</code>, the portable
+  archive and the Flatpak bundle, built and installed on ARM runners.</li>
+<li><code>install.sh</code> chooses the package for <code>x86_64</code> or <code>aarch64</code>, supports
+  <code>zypper</code>, installs the portable archive to <code>/usr/local</code> when run as root
+  and checks that the release and its asset exist with <code>--dry-run</code>.</li>
+<li><code>packaging/linux/build-update-repositories.sh</code> builds signed APT and RPM
+  repositories from the assets of a release
+  (<a href="/docs/distribution/#signed-apt-and-rpm-updates">docs/distribution.md</a>).
+  The project does not publish them yet.</li>
+<li>The usage guides are published on the website, under
+  <code>https://browser.bebitterbebetter.com.br/docs/</code>.</li>
+</ul>
+<h3 id="changed_1">Changed</h3>
+<ul>
+<li>The color scheme and the default zoom moved from the General page of
+  Preferences to the new Appearance page.</li>
+<li>Quick-access pins are kept across restarts when <strong>Restore previous tabs</strong>
+  is off.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><strong>Make Default</strong> also updates the desktop's own list
+  (<code>&lt;desktop&gt;-mimeapps.list</code>), so GNOME no longer keeps another browser as
+  the default.</li>
+<li>The menu of a quick-access pin no longer disappears when the pin is
+  moved or removed.</li>
+</ul>
+<h3 id="security">Security</h3>
+<ul>
+<li><code>serde_json</code> was updated for the advisory RUSTSEC-2026-0649.</li>
+</ul>
+<h2 id="070---2026-11-29"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.6.2...v0.7.0">0.7.0</a> - 2026-11-29</h2>
+<h3 id="added_2">Added</h3>
+<ul>
+<li><strong>Profiles.</strong> Each profile has its own settings, history, bookmarks,
+  tabs, folders, pins, permissions, sign-ins and site data. <strong>Profiles</strong> in
+  the main menu, the command palette or the button at the foot of the
+  sidebar switches, creates, renames and removes them;
+  <code>bitter-ui --profile NAME</code> starts with one.</li>
+<li><strong>Encrypted local data.</strong> History, bookmarks, settings, session, zoom
+  levels, site permissions and the download list are in SQLCipher databases
+  (AES-256) below <code>~/.config/bitter-browser/profiles/</code>, one key per profile.
+  The key is kept in the system keyring; a profile can be protected by a
+  password instead, asked each time it is opened. Without a keyring the
+  browser asks for a password, or a key file on request.</li>
+<li><strong>Sidebar folders</strong> group the tabs of a workspace, can be closed, renamed
+  and deleted, and come back after a restart, also when empty.</li>
+<li><strong>Quick-access pins</strong>: a grid of site icons at the top of the sidebar
+  (Ctrl+Shift+B). A click goes to the site's open tab or opens it.</li>
+<li><code>bitter-ui --inspect-profile WHAT</code> prints part of a profile as JSON, for
+  diagnostics and test harnesses.</li>
+<li>A main menu at the end of the toolbar (F10) with the browser's actions,
+  their shortcuts, zoom buttons, <strong>Keyboard Shortcuts</strong> (Ctrl+?) and
+  <strong>About Bitter Browser</strong>.</li>
+<li>A bookmark star in the address bar of web pages: hollow when the page is
+  not saved, filled when it is. Pressing it saves or removes the bookmark.</li>
+<li>Bookmarks can be removed from the Bookmarks page with × on each row.</li>
+<li>A menu on each sidebar tab (secondary button, Menu key or Shift+F10):
+  reload, duplicate, mute, copy address, move to the other workspace, close
+  and close other tabs. Middle-click closes a tab.</li>
+<li>A speaker button on tabs that play sound, and Ctrl+M, mute a tab.</li>
+<li>New shortcuts: Ctrl+1 to Ctrl+9 select a tab, Alt+1 and Alt+2 show a
+  workspace, Ctrl+Shift+R reloads without the cache, Alt+Home opens the New
+  Tab page, Alt+D and F6 focus the address bar, Ctrl+Shift+O opens
+  bookmarks.</li>
+<li>New commands in the palette: duplicate tab, close other tabs, move tab to
+  the other workspace, show a workspace, mute tab, reload without cache,
+  keyboard shortcuts and about.</li>
+<li><strong>Private tabs</strong> (Ctrl+Shift+N). They load in a separate engine session
+  that is discarded with the last private tab, and keep no history, session
+  entry, zoom level, permission answer or saved download record. Links,
+  copies and windows opened from a private tab are private too.</li>
+<li><strong>Backup, export and import</strong> in Preferences → Advanced: bookmarks as an
+  HTML file other browsers read, and a JSON backup of bookmarks and
+  history. Imports are validated, ask first, keep existing bookmarks and
+  merge history. See <code>docs/backup.md</code>.</li>
+<li><strong>Edit Bookmark</strong> changes the address as well as the title, from the page
+  or with ✎ on the Bookmarks page.</li>
+<li><strong>Proxy</strong> settings in Preferences → Advanced: system settings, no proxy,
+  or a manual <code>http</code>, <code>https</code> or <code>socks</code> proxy with exceptions.</li>
+<li><strong>Permission expiry</strong>: an unused "Allow" for location, camera, microphone
+  or the clipboard is forgotten after 90 days. Preferences shows the days
+  left.</li>
+<li><strong>Offline recovery</strong>: a page that fails while the computer is offline
+  says so and reloads when the connection returns.</li>
+<li>A written <strong>navigation policy</strong> (<code>docs/navigation-policy.md</code>). A web page
+  can no longer navigate to <code>file:</code> or <code>bitter:</code> addresses, and a link for
+  another application (<code>mailto:</code>, <code>tel:</code>) asks before it is opened.</li>
+<li>A <strong>coverage ratchet</strong>: <code>scripts/check-coverage.py</code> fails CI when a
+  crate's line coverage falls below its floor in
+  <code>scripts/coverage-floors.json</code>.</li>
+</ul>
+<h3 id="changed_2">Changed</h3>
+<ul>
+<li><strong>Data from earlier versions moves into the Default profile on the first
+  start</strong>: each plain file is copied into the encrypted databases, checked,
+  and then deleted. Website data stays where it was. See
+  <code>docs/profile.md#moving-from-an-earlier-version</code>.</li>
+<li>Website data kept by the engine (cookies, site storage, cache) is separate
+  for each profile, and is still not encrypted.</li>
+<li>SQLite is now SQLCipher, built with its own static OpenSSL: building needs
+  <code>perl</code> and <code>make</code>, and no new library at run time.</li>
+<li>The Flatpak may talk to <code>org.freedesktop.secrets</code>, to keep profile keys in
+  the keyring.</li>
+<li>A keyring key belongs to one configuration directory: its item carries a
+  <code>store</code> attribute, read from <code>keyring-id</code> next to the list of profiles.
+  The Flatpak and a system package on the same account each keep the key
+  of their own Default profile.</li>
+<li>A wrong password no longer makes SQLCipher print errors on the terminal.</li>
+<li><code>scripts/headless-session.sh</code> sets <code>BITTER_BROWSER_KEY_STORAGE=file</code>, so
+  test sessions never start or use a keyring.</li>
+<li>The command palette, the window actions, the accelerators and the
+  keyboard shortcuts dialog read one command table, so they cannot disagree.</li>
+<li>The command palette shows "No commands match" for a search without
+  results, and its list ends at its last row.</li>
+<li>Copying the page address confirms with a toast.</li>
+<li>Keyboard focus is visible on sidebar tabs, including the selected one.</li>
+<li>The toolbar's Preferences button moved into the main menu.</li>
+<li>Internal pages forbid <code>&lt;base&gt;</code> and form targets in their Content Security
+  Policy, in addition to network access.</li>
+<li>Remembered permission answers record when they were given. Answers from
+  earlier versions count from the first start of this version.</li>
+<li>The product scope now includes private tabs (<code>docs/support.md</code>).</li>
+</ul>
+<h3 id="fixed_1">Fixed</h3>
+<ul>
+<li>A restored or reopened History or Bookmarks tab showed its address as the
+  tab title until the page was opened again.</li>
+</ul>
+<h3 id="tests">Tests</h3>
+<ul>
+<li>Browser tests drive the real window on a temporary profile: tabs,
+  workspaces, session restore, bookmarks, zoom, full screen, find in page,
+  address suggestions, permission questions, downloads from a loopback
+  server and clearing data. The preferences test is no longer ignored.</li>
+<li>New browser tests: private tab isolation, a hostile page against the
+  navigation policy, hostile stored titles, the third-party cookie policy
+  with two loopback sites, a loopback proxy, a crashed page, offline retry,
+  a profile that cannot be written, and the export and import round trip.</li>
+<li>Profile tests: encrypted databases that hold no readable address and
+  reject other keys, the move from earlier versions (also interrupted or
+  with damaged files), the keyring client against a fake Secret Service,
+  the first start, switching, passwords, removal and starts without a
+  keyring, and folders and pins that survive reopening the window.</li>
+<li>The smoke test reads the encrypted profile through <code>--inspect-profile</code>,
+  checks that nothing readable is left on disk, and makes a pin and a
+  folder in the real browser and finds them after a restart.</li>
+<li>The smoke test opens a private tab in the real browser and checks that it
+  leaves no history or session entry and is not restored.</li>
+</ul>
+<h2 id="062---2026-11-25"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.6.1...v0.6.2">0.6.2</a> - 2026-11-25</h2>
+<p>This release contains the changes listed under 0.6.1. The 0.6.1 tag exists,
+but its release workflow could not start, so 0.6.1 was never published.</p>
+<h3 id="fixed_2">Fixed</h3>
+<ul>
+<li>The release workflow granted the package build fewer permissions than its
+  new changes job requests, so GitHub refused to start the 0.6.1 release.</li>
+</ul>
+<h2 id="061---2026-11-25-not-published"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.6.0...v0.6.1">0.6.1</a> - 2026-11-25 (not published)</h2>
+<h3 id="changed_3">Changed</h3>
+<ul>
+<li>New product screenshots captured from the real browser at 2× scale with
+  demo sites, framed for the website and README, and six screenshots in the
+  AppStream metainfo.</li>
+<li>The website was rebuilt mobile first: no horizontal scrolling from 360 px
+  up, a feature tour with the new screenshots, and install cards per
+  distribution.</li>
+<li>AUR publication is its own workflow (<code>aur.yml</code>), called by the release and
+  runnable by hand for a published release.</li>
+<li>The <em>Packages</em> workflow runs on every pull request that changes more than
+  documentation, the website or the brand book, and its <em>Packages result</em>
+  job is a required check, so packaging changes cannot merge before every
+  package is built and installed.</li>
+<li>Auto-merge is enabled only for pull requests into <code>main</code>; stacked pull
+  requests no longer merge into their base branch at once.</li>
+</ul>
+<h3 id="fixed_3">Fixed</h3>
+<ul>
+<li>In the Flatpak, Preferences &gt; General &gt; Default browser claimed that Bitter
+  Browser opens web links, because the sandbox only sees the application's
+  own desktop file. It now points to the system settings, as intended.</li>
+<li>The release check of the portable archive looked for the installed browser
+  in <code>~/.local</code> when the installer runs as root, where it installs into
+  <code>/usr/local</code>. The failed check skipped the AUR publication of 0.6.0.</li>
+</ul>
+<h2 id="060---2026-11-24"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.5.0...v0.6.0">0.6.0</a> - 2026-11-24</h2>
+<h3 id="added_3">Added</h3>
+<ul>
+<li>Native packages for every release: <code>.deb</code> for Debian 13, Ubuntu 25.10+ and
+  Linux Mint 23; <code>.rpm</code> for Fedora 43+; a portable <code>.tar.xz</code> with its own
+  <code>install.sh</code>; and the Arch packages <code>bitter-browser</code>, <code>bitter-browser-bin</code>
+  and <code>bitter-browser-git</code> on the AUR.</li>
+<li>A signed pacman repository served from the latest GitHub release.</li>
+<li>A one-line installer (<code>curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh</code>)
+  that picks the native package and checks its SHA-256 checksum before
+  installing.</li>
+<li>Preferences &gt; General &gt; Default browser makes Bitter Browser the default
+  browser for web links and HTML files.</li>
+<li>A visual identity: the drop-of-bitters mark, the Fraunces wordmark, a
+  new application icon and symbolic icon, the espresso and bitter-orange
+  palette, and the slogan "The web, unsweetened." <code>branding/build.py</code>
+  generates every asset; <code>branding/README.md</code> is the brand book.</li>
+<li>The website https://browser.bebitterbebetter.com.br/ with install
+  commands and the media kit, published by the <em>Website</em> workflow. It loads
+  nothing from third parties.</li>
+<li>Better desktop integration: PNG icons in every common size, an Xfce
+  preferred-applications helper, the Debian <code>x-www-browser</code> alternative,
+  <code>StartupWMClass</code>, keywords and software-center metadata.</li>
+</ul>
+<h3 id="changed_4">Changed</h3>
+<ul>
+<li>The application ID is now <code>br.com.bebitterbebetter.browser.Bitter</code>
+  (was <code>com.bitterbrowser.Browser</code>, whose domain belongs to another product).
+  Native profiles are unchanged; Flatpak users copy their data once, as
+  described in <code>docs/distribution.md</code>.</li>
+<li>The release workflow builds every package from the source archive, installs
+  each one on Debian, Ubuntu, Linux Mint, Fedora, Arch and openSUSE, publishes
+  the release, installs the published release again, and only then updates
+  the AUR.</li>
+<li>The Arch recipes' <code>check()</code> runs the tests that need no display, so they
+  build in clean chroots.</li>
+</ul>
+<h2 id="050---2026-11-23"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.4.0...v0.5.0">0.5.0</a> - 2026-11-23</h2>
+<h3 id="added_4">Added</h3>
+<ul>
+<li>Edit a saved bookmark title with Ctrl+Shift+D or the command palette.</li>
+<li>Sidebar tabs and close buttons expose accessible names. Tab rows report
+  their loading state.</li>
+<li>Published the support contract, threat model, release gates, and web
+  compatibility matrix.</li>
+</ul>
+<h3 id="fixed_4">Fixed</h3>
+<ul>
+<li>Escape restores the active tab's address when cancelling an address draft.</li>
+<li>Download and external-address diagnostics omit filenames, destination paths,
+  and raw addresses from the affected log events.</li>
+</ul>
+<h3 id="changed_5">Changed</h3>
+<ul>
+<li>
+<p>Display tests, the ignored preferences test and the smoke test run through
+  <code>scripts/headless-session.sh</code>, in CI and locally. It wraps
+  <code>xvfb-run -a dbus-run-session</code> with a private <code>XDG_RUNTIME_DIR</code> and
+  without the desktop session variables. A bare <code>dbus-run-session</code> on a
+  desktop let the test bus take over <code>/run/user/&lt;uid&gt;/doc</code>, which left the
+  desktop's <code>xdg-document-portal</code> failed (Flatpak apps lost file access),
+  and crashed <code>xdg-desktop-portal-hyprland</code> on every run.</p>
+</li>
+<li>
+<p>WebKitGTK owns networking and Web Inspector. The two unused workspace
+  scaffolds were removed.</p>
+</li>
+<li>Expanded regression tests for session and download recovery, launcher
+  handoff, last-tab behavior, form submission, TLS rejection, notifications,
+  and site-specific content blocking.</li>
+</ul>
+<h2 id="040---2026-11-22"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.3.0...v0.4.0">0.4.0</a> - 2026-11-22</h2>
+<h3 id="added_5">Added</h3>
+<ul>
+<li>Remove a single page from history with the × button on its row of the
+  History page (<code>bitter://history</code>). Only the History page itself can
+  trigger the removal; links on web pages cannot.</li>
+<li><code>bitter-cli</code>, a launcher installed next to <code>bitter-ui</code> by Meson, the
+  Flatpak and the Arch packages. It accepts <code>-h</code>/<code>--help</code> and
+  <code>-v</code>/<code>--version</code>, rejects unknown options with exit code 2 and passes
+  addresses (and everything after <code>--</code>) to <code>bitter-ui</code>, returning its exit
+  code. <code>BITTER_BROWSER_BIN</code> overrides the browser it runs.</li>
+<li><code>AGENTS.md</code> and <code>CLAUDE.md</code> with the checks to run before pushing and the
+  rule that merged branches are deleted on GitHub and locally.</li>
+</ul>
+<h3 id="security_1">Security</h3>
+<ul>
+<li>Updated <code>url</code> to 2.5.9 for RUSTSEC-2026-0592 (stack overflow in
+  <code>Url::origin()</code> on nested <code>blob:</code> URLs). Bitter only calls <code>origin()</code> on
+  <code>http</code> and <code>https</code> addresses, so the advisory was not reachable.</li>
+<li>Downloaded filter lists larger than 8 MiB are rejected before they are
+  read into memory.</li>
+</ul>
+<h3 id="fixed_5">Fixed</h3>
+<ul>
+<li>Addresses with embedded credentials (<code>user:pass@</code>) are no longer recorded in
+  history.</li>
+<li>Cycling tabs and reordering tabs no longer panic when a workspace has no
+  tabs.</li>
+</ul>
+<h3 id="changed_6">Changed</h3>
+<ul>
+<li>An hourly maintenance workflow deletes the branches of merged pull
+  requests and starts CI and CodeQL on <code>main</code> after automatic merges, which
+  start no workflows by themselves.</li>
+<li>Fixed intermittent CI failures: WebKit unit tests no longer share the GLib
+  main context across test threads, and the smoke test waits for history
+  writes and retries window focus.</li>
+<li>Expanded the test suite from 58 to 158 tests; line coverage is 46.77%
+  (<code>cargo llvm-cov</code>), up from 32.7% in 0.3.0.</li>
+</ul>
+<h2 id="030---2026-11-19"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.2.1...v0.3.0">0.3.0</a> - 2026-11-19</h2>
+<h3 id="added_6">Added</h3>
+<ul>
+<li>Pages opened with <code>window.open</code> become the next tab and keep
+  <code>window.opener</code> and <code>postMessage</code>, so sign-in and payment pop-ups work;
+  <code>window.close()</code> returns to the page that opened them.</li>
+<li>Site permissions: notifications, location, camera, microphone and
+  clipboard are asked in a bar above the page and remembered per site;
+  screen sharing is asked every time. Remembered answers are reported
+  through <code>navigator.permissions</code> and managed from the address bar and
+  Preferences.</li>
+<li>Ad and tracker blocking with a built-in list, EasyList and EasyPrivacy,
+  converted to WebKit content blockers, refreshed every four days, with a
+  per-site switch.</li>
+<li>HTTPS-only mode, with a warning page for sites that have no secure version.</li>
+<li>Cross-site tracking prevention and third-party cookie settings, and
+  clearing history, cookies and site data, cache and the download list by
+  time range (Ctrl+Shift+Delete).</li>
+<li>Context menu items that open links, images and media in a new or
+  background tab, and search for the selected text. Hovered links show
+  their address.</li>
+<li>Web Inspector (F12, Ctrl+Shift+I), printing (Ctrl+P) and spell checking in
+  the system languages.</li>
+<li>A site panel behind the address bar's connection icon.</li>
+<li>Choosing where each download is saved; the download list and per-site
+  zoom are kept between launches, with a default zoom setting.</li>
+<li>Redesigned New Tab, History and Bookmarks pages with frequent sites and
+  filters, a security indicator, loading progress and a collapsible sidebar
+  (F9).</li>
+</ul>
+<h3 id="changed_7">Changed</h3>
+<ul>
+<li>Preferences are split into General, Privacy, Permissions and Advanced
+  pages, with search. The placeholder privacy rows are gone.</li>
+<li>WebRTC is enabled. The Flatpak can play sound and use the microphone, and
+  the Arch package lists GStreamer plugins for video and hardware decoding
+  as optional dependencies.</li>
+</ul>
+<h3 id="fixed_6">Fixed</h3>
+<ul>
+<li>Enter in the command palette search field runs the highlighted command.</li>
+<li>Error pages no longer show the secure connection icon.</li>
+</ul>
+<h2 id="021---2026-11-19"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.2.0...v0.2.1">0.2.1</a> - 2026-11-19</h2>
+<h3 id="fixed_7">Fixed</h3>
+<ul>
+<li>The Arch <code>PKGBUILD</code> attached to the release downloaded GitHub's generated
+  archive, whose checksum differs from the published source archive, so
+  <code>makepkg</code> rejected it. It now downloads the release asset, and the release
+  workflow verifies every published asset and the <code>PKGBUILD</code> source after
+  publishing.</li>
+</ul>
+<h2 id="020---2026-11-19"><a href="https://github.com/bernardopg/bitter-browser/compare/v0.1.1...v0.2.0">0.2.0</a> - 2026-11-19</h2>
+<h3 id="added_7">Added</h3>
+<ul>
+<li>Downloads to the XDG download directory with safe, unique file names,
+  progress, cancel, open and show in folder (Ctrl+J).</li>
+<li>Find in page (Ctrl+F), per-tab zoom (Ctrl+Plus, Ctrl+Minus, Ctrl+0) and full
+  screen (F11) for the browser, videos and pages.</li>
+<li>Site icons in the sidebar, including restored tabs before their page loads.</li>
+<li>Window size and maximized state are kept between launches.</li>
+<li>Main and Second workspaces with their own tab order and selection, keyboard
+  reordering, reopening closed tabs and background links.</li>
+<li>Session restore after normal exits and crashes, creating WebKit views only
+  when a tab is first selected.</li>
+<li>Address bar suggestions from history, bookmarks and open tabs, queried off
+  the interface thread.</li>
+<li>Loading progress with Stop and native error pages with retry.</li>
+<li>Native preferences for the search provider, color scheme and startup.</li>
+<li>Links opened by other applications open in the running window.</li>
+<li><code>--version</code> and <code>--help</code> command-line options.</li>
+<li>Release pipeline that publishes a Flatpak bundle, a source archive, an Arch
+  <code>PKGBUILD</code>, an SPDX SBOM, checksums and build provenance attestations.</li>
+</ul>
+<h3 id="changed_8">Changed</h3>
+<ul>
+<li>The Flatpak builds offline from vendored Cargo sources.</li>
+<li>Arch packaging gains a release <code>PKGBUILD</code> next to the development one, both
+  following the Arch Rust package guidelines.</li>
+<li>Unused dependencies were removed, shrinking the dependency graph from 310 to
+  159 crates, and the Flatpak no longer requests the Secret Service.</li>
+</ul>
+<h3 id="fixed_8">Fixed</h3>
+<ul>
+<li>The window background and the sidebar text colors in the light scheme.</li>
+<li>A GTK warning when closing the window with the address bar focused.</li>
+</ul>
+<h2 id="011---2026-11-17"><a href="https://github.com/bernardopg/bitter-browser/releases/tag/v0.1.1">0.1.1</a> - 2026-11-17</h2>
+<h3 id="changed_9">Changed</h3>
+<ul>
+<li>Updated Cargo dependencies, including rustls 0.23.46 and rusqlite 0.43,
+  addressing RUSTSEC-2026-0459.</li>
+<li>Updated the Flatpak runtime to GNOME 51.</li>
+</ul>
+<h3 id="fixed_9">Fixed</h3>
+<ul>
+<li>Meson installation of the executable and the application icon.</li>
+</ul>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><strong class="brand-name">Bitter Browser</strong> · The web, unsweetened. · MPL-2.0<br><small>This site sets no cookies, runs no analytics and loads nothing from third parties.</small></div>
+    <nav aria-label="Footer">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/bernardopg/bitter-browser">Source</a>
+      <a href="https://github.com/bernardopg/bitter-browser/releases">Releases</a>
+      <a href="/brand/">Brand &amp; media kit</a>
+      <a href="https://bebitterbebetter.com.br/">Be Bitter, Be Better</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

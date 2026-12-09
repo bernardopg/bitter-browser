@@ -12,6 +12,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **`mcp --prewarm`.** The MCP server starts the browser with itself, in
   the background, so the first tool call does not wait for it (0.3 s
   instead of 1.8 s on the owner's machine) (AGT-17).
+- **Set up for AI agents.** A guide that installs the browser and connects
+  it to Claude Code, Codex, Gemini CLI, Qwen Code, Cursor, Windsurf, Cline,
+  Kilo Code, Copilot CLI, VS Code, Zed, OpenCode, Goose, Continue and
+  clients that take an address, with any model provider
+  ([docs/agent-setup.md](docs/agent-setup.md)).
 
 ### Changed
 
