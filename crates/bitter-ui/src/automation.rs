@@ -28,7 +28,8 @@ pub mod xinput;
 
 /// The longest path of a Unix socket: the kernel's address has room for
 /// 108 bytes, one of them for the end of the text.
-const MAX_SOCKET_PATH: usize = 107;
+#[cfg(test)]
+const MAX_SOCKET_PATH: usize = paths::MAX_SOCKET_PATH;
 
 /// The answer to one call.
 pub type Answer = Pin<Box<dyn Future<Output = Result<Value, RpcError>>>>;
@@ -151,18 +152,16 @@ impl Server {
             )
         })?;
         let socket = directory.join(SOCKET_NAME);
-        // The address of a Unix socket holds its whole path. A longer one
-        // would be cut short, and the socket made somewhere else.
-        let length = socket.as_os_str().len();
-        if length > MAX_SOCKET_PATH {
-            return Err(format!(
-                "The path of the control socket is too long: {} has {length} bytes, and a \
-                 socket's path at most {MAX_SOCKET_PATH}. Use a shorter control directory \
-                 (BITTER_AGENT_DIR) or a shorter session name.",
-                socket.display()
-            ));
-        }
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+        // The address of a Unix socket holds at most 107 bytes of path. A
+        // longer path is reached through the directory, opened here, as
+        // /proc/self/fd/N/agent.sock; clients do the same.
+        let (address, _folder) = paths::socket_address(&socket).map_err(|error| {
+            format!(
+                "The path of the control socket is too long: {error}. Use a shorter control \
+                 directory (BITTER_AGENT_DIR) or a shorter session name."
+            )
+        })?;
+        if paths::connect_socket(&socket).is_ok() {
             return Err(format!(
                 "Another browser with automation on is running: {} is in use.",
                 socket.display()
@@ -178,7 +177,7 @@ impl Server {
         let service = gio::SocketService::new();
         service
             .add_address(
-                &gio::UnixSocketAddress::new(&socket),
+                &gio::UnixSocketAddress::new(&address),
                 gio::SocketType::Stream,
                 gio::SocketProtocol::Default,
                 None::<&glib::Object>,
@@ -1215,21 +1214,21 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn a_path_too_long_for_a_socket_is_reported() {
+    fn a_control_directory_with_a_long_path_is_used_all_the_same() {
         let _guard = gtk_lock();
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("x".repeat(MAX_SOCKET_PATH));
-        let handler: Handler = Rc::new(|_| Box::pin(async { Ok(Value::Null) }));
+        let handler: Handler = Rc::new(|_| Box::pin(async { Ok(json!({ "pong": true })) }));
         let details = Details {
             profile: "Agent".to_owned(),
             headless: true,
         };
-        let reason = Server::start(&directory, details, handler)
-            .err()
-            .expect("refused");
-        assert!(reason.contains("too long"), "{reason}");
-        assert!(reason.contains("at most 107"), "{reason}");
-        assert!(!directory.join(TOKEN_NAME).exists());
+        let server = Server::start(&directory, details, handler).expect("started");
+        let socket = directory.join(SOCKET_NAME);
+        assert!(socket.as_os_str().len() > MAX_SOCKET_PATH);
+        assert!(socket.exists());
+        assert!(bitter_agent::paths::connect_socket(&socket).is_ok());
+        drop(server);
     }
 
     #[gtk4::test]

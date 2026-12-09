@@ -124,6 +124,50 @@ pub fn control_dir_from_environment() -> Option<PathBuf> {
 /// Creates the control directory for its owner only. A directory that
 /// others can enter is refused: the token inside it is the key to the
 /// browser.
+/// The longest path a Unix socket address holds (`sun_path` less its
+/// final zero byte).
+pub const MAX_SOCKET_PATH: usize = 107;
+
+/// A path to reach a Unix socket by, for `bind` and `connect`: the path
+/// itself when it fits in a socket address, else the same file through
+/// `/proc/self/fd/N`, where N is the socket's directory opened by this
+/// process. Keep the returned directory open while the path is used.
+pub fn socket_address(socket: &Path) -> std::io::Result<(PathBuf, Option<std::fs::File>)> {
+    if socket.as_os_str().len() <= MAX_SOCKET_PATH {
+        return Ok((socket.to_owned(), None));
+    }
+    let (Some(directory), Some(name)) = (socket.parent(), socket.file_name()) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "a socket path needs a directory and a name",
+        ));
+    };
+    let folder = std::fs::File::open(directory)?;
+    let short = Path::new(&format!(
+        "/proc/self/fd/{}",
+        std::os::fd::AsRawFd::as_raw_fd(&folder)
+    ))
+    .join(name);
+    if short.as_os_str().len() > MAX_SOCKET_PATH || !short.parent().is_some_and(Path::is_dir) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{} is longer than the {MAX_SOCKET_PATH} bytes a socket address holds, and \
+                 /proc is not there to shorten it",
+                socket.display()
+            ),
+        ));
+    }
+    Ok((short, Some(folder)))
+}
+
+/// Connects to a Unix socket, also one whose path is too long for a socket
+/// address.
+pub fn connect_socket(socket: &Path) -> std::io::Result<std::os::unix::net::UnixStream> {
+    let (address, _folder) = socket_address(socket)?;
+    std::os::unix::net::UnixStream::connect(address)
+}
+
 pub fn prepare_dir(directory: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -178,6 +222,33 @@ pub fn same_token(expected: &str, given: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_socket_with_a_long_path_is_reached_through_its_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let short = root.path().join("s.sock");
+        assert_eq!(socket_address(&short).unwrap().0, short);
+        let directory = root.path().join("x".repeat(MAX_SOCKET_PATH));
+        std::fs::create_dir(&directory).unwrap();
+        let socket = directory.join("agent.sock");
+        let (address, folder) = socket_address(&socket).unwrap();
+        assert!(folder.is_some());
+        assert!(
+            address.as_os_str().len() <= MAX_SOCKET_PATH,
+            "{}",
+            address.display()
+        );
+        let listener = std::os::unix::net::UnixListener::bind(&address).unwrap();
+        // The socket is made where its long path says.
+        assert!(socket.exists());
+        let mut client = connect_socket(&socket).unwrap();
+        let (mut accepted, _) = listener.accept().unwrap();
+        client.write_all(b"hi").unwrap();
+        let mut got = [0u8; 2];
+        accepted.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"hi");
+    }
+
     use super::*;
 
     fn os(text: &str) -> Option<OsString> {
