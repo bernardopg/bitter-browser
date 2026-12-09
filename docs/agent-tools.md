@@ -169,7 +169,7 @@ Return the body of one response of the network list.
 
 ### Page performance
 
-Measure how the page loaded: time to first byte, first and largest contentful paint, layout shift, load time, and the slowest and largest requests. With --reload, load the page again first for a clean measurement.
+Measure how the page loaded: time to first byte, first and largest contentful paint, cumulative layout shift with the elements that moved, long tasks, interaction to next paint, load time, and the slowest and largest requests. With --reload, load the page again first for a clean measurement.
 
 - Command line: `bitter-cli agent perf [--reload] [--record RECORD] [--tab TAB] [--timeout-ms TIMEOUT_MS]`
 - MCP tool: `browser_perf`
