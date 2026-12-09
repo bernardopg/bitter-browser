@@ -47,6 +47,10 @@ pub struct Launch<'a> {
     pub client: &'a str,
 }
 
+/// What a browser says when another one has its profile open
+/// (`bitter_core::paths::ProfileError::InUse`).
+const PROFILE_IN_USE: &str = "This profile is already open.";
+
 /// Connects to the running browser, or starts one and connects to it.
 /// Returns the connection and whether a browser was started.
 pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> {
@@ -68,11 +72,6 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
         ))
     })?;
     let log_path = launch.directory.join(LOG_NAME);
-    let log = std::fs::File::create(&log_path)
-        .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
-    let output = log
-        .try_clone()
-        .map_err(|error| failed(format!("{} cannot be written: {error}", log_path.display())))?;
     let mut command = Command::new(launch.browser);
     command.arg("--automation");
     if launch.headless {
@@ -105,21 +104,27 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     if let Some(owner) = launch.owner {
         command.arg("--automation-owner").arg(owner.to_string());
     }
-    let mut child = command
+    command
         .env(DIRECTORY_ENV, launch.directory)
         .stdin(Stdio::null())
-        .stdout(output)
-        .stderr(log)
         // Its own process group: Ctrl+C in the terminal that started it
         // stops this command, not the browser.
-        .process_group(0)
-        .spawn()
-        .map_err(|error| {
+        .process_group(0);
+    let spawn = |command: &mut Command| {
+        let log = std::fs::File::create(&log_path).map_err(|error| {
+            failed(format!("{} cannot be written: {error}", log_path.display()))
+        })?;
+        let output = log.try_clone().map_err(|error| {
+            failed(format!("{} cannot be written: {error}", log_path.display()))
+        })?;
+        command.stdout(output).stderr(log).spawn().map_err(|error| {
             failed(format!(
                 "The browser {} could not be started: {error}",
                 launch.browser.display()
             ))
-        })?;
+        })
+    };
+    let mut child = spawn(&mut command)?;
 
     let started = Instant::now();
     loop {
@@ -140,6 +145,17 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
             Err(other) => return Err(other),
         }
         let exited = child.try_wait().ok().flatten();
+        // A browser that was just told to quit may still hold the
+        // profile: the new one finds it open and ends. Try again while
+        // there is time for another start.
+        if exited.is_some_and(|status| !status.success())
+            && started.elapsed() + Duration::from_secs(1) < launch.wait
+            && std::fs::read_to_string(&log_path).is_ok_and(|said| said.contains(PROFILE_IN_USE))
+        {
+            std::thread::sleep(Duration::from_millis(200));
+            child = spawn(&mut command)?;
+            continue;
+        }
         if exited.is_some() || started.elapsed() >= launch.wait {
             let said = std::fs::read_to_string(&log_path).unwrap_or_default();
             let said = last_lines(&said, 5);
@@ -287,6 +303,42 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(text.contains("cannot be used"), "{text}");
+    }
+
+    #[test]
+    fn a_profile_still_held_by_a_closing_browser_is_waited_for() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        // The first start finds the profile open, as when the browser
+        // before is still closing; the second one comes up.
+        let binary = script(
+            root.path(),
+            "if [ ! -e \"$BITTER_AGENT_DIR/tried\" ]; then : > \"$BITTER_AGENT_DIR/tried\"; \
+             echo 'bitter-ui: Browser profile unavailable: This profile is already open. Close \
+             the other Bitter Browser instance and try again.' >&2; exit 1; fi\n\
+             : > \"$BITTER_AGENT_DIR/started\"\nexec sleep 5",
+        );
+        let marker = directory.join("started");
+        let control = directory.clone();
+        let fake = std::thread::spawn(move || {
+            while !marker.exists() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            FakeBrowser::start_in(&control, |_, _| Ok(Value::Null))
+        });
+        let (_, started) = connect_or_start(&launch(&binary, &directory, 10_000)).unwrap();
+        assert!(started);
+        drop(fake.join().unwrap());
+
+        // Without time left, the reason is told.
+        let held = script(
+            root.path(),
+            "echo 'bitter-ui: This profile is already open.' >&2; exit 1",
+        );
+        let text = connect_or_start(&launch(&held, &root.path().join("other"), 300))
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("already open"), "{text}");
     }
 
     #[test]

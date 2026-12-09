@@ -1975,9 +1975,49 @@ pub fn parse_hosts(list: &str) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
+/// The sites whose sign-ins a person shares with the `Agent` profile: a
+/// list of host names, such as `github.com,npmjs.com`. A scheme or a port
+/// is dropped (cookies are not kept per port), and a name of one label,
+/// such as `com`, is refused: its cookies would be every site's.
+pub fn parse_sign_in_hosts(list: &str) -> Result<Vec<String>, String> {
+    let mut hosts = Vec::new();
+    for entry in parse_hosts(list)? {
+        let host = entry
+            .split_once("://")
+            .map_or(entry.as_str(), |(_, host)| host);
+        let host = match host.strip_prefix('[') {
+            Some(_) => host.split_inclusive(']').next().unwrap_or(host),
+            None => host.split(':').next().unwrap_or(host),
+        };
+        if !host.contains('.') && !host.starts_with('[') && host != "localhost" {
+            return Err(format!(
+                "“{host}” is not one site: give names such as github.com."
+            ));
+        }
+        if !hosts.iter().any(|known| known == host) {
+            hosts.push(host.to_owned());
+        }
+    }
+    Ok(hosts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sites_of_shared_sign_ins_are_host_names() {
+        assert_eq!(
+            parse_sign_in_hosts(
+                "GitHub.com, https://www.npmjs.com:443, github.com,[::1]:8080,localhost"
+            )
+            .unwrap(),
+            ["github.com", "www.npmjs.com", "[::1]", "localhost"]
+        );
+        for wrong in ["", "com", "github.com/login", "a b"] {
+            assert!(parse_sign_in_hosts(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn a_list_of_hosts_limits_automation_to_them_and_their_subdomains() {

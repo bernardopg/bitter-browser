@@ -52,6 +52,13 @@ pub fn control_dir(
 pub const ATTACHED_DIR: &str = "attached";
 /// The file in it that says the person refused the last request.
 pub const REFUSED_NAME: &str = "refused";
+/// The file in the control directory where a person's browser puts the
+/// sign-ins they agreed to share with the `Agent` profile, for its
+/// owner only, until `bitter-cli agent sign-ins` takes it.
+pub const SIGN_INS_NAME: &str = "shared-sign-ins.json";
+/// The file in the control directory that says the person refused to
+/// share their sign-ins.
+pub const SIGN_INS_REFUSED_NAME: &str = "shared-sign-ins.refused";
 
 /// The directory below the control directory that holds one directory
 /// per named session.

@@ -45,6 +45,23 @@ fn origin_of(uri: &str) -> Option<String> {
         .then(|| url.origin().ascii_serialization())
 }
 
+/// Whether a cookie of `domain` reaches one of `hosts` or their
+/// subdomains: a cookie of the host itself, of one of its subdomains, or
+/// of a domain the host belongs to (`.google.com` for
+/// `accounts.google.com`).
+pub(super) fn sent_to(domain: &str, hosts: &[String]) -> bool {
+    let domain = domain.trim_start_matches('.').to_ascii_lowercase();
+    if domain.is_empty() || !domain.contains('.') {
+        return false;
+    }
+    hosts.iter().any(|host| {
+        let host = host.to_ascii_lowercase();
+        domain == host
+            || domain.ends_with(&format!(".{host}"))
+            || host.ends_with(&format!(".{domain}"))
+    })
+}
+
 impl Browser {
     /// Gives a page the script of the local storage that waits for its
     /// site, or takes the script away when nothing waits.
@@ -158,6 +175,28 @@ impl Browser {
         }))
     }
 
+    /// The cookies that `hosts`, their subdomains and the sites they
+    /// belong to get, as a storage state without local storage: the
+    /// sign-ins a person shares with the `Agent` profile.
+    pub(super) async fn sign_in_state(
+        self: &Rc<Self>,
+        hosts: &[String],
+    ) -> Result<Value, RpcError> {
+        let mut cookies = self.cookies(None).await?;
+        let cookies: Vec<Value> = cookies
+            .iter_mut()
+            .filter_map(|cookie| {
+                let domain = cookie.domain()?;
+                sent_to(domain.as_str(), hosts).then(|| cookie_json(cookie))
+            })
+            .collect();
+        Ok(json!({
+            "version": STATE_VERSION,
+            "cookies": cookies,
+            "origins": [],
+        }))
+    }
+
     /// Stores the cookies of a saved state and keeps the local storage of
     /// its sites for when they are opened.
     pub(super) async fn state_load(
@@ -251,5 +290,32 @@ impl Browser {
             "origins": sites,
             "message": message,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sent_to;
+
+    #[test]
+    fn shared_sign_ins_are_the_cookies_the_sites_get() {
+        let hosts = ["github.com".to_owned(), "accounts.google.com".to_owned()];
+        for (domain, sent) in [
+            ("github.com", true),
+            (".github.com", true),
+            ("api.github.com", true),
+            ("GitHub.COM", true),
+            ("notgithub.com", false),
+            ("github.com.evil.example", false),
+            // The site the host belongs to.
+            (".google.com", true),
+            ("google.com", true),
+            ("mail.google.com", false),
+            ("com", false),
+            (".com", false),
+            ("", false),
+        ] {
+            assert_eq!(sent_to(domain, &hosts), sent, "{domain}");
+        }
     }
 }

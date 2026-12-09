@@ -46,12 +46,11 @@ under <https://browser.bebitterbebetter.com.br/docs/>.
    pages, and externalized strings.
 5. UI-07: a compatibility matrix with sign-in pop-ups, video calls and media
    sites, now that the platform features exist.
-6. Automation follow-ups, now that AGT-01 to AGT-14 are done: AGT-15 to
-   AGT-19 (text waits in frames, one session per MCP client, the first
-   call's start time, tool inputs, sign-ins for the Agent profile), a run of
+6. Automation follow-ups, now that AGT-01 to AGT-19 are done: a run of
    the published Flatpak package headless, and the tests that fail only on
-   a heavily loaded machine (real input on the private display, and the
-   download steps of the smoke test).
+   a heavily loaded machine (real input on the private display, the
+   download steps of the smoke test, and page loads in browser tests at a
+   load average above 20).
 
 ## P0 — Linux distribution (priority)
 
@@ -213,8 +212,8 @@ using it: automation is off until the person turns it on.
   *Status:* Done. On 2026-12-09 the first call took 1.6 to 1.9 s with the owner's `Agent` profile and 0.6 s with a new one, not the 12 s of 2026-12-08, which could not be reproduced. The log now notes each startup step (`RUST_LOG=bitter_ui=debug`): about 0.65 s go to the toolkit before the browser's own code runs (most of it the desktop's icon themes) and 0.6 s to showing the first window. What was cut: the `Agent` profile no longer reopens the tabs of its last run, whose pages loaded before the first call; `mcp --prewarm` starts the browser with the server (first call 0.3 s instead of 1.8 s); and a server that is restarted at once no longer loses the browser that was closing: a browser whose owner ended stays while other clients are connected. The benchmark measures the prewarmed start. Measured on 2026-12-08 on v0.8.0 (Arch, x86-64).
 - [x] **AGT-18 — Friendlier tool inputs.** `browser_fill_form` takes `fields` as a flat list of target, value, target, value; a client that sends `[{"target": "...", "value": "..."}]`, the shape Playwright MCP uses, gets `fields must be a list of texts`. Accept both shapes. `bitter-cli agent mcp --help` answers "`mcp` does not take --help"; every agent command should print its usage with `--help`. Depends: AGT-11, AGT-12.
   *Status:* Done. `fields` takes the flat list or objects with a `target` (or `ref` or `selector`) and a `value` that may be a text, a number or true or false, and the tool schema says so. Every agent command prints its usage and arguments with `--help`, `-h` or after `help`, without reaching the browser. Found on 2026-12-08 while setting the browser up as an MCP server for every agent harness on the owner's machine.
-- [ ] **AGT-19 — Sign-ins for the Agent profile.** An agent that has to act where the person is signed in (a package registry, a cloud console) gets a profile with no sign-ins, and with `--profile` only while the person's own browser is closed. Offer a way, with consent in the window, to copy the cookies of chosen sites from one of the person's profiles into the `Agent` profile, kept in its encrypted storage, and a way to sign in once in a visible `Agent` window that the headless sessions then reuse. Depends: AGT-01, AGT-13, SEC-07.
-  *Status:* Owner request of 2026-12-08: Bitter Browser should take the place of Chrome DevTools MCP for agents, which drives the person's signed-in Chrome.
+- [x] **AGT-19 — Sign-ins for the Agent profile.** An agent that has to act where the person is signed in (a package registry, a cloud console) gets a profile with no sign-ins, and with `--profile` only while the person's own browser is closed. Offer a way, with consent in the window, to copy the cookies of chosen sites from one of the person's profiles into the `Agent` profile, kept in its encrypted storage, and a way to sign in once in a visible `Agent` window that the headless sessions then reuse. Depends: AGT-01, AGT-13, SEC-07.
+  *Status:* Done. `bitter-cli agent sign-ins HOSTS` asks in the person's open window (default answer: refuse) and, on their click, copies the cookies those sites get into the `Agent` profile (or a named session's) through a file for the user only, which the command loads and removes; values are never printed. A visible `Agent` window (`agent start`, sign in, `stop`) covers sites that keep a sign-in in local storage, which headless sessions then reuse. Building it found that no profile kept its cookies on disk (WebKitGTK needs a file for them), fixed in #110. Owner request of 2026-12-08: Bitter Browser should take the place of Chrome DevTools MCP for agents, which drives the person's signed-in Chrome.
 
 What stays open after these tasks, because WebKitGTK gives no way to do
 it or because it needs the published package: changing the method or the

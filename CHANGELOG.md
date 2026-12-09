@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Your sign-ins for the agent.** `bitter-cli agent sign-ins HOSTS` asks
+  in your open window and, when you allow it, copies the cookies of those
+  sites into the `Agent` profile, so agents can work where you are signed
+  in without driving your own browser (AGT-19).
 - **`mcp --prewarm`.** The MCP server starts the browser with itself, in
   the background, so the first tool call does not wait for it (0.3 s
   instead of 1.8 s on the owner's machine) (AGT-17).
