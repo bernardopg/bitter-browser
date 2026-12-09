@@ -62,7 +62,7 @@ List the open tabs with their ids, titles and addresses.
 List the downloads with their file, source and state.
 .TP
 \fBwait [\-\-selector SELECTOR] [\-\-text TEXT] [\-\-script SCRIPT] [\-\-network\-idle] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
-Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded.
+Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded. Selectors and texts are looked for in the frames too, also those of other sites, and the result names the frame that matched.
 .TP
 \fBsnapshot [\-\-tab TAB] [\-\-max\-chars MAX_CHARS] [\-\-offset OFFSET]\fR
 Describe the page as a tree of headings, text, links and form fields. Elements that can be used carry a reference such as [ref=e12] for `click`, `fill`, `select\-option` and `press`.

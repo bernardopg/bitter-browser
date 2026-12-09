@@ -33,7 +33,7 @@ List the downloads with their file, source and state.
 
 ### Wait
 
-Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded.
+Wait until an element matches a selector, the page shows a text, a script returns a true value, the network is idle, or (with none of them) the page has loaded. Selectors and texts are looked for in the frames too, also those of other sites, and the result names the frame that matched.
 
 - Command line: `bitter-cli agent wait [--selector SELECTOR] [--text TEXT] [--script SCRIPT] [--network-idle] [--tab TAB] [--timeout-ms TIMEOUT_MS]`
 - MCP tool: `browser_wait`

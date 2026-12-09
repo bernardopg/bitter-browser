@@ -1470,15 +1470,66 @@ async function extract({ schema }) {
   return { value, missing: missing.slice(0, 100), problems: problems.slice(0, 100) };
 }
 
-function check({ selector, text }) {
-  if (selector !== undefined) {
-    try {
-      return document.querySelector(selector) !== null;
-    } catch {
-      throw new Failure("invalid_params", `“${selector}” is not a CSS selector.`);
+// This document and the documents of its frames of the same site,
+// through open shadow roots.
+function sameSiteDocuments(root, found = [root]) {
+  for (const element of root.querySelectorAll("*")) {
+    if (element.shadowRoot) {
+      sameSiteDocuments(element.shadowRoot, found);
+    }
+    if (element.tagName.toUpperCase() === "IFRAME" && !isForeign(element) && !isHidden(element)) {
+      const inner = element.contentDocument;
+      if (inner?.body) {
+        found.push(inner);
+        sameSiteDocuments(inner, found);
+      }
     }
   }
-  return (document.body?.innerText || "").includes(text);
+  return found;
+}
+
+// Whether an element matches the selector, or the text shows, in this
+// document or in a frame. Frames of other sites are asked as `snapshot`
+// asks them. The answer names the frame that matched, as references name
+// it ("f1", "f1.f2"), or is null for this document; false when nothing
+// matched.
+async function check({ selector, text, depth = 0 }) {
+  const matches = (root) => {
+    if (selector !== undefined) {
+      try {
+        return root.querySelector(selector) !== null;
+      } catch {
+        throw new Failure("invalid_params", `“${selector}” is not a CSS selector.`);
+      }
+    }
+    const shown = root.body ? root.body.innerText : root.host?.innerText;
+    return (shown || "").includes(text);
+  };
+  if (sameSiteDocuments(document).some(matches)) {
+    return { frame: null };
+  }
+  if (depth >= MAX_FRAME_DEPTH || !document.body) {
+    return false;
+  }
+  const frames = foreignFrames(document);
+  const answers = await Promise.all(
+    frames.map(async (frame) => {
+      try {
+        return JSON.parse(
+          await askFrame(frame, "check", { selector, text, depth: depth + 1 }),
+        ).ok;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  const index = answers.findIndex((answer) => answer && typeof answer === "object");
+  if (index < 0) {
+    return false;
+  }
+  const inner = answers[index].frame;
+  const name = frameName(frames[index]);
+  return { frame: inner ? `${name}.${inner}` : name };
 }
 
 // ---- Input ---------------------------------------------------------------
