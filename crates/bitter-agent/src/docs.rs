@@ -535,6 +535,12 @@ pub fn reference() -> String {
                 let mut kind = property["type"].as_str().unwrap_or("string").to_owned();
                 if let Some(items) = property["items"]["type"].as_str() {
                     kind = format!("{kind} of {items}");
+                } else if let Some(choices) = property["items"]["anyOf"].as_array() {
+                    let names: Vec<&str> = choices
+                        .iter()
+                        .filter_map(|choice| choice["type"].as_str())
+                        .collect();
+                    kind = format!("{kind} of {}", names.join(" or "));
                 }
                 if let (Some(low), Some(high)) =
                     (property["minimum"].as_i64(), property["maximum"].as_u64())

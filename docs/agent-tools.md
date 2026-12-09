@@ -458,7 +458,7 @@ Fill several fields in one call. Give a target and its value for each field: tex
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `fields` | array of string | yes | Pairs: a target, then its value, for each field. |
+| `fields` | array of string or object | yes | Pairs: a target, then its value, for each field. MCP clients may also give objects: {"target": "#name", "value": "Ada"}. |
 | `tab` | string | no | The id of the tab, from `tabs`. Without it, the tab on screen. |
 
 ### Upload files

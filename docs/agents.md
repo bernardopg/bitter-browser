@@ -125,6 +125,7 @@ stops the browser it started.
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
+| `COMMAND --help`, `help COMMAND` | Print the usage of one command and its arguments. |
 | `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
 | `tabs` | List the open tabs with their ids. |
 | `open URL [--background] [--workspace main\|second]` | Open an address in a new tab and wait for the page. |
@@ -567,6 +568,11 @@ image), `browser_pdf` (which returns the document as an embedded resource),
 `browser_mock`, `browser_redirect`, `browser_headers`, `browser_throttle`, `browser_cookies`,
 `browser_set_cookie`, `browser_delete_cookie` and `browser_clear_cookies`.
 
+`browser_fill_form` takes `fields` in either of two shapes: a flat list of
+target, value, target, value, or a list of objects as other MCP servers
+send them, `[{"target": "#name", "value": "Ada"}, {"ref": "e4", "value": true}]`
+(the target may be named `target`, `ref` or `selector`).
+
 Tools are in five groups, and `--caps` chooses which ones are offered:
 
 | Group | Tools |
@@ -841,7 +847,7 @@ from the same directory:
 | `page.hover` | `target`, `tab` | `message`, `url` |
 | `page.type` | `text`, `target`, `tab` | `message`, `url` |
 | `page.drag` | `from`, `to`, `tab` | `message`, `url` |
-| `page.fill_form` | `fields` (a list: target, value, target, value…), `tab` | `message`, `filled` |
+| `page.fill_form` | `fields` (a list: target, value, target, value…, or objects with `target` and `value`), `tab` | `message`, `filled` |
 | `page.upload` | `target`, `files`, `tab` | `message` |
 | `page.scroll` | `target`, `dx`, `dy`, `tab` | `message`, `x`, `y`, `url` |
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
