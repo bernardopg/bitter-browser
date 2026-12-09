@@ -119,6 +119,8 @@ fn iso_time(seconds: u64) -> String {
 
 /// The file a PDF goes to when no other is named.
 pub const DEFAULT_PDF: &str = "bitter-page.pdf";
+/// Where `video stop` writes the video without `--output`.
+pub const DEFAULT_VIDEO: &str = "bitter-video.webm";
 
 /// What the command line works with. Tests give their own.
 pub struct Environment<'a> {
@@ -250,7 +252,8 @@ pub fn help() -> String {
          --session NAME         Work with the session of this name: a browser of its own,\n                         \
          with its own profile, beside the others\n  \
          --attached             Work with the window the person let this program control\n  \
-         -o, --output FILE      Where `screenshot`, `pdf`, `har` and `body` write their file\n\n\
+         -o, --output FILE      Where `screenshot`, `pdf`, `har`, `body` and `video stop` write\n                         \
+         their file\n\n\
          Tool groups for --caps: read, navigate, input, script, network.\n\
          Exit status: 0 done, 1 the browser refused or failed, 2 wrong usage,\n\
          3 no browser could be reached.\n",
@@ -992,6 +995,38 @@ impl Session<'_, '_> {
                     "bytes": bytes.len(),
                 }))
             }
+            "video" if words.iter().any(|word| word == "stop") => {
+                let output = take_value(&mut words, &["--output", "-o"])?
+                    .unwrap_or_else(|| DEFAULT_VIDEO.to_owned());
+                let tool = find("video").expect("the tool exists");
+                let arguments = tool.arguments(&words).map_err(Failure::usage)?;
+                let result = self.connect()?.call(tool.method, arguments)?;
+                let bytes = result
+                    .get("video_base64")
+                    .and_then(Value::as_str)
+                    .and_then(base64::decode)
+                    .ok_or_else(|| Failure {
+                        code: EXIT_FAILED,
+                        kind: "internal",
+                        message: "The browser sent no video.".to_owned(),
+                    })?;
+                std::fs::write(&output, &bytes).map_err(|error| Failure {
+                    code: EXIT_FAILED,
+                    kind: "io",
+                    message: format!("{output} could not be written: {error}"),
+                })?;
+                let seconds = result["duration_ms"].as_u64().unwrap_or(0) as f64 / 1000.0;
+                self.print(&json!({
+                    "message": format!(
+                        "Saved {output} ({seconds:.1} s, {} pictures, {} by {} pixels).",
+                        result["frames"], result["width"], result["height"]
+                    ),
+                    "path": output,
+                    "bytes": bytes.len(),
+                    "frames": result["frames"],
+                    "duration_ms": result["duration_ms"],
+                }))
+            }
             "trace" if words.first().is_some_and(|word| word == "stop") => {
                 let output = take_value(&mut words, &["--output", "-o"])?
                     .unwrap_or_else(|| DEFAULT_TRACE.to_owned());
@@ -1450,6 +1485,13 @@ mod tests {
             "page.click" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             "page.screenshot" if params["full_page"] == true => Ok(json!({ "width": 1 })),
             "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
+            "page.video" if params["action"] == "stop" && params["tab"] == "t9" => {
+                Ok(json!({ "frames": 0 }))
+            }
+            "page.video" if params["action"] == "stop" => Ok(json!({
+                "video_base64": "GkXfow==", "mime": "video/webm", "frames": 25,
+                "duration_ms": 2500, "width": 640, "height": 480,
+            })),
             "page.network" => Ok(json!({ "requests": [
                 { "id": 1, "method": "GET", "url": "https://a.example/", "status": 200,
                   "mime": "text/html", "size": 3, "started_ms": 1, "duration_ms": 2,
@@ -1731,6 +1773,29 @@ mod tests {
         assert_eq!(status, 0);
         assert_eq!(output, format!("Saved {} (4 bytes).\n", document.display()));
         assert_eq!(std::fs::read(&document).unwrap(), b"%PDF");
+        // A video is saved where -o says.
+        let video = folder.path().join("run.webm");
+        let (status, output, _) = agent(&browser, &format!("video stop -o {}", video.display()));
+        assert_eq!(status, 0);
+        assert_eq!(
+            output,
+            format!(
+                "Saved {} (2.5 s, 25 pictures, 640 by 480 pixels).\n",
+                video.display()
+            )
+        );
+        assert_eq!(std::fs::read(&video).unwrap(), [0x1a, 0x45, 0xdf, 0xa3]);
+        let (status, _, errors) = agent(&browser, "video stop --tab t9");
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("sent no video"), "{errors}");
+        let (status, _, errors) = agent(
+            &browser,
+            &format!("video stop -o {}", "/nonexistent/dir/run.webm"),
+        );
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("could not be written"), "{errors}");
+        let (status, output, _) = agent(&browser, "video start --fps 5");
+        assert_eq!((status, output.as_str()), (0, "ok\n"));
         let (status, _, errors) = agent(&browser, "screenshot -o");
         assert_eq!(status, EXIT_USAGE);
         assert!(errors.contains("-o needs a value"), "{errors}");
