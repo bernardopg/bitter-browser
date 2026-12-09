@@ -84,8 +84,8 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "state",
         usage: "state save FILE | load FILE",
-        summary: "Save the cookies and the local storage of the open sites to a file for you \
-                  only, or load them into the session.",
+        summary: "Save the cookies and the local storage and IndexedDB databases of the \
+                  sites to a file for you only, or load them into the session.",
         options: &[],
         words: &["save", "load"],
     },

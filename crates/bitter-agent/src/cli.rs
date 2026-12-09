@@ -223,8 +223,8 @@ pub fn help() -> String {
          the browser window you have open into the Agent profile,\n                         \
          after you allow it in that window\n  \
          state save FILE | load FILE\n                         \
-         Save the cookies and the local storage of the open sites to a\n                         \
-         file for you only, or load them into this session\n  \
+         Save the cookies and the local storage and IndexedDB databases\n                         \
+         of the sites to a file for you only, or load them into this session\n  \
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n      \
@@ -552,11 +552,37 @@ impl Session<'_, '_> {
                     .map_err(|error| io("written", error))?;
                 result["path"] = json!(path);
                 result["message"] = json!(format!(
-                    "Saved {} cookie(s) and the local storage of {} site(s) to {path}. Keep the \
-                     file to yourself: it signs in as you.",
+                    "Saved {} cookie(s) and the storage of {} site(s), with {} IndexedDB \
+                     database(s), to {path}. Keep the file to yourself: it signs in as you.",
                     result["cookies_saved"].as_u64().unwrap_or(0),
                     result["origins_saved"].as_u64().unwrap_or(0),
+                    result["databases_saved"].as_u64().unwrap_or(0),
                 ));
+                if let Some(skipped) = result["indexed_db_skipped"].as_array() {
+                    let named: Vec<String> = skipped
+                        .iter()
+                        .map(|site| {
+                            format!(
+                                "{} ({})",
+                                site["origin"].as_str().unwrap_or(""),
+                                site["databases"]
+                                    .as_array()
+                                    .map(Vec::as_slice)
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })
+                        .collect();
+                    let message = format!(
+                        "{} Too large to save: {}.",
+                        result["message"].as_str().unwrap_or(""),
+                        named.join("; ")
+                    );
+                    result["message"] = json!(message);
+                }
                 self.print(&result)
             }
             "load" => {
