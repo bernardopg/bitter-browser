@@ -52,6 +52,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **`eval` of a promise that never settles** reported a script error
+  when the engine collected the promise before the time was up; it now
+  reports a timeout, as it does otherwise.
 - **Sign-ins are kept.** Cookies were held in memory only and every
   sign-in ended with the browser: WebKitGTK stores them in a file only when
   it is given one. Each profile now keeps its cookies in

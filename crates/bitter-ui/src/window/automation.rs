@@ -53,6 +53,8 @@ pub(super) const ACTION_START: Duration = Duration::from_millis(150);
 pub(super) const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
 /// The longest value a script may return, in characters of JSON.
 const MAX_VALUE_CHARS: usize = 8 * 1024 * 1024;
+/// What the engine says when the promise of a script can no longer settle.
+const UNREACHABLE_PROMISE: &str = "is no longer reachable";
 /// How the page says that a script's value is too large.
 const TOO_LARGE_MARK: &str = "bitter-agent-value-too-large:";
 
@@ -355,6 +357,18 @@ async fn evaluate_in(
     let value = within(timeout_ms, "The script", call)
         .await?
         .map_err(|error| {
+            // The engine gives up on a promise that nothing refers to any
+            // more, such as `new Promise(() => {})`, at its next garbage
+            // collection: it can never settle, so the script never ends.
+            if error.message().contains(UNREACHABLE_PROMISE) {
+                return failed(
+                    ErrorKind::Timeout,
+                    format!(
+                        "The script did not finish within {timeout_ms} ms: it waits for a \
+                         promise that can never settle."
+                    ),
+                );
+            }
             if let Some((_, size)) = error.message().split_once(TOO_LARGE_MARK) {
                 let size: String = size.chars().take_while(char::is_ascii_digit).collect();
                 return failed(
@@ -3070,6 +3084,19 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 &f,
                 "page.evaluate",
                 json!({ "script": "new Promise(() => {})", "timeout_ms": 300 })
+            ),
+            ErrorKind::Timeout
+        );
+        // A promise the engine collects before the time is up waits for
+        // nothing: that too is a script that does not finish.
+        assert_eq!(
+            kind(
+                &f,
+                "page.evaluate",
+                json!({ "script": "() => { const never = new Promise(() => {}); \
+                    setTimeout(() => { for (let round = 0; round < 20; round += 1) { \
+                    let junk = []; for (let i = 0; i < 300000; i += 1) { junk.push({ i }); } } }, 50); \
+                    return never; }", "timeout_ms": 10000 })
             ),
             ErrorKind::Timeout
         );
