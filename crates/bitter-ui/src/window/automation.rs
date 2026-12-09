@@ -95,6 +95,10 @@ pub(super) struct AgentState {
     pub(super) input: super::automation_input::InputState,
     /// Device emulation and the trace under way.
     pub(super) capture: super::automation_capture::CaptureState,
+    /// The size of the page area a client asked for that the window could
+    /// not shrink to: the pages are drawn at that size, in the middle of
+    /// the area.
+    pub(super) page_box: std::cell::Cell<Option<(i32, i32)>>,
     /// What an automation client changed about the network.
     pub(super) net: super::automation_net::NetState,
     /// The local storage of a loaded state that its sites still wait for.
@@ -390,6 +394,28 @@ async fn evaluate_in(
     Ok(serde_json::from_str(value.to_str().as_str()).unwrap_or(Value::Null))
 }
 
+/// Margins that leave a page of `page_box` in the middle of its area; a
+/// side of -1 fills the area.
+fn fit_margins(web: &webkit6::WebView, page_box: Option<(i32, i32)>) {
+    let Some(((width, height), area)) = page_box.zip(web.parent()) else {
+        return;
+    };
+    let split = |room: i32, side: i32| {
+        if side < 0 || room <= side {
+            (0, 0)
+        } else {
+            let first = (room - side) / 2;
+            (first, room - side - first)
+        }
+    };
+    let (start, end) = split(area.width(), width);
+    let (top, bottom) = split(area.height(), height);
+    web.set_margin_start(start);
+    web.set_margin_end(end);
+    web.set_margin_top(top);
+    web.set_margin_bottom(bottom);
+}
+
 /// The secret with which the page script of one document asks the page
 /// script of a frame of another site: random, new for each browser, and
 /// known to no page.
@@ -503,6 +529,12 @@ impl Browser {
         self.agent.dialog_policy.replace(DialogPolicy::default());
         self.agent.allowed_permissions.borrow_mut().clear();
         self.agent.pending_storage.borrow_mut().clear();
+        // The person gets the whole page area back.
+        if self.agent.page_box.take().is_some() {
+            for view in self.watched_views() {
+                self.agent_fit(&view);
+            }
+        }
     }
 
     pub(super) fn granted(&self, grant: Grant) -> bool {
@@ -656,6 +688,7 @@ impl Browser {
 
         self.agent_emulate_script(view, &log);
         self.agent_state_script(view, &log);
+        self.agent_fit(view);
 
         // Console messages, from the next page load on.
         view.content
@@ -942,6 +975,36 @@ impl Browser {
         }
         let view = self.agent_view(&tab).await;
         Ok((tab, view))
+    }
+
+    /// Gives a page the size a client asked for that the window could not
+    /// take, in the middle of the page area, or the whole area again.
+    /// The engine asks for the width of the page's content, so the page is
+    /// narrowed by margins, not by its alignment.
+    pub(super) fn agent_fit(&self, view: &TabView) {
+        let web = &view.web;
+        let Some((width, height)) = self.agent.page_box.get() else {
+            web.set_margin_start(0);
+            web.set_margin_end(0);
+            web.set_margin_top(0);
+            web.set_margin_bottom(0);
+            return;
+        };
+        let Some(area) = web.parent() else {
+            return;
+        };
+        if area.width() == 0 {
+            // Not laid out yet: once it is.
+            let weak = view.web.downgrade();
+            let page_box = self.agent.page_box.get();
+            glib::timeout_add_local_once(Duration::from_millis(100), move || {
+                if let Some(web) = weak.upgrade() {
+                    fit_margins(&web, page_box);
+                }
+            });
+            return;
+        }
+        fit_margins(web, Some((width, height)));
     }
 
     pub(super) fn describe(&self, tab: &Tab) -> Value {
@@ -1676,6 +1739,13 @@ impl Browser {
                     Some(tab) => Some(self.agent_view(&tab).await),
                     None => None,
                 };
+                if width.is_some() && height.is_some() {
+                    // Measured without the size of the last call.
+                    self.agent.page_box.set(None);
+                    for view in self.watched_views() {
+                        self.agent_fit(&view);
+                    }
+                }
                 if let (Some(width), Some(height), Some(window), Some(view)) =
                     (width, height, self.window.upgrade(), view.as_ref())
                 {
@@ -1711,6 +1781,33 @@ impl Browser {
                         }
                         last = Some(size);
                         pause(Duration::from_millis(100)).await;
+                    }
+                    // Smaller than the window can be, as a phone is: the
+                    // pages take the size asked for in the middle of the
+                    // page area.
+                    let size = (view.web.width(), view.web.height());
+                    if size.0 > wanted.0 || size.1 > wanted.1 {
+                        // Each side that is too large; a side the window
+                        // cannot make large enough stays as it is.
+                        let fitted = (
+                            if size.0 > wanted.0 { wanted.0 } else { -1 },
+                            if size.1 > wanted.1 { wanted.1 } else { -1 },
+                        );
+                        self.agent.page_box.set(Some(fitted));
+                        for view in self.watched_views() {
+                            self.agent_fit(&view);
+                        }
+                        let reached = |side: i32, asked: i32| asked < 0 || side == asked;
+                        for _ in 0..20 {
+                            let (fitted_width, fitted_height) =
+                                self.agent.page_box.get().unwrap_or((-1, -1));
+                            if reached(view.web.width(), fitted_width)
+                                && reached(view.web.height(), fitted_height)
+                            {
+                                break;
+                            }
+                            pause(Duration::from_millis(50)).await;
+                        }
                     }
                 }
                 let size = view.map_or((0, 0), |view| (view.web.width(), view.web.height()));
@@ -4843,6 +4940,42 @@ document.getElementById("slow").addEventListener("click", (event) => {
         assert!(
             text(&huge["message"]).starts_with("The window could not take that size"),
             "{huge}"
+        );
+        // A phone's size, narrower than any window: the page is drawn at
+        // that size in the middle of the page area.
+        let phone = ok(
+            &f,
+            "browser.emulate",
+            json!({ "width": 375, "height": height }),
+        );
+        assert_eq!(
+            (&phone["width"], &phone["height"]),
+            (&json!(375), &json!(height)),
+            "{phone}"
+        );
+        assert_eq!(
+            text(&phone["message"]),
+            format!("The page area is 375 by {height} pixels.")
+        );
+        load(&f, "page.reload", json!({}));
+        assert_eq!(value("[innerWidth, innerHeight]"), json!([375, height]));
+        assert_eq!(value("matchMedia('(max-width: 400px)').matches"), true);
+        let shot = ok(&f, "page.screenshot", json!({}));
+        assert_eq!(
+            shot["width"].as_u64().unwrap() * 100 / 375 % 100,
+            0,
+            "{}",
+            shot["width"]
+        );
+        // The window's own size again.
+        let back = ok(
+            &f,
+            "browser.emulate",
+            json!({ "width": width, "height": height }),
+        );
+        assert_eq!(
+            (&back["width"], &back["height"]),
+            (&json!(width), &json!(height))
         );
         assert_eq!(
             value("matchMedia('(prefers-color-scheme: dark)').matches"),

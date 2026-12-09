@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Phone sizes in `emulate`.** A page area narrower or lower than the
+  window can be, such as 390 by 700 pixels, is given to the pages
+  themselves, in the middle of the area, so pages, media queries and
+  screenshots see a phone's width.
 - **`text=NAME` in frames of other sites.** A name that no element of
   the page has is looked for in its frames of other sites, such as an
   embedded payment or sign-up form, and the frame that has it does the
