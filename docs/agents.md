@@ -122,7 +122,7 @@ stops the browser it started.
 | `sessions` | List the sessions that have a browser. |
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `sign-ins HOSTS` | Copy your sign-ins of these sites, such as `github.com,npmjs.com`, from the browser window you have open into the `Agent` profile, after you allow it in that window. See [Sessions and profiles](#sessions-and-profiles). |
-| `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
+| `state save FILE`, `state load FILE` | Save the cookies and the local storage, session storage and IndexedDB databases of the sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--prewarm] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. `--prewarm` starts the browser with the server instead of at the first tool call. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
@@ -384,7 +384,7 @@ stops the browser it started.
   first call. Cookies, storage and history stay. Your own profile
   (`--profile`) keeps its tabs.
 - **Storage state.** `state save FILE` writes the cookies of the session
-  and the local storage of the sites that are open in a tab to a JSON
+  and the local storage and IndexedDB databases of its sites to a JSON
   file; `state load FILE` puts them into a session, for example a
   temporary one that should start signed in:
 
@@ -395,14 +395,33 @@ stops the browser it started.
   bitter-cli agent state load ~/shop-state.json
   ```
 
-  Cookies are stored at once. A site gets its local storage when a page
-  of it next starts, before the page's own scripts run, and once: what
-  the site changes afterwards is kept. Cookies that have expired are left
-  out. The file signs in as you: it is written for its owner only (mode
-  0600), its content is never printed, and the MCP server has no tool for
-  it. The session storage of a site's tab is saved and given back the
-  same way. IndexedDB is not part of the state: it cannot be written
-  before a page's own scripts open it.
+  Cookies are stored at once. A site gets its local storage and its
+  databases when a page of it next starts, before the page's own scripts
+  run, and once: what the site changes afterwards is kept. A site that is
+  open gets them at once. Cookies that have expired are left out. The
+  file signs in as you: it is written for its owner only (mode 0600), its
+  content is never printed, and the MCP server has no tool for it. The
+  session storage of a site's tab is saved and given back the same way.
+
+  The sites saved are those open in a tab and those of the profile's
+  history and tabs for which the profile keeps local storage or
+  databases, at most 200 of them. The engine reads storage only through
+  a page, so for a site that is not open the browser shows an empty
+  document of that site, loaded from no server, in a view in no window,
+  and reads it there.
+
+  IndexedDB databases are saved with their version, stores, key paths,
+  indexes and records. Values are kept as structured cloning keeps them:
+  text, numbers (also `NaN`, `Infinity` and `-0`), big integers, dates,
+  regular expressions, binary data and typed arrays, blobs and files,
+  maps, sets and errors, in JSON with a `$t` field naming each kind that
+  JSON cannot hold. A site's databases together may take up to 6 MiB of
+  JSON; a larger database is named in `indexed_db_skipped` instead of
+  left out in silence. Loading a state replaces a database of the same
+  name. The engine handles the requests for one database in order, so a
+  page that opens it waits until the saved one is written. A page that
+  keeps the database open gets it when it closes it, at the latest when
+  it is left, and `state load` says so.
 - **Your sign-ins, for the agent.** `sign-ins HOSTS` asks you, in the
   browser window you have open, whether to share your sign-ins of these
   sites with the `Agent` profile:
@@ -1041,8 +1060,9 @@ answered in order; several clients may be connected.
   document; in headless mode with real input it crosses frames. A page
   that was open before automation began shows its frames of other sites
   after its next load.
-- The storage state holds cookies, local storage and session storage, not
-  IndexedDB, and only the storage of sites open in a tab.
+- The storage state does not hold the storage of frames of other sites,
+  cache storage or service workers, and reads the storage of a site that
+  is not open only when the history or a tab names one of its pages.
 - A window you let a program into has no real input (it is on your
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)

@@ -30,7 +30,12 @@ use webkit6::prelude::*;
 /// The script world of the page scripts: it shares the document with the
 /// page, not the page's JavaScript objects.
 const WORLD: &str = "BitterAgent";
-const PAGE_SCRIPT: &str = include_str!("../automation/page.js");
+/// The page script, after the IndexedDB helpers it uses for the storage
+/// state.
+const PAGE_SCRIPT: &str = concat!(
+    include_str!("../automation/idb.js"),
+    include_str!("../automation/page.js")
+);
 /// The script world of `eval --isolated`.
 const EVAL_WORLD: &str = "BitterAgentEval";
 
@@ -399,11 +404,21 @@ pub(super) async fn page_call(
     input: Value,
     timeout_ms: u64,
 ) -> Result<Value, RpcError> {
+    web_call(&view.web, operation, input, timeout_ms).await
+}
+
+/// The same for any web view, such as one that is in no tab.
+pub(super) async fn web_call(
+    web: &webkit6::WebView,
+    operation: &str,
+    input: Value,
+    timeout_ms: u64,
+) -> Result<Value, RpcError> {
     let arguments = glib::VariantDict::new(None);
     arguments.insert("operation", operation);
     arguments.insert("input", input.to_string());
     arguments.insert("key", frame_key());
-    let call = view.web.call_async_javascript_function_future(
+    let call = web.call_async_javascript_function_future(
         PAGE_SCRIPT,
         Some(&arguments.end()),
         Some(WORLD),
@@ -3772,6 +3787,131 @@ document.addEventListener("mouseup", (event) => {
         ok(&f, "page.reload", json!({}));
         assert_eq!(shown(&f), "mine");
         assert!(f.browser.agent.pending_storage.borrow().is_empty());
+    }
+
+    #[gtk4::test]
+    fn indexed_db_and_sites_that_are_not_open_are_in_the_storage_state() {
+        let (first, second) = (site(), site());
+        let f = Fixture::new();
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let go = |base: &str| {
+            load(
+                &f,
+                "page.navigate",
+                json!({ "url": format!("{base}/stored") }),
+            );
+        };
+        go(&first.base);
+        eval(
+            "() => new Promise((done, fail) => { \
+               const request = indexedDB.open('app', 2); \
+               request.onupgradeneeded = () => { \
+                 const db = request.result; \
+                 db.createObjectStore('notes', { keyPath: 'id' }).createIndex('by_text', 'text', { unique: true }); \
+                 db.createObjectStore('blobs'); }; \
+               request.onsuccess = () => { \
+                 const db = request.result; \
+                 const tx = db.transaction(['notes', 'blobs'], 'readwrite'); \
+                 tx.objectStore('notes').put({ id: 1, text: 'hello', when: new Date(5), \
+                   bytes: new Uint8Array([1, 2, 3]), tags: new Set(['a']), $t: 'mine' }); \
+                 tx.objectStore('blobs').put(new Blob(['hi'], { type: 'text/plain' }), 'k1'); \
+                 tx.oncomplete = () => { db.close(); done(true); }; tx.onerror = () => fail(tx.error); }; \
+               request.onerror = () => fail(request.error); })",
+        );
+        eval("localStorage.setItem('token', 'abc')");
+
+        // The first site is not open now: its storage is read all the same.
+        go(&second.base);
+        let saved = ok(&f, "browser.state", json!({ "action": "save" }));
+        assert_eq!(saved["origins_saved"], 1, "{saved}");
+        assert_eq!(saved["databases_saved"], 1);
+        let state = saved["state"].clone();
+        let origin = &state["origins"][0];
+        assert_eq!(origin["origin"], first.base.as_str());
+        assert_eq!(origin["local_storage"], json!({ "token": "abc" }));
+        let database = &origin["indexed_db"][0];
+        assert_eq!(
+            (&database["name"], &database["version"]),
+            (&json!("app"), &json!(2))
+        );
+        let notes = database["stores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|store| store["name"] == "notes")
+            .unwrap();
+        assert_eq!(notes["key_path"], "id");
+        assert_eq!(notes["indexes"][0]["name"], "by_text");
+        let note = &notes["records"][0]["value"];
+        assert_eq!(note["$t"], "o");
+        assert_eq!(note["v"]["when"], json!({ "$t": "d", "v": 5 }));
+
+        // The site loses everything; the state brings it back before the
+        // page's own scripts run.
+        go(&first.base);
+        eval(
+            "() => new Promise((done) => { localStorage.clear(); \
+               indexedDB.deleteDatabase('app').onsuccess = () => done(true); })",
+        );
+        go(&second.base);
+        let loaded = ok(
+            &f,
+            "browser.state",
+            json!({ "action": "load", "state": state }),
+        );
+        assert_eq!(loaded["origins"], 1);
+        go(&first.base);
+        let read = "() => new Promise((done, fail) => { \
+               const request = indexedDB.open('app'); \
+               request.onsuccess = () => { \
+                 const db = request.result; \
+                 const tx = db.transaction(['notes', 'blobs']); \
+                 const note = tx.objectStore('notes').index('by_text').get('hello'); \
+                 const blob = tx.objectStore('blobs').get('k1'); \
+                 tx.oncomplete = async () => { db.close(); const n = note.result; \
+                   done([db.version, n.when instanceof Date && n.when.getTime(), [...n.bytes], \
+                     n.bytes instanceof Uint8Array, [...n.tags], n.$t, await blob.result.text(), \
+                     blob.result.type, localStorage.getItem('token')]); }; }; \
+               request.onerror = () => fail(request.error); })";
+        assert_eq!(
+            eval(read),
+            json!([
+                2,
+                5,
+                [1, 2, 3],
+                true,
+                ["a"],
+                "mine",
+                "hi",
+                "text/plain",
+                "abc"
+            ])
+        );
+
+        // An open site gets the databases of a state at once.
+        let mut changed = state.clone();
+        changed["origins"][0]["indexed_db"][0]["stores"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|store| store["name"] == "blobs");
+        let written = ok(
+            &f,
+            "browser.state",
+            json!({ "action": "load", "state": changed }),
+        );
+        assert!(
+            !text(&written["message"]).contains("written when"),
+            "{written}"
+        );
+        assert_eq!(
+            eval(
+                "() => new Promise((done) => { const request = indexedDB.open('app'); \
+                request.onsuccess = () => { const names = [...request.result.objectStoreNames]; \
+                request.result.close(); done(names); }; })"
+            ),
+            json!(["blobs"])
+        );
     }
 
     #[gtk4::test]

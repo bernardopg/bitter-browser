@@ -2350,9 +2350,9 @@ function timings() {
 
 // ---- Local storage -------------------------------------------------------
 
-// Reads the local storage and the session storage of the page's site,
-// or writes items to them.
-function storage({ items, session }) {
+// Reads the local storage, the session storage and the IndexedDB
+// databases of the page's site, or writes them.
+async function storage({ items, session, indexed_db: databases }) {
   let stores;
   try {
     stores = [window.localStorage, window.sessionStorage];
@@ -2360,9 +2360,9 @@ function storage({ items, session }) {
     stores = null;
   }
   if (!stores || location.origin === "null") {
-    return { origin: null, items: {}, session: {} };
+    return { origin: null, items: {}, session: {}, indexed_db: [] };
   }
-  if (items || session) {
+  if (items || session || databases) {
     let written = 0;
     for (const [store, given] of [
       [stores[0], items],
@@ -2373,7 +2373,19 @@ function storage({ items, session }) {
         written += 1;
       }
     }
-    return { origin: location.origin, written };
+    if (!databases?.length) {
+      return { origin: location.origin, written };
+    }
+    // The page may keep a database open: the saved one replaces it when
+    // the page lets go of it, at the latest when it is left.
+    const waited = await Promise.race([
+      idbWrite(databases).then(
+        () => "written",
+        (problem) => `not written: ${problem?.message || problem}`,
+      ),
+      new Promise((done) => setTimeout(() => done("waiting"), 3000)),
+    ]);
+    return { origin: location.origin, written, indexed_db: waited };
   }
   const read = (store) => {
     const found = {};
@@ -2383,7 +2395,14 @@ function storage({ items, session }) {
     }
     return found;
   };
-  return { origin: location.origin, items: read(stores[0]), session: read(stores[1]) };
+  const { databases: saved, skipped } = await idbRead();
+  return {
+    origin: location.origin,
+    items: read(stores[0]),
+    session: read(stores[1]),
+    indexed_db: saved,
+    indexed_db_skipped: skipped,
+  };
 }
 
 // ---- Dispatch ------------------------------------------------------------
