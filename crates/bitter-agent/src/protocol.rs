@@ -18,6 +18,11 @@ pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 /// The longest response line a client reads: a full-page screenshot is
 /// large.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+/// The most pictures a second of a video.
+pub const MAX_VIDEO_FPS: u32 = 30;
+/// The largest video sent to a client, in bytes: as base64 it fits in a
+/// response.
+pub const MAX_VIDEO_BYTES: usize = 40 * 1024 * 1024;
 
 /// How long a call waits when it gives no timeout, in milliseconds.
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -916,6 +921,13 @@ pub enum Call {
         rule: Option<(String, String)>,
         clear: bool,
     },
+    /// Starts a video of a tab, or stops it and returns it.
+    Video {
+        start: bool,
+        /// Pictures a second, from 1 to `MAX_VIDEO_FPS`.
+        fps: Option<u32>,
+        tab: Option<String>,
+    },
     /// Changes the method or the body of the page's own requests to some
     /// addresses. Without a rule, lists the rules.
     Rewrite {
@@ -1508,6 +1520,34 @@ impl Call {
                 },
             },
             "page.pdf" => Self::Pdf { tab: p.tab()? },
+            "page.video" => {
+                let start = match p.text("action")?.as_deref() {
+                    Some("start") => true,
+                    Some("stop") => false,
+                    _ => return Err(RpcError::invalid("`action` must be start or stop.")),
+                };
+                let fps = match p.0.get("fps") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_u64()
+                            .filter(|fps| (1..=u64::from(MAX_VIDEO_FPS)).contains(fps))
+                            .ok_or_else(|| {
+                                RpcError::invalid(format!(
+                                    "`fps` must be a whole number from 1 to {MAX_VIDEO_FPS}."
+                                ))
+                            })? as u32,
+                    ),
+                };
+                if !start && fps.is_some() {
+                    return Err(RpcError::invalid("`fps` is given when the video starts."));
+                }
+                Self::Video {
+                    start,
+                    fps,
+                    tab: p.tab()?,
+                }
+            }
             "page.console" => Self::Console {
                 tab: p.tab()?,
                 clear: p.flag("clear")?,
@@ -2575,6 +2615,31 @@ mod tests {
                 target: Some(Target::Reference("e1".to_owned())),
             })
         );
+        assert_eq!(
+            call("page.video", json!({ "action": "start", "fps": 12 })),
+            Ok(Call::Video {
+                start: true,
+                fps: Some(12),
+                tab: None,
+            })
+        );
+        assert_eq!(
+            call("page.video", json!({ "action": "stop" })),
+            Ok(Call::Video {
+                start: false,
+                fps: None,
+                tab: None,
+            })
+        );
+        for wrong in [
+            json!({}),
+            json!({ "action": "pause" }),
+            json!({ "action": "start", "fps": 0 }),
+            json!({ "action": "start", "fps": 31 }),
+            json!({ "action": "stop", "fps": 5 }),
+        ] {
+            assert!(call("page.video", wrong.clone()).is_err(), "{wrong}");
+        }
         assert_eq!(
             call("page.screenshot", json!({ "full_page": true })),
             Ok(Call::Screenshot {

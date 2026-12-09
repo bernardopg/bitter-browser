@@ -888,6 +888,28 @@ fn tool_result(tool: &Tool, result: &Value) -> Value {
             "isError": false,
         });
     }
+    if let Some(video) = result.get("video_base64").and_then(Value::as_str) {
+        return json!({
+            "content": [
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "bitter-agent://page.webm",
+                        "mimeType": "video/webm",
+                        "blob": video,
+                    },
+                },
+                {
+                    "type": "text",
+                    "text": format!(
+                        "A video of the page: {} pictures in {} ms, {} by {} pixels.",
+                        result["frames"], result["duration_ms"], result["width"], result["height"]
+                    ),
+                },
+            ],
+            "isError": false,
+        });
+    }
     if let Some(pdf) = result.get("pdf_base64").and_then(Value::as_str) {
         return json!({
             "content": [
@@ -932,6 +954,10 @@ mod tests {
             "page.click" => Ok(json!({ "message": format!("Clicked {}.", params["target"]) })),
             "page.screenshot" => Ok(json!({ "png_base64": "iVBORw==", "width": 8, "height": 6 })),
             "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
+            "page.video" => Ok(json!({
+                "video_base64": "GkXfow==", "mime": "video/webm", "frames": 25,
+                "duration_ms": 2500, "width": 640, "height": 480,
+            })),
             "browser.trace" => Ok(json!({ "steps": [
                 { "at_ms": 5, "call": "Click", "outcome": "ok", "url": "https://a.example/",
                   "image_base64": "AAAA" },
@@ -1093,6 +1119,32 @@ mod tests {
                 "mimeType": "application/pdf",
                 "blob": "JVBERg==",
             })
+        );
+    }
+
+    #[test]
+    fn a_video_is_an_embedded_resource() {
+        let browser = browser();
+        let mut server = Server::new(Options::default(), || {
+            Client::connect(browser.path(), "mcp")
+        });
+        let video = answer(
+            &mut server,
+            json!({ "id": 1, "method": "tools/call",
+                    "params": { "name": "browser_video", "arguments": { "action": "stop" } } }),
+        );
+        let content = &video["result"]["content"];
+        assert_eq!(
+            content[0]["resource"],
+            json!({
+                "uri": "bitter-agent://page.webm",
+                "mimeType": "video/webm",
+                "blob": "GkXfow==",
+            })
+        );
+        assert_eq!(
+            content[1]["text"],
+            "A video of the page: 25 pictures in 2500 ms, 640 by 480 pixels."
         );
     }
 

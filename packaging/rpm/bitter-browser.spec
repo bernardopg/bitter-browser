@@ -24,6 +24,9 @@ BuildRequires:  meson
 BuildRequires:  pkgconfig(gtk4) >= 4.14
 BuildRequires:  pkgconfig(libadwaita-1) >= 1.6
 BuildRequires:  pkgconfig(webkitgtk-6.0) >= 2.44
+# Videos of automated tabs (bitter-cli agent video).
+BuildRequires:  pkgconfig(gstreamer-1.0)
+BuildRequires:  pkgconfig(gstreamer-app-1.0)
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 BuildRequires:  binutils

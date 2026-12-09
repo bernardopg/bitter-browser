@@ -13,6 +13,12 @@ All notable changes to Bitter Browser are documented here. The format follows
   window can be, such as 390 by 700 pixels, is given to the pages
   themselves, in the middle of the area, so pages, media queries and
   screenshots see a phone's width.
+- **Videos of automated tabs.** `bitter-cli agent video start` and
+  `video stop -o FILE` (MCP `browser_video`) record what a tab shows as a
+  WebM file with VP8 video, 1 to 30 pictures a second. The engine records
+  no video: the browser draws the page as screenshots do and GStreamer,
+  which WebKitGTK already uses, encodes the pictures. Building the browser
+  now needs the GStreamer development files.
 - **`text=NAME` in frames of other sites.** A name that no element of
   the page has is looked for in its frames of other sites, such as an
   embedded payment or sign-up form, and the frame that has it does the
