@@ -1272,7 +1272,20 @@ impl Browser {
                     // While the page changes, the script can fail: only a
                     // wrong selector ends the wait.
                     match page_call(&view, "check", input.clone(), DEFAULT_TIMEOUT_MS).await {
-                        Ok(Value::Bool(true)) => return Ok(json!({ "message": what })),
+                        // The answer names the frame of another site that
+                        // matched, so the client knows where to look.
+                        Ok(Value::Object(found)) => {
+                            return Ok(match found.get("frame").and_then(Value::as_str) {
+                                Some(frame) => json!({
+                                    "message": format!(
+                                        "{} in the frame {frame}.",
+                                        what.trim_end_matches('.')
+                                    ),
+                                    "frame": frame,
+                                }),
+                                None => json!({ "message": what, "frame": null }),
+                            });
+                        }
                         Err(error) if error.kind == ErrorKind::InvalidParams => return Err(error),
                         _ => {}
                     }
@@ -2399,6 +2412,27 @@ document.addEventListener("mouseup", (event) => {
                 snapshot == wanted
             }),
             "{snapshot}"
+        );
+
+        // Waiting looks in the frames too, and says which one matched;
+        // the page itself comes first.
+        let found = ok(&f, "page.wait", json!({ "text": "Deepest text" }));
+        assert_eq!(found["frame"], "f1.f1", "{found}");
+        assert_eq!(
+            text(&found["message"]),
+            "The page shows “Deepest text” in the frame f1.f1."
+        );
+        let found = ok(&f, "page.wait", json!({ "selector": "button" }));
+        assert_eq!(found["frame"], "f1", "{found}");
+        let found = ok(&f, "page.wait", json!({ "text": "After the frame" }));
+        assert_eq!(found["frame"], Value::Null, "{found}");
+        assert_eq!(
+            kind(
+                &f,
+                "page.wait",
+                json!({ "text": "Nowhere at all", "timeout_ms": 300 })
+            ),
+            ErrorKind::Timeout
         );
 
         // Its elements are used by their references, in the frame.
