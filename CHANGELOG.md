@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Phone sizes in `emulate`.** A page area narrower or lower than the
+  window can be, such as 390 by 700 pixels, is given to the pages
+  themselves, in the middle of the area, so pages, media queries and
+  screenshots see a phone's width.
 - **IndexedDB in the storage state.** `state save` keeps the IndexedDB
   databases of the sites, with their stores, indexes and records (dates,
   binary data, blobs, maps and sets included), and `state load` writes
