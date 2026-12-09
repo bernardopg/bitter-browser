@@ -22,6 +22,12 @@ All notable changes to Bitter Browser are documented here. The format follows
   (`rewrite '*/api/order' qty=3 note=null --method PUT`), and
   `network --bodies` shows what was really sent. The engine has no way
   to change a request's method or body; the browser does it in the page.
+- **Layout shift, long tasks and interaction to next paint in `perf`.**
+  WebKitGTK reports neither layout shifts nor long tasks, so the browser
+  measures them itself from the start of every load, the way Chrome
+  scores them, and names the elements each large shift moved.
+  Interaction to next paint comes from the engine's event timing, in
+  `perf` and in `perf --record`.
 - **Your sign-ins for the agent.** `bitter-cli agent sign-ins HOSTS` asks
   in your open window and, when you allow it, copies the cookies of those
   sites into the `Agent` profile, so agents can work where you are signed
@@ -53,6 +59,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **`eval` of a promise that never settles** reported a script error
+  when the engine collected the promise before the time was up; it now
+  reports a timeout, as it does otherwise.
 - **Sign-ins are kept.** Cookies were held in memory only and every
   sign-in ended with the browser: WebKitGTK stores them in a file only when
   it is given one. Each profile now keeps its cookies in
