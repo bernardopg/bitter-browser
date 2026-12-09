@@ -1024,6 +1024,58 @@ impl Params<'_> {
         }
     }
 
+    /// The fields of `page.fill_form`, in either of two shapes: a flat
+    /// list of target, value, target, value, or a list of objects with a
+    /// target and a value, the shape other MCP servers use
+    /// (`[{"target": "#name", "value": "Ada"}]`). An object may name its
+    /// target `target`, `ref` or `selector`, and its value may be a text,
+    /// a number or true or false.
+    fn form_fields(&self) -> Result<Vec<(Target, String)>, RpcError> {
+        let wrong = || {
+            RpcError::invalid(
+                "`fields` is a list of pairs: a target, then its value, for each field, \
+                 or a list of objects such as {\"target\": \"#name\", \"value\": \"Ada\"}.",
+            )
+        };
+        let Some(Value::Array(items)) = self.0.get("fields") else {
+            return Err(wrong());
+        };
+        let pairs: Vec<(String, String)> = if items.iter().all(Value::is_object) {
+            items
+                .iter()
+                .map(|item| {
+                    let target = ["target", "ref", "selector"]
+                        .iter()
+                        .find_map(|key| item.get(*key).and_then(Value::as_str))
+                        .ok_or_else(wrong)?;
+                    let value = match item.get("value") {
+                        Some(Value::String(text)) => text.clone(),
+                        Some(Value::Bool(on)) => on.to_string(),
+                        Some(Value::Number(number)) => number.to_string(),
+                        _ => return Err(wrong()),
+                    };
+                    Ok((target.to_owned(), value))
+                })
+                .collect::<Result<_, RpcError>>()?
+        } else {
+            let words = self.texts("fields")?.unwrap_or_default();
+            if words.len() % 2 != 0 {
+                return Err(wrong());
+            }
+            words
+                .chunks(2)
+                .map(|pair| (pair[0].clone(), pair[1].clone()))
+                .collect()
+        };
+        if pairs.is_empty() || pairs.len() > MAX_RULES {
+            return Err(wrong());
+        }
+        pairs
+            .into_iter()
+            .map(|(target, value)| Ok((Target::parse(&target)?, value)))
+            .collect()
+    }
+
     fn pattern(&self, name: &str) -> Result<String, RpcError> {
         let pattern = self.required(name)?;
         if pattern.trim().is_empty() || pattern.len() > 2048 {
@@ -1257,22 +1309,10 @@ impl Call {
                 from: Target::parse(&p.required("from")?)?,
                 to: Target::parse(&p.required("to")?)?,
             },
-            "page.fill_form" => {
-                let words = p.texts("fields")?.unwrap_or_default();
-                if words.is_empty() || words.len() % 2 != 0 || words.len() > 2 * MAX_RULES {
-                    return Err(RpcError::invalid(
-                        "`fields` is a list of pairs: a target, then its value, for each field.",
-                    ));
-                }
-                let fields = words
-                    .chunks(2)
-                    .map(|pair| Ok((Target::parse(&pair[0])?, pair[1].clone())))
-                    .collect::<Result<Vec<_>, RpcError>>()?;
-                Self::FillForm {
-                    tab: p.tab()?,
-                    fields,
-                }
-            }
+            "page.fill_form" => Self::FillForm {
+                fields: p.form_fields()?,
+                tab: p.tab()?,
+            },
             "page.upload" => {
                 let files = p.texts("files")?.unwrap_or_default();
                 if files.is_empty() || files.len() > 20 || files.iter().any(String::is_empty) {
@@ -2934,6 +2974,27 @@ mod tests {
                 ],
             })
         );
+        // The shape other MCP servers use: objects with a target and a
+        // value, which may be named `ref` or `selector` and be a number
+        // or true or false.
+        assert_eq!(
+            call(
+                "page.fill_form",
+                json!({ "fields": [
+                    { "target": "#name", "value": "Ada" },
+                    { "ref": "e4", "value": true },
+                    { "selector": "#age", "value": 36 },
+                ] })
+            ),
+            Ok(Call::FillForm {
+                tab: None,
+                fields: vec![
+                    (Target::Selector("#name".to_owned()), "Ada".to_owned()),
+                    (Target::Reference("e4".to_owned()), "true".to_owned()),
+                    (Target::Selector("#age".to_owned()), "36".to_owned()),
+                ],
+            })
+        );
         assert_eq!(
             call(
                 "page.upload",
@@ -2952,6 +3013,18 @@ mod tests {
             ("page.fill_form", json!({})),
             ("page.fill_form", json!({ "fields": ["#a"] })),
             ("page.fill_form", json!({ "fields": ["", "x"] })),
+            ("page.fill_form", json!({ "fields": [] })),
+            ("page.fill_form", json!({ "fields": "#a" })),
+            ("page.fill_form", json!({ "fields": [{ "value": "x" }] })),
+            ("page.fill_form", json!({ "fields": [{ "target": "#a" }] })),
+            (
+                "page.fill_form",
+                json!({ "fields": [{ "target": "#a", "value": ["x"] }] }),
+            ),
+            (
+                "page.fill_form",
+                json!({ "fields": [{ "target": "#a", "value": "x" }, "#b"] }),
+            ),
             ("page.upload", json!({ "target": "#f" })),
             ("page.upload", json!({ "target": "#f", "files": [""] })),
         ] {
