@@ -622,6 +622,22 @@ Send the requests that match a pattern to another address instead: a local copy 
 | `to` | string | no | The web address to ask instead. |
 | `clear` | boolean | no | Remove every rule. |
 
+### Rewrite requests
+
+Change the method or the body of the page's own requests to the addresses that match a pattern: fetch, XMLHttpRequest, beacons and form submissions. Fields given as name=value are set in a JSON, URL-encoded or form body; name=null removes one. Without a pattern, list the rules.
+
+- Command line: `bitter-cli agent rewrite [PATTERN] [SET...] [--method METHOD] [--body BODY] [--clear]`
+- MCP tool: `browser_rewrite`
+- Protocol method: `network.rewrite`
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `pattern` | string | no | The address pattern, such as https://shop.example/api/*. |
+| `set` | array of string | no | Fields to set in the body, as name=value. The value is read as JSON when it is JSON (3, true, null, ["a"]), otherwise as text. |
+| `method` | string | no | The method to send instead, such as PUT. A form is sent as GET or POST only. |
+| `body` | string | no | The body to send instead, in place of the page's. |
+| `clear` | boolean | no | Remove every rule. |
+
 ### Extra request headers
 
 Add headers to the navigations you start and to the page's fetch and XMLHttpRequest calls. The list replaces the one before; without a header, list them.

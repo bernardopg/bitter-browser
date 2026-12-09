@@ -656,6 +656,23 @@ impl Browser {
                 let Ok(message) = serde_json::from_str::<Value>(value.to_str().as_str()) else {
                     return;
                 };
+                // What a rewrite rule made a request send: it takes the
+                // place of the latest report of that address.
+                if let Some(request) = message.get("rewritten") {
+                    let word = |name: &str| request[name].as_str().unwrap_or("").to_owned();
+                    let body: String = word("body").chars().take(65_536).collect();
+                    let mut sent = console.sent.borrow_mut();
+                    let url = word("url");
+                    if let Some(entry) = sent.iter_mut().rev().find(|entry| entry.1 == url) {
+                        *entry = (word("method"), url, body);
+                    } else {
+                        if sent.len() >= crate::webview::agent_log::CAPACITY {
+                            sent.pop_front();
+                        }
+                        sent.push_back((word("method"), url, body));
+                    }
+                    return;
+                }
                 // A request's body, not a console line.
                 if let Some(request) = message.get("request") {
                     let word = |name: &str| request[name].as_str().unwrap_or("").to_owned();
@@ -1576,6 +1593,7 @@ impl Browser {
             | Call::Offline { .. }
             | Call::Mock { .. }
             | Call::Redirect { .. }
+            | Call::Rewrite { .. }
             | Call::ExtraHeaders { .. }
             | Call::Throttle { .. }
             | Call::CookiesList { .. }
@@ -1993,6 +2011,15 @@ document.addEventListener("mouseup", (event) => {
                     "<button id=ask onclick=\"Notification.requestPermission().then((answer) => { document.getElementById('out').textContent = answer; })\">Ask</button><p id=out></p>",
                 ),
                 "/input" => page("Input", &[], INPUT),
+                "/order" => page(
+                    "Order",
+                    &[],
+                    "<form id=f method=post action=/submit><input name=qty value=1>\
+                     <input name=note value=hi><button id=go>Go</button></form>\
+                     <form method=post action=/submit onsubmit=\"return false\">\
+                     <input name=qty value=1><button id=stop>Stop</button></form>",
+                ),
+                "/submit" => page("Submitted", &[], "<p>Thanks</p>"),
                 "/other.js" => crate::test_support::response(
                     "text/javascript",
                     &[],
@@ -3790,6 +3817,117 @@ document.addEventListener("mouseup", (event) => {
         ok(&f, "page.reload", json!({}));
         assert_eq!(shown(&f), "mine");
         assert!(f.browser.agent.pending_storage.borrow().is_empty());
+    }
+
+    #[gtk4::test]
+    fn the_method_and_body_of_the_page_requests_are_rewritten() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/order", server.base) }),
+        );
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let last = |path: &str| {
+            server
+                .requests_for(path)
+                .last()
+                .cloned()
+                .unwrap_or_else(|| panic!("no request for {path}"))
+        };
+        let rules = ok(
+            &f,
+            "network.rewrite",
+            json!({ "pattern": "*/data.json", "method": "put", "set": ["qty=3", "note=null"] }),
+        );
+        assert_eq!(rules["rewrites"][0]["method"], "PUT");
+        assert_eq!(
+            rules["rewrites"][0]["set"],
+            json!({ "qty": 3, "note": null })
+        );
+
+        // fetch: another method, and the fields set in its JSON body.
+        assert_eq!(
+            eval(
+                "() => fetch('/data.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, \
+                 body: JSON.stringify({ qty: 1, note: 'x', keep: true }) }).then((answer) => answer.status)"
+            ),
+            200
+        );
+        let sent = last("/data.json");
+        assert!(sent.starts_with("PUT /data.json"), "{sent}");
+        let body: Value = serde_json::from_str(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body, json!({ "qty": 3, "keep": true }));
+
+        // XMLHttpRequest with a URL-encoded body.
+        eval(
+            "() => new Promise((done) => { const request = new XMLHttpRequest(); \
+             request.open('POST', '/data.json'); \
+             request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); \
+             request.onloadend = () => done(request.status); request.send('qty=1&note=x&keep=1'); })",
+        );
+        let sent = last("/data.json");
+        assert!(sent.starts_with("PUT /data.json"), "{sent}");
+        assert!(sent.ends_with("\r\n\r\nkeep=1&qty=3"), "{sent}");
+
+        // A beacon goes with the rule's method all the same.
+        let before = server.requests_for("/data.json").len();
+        assert_eq!(eval("navigator.sendBeacon('/data.json', 'qty=1')"), true);
+        assert!(crate::test_support::wait_until(
+            Duration::from_secs(5),
+            || { server.requests_for("/data.json").len() > before }
+        ));
+        assert!(last("/data.json").ends_with("qty=3"));
+
+        // A body that replaces the page's, on a request that had none.
+        ok(
+            &f,
+            "network.rewrite",
+            json!({ "pattern": "*/echo", "method": "POST", "body": "raw text" }),
+        );
+        let echoed = eval("() => fetch('/echo').then((answer) => answer.text())");
+        assert!(text(&echoed).starts_with("post /echo"), "{echoed}");
+        assert!(text(&echoed).ends_with("raw text"), "{echoed}");
+
+        // What the page sent is what it sent after the rewrite.
+        let listed = ok(&f, "page.network", json!({ "bodies": true }));
+        let echo = listed["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|request| text(&request["url"]).ends_with("/echo"))
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (&echo["method"], &echo["request_body"]),
+            (&json!("POST"), &json!("raw text"))
+        );
+
+        // A form a script of the page cancels stays unsent.
+        ok(
+            &f,
+            "network.rewrite",
+            json!({ "pattern": "*/submit", "set": ["qty=7"] }),
+        );
+        ok(&f, "page.click", json!({ "target": "#stop" }));
+        let started = Instant::now();
+        crate::test_support::wait_until(Duration::from_millis(400), || {
+            started.elapsed() > Duration::from_millis(300)
+        });
+        assert!(server.requests_for("/submit").is_empty());
+        // A form that goes is sent with the rule's fields.
+        ok(&f, "page.click", json!({ "target": "#go" }));
+        ok(&f, "page.wait", json!({ "text": "Thanks" }));
+        let sent = last("/submit");
+        assert!(sent.starts_with("POST /submit"), "{sent}");
+        assert!(sent.ends_with("note=hi&qty=7"), "{sent}");
+
+        let listed = ok(&f, "network.rewrite", json!({}));
+        assert_eq!(listed["rewrites"].as_array().unwrap().len(), 3);
+        ok(&f, "network.rewrite", json!({ "clear": true }));
+        assert_eq!(ok(&f, "network.rewrite", json!({}))["rewrites"], json!([]));
     }
 
     #[gtk4::test]

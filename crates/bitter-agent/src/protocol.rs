@@ -407,6 +407,38 @@ pub struct MockRule {
     pub body: String,
 }
 
+/// How the page's own requests to some addresses are changed before they
+/// are sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RewriteRule {
+    /// The address, with `*` for any run of characters.
+    pub pattern: String,
+    /// The method to send instead, in capitals, such as `PUT`.
+    pub method: Option<String>,
+    /// The body to send instead.
+    pub body: Option<String>,
+    /// Fields to set in the body; `null` removes a field.
+    pub set: Vec<(String, Value)>,
+}
+
+/// The most fields one rewrite rule sets.
+pub const MAX_REWRITE_FIELDS: usize = 100;
+
+/// Reads `name=value`: the value as JSON when it is JSON, else as text.
+fn rewrite_field(word: &str) -> Result<(String, Value), RpcError> {
+    let (name, value) = word
+        .split_once('=')
+        .filter(|(name, _)| !name.trim().is_empty() && name.len() <= 256)
+        .ok_or_else(|| {
+            RpcError::invalid(format!(
+                "“{}” is not a field. Write it as name=value; name=null removes the field.",
+                word.escape_debug()
+            ))
+        })?;
+    let value = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_owned()));
+    Ok((name.trim().to_owned(), value))
+}
+
 /// A cookie to store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cookie {
@@ -895,6 +927,12 @@ pub enum Call {
         /// Pictures a second, from 1 to `MAX_VIDEO_FPS`.
         fps: Option<u32>,
         tab: Option<String>,
+    },
+    /// Changes the method or the body of the page's own requests to some
+    /// addresses. Without a rule, lists the rules.
+    Rewrite {
+        rule: Option<RewriteRule>,
+        clear: bool,
     },
     /// Headers added to the client's own navigations and to the page's
     /// fetch and XMLHttpRequest calls. `None` lists them.
@@ -1601,6 +1639,71 @@ impl Call {
                     return Err(RpcError::invalid("Give a rule or `clear`, not both."));
                 }
                 Self::Redirect { rule, clear }
+            }
+            "network.rewrite" => {
+                let clear = p.flag("clear")?;
+                let rule = match p.text("pattern")? {
+                    None => None,
+                    Some(_) => {
+                        let method = match p.text("method")? {
+                            None => None,
+                            Some(method) => {
+                                let method = method.trim().to_ascii_uppercase();
+                                let token = !method.is_empty()
+                                    && method.len() <= 20
+                                    && method.bytes().all(|byte| byte.is_ascii_alphabetic());
+                                // Methods that scripts may not send.
+                                if !token
+                                    || ["CONNECT", "TRACE", "TRACK"].contains(&method.as_str())
+                                {
+                                    return Err(RpcError::invalid(format!(
+                                        "“{}” is not a method a page may send.",
+                                        method.escape_debug()
+                                    )));
+                                }
+                                Some(method)
+                            }
+                        };
+                        let body = p.text("body")?;
+                        if body.as_ref().is_some_and(|body| body.len() > MAX_MOCK_BODY) {
+                            return Err(RpcError::invalid(format!(
+                                "The body may have at most {MAX_MOCK_BODY} bytes."
+                            )));
+                        }
+                        let set = p
+                            .texts("set")?
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|word| rewrite_field(word))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if set.len() > MAX_REWRITE_FIELDS {
+                            return Err(RpcError::invalid(format!(
+                                "A rule sets at most {MAX_REWRITE_FIELDS} fields."
+                            )));
+                        }
+                        if body.is_some() && !set.is_empty() {
+                            return Err(RpcError::invalid(
+                                "Give a `body` or fields to `set`, not both.",
+                            ));
+                        }
+                        if method.is_none() && body.is_none() && set.is_empty() {
+                            return Err(RpcError::invalid(
+                                "A rule changes something: give a `method`, a `body` or \
+                                 fields to `set`.",
+                            ));
+                        }
+                        Some(RewriteRule {
+                            pattern: p.pattern("pattern")?,
+                            method,
+                            body,
+                            set,
+                        })
+                    }
+                };
+                if clear && rule.is_some() {
+                    return Err(RpcError::invalid("Give a rule or `clear`, not both."));
+                }
+                Self::Rewrite { rule, clear }
             }
             "network.headers" => {
                 let headers = match (p.texts("headers")?, p.flag("clear")?) {
@@ -2867,6 +2970,58 @@ mod tests {
                 clear: false
             })
         );
+        assert_eq!(
+            call(
+                "network.rewrite",
+                json!({ "pattern": "*/api/order", "method": "put",
+                        "set": ["qty=3", "note=null", "name=Ada Lovelace", "tags=[\"a\"]"] })
+            ),
+            Ok(Call::Rewrite {
+                rule: Some(RewriteRule {
+                    pattern: "*/api/order".to_owned(),
+                    method: Some("PUT".to_owned()),
+                    body: None,
+                    set: vec![
+                        ("qty".to_owned(), json!(3)),
+                        ("note".to_owned(), Value::Null),
+                        ("name".to_owned(), json!("Ada Lovelace")),
+                        ("tags".to_owned(), json!(["a"])),
+                    ],
+                }),
+                clear: false,
+            })
+        );
+        assert_eq!(
+            call("network.rewrite", json!({ "pattern": "*", "body": "{}" })),
+            Ok(Call::Rewrite {
+                rule: Some(RewriteRule {
+                    pattern: "*".to_owned(),
+                    method: None,
+                    body: Some("{}".to_owned()),
+                    set: Vec::new(),
+                }),
+                clear: false,
+            })
+        );
+        assert_eq!(
+            call("network.rewrite", json!({ "clear": true })),
+            Ok(Call::Rewrite {
+                rule: None,
+                clear: true
+            })
+        );
+        for wrong in [
+            json!({ "pattern": "*" }),
+            json!({ "pattern": "*", "method": "CONNECT" }),
+            json!({ "pattern": "*", "method": "PO ST" }),
+            json!({ "pattern": "*", "body": "x", "set": ["a=1"] }),
+            json!({ "pattern": "*", "set": ["=1"] }),
+            json!({ "pattern": "*", "set": ["novalue"] }),
+            json!({ "pattern": " ", "method": "PUT" }),
+            json!({ "pattern": "*", "method": "PUT", "clear": true }),
+        ] {
+            assert!(call("network.rewrite", wrong.clone()).is_err(), "{wrong}");
+        }
         for wrong in [
             json!({ "pattern": "*/api/*" }),
             json!({ "pattern": "*/api/*", "to": "file:///etc/passwd" }),

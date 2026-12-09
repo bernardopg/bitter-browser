@@ -52,6 +52,7 @@ commands=(
     'offline:Offline mode'
     'mock:Mock responses'
     'redirect:Redirect requests'
+    'rewrite:Rewrite requests'
     'headers:Extra request headers'
     'throttle:Throttle the network'
     'cookies:List cookies'
@@ -138,6 +139,7 @@ case $command in
     offline) options=(); choices=(on off) ;;
     mock) options=(--status --content-type --body --clear); choices=() ;;
     redirect) options=(--clear); choices=() ;;
+    rewrite) options=(--method --body --clear); choices=() ;;
     headers) options=(--clear); choices=() ;;
     throttle) options=(--latency-ms --kbps); choices=() ;;
     cookies) options=(--url --values); choices=() ;;
