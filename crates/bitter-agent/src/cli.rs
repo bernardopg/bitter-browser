@@ -1485,6 +1485,13 @@ mod tests {
             "page.click" => Err(RpcError::new(ErrorKind::NoSuchElement, "No element e9.")),
             "page.screenshot" if params["full_page"] == true => Ok(json!({ "width": 1 })),
             "page.pdf" => Ok(json!({ "pdf_base64": "JVBERg==" })),
+            "page.video" if params["action"] == "stop" && params["tab"] == "t9" => {
+                Ok(json!({ "frames": 0 }))
+            }
+            "page.video" if params["action"] == "stop" => Ok(json!({
+                "video_base64": "GkXfow==", "mime": "video/webm", "frames": 25,
+                "duration_ms": 2500, "width": 640, "height": 480,
+            })),
             "page.network" => Ok(json!({ "requests": [
                 { "id": 1, "method": "GET", "url": "https://a.example/", "status": 200,
                   "mime": "text/html", "size": 3, "started_ms": 1, "duration_ms": 2,
@@ -1766,6 +1773,29 @@ mod tests {
         assert_eq!(status, 0);
         assert_eq!(output, format!("Saved {} (4 bytes).\n", document.display()));
         assert_eq!(std::fs::read(&document).unwrap(), b"%PDF");
+        // A video is saved where -o says.
+        let video = folder.path().join("run.webm");
+        let (status, output, _) = agent(&browser, &format!("video stop -o {}", video.display()));
+        assert_eq!(status, 0);
+        assert_eq!(
+            output,
+            format!(
+                "Saved {} (2.5 s, 25 pictures, 640 by 480 pixels).\n",
+                video.display()
+            )
+        );
+        assert_eq!(std::fs::read(&video).unwrap(), [0x1a, 0x45, 0xdf, 0xa3]);
+        let (status, _, errors) = agent(&browser, "video stop --tab t9");
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("sent no video"), "{errors}");
+        let (status, _, errors) = agent(
+            &browser,
+            &format!("video stop -o {}", "/nonexistent/dir/run.webm"),
+        );
+        assert_eq!(status, EXIT_FAILED);
+        assert!(errors.contains("could not be written"), "{errors}");
+        let (status, output, _) = agent(&browser, "video start --fps 5");
+        assert_eq!((status, output.as_str()), (0, "ok\n"));
         let (status, _, errors) = agent(&browser, "screenshot -o");
         assert_eq!(status, EXIT_USAGE);
         assert!(errors.contains("-o needs a value"), "{errors}");
