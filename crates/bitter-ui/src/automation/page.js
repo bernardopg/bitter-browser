@@ -2080,16 +2080,148 @@ function entriesOf(type) {
   });
 }
 
+// What the start script of the agent's world (vitals.js) measured for this
+// document; null when the document was loaded before automation began.
+function vitals() {
+  return globalThis.__bitterAgentVitals ?? null;
+}
+
+// Cumulative layout shift as Chrome reports it: the largest sum of
+// unexpected shifts in a window of at most 5 seconds with gaps under 1
+// second. Also the largest of those shifts.
+function layoutShift(shifts) {
+  let best = 0;
+  let sum = 0;
+  let first = 0;
+  let previous = 0;
+  let open = false;
+  let worst = null;
+  for (const shift of shifts) {
+    if (shift.input) {
+      continue;
+    }
+    if (open && (shift.at - previous >= 1000 || shift.at - first >= 5000)) {
+      open = false;
+    }
+    if (!open) {
+      open = true;
+      sum = 0;
+      first = shift.at;
+    }
+    sum += shift.value;
+    previous = shift.at;
+    best = Math.max(best, sum);
+    if (!worst || shift.value > worst.value) {
+      worst = shift;
+    }
+  }
+  return { value: Math.round(best * 1000) / 1000, worst };
+}
+
+// The layout shift metric and the list of the largest shifts since a time.
+function shiftReport(measured, since = 0) {
+  if (!measured) {
+    return {
+      metric: {
+        name: "Cumulative layout shift",
+        value: null,
+        unit: "",
+        about: "measured from the tab's next load",
+      },
+      shifts: [],
+    };
+  }
+  const shifts = measured.shifts.filter((shift) => shift.at >= since);
+  const { value, worst } = layoutShift(shifts);
+  const where = (element) =>
+    element.isConnected ? describe(element) : "an element no longer on the page";
+  const listed = [...shifts]
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 5)
+    .map((shift) => ({
+      at_ms: Math.round(shift.at - since),
+      value: Math.round(shift.value * 10000) / 10000,
+      expected: shift.input,
+      elements: shift.sources.map((source) => ({
+        element: where(source.element),
+        from: source.from,
+        to: source.to,
+      })),
+    }));
+  return {
+    metric: {
+      name: "Cumulative layout shift",
+      value,
+      unit: "",
+      about: worst
+        ? `measured; largest shift ${Math.round(worst.value * 10000) / 10000}: ${where(
+            worst.sources[0].element,
+          )}`
+        : "measured",
+    },
+    shifts: listed,
+  };
+}
+
+// Interaction to next paint from the engine's event timing: the longest
+// time from an input to the next paint, or for 50 interactions or more,
+// the one after every 50 longest.
+function interactionReport(measured, since = 0, countBefore = 0) {
+  const name = "Interaction to next paint";
+  if (!measured || !PerformanceObserver.supportedEntryTypes?.includes("event")) {
+    return { name, value: null, unit: "ms", about: measured ? "" : "measured from the tab's next load" };
+  }
+  const timed = [...measured.interactions.values()]
+    .filter((entry) => entry.at >= since)
+    .sort((a, b) => b.duration - a.duration);
+  const count = Math.max(timed.length, (performance.interactionCount ?? 0) - countBefore);
+  if (!timed.length) {
+    return {
+      name,
+      value: null,
+      unit: "ms",
+      about: count
+        ? `${count} interaction(s), each painted within 16 ms`
+        : "no interaction with the page yet",
+    };
+  }
+  const pick = timed[Math.min(timed.length - 1, Math.floor(count / 50))];
+  const target = pick.target?.isConnected ? describe(pick.target) : "an element no longer on the page";
+  return {
+    name,
+    value: Math.round(pick.duration),
+    unit: "ms",
+    about: `${pick.name} on ${target}; ${count} interaction(s)`,
+  };
+}
+
+// The long tasks of the load, from the timer of the start script.
+function longTasks(measured) {
+  if (!measured) {
+    return { name: "Long tasks", value: null, unit: "", about: "measured from the tab's next load" };
+  }
+  const blocked = measured.pauses.reduce((sum, pause) => sum + pause.ms, 0);
+  return {
+    name: "Long tasks",
+    value: measured.pauses.length,
+    unit: "",
+    about: `measured until 10 s after the load; ${blocked} ms blocked in all`,
+  };
+}
+
+// Metrics without a value whose reason is that the engine lacks them.
+function notMeasured(metrics) {
+  return metrics.filter((metric) => metric.value === null && !metric.about).map((metric) => metric.name);
+}
+
 async function measure() {
   const round = (value) => (typeof value === "number" ? Math.round(value * 10) / 10 : null);
   const navigation = performance.getEntriesByType("navigation")[0];
   const paints = performance.getEntriesByType("paint");
   const paint = (name) => round(paints.find((entry) => entry.name === name)?.startTime);
-  const [largest, shifts, tasks] = await Promise.all([
-    entriesOf("largest-contentful-paint"),
-    entriesOf("layout-shift"),
-    entriesOf("longtask"),
-  ]);
+  const largest = await entriesOf("largest-contentful-paint");
+  const measured = vitals();
+  const shifted = shiftReport(measured);
   const lcp = largest?.at(-1);
   const resources = performance.getEntriesByType("resource");
   const bytes = (entry) => entry.transferSize || entry.encodedBodySize || 0;
@@ -2108,23 +2240,9 @@ async function measure() {
       unit: "ms",
       about: lcp?.element ? describe(lcp.element) : "",
     },
-    {
-      name: "Cumulative layout shift",
-      value:
-        shifts === null
-          ? null
-          : round(
-              shifts.filter((entry) => !entry.hadRecentInput).reduce((sum, entry) => sum + entry.value, 0) *
-                100,
-            ) / 100,
-      unit: "",
-    },
-    {
-      name: "Long tasks",
-      value: tasks === null ? null : tasks.length,
-      unit: "",
-      about: tasks?.length ? `${Math.round(tasks.reduce((sum, entry) => sum + entry.duration, 0))} ms in all` : "",
-    },
+    shifted.metric,
+    longTasks(measured),
+    interactionReport(measured),
     { name: "DOM content loaded", value: round(navigation?.domContentLoadedEventEnd), unit: "ms" },
     { name: "Load", value: round(navigation?.loadEventEnd || null), unit: "ms" },
     { name: "Requests", value: resources.length + (navigation ? 1 : 0), unit: "" },
@@ -2137,9 +2255,10 @@ async function measure() {
   ];
   return {
     metrics,
+    shifts: shifted.shifts,
     slowest: top((a, b) => b.duration - a.duration),
     largest: top((a, b) => bytes(b) - bytes(a)).filter((entry) => entry.bytes > 0),
-    not_measured: metrics.filter((metric) => metric.value === null).map((metric) => metric.name),
+    not_measured: notMeasured(metrics),
   };
 }
 
@@ -2159,6 +2278,7 @@ function recordStart() {
     pauses: [],
     added: 0,
     removed: 0,
+    interactions: performance.interactionCount ?? 0,
   };
   watch.timer = setInterval(() => {
     const now = performance.now();
@@ -2212,7 +2332,7 @@ async function recordStop() {
     at: 0,
     ms: 0,
   });
-  const shifts = await entriesOf("layout-shift");
+  const shifted = shiftReport(vitals(), watch.began);
   const metrics = [
     { name: "Recorded", value: Math.round(ended - watch.began), unit: "ms" },
     {
@@ -2237,25 +2357,16 @@ async function recordStop() {
     },
     { name: "Nodes added", value: watch.added, unit: "" },
     { name: "Nodes removed", value: watch.removed, unit: "" },
-    {
-      name: "Cumulative layout shift",
-      value:
-        shifts === null
-          ? null
-          : Math.round(
-              shifts
-                .filter((entry) => !entry.hadRecentInput && entry.startTime >= watch.began)
-                .reduce((sum, entry) => sum + entry.value, 0) * 100,
-            ) / 100,
-      unit: "",
-    },
+    shifted.metric,
+    interactionReport(vitals(), watch.began, watch.interactions),
   ];
   return {
     metrics,
     pauses: watch.pauses.slice(0, 50),
+    shifts: shifted.shifts,
     slowest: top((a, b) => b.duration - a.duration),
     largest: top((a, b) => bytes(b) - bytes(a)).filter((entry) => entry.bytes > 0),
-    not_measured: metrics.filter((metric) => metric.value === null).map((metric) => metric.name),
+    not_measured: notMeasured(metrics),
   };
 }
 

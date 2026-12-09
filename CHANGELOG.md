@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Layout shift, long tasks and interaction to next paint in `perf`.**
+  WebKitGTK reports neither layout shifts nor long tasks, so the browser
+  measures them itself from the start of every load, the way Chrome
+  scores them, and names the elements each large shift moved.
+  Interaction to next paint comes from the engine's event timing, in
+  `perf` and in `perf --record`.
 - **Your sign-ins for the agent.** `bitter-cli agent sign-ins HOSTS` asks
   in your open window and, when you allow it, copies the cookies of those
   sites into the `Agent` profile, so agents can work where you are signed

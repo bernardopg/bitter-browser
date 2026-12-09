@@ -149,7 +149,7 @@ stops the browser it started.
 | `hover TARGET` | Move the pointer over an element. |
 | `scroll [--target TARGET] [--dx N] [--dy N]` | Bring an element into view, or scroll the page or the element by pixels. |
 | `screenshot [--full-page \| --target TARGET] [--format png\|jpeg\|webp] [--quality N] [-o FILE]` | Save a picture of the page, of the whole document or of one element. |
-| `perf [--reload] [--record start\|stop]` | Measure how the page loaded: first byte, paints, load, and the slowest and largest requests. `--record` records what the page does between a start and a stop. |
+| `perf [--reload] [--record start\|stop]` | Measure how the page loaded: first byte, paints, layout shift, long tasks, interaction to next paint, load, and the slowest and largest requests. `--record` records what the page does between a start and a stop. |
 | `memory` | The memory of the browser and its web and network processes, and the tab counts. |
 | `audit` | Check the page for common accessibility problems. |
 | `trace start`, `trace stop [-o DIR]` | Record every call with its outcome and a picture of the page after it. |
@@ -305,15 +305,46 @@ stops the browser it started.
 - **Performance.** `perf` reads what the engine measured for the page that
   is shown; `perf --reload` loads the page again without the cache first
   and waits for the network to be idle. It reports time to first byte,
-  first and largest contentful paint (with the element), DOM content
-  loaded, load, the number and size of requests, the number of elements,
-  and the five slowest and five largest requests. A metric the engine
-  does not measure is listed as not measured, never as zero. Combine it
-  with `throttle` to measure a slow network.
+  first and largest contentful paint (with the element), cumulative
+  layout shift (with the five largest shifts and the elements each one
+  moved), long tasks, interaction to next paint, DOM content loaded,
+  load, the number and size of requests, the number of elements, and the
+  five slowest and five largest requests. A metric the engine does not
+  measure is listed as not measured, never as zero. Combine it with
+  `throttle` to measure a slow network.
+
+  WebKitGTK reports neither layout shifts nor long tasks, so the browser
+  measures them itself, from the start of every load of a tab under
+  automation, in a script world the page cannot see:
+
+  - *Layout shift.* After anything that can move the page (a change to
+    the document, a loaded image, style sheet or font, a new size), the
+    browser compares where the visible elements start with where they
+    started one frame before. Elements that moved by 3 pixels or more
+    make a shift, scored as Chrome scores it: the part of the viewport
+    they cover before and after, times how far the farthest one moved
+    as a part of the viewport's longer side. The total is Chrome's: the
+    largest sum of shifts in a window of at most 5 seconds with gaps
+    under 1 second. Scrolling, a new window size and running CSS
+    animations are not shifts; shifts within 500 ms of a click or a key
+    are expected and left out of the total (`expected`).
+  - *Long tasks.* A timer that should fire every 50 ms is late by as
+    long as the page's thread was busy. From the start of the load until
+    10 seconds after it, every delay of 50 ms or more is a long task.
+  - *Interaction to next paint* comes from the engine's own event
+    timing: the longest time from a click, a tap or a key to the next
+    paint, or for 50 interactions or more, the one after every 50
+    longest. The engine times what a person does, so in a window on
+    someone's screen, where input comes from scripts, only headless
+    mode's real input is timed.
+
+  A page that was open before automation began is measured from its
+  next load: these three metrics say so instead of a value.
 - **Recordings.** `perf --record start` begins a recording of what the
   page does, and `perf --record stop` ends it and reports: how long it
   ran, the pauses of the page's thread (how many, the longest, and when),
-  the requests and bytes during it, the nodes added and removed, and the
+  the requests and bytes during it, the nodes added and removed, the
+  layout shift and the interaction to next paint during it, and the
   slowest and largest requests. The engine does not report long tasks,
   so the pauses are measured: a timer that should fire every 50 ms is
   late by as long as the page's thread was busy, and a delay of 50 ms or
@@ -923,7 +954,7 @@ from the same directory:
 | `page.fill`, `page.select_option` | `target`, `value`, `tab` | `message`, `url` |
 | `page.press` | `key`, `target`, `tab` | `message`, `url` |
 | `page.screenshot` | `full_page` or `target`, `format`, `quality`, `tab` | `image_base64`, `mime`, `width`, `height` (and `png_base64` for PNG) |
-| `page.performance` | `reload`, `record` (`start`, `stop`), `tab`, `timeout_ms` | `metrics`: `name`, `value`, `unit`, `about`; `slowest`, `largest`, `not_measured`; for a recording also `pauses`: `at`, `ms`, and `navigated` |
+| `page.performance` | `reload`, `record` (`start`, `stop`), `tab`, `timeout_ms` | `metrics`: `name`, `value`, `unit`, `about`; `shifts`: `at_ms`, `value`, `expected`, `elements` (`element`, `from`, `to`); `slowest`, `largest`, `not_measured`; for a recording also `pauses`: `at`, `ms`, and `navigated` |
 | `browser.memory` | | `processes`: `pid`, `name`, `rss_kb`; `total_kb`, `tabs`, `loaded_tabs` |
 | `page.audit` | `tab` | `problems`: `rule`, `message`, `ref`; `checked` |
 | `browser.trace` | `action`: `start` or `stop` | `message`, or `steps`: `at_ms`, `call`, `outcome`, `url`, `image_base64` |
@@ -1027,12 +1058,16 @@ answered in order; several clients may be connected.
   sheets and the engine's own behavior (touch events, `pointer: coarse`)
   do not change. The window cannot be narrower than about 600 pixels.
 - A trace is a list of pictures, not a video.
-- Performance comes from the page's own timing entries. With WebKitGTK
-  2.54 that excludes what Chrome's trace offers and WebKit does not:
-  cumulative layout shift, long tasks (the pauses of `perf --record` stand in for them) and interaction to next paint; a CPU
-  profile, flame chart or call tree; CPU throttling; render-blocking and
-  third-party analysis; and layout, paint and style recalculation costs.
-  Network throttling exists (`throttle`).
+- Performance comes from the page's own timing entries and from what the
+  browser measures itself (layout shift and long tasks, under
+  [Commands](#commands)). Measured shifts follow the
+  positions of up to 4000 visible elements with text or content of their
+  own, so a shift made only by a script's transform animation counts
+  where Chrome would not; long tasks are measured to within the 50 ms of
+  the timer. Without WebKit equivalents there is still no CPU profile,
+  flame chart or call tree; no CPU throttling; no render-blocking or
+  third-party analysis; and no layout, paint or style recalculation
+  costs. Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
 - `read --format html` is the page's own document, without its frames.

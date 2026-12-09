@@ -31,6 +31,9 @@ use webkit6::prelude::*;
 /// page, not the page's JavaScript objects.
 const WORLD: &str = "BitterAgent";
 const PAGE_SCRIPT: &str = include_str!("../automation/page.js");
+/// Runs in the page scripts' world of the top document from the start of
+/// each load: measures layout shifts, long tasks and interactions.
+const VITALS_SCRIPT: &str = include_str!("../automation/vitals.js");
 /// The script world of `eval --isolated`.
 const EVAL_WORLD: &str = "BitterAgentEval";
 
@@ -596,9 +599,11 @@ impl Browser {
 
         // The engine discards a script world that nothing is registered
         // in as soon as a call ends, and with it the element references
-        // of the last snapshot. An empty user script keeps the world.
+        // of the last snapshot. A user script keeps the world: the one
+        // that measures layout shifts, long tasks and interactions from
+        // the start of each load, which the engine does not report.
         view.content.add_script(&webkit6::UserScript::for_world(
-            "",
+            VITALS_SCRIPT,
             webkit6::UserContentInjectedFrames::TopFrame,
             webkit6::UserScriptInjectionTime::Start,
             WORLD,
@@ -1923,6 +1928,28 @@ document.addEventListener("mouseup", (event) => {
   if (pressed) { log("slide:" + (event.clientX - pressed.clientX > 100) + ":" + event.isTrusted); pressed = null; }
 });</script>"#;
 
+    /// A page that keeps its thread busy while it loads, pushes its
+    /// content down with a banner after it showed, and answers a click
+    /// slowly.
+    const SHIFT: &str = r#"<p id="top">Top</p>
+<div id="content" style="height: 200px; background: #ccc">Content</div>
+<button id="slow">Slow</button>
+<script>
+let until = performance.now() + 200;
+while (performance.now() < until) {}
+setTimeout(() => {
+  const banner = document.createElement("div");
+  banner.style.height = "300px";
+  banner.textContent = "Banner";
+  document.body.prepend(banner);
+}, 400);
+document.getElementById("slow").addEventListener("click", (event) => {
+  const until = performance.now() + 150;
+  while (performance.now() < until) {}
+  event.target.textContent = "Done";
+});
+</script>"#;
+
     fn site() -> Server {
         Server::start(|head| {
             let target = head.split(' ').nth(1).unwrap_or("/");
@@ -1975,6 +2002,7 @@ document.addEventListener("mouseup", (event) => {
                     "<button id=ask onclick=\"Notification.requestPermission().then((answer) => { document.getElementById('out').textContent = answer; })\">Ask</button><p id=out></p>",
                 ),
                 "/input" => page("Input", &[], INPUT),
+                "/shift" => page("Shift", &[], SHIFT),
                 "/other.js" => crate::test_support::response(
                     "text/javascript",
                     &[],
@@ -4735,6 +4763,82 @@ document.addEventListener("mouseup", (event) => {
     }
 
     #[gtk4::test]
+    fn layout_shifts_long_tasks_and_slow_interactions_are_measured() {
+        let server = site();
+        let f = Fixture::new();
+        // Event timing reports what a person does, not script events.
+        f.browser.agent.input.real.set(true);
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/shift", server.base) }),
+        );
+        ok(&f, "page.wait", json!({ "text": "Banner" }));
+        // The shift is measured in the frame after it.
+        let pause = |ms: u64| {
+            let until = Instant::now() + Duration::from_millis(ms);
+            crate::test_support::wait_until(Duration::from_secs(5), || Instant::now() > until);
+        };
+        pause(200);
+        let measured = ok(&f, "page.performance", json!({}));
+        let metric = |result: &Value, name: &str| {
+            result["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|metric| metric["name"] == name)
+                .unwrap_or_else(|| panic!("no metric {name}: {result}"))
+                .clone()
+        };
+        let shift = metric(&measured, "Cumulative layout shift");
+        assert!(shift["value"].as_f64().unwrap() > 0.05, "{measured}");
+        assert!(text(&shift["about"]).starts_with("measured"), "{shift}");
+        let largest = &measured["shifts"][0];
+        assert_eq!(largest["expected"], false);
+        assert!(largest["at_ms"].as_u64().unwrap() >= 400, "{largest}");
+        let moved = largest["elements"].to_string();
+        assert!(
+            moved.contains("Content") || moved.contains("Top"),
+            "{moved}"
+        );
+        let tasks = metric(&measured, "Long tasks");
+        assert!(tasks["value"].as_u64().unwrap() >= 1, "{measured}");
+        assert_eq!(
+            text(&metric(&measured, "Interaction to next paint")["about"]),
+            "no interaction with the page yet"
+        );
+        let missing = measured["not_measured"].as_array().unwrap();
+        assert!(
+            !missing.iter().any(|name| name == "Cumulative layout shift"
+                || name == "Long tasks"
+                || name == "Interaction to next paint"),
+            "{measured}"
+        );
+
+        // A click that keeps the page busy for 150 ms is slow to paint.
+        ok(&f, "page.performance", json!({ "record": "start" }));
+        ok(&f, "page.click", json!({ "target": "#slow" }));
+        ok(&f, "page.wait", json!({ "text": "Done" }));
+        pause(300);
+        let recorded = ok(&f, "page.performance", json!({ "record": "stop" }));
+        let interaction = metric(&recorded, "Interaction to next paint");
+        assert!(interaction["value"].as_u64().unwrap() >= 140, "{recorded}");
+        assert!(
+            text(&interaction["about"]).contains("button"),
+            "{interaction}"
+        );
+        // The banner moved things before the recording began.
+        assert_eq!(metric(&recorded, "Cumulative layout shift")["value"], 0.0);
+        let after = ok(&f, "page.performance", json!({}));
+        assert!(
+            metric(&after, "Interaction to next paint")["value"]
+                .as_u64()
+                .unwrap()
+                >= 140
+        );
+    }
+
+    #[gtk4::test]
     fn a_page_is_measured_and_checked() {
         let server = site();
         let f = Fixture::new();
@@ -4773,7 +4877,7 @@ document.addEventListener("mouseup", (event) => {
             assert_eq!(metric(text(name))["value"], Value::Null);
         }
         let again = ok(&f, "page.performance", json!({}));
-        assert_eq!(again["metrics"].as_array().unwrap().len(), 10);
+        assert_eq!(again["metrics"].as_array().unwrap().len(), 11);
 
         let memory = ok(&f, "browser.memory", json!({}));
         let processes = memory["processes"].as_array().unwrap();
