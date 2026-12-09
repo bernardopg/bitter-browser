@@ -29,6 +29,14 @@ All notable changes to Bitter Browser are documented here. The format follows
   while other clients are connected, so an MCP server restarted at once
   does not lose it in the middle of a call (AGT-17).
 
+### Fixed
+
+- **Waiting inside frames.** `wait --selector` and `wait --text`
+  (`browser_wait`) look in the frames of the page too, also those of other
+  sites such as an embedded form, and the result names the frame that
+  matched. Before, they looked at the page alone and ended with `timeout`
+  while the text was on screen (AGT-15).
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
