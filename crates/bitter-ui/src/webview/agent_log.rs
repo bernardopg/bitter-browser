@@ -101,8 +101,9 @@ pub struct AgentLog {
     /// What the page sent with its own requests: method, address and
     /// body, as the page's script reported them. Newest last.
     pub sent: RefCell<VecDeque<(String, String, String)>>,
-    /// The script that gives sites the local storage of a loaded state.
-    pub state_script: RefCell<Option<webkit6::UserScript>>,
+    /// The scripts that give sites the storage of a loaded state, one
+    /// for each site.
+    pub state_scripts: RefCell<Vec<webkit6::UserScript>>,
 }
 
 impl Default for AgentLog {
@@ -117,7 +118,7 @@ impl Default for AgentLog {
             net_script: RefCell::new(None),
             emulate_script: RefCell::new(None),
             sent: RefCell::default(),
-            state_script: RefCell::new(None),
+            state_scripts: RefCell::default(),
         }
     }
 }

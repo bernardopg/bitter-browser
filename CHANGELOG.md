@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **IndexedDB in the storage state.** `state save` keeps the IndexedDB
+  databases of the sites, with their stores, indexes and records (dates,
+  binary data, blobs, maps and sets included), and `state load` writes
+  them before the page's own scripts open them. Sites that are not open
+  in a tab are saved too: the browser reads their storage in an empty
+  document of the site, loaded from no server.
 - **`rewrite`: another method or body for a request.** The page's own
   fetch, XMLHttpRequest, beacon and form submission requests to the
   addresses that match a pattern are sent with another method, another

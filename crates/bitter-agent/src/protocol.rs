@@ -469,7 +469,7 @@ impl std::fmt::Debug for StateCookie {
     }
 }
 
-/// What a site kept in its local storage.
+/// What a site kept in its local storage and its IndexedDB databases.
 #[derive(Clone, PartialEq, Eq)]
 pub struct StateOrigin {
     /// Such as `https://example.org`.
@@ -477,15 +477,20 @@ pub struct StateOrigin {
     pub local_storage: Vec<(String, String)>,
     /// What a tab of the site kept for its own session.
     pub session_storage: Vec<(String, String)>,
+    /// The site's IndexedDB databases as the page script writes them:
+    /// `name`, `version` and `stores`, each store with `name`,
+    /// `key_path`, `auto_increment`, `indexes` and `records`.
+    pub indexed_db: Vec<Value>,
 }
 
 impl std::fmt::Debug for StateOrigin {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "StateOrigin({}, {} items)",
+            "StateOrigin({}, {} items, {} databases)",
             self.origin,
-            self.local_storage.len() + self.session_storage.len()
+            self.local_storage.len() + self.session_storage.len(),
+            self.indexed_db.len()
         )
     }
 }
@@ -494,6 +499,8 @@ impl std::fmt::Debug for StateOrigin {
 pub const STATE_VERSION: u64 = 1;
 /// The most cookies and the most sites in a storage state.
 pub const MAX_STATE_ENTRIES: usize = 5_000;
+/// The most IndexedDB databases of one site in a storage state.
+pub const MAX_STATE_DATABASES: usize = 100;
 
 /// Reads a storage state: what `browser.state` saved.
 fn parse_state(state: &Value) -> Result<(Vec<StateCookie>, Vec<StateOrigin>), RpcError> {
@@ -571,10 +578,48 @@ fn parse_state(state: &Value) -> Result<(Vec<StateCookie>, Vec<StateOrigin>), Rp
                 .collect::<Result<Vec<_>, _>>(),
             Some(_) => Err(wrong(&format!("`{name}` must be an object"))),
         };
+        let databases = match entry.get("indexed_db") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(list)) if list.len() <= MAX_STATE_DATABASES => list.clone(),
+            Some(_) => {
+                return Err(wrong(&format!(
+                    "`indexed_db` must be a list of at most {MAX_STATE_DATABASES} databases"
+                )));
+            }
+        };
+        for database in &databases {
+            let named = database
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.len() <= 4096);
+            let versioned = database
+                .get("version")
+                .and_then(Value::as_u64)
+                .is_some_and(|version| version >= 1);
+            let stores = database.get("stores").and_then(Value::as_array);
+            let stores_named = stores.is_some_and(|stores| {
+                stores.iter().all(|store| {
+                    store.get("name").and_then(Value::as_str).is_some()
+                        && store
+                            .get("records")
+                            .is_none_or(|records| records.is_array())
+                        && store
+                            .get("indexes")
+                            .is_none_or(|indexes| indexes.is_array())
+                })
+            });
+            if !(named && versioned && stores_named) {
+                return Err(wrong(
+                    "an IndexedDB database needs a `name`, a `version` of 1 or more and \
+                     `stores` with a `name` each",
+                ));
+            }
+        }
         origins.push(StateOrigin {
             origin: parsed.origin().ascii_serialization(),
             local_storage: items("local_storage")?,
             session_storage: items("session_storage")?,
+            indexed_db: databases,
         });
     }
     Ok((cookies, origins))
@@ -901,7 +946,7 @@ pub enum Call {
         url: Option<String>,
     },
     CookiesClear,
-    /// The cookies and the local storage of the open sites, to load
+    /// The cookies and the storage of the sites, to load
     /// again later.
     StateSave,
     /// Stores the cookies of a saved state, and gives its sites their
@@ -3022,7 +3067,13 @@ mod tests {
             "origins": [
                 { "origin": "https://example.org/some/page", "local_storage": { "token": "t0p" },
                   "session_storage": { "step": "2" } },
-                { "origin": "http://localhost:8080" },
+                { "origin": "http://localhost:8080", "indexed_db": [
+                    { "name": "app", "version": 3, "stores": [
+                        { "name": "notes", "key_path": "id", "records": [
+                            { "key": 1, "value": { "id": 1, "text": "hello" } },
+                        ] },
+                    ] },
+                ] },
             ],
         });
         let loaded = call("browser.state", json!({ "action": "load", "state": state })).unwrap();
@@ -3054,11 +3105,17 @@ mod tests {
                         origin: "https://example.org".to_owned(),
                         local_storage: vec![("token".to_owned(), "t0p".to_owned())],
                         session_storage: vec![("step".to_owned(), "2".to_owned())],
+                        indexed_db: Vec::new(),
                     },
                     StateOrigin {
                         origin: "http://localhost:8080".to_owned(),
                         local_storage: Vec::new(),
                         session_storage: Vec::new(),
+                        indexed_db: vec![json!({ "name": "app", "version": 3, "stores": [
+                            { "name": "notes", "key_path": "id", "records": [
+                                { "key": 1, "value": { "id": 1, "text": "hello" } },
+                            ] },
+                        ] })],
                     },
                 ],
             }
@@ -3070,6 +3127,7 @@ mod tests {
             "{printed}"
         );
         assert!(printed.contains("sid for .example.org") && printed.contains("2 items"));
+        assert!(printed.contains("1 databases") && !printed.contains("hello"));
         for wrong in [
             json!({}),
             json!({ "action": "keep" }),
@@ -3090,6 +3148,16 @@ mod tests {
                 "origins": [{ "origin": "https://a.example", "local_storage": [] }] } }),
             json!({ "action": "load", "state": { "version": 1,
                 "origins": [{ "origin": "https://a.example", "local_storage": { "a": 1 } }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "indexed_db": {} }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "indexed_db": [{ "name": "a" }] }] } }),
+            json!({ "action": "load", "state": { "version": 1, "origins": [{
+                "origin": "https://a.example",
+                "indexed_db": [{ "name": "a", "version": 0, "stores": [] }] }] } }),
+            json!({ "action": "load", "state": { "version": 1, "origins": [{
+                "origin": "https://a.example",
+                "indexed_db": [{ "name": "a", "version": 1, "stores": [{ "records": [] }] }] }] } }),
         ] {
             assert!(call("browser.state", wrong.clone()).is_err(), "{wrong}");
         }
