@@ -327,7 +327,8 @@ pub static TOOLS: &[Tool] = &[
         title: "Wait",
         summary: "Wait until an element matches a selector, the page shows a text, a \
                   script returns a true value, the network is idle, or (with none of them) the \
-                  page has loaded.",
+                  page has loaded. Selectors and texts are looked for in the frames too, also \
+                  those of other sites, and the result names the frame that matched.",
         params: &[
             text(
                 "selector",

@@ -135,7 +135,7 @@ stops the browser it started.
 | `stop-loading` | Stop the load of a page. |
 | `downloads [--cancel] [--to DIR]` | List the downloads with their file, source and state; `--cancel` stops those under way. With the grant `files`, `--to DIR` has the next downloads saved to that directory, without a question; `--to ""` ends that. |
 | `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
-| `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. |
+| `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. Elements and texts are looked for in frames too, also those of other sites, and the result says which frame matched. |
 | `snapshot [--offset N]` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html] [--main] [--offset N]` | The page's content, or only its main content. |
 | `extract SCHEMA` | Named values of the page, in the shape and types of a JSON schema. |
@@ -838,7 +838,7 @@ from the same directory:
 | `page.navigate` | `url`, `tab`, `timeout_ms` | `tab`, `url`, `title` |
 | `page.back`, `page.forward`, `page.reload` | `tab`, `timeout_ms` | `tab`, `url`, `title` |
 | `page.stop` | `tab` | `message`, `tab`, `url` |
-| `page.wait` | `selector`, `text`, `script` or `network_idle`, `tab`, `timeout_ms` | `message` |
+| `page.wait` | `selector`, `text`, `script` or `network_idle`, `tab`, `timeout_ms` | `message`; for a selector or a text, `frame`: the frame that matched (`f1`, `f1.f1`), or null for the page itself |
 | `page.snapshot` | `tab`, `max_chars`, `offset` | `snapshot`, `truncated`, `next_offset`, `total_chars`, `tab`, `url`, `title` |
 | `page.read` | `format`, `main`, `tab`, `max_chars`, `offset` | `content`, `format`, `truncated`, `next_offset`, `total_chars`, `tab`, `url`, `title` |
 | `page.extract` | `schema` (an object or its text), `tab` | `value`, `missing`, `problems`, `tab`, `url`, `title` |
