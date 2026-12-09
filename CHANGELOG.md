@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Phone sizes in `emulate`.** A page area narrower or lower than the
+  window can be, such as 390 by 700 pixels, is given to the pages
+  themselves, in the middle of the area, so pages, media queries and
+  screenshots see a phone's width.
 - **Videos of automated tabs.** `bitter-cli agent video start` and
   `video stop -o FILE` (MCP `browser_video`) record what a tab shows as a
   WebM file with VP8 video, 1 to 30 pictures a second. The engine records

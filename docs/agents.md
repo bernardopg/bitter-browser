@@ -288,8 +288,13 @@ stops the browser it started.
 - **Emulation.** What is real and what pages are only told:
   - *Size* is that of the page area; the window grows or shrinks around
     it. A window cannot be narrower than its sidebar and toolbar allow
-    (about 600 pixels) or larger than the screen (1440×900 in headless
-    mode); the answer says the size that was reached.
+    (about 600 pixels), so a smaller size, such as a phone's 390 pixels,
+    is given to the pages themselves: they are drawn at that size in the
+    middle of the page area, in every tab, and `innerWidth`, media
+    queries and screenshots follow. A window cannot be larger than the
+    screen (1440×900 in headless mode); the answer says the size that
+    was reached. The person's window gets its whole page area back when
+    automation ends.
   - *User agent*, *color scheme* and *languages* are real settings of the
     engine: they change the request headers, the style sheets' media
     queries and what scripts read.
@@ -1102,7 +1107,7 @@ answered in order; several clients may be connected.
   are missing.
 - The pixel ratio, touch and geolocation are told to scripts only: style
   sheets and the engine's own behavior (touch events, `pointer: coarse`)
-  do not change. The window cannot be narrower than about 600 pixels.
+  do not change.
 - A video shows the page as `screenshot` draws it: the tab's page area,
   without the browser window, the pointer or sound.
 - Performance comes from the page's own timing entries and from what the
