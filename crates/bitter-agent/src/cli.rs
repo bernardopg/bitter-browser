@@ -225,11 +225,13 @@ pub fn help() -> String {
          fetch URL [--dump markdown|text|html|snapshot] [--max-chars N] [--timeout-ms N]\n                         \
          Print one page and leave nothing open\n  \
          mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--no-start] [--own]\n      \
-         [--exclusive] [--http PORT]\n                         \
+         [--exclusive] [--shared] [--http PORT]\n                         \
          Serve the Model Context Protocol on standard input and output,\n                         \
          or with --http on that port of this machine, with a token;\n                         \
          the browser it starts ends with it unless --keep is given;\n                         \
-         with --exclusive, no other client is accepted meanwhile\n  \
+         with --exclusive, no other client is accepted meanwhile;\n                         \
+         the server uses only the tabs it opens, which close when it\n                         \
+         ends; with --shared, every tab of the browser\n  \
          har [-o FILE]          Save the network list of the tab as a HAR file\n  \
          trace start | stop [-o DIR]\n                         \
          Record every call with a picture of the page after it\n\n\
@@ -499,6 +501,7 @@ impl Session<'_, '_> {
             temporary: options.temporary,
             owner: options.owner,
             exclusive: false,
+            context: None,
             wait: self.env.start_wait,
             client: "bitter-cli agent",
         })?)
@@ -1006,6 +1009,12 @@ impl Session<'_, '_> {
         let own = take_flag(&mut words, "--own");
         let keep = take_flag(&mut words, "--keep");
         let exclusive = take_flag(&mut words, "--exclusive");
+        // Each server works in a client context of its own: it sees and
+        // uses only the tabs it opened, so two agents on one browser do
+        // not navigate each other's pages. --shared, and a window the
+        // person let this program into, use every tab.
+        let shared = take_flag(&mut words, "--shared") || self.attached;
+        let context = (!shared).then(|| format!("mcp-{}", std::process::id()));
         let http = take_value(&mut words, &["--http"])?
             .map(|port| {
                 port.parse::<u16>().map_err(|_| {
@@ -1067,8 +1076,8 @@ impl Session<'_, '_> {
         // A server for each worker of the HTTP transport, and the one of
         // standard input and output: each has its own connection.
         let make = |subscriptions: bool| {
-            let (directory, browser, session, groups) =
-                (&directory, &browser, &session, groups.clone());
+            let (directory, browser, session, groups, context) =
+                (&directory, &browser, &session, groups.clone(), &context);
             let options = &options;
             mcp::Server::new(
                 mcp::Options {
@@ -1077,7 +1086,12 @@ impl Session<'_, '_> {
                 },
                 move || {
                     if no_start {
-                        return Client::connect_as(directory, "bitter-cli agent mcp", exclusive);
+                        return Client::connect_in(
+                            directory,
+                            "bitter-cli agent mcp",
+                            exclusive,
+                            context.as_deref(),
+                        );
                     }
                     connect_or_start(&Launch {
                         browser,
@@ -1093,6 +1107,7 @@ impl Session<'_, '_> {
                         temporary: options.temporary,
                         owner,
                         exclusive,
+                        context: context.as_deref(),
                         wait,
                         client: "bitter-cli agent mcp",
                     })

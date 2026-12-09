@@ -10,10 +10,12 @@ use bitter_agent::paths::{self, SOCKET_NAME, TOKEN_NAME};
 use bitter_agent::protocol::{
     Call, ErrorKind, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Request, RpcError, response_line,
 };
+use bitter_agent::scope::Context;
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,8 @@ struct Shared {
     /// The connections that are open.
     peers: RefCell<Vec<Peer>>,
     next_peer: Cell<u64>,
+    /// The client contexts, by name: the tabs each one opened.
+    contexts: RefCell<HashMap<String, Context>>,
 }
 
 /// One open connection.
@@ -61,11 +65,26 @@ struct Peer {
     client: Option<String>,
     /// Whether this client asked to be the only one.
     exclusive: bool,
+    /// The client context it works in, if any.
+    context: Option<String>,
     /// What answers this connection's requests.
     task: Option<glib::JoinHandle<()>>,
 }
 
 impl Shared {
+    /// Ends a client context: closes the tabs it opened.
+    async fn end_context(&self, name: &str) {
+        let Some(context) = self.contexts.borrow_mut().remove(name) else {
+            return;
+        };
+        for tab in context.tabs() {
+            let _ = (self.handler)(Call::TabClose { tab: tab.clone() }).await;
+        }
+        if !context.tabs().is_empty() {
+            self.audit.note(name, "context", "ended: its tabs closed");
+        }
+    }
+
     /// Why a client that says hello cannot be accepted now, if so.
     fn refusal(&self, id: u64, exclusive: bool) -> Option<RpcError> {
         let peers = self.peers.borrow();
@@ -163,6 +182,7 @@ impl Server {
             audit: Audit::open(directory),
             peers: RefCell::default(),
             next_peer: Cell::new(1),
+            contexts: RefCell::default(),
         });
         let accepting = shared.clone();
         service.connect_incoming(move |_, connection, _| {
@@ -174,6 +194,7 @@ impl Server {
                 connection: connection.clone(),
                 client: None,
                 exclusive: false,
+                context: None,
                 task: None,
             });
             let serving = shared.clone();
@@ -182,7 +203,21 @@ impl Server {
                     tracing::debug!("An automation connection ended: {reason}");
                 }
                 let _ = connection.close(gio::Cancellable::NONE);
-                serving.peers.borrow_mut().retain(|peer| peer.id != id);
+                let context = {
+                    let mut peers = serving.peers.borrow_mut();
+                    let context = peers
+                        .iter()
+                        .find(|peer| peer.id == id)
+                        .and_then(|peer| peer.context.clone());
+                    peers.retain(|peer| peer.id != id);
+                    context.filter(|name| {
+                        !peers.iter().any(|peer| peer.context.as_ref() == Some(name))
+                    })
+                };
+                // The last connection of a context ends it: its tabs close.
+                if let Some(name) = context {
+                    serving.end_context(&name).await;
+                }
             });
             // A connection that ended already is not in the list any more.
             if let Some(peer) = shared
@@ -420,6 +455,8 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
     }
     let _reader = Stop(reader);
     let mut client: Option<String> = None;
+    // The client context of this connection, once it said hello.
+    let mut context: Option<String> = None;
     loop {
         let line = loop {
             let (line, too_large, closed) = {
@@ -460,13 +497,36 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                 continue;
             }
         };
-        let outcome = match Call::parse(&request.method, &request.params) {
+        // In a client context, a call is turned to the context's tabs
+        // first, and its answer changes the context.
+        let mut method = request.method.clone();
+        let mut params = request.params.clone();
+        let scoped = match &context {
+            Some(name) if client.is_some() && request.method != "session.hello" => {
+                let prepared = shared
+                    .contexts
+                    .borrow()
+                    .get(name)
+                    .map(|scope| scope.before(&mut method, &mut params));
+                match prepared {
+                    Some(Ok(after)) => Some(after),
+                    Some(Err(error)) => {
+                        send(connection, Some(request.id), &Err(error)).await?;
+                        continue;
+                    }
+                    None => None,
+                }
+            }
+            _ => None,
+        };
+        let mut outcome = match Call::parse(&method, &params) {
             Err(error) => Err(error),
             Ok(Call::Hello {
                 token,
                 client: name,
                 protocol,
                 exclusive,
+                context: wanted,
             }) => {
                 if !paths::same_token(&shared.token, &token) {
                     let error = RpcError::new(
@@ -506,7 +566,16 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     {
                         peer.client = Some(name.clone());
                         peer.exclusive = exclusive;
+                        peer.context = wanted.clone();
                     }
+                    if let Some(wanted) = &wanted {
+                        shared
+                            .contexts
+                            .borrow_mut()
+                            .entry(wanted.clone())
+                            .or_default();
+                    }
+                    context = wanted;
                     client = Some(name);
                     Ok(json!({
                         "protocol": PROTOCOL_VERSION,
@@ -554,6 +623,11 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                 outcome
             }
         };
+        if let (Some(after), Some(name), Ok(result)) = (&scoped, &context, &mut outcome)
+            && let Some(scope) = shared.contexts.borrow_mut().get_mut(name)
+        {
+            scope.after(after, result);
+        }
         send(connection, Some(request.id), &outcome).await?;
     }
 }
@@ -602,6 +676,104 @@ mod tests {
             result.is_some()
         }));
         result.unwrap()
+    }
+
+    #[gtk4::test]
+    fn clients_in_contexts_see_and_use_only_their_own_tabs() {
+        let _guard = gtk_lock();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        // A browser with one tab of the person's, "home0000", that opens
+        // tabs with the next number and closes them.
+        let tabs = Rc::new(RefCell::new(vec!["home0000".to_owned()]));
+        let calls = Rc::new(RefCell::new(Vec::<String>::new()));
+        let handler: Handler = {
+            let (tabs, calls) = (tabs.clone(), calls.clone());
+            Rc::new(move |call| {
+                let (tabs, calls) = (tabs.clone(), calls.clone());
+                Box::pin(async move {
+                    calls.borrow_mut().push(format!("{call:?}"));
+                    match call {
+                        Call::TabOpen { .. } => {
+                            let tab = format!("tab{:05}", tabs.borrow().len());
+                            tabs.borrow_mut().push(tab.clone());
+                            Ok(json!({ "tab": tab }))
+                        }
+                        Call::TabClose { tab } => {
+                            tabs.borrow_mut().retain(|known| *known != tab);
+                            Ok(json!({ "message": "Closed" }))
+                        }
+                        Call::TabsList => Ok(json!({ "tabs": tabs
+                            .borrow()
+                            .iter()
+                            .map(|tab| json!({ "id": tab, "active": false, "opener": null }))
+                            .collect::<Vec<_>>() })),
+                        other => Ok(json!({ "call": format!("{other:?}") })),
+                    }
+                })
+            })
+        };
+        let details = Details {
+            profile: "Agent".to_owned(),
+            headless: true,
+        };
+        let server = Server::start(&directory, details, handler).unwrap();
+        let path = directory.clone();
+        let (first, second, shared, foreign) = with_client(move || {
+            let connect =
+                |context: Option<&str>| Client::connect_in(&path, "test", false, context).unwrap();
+            let (mut one, mut two) = (connect(Some("one")), connect(Some("two")));
+            // Without a tab, nothing is taken from the person or the
+            // other client: the first address opens the client's own tab.
+            let empty = one.call("page.snapshot", json!({})).unwrap_err();
+            one.call("page.navigate", json!({ "url": "https://example.org/" }))
+                .unwrap();
+            two.call("page.navigate", json!({ "url": "https://example.com/" }))
+                .unwrap();
+            let read = one.call("page.read", json!({})).unwrap();
+            let first = (empty, read, one.call("tabs.list", json!({})).unwrap());
+            let second = two.call("tabs.list", json!({})).unwrap();
+            // A tab of another context is not there for this one.
+            let foreign = two.call("page.read", json!({ "tab": "tab00001" }));
+            // A client without a context sees every tab.
+            let shared = connect(None).call("tabs.list", json!({})).unwrap();
+            drop(one);
+            (first, second, shared, foreign)
+        });
+        let (empty, read, listed) = first;
+        assert!(
+            matches!(&empty, ClientError::Rpc(error) if error.kind == ErrorKind::NoSuchTab),
+            "{empty:?}"
+        );
+        assert!(
+            read["call"].as_str().unwrap().contains("tab00001"),
+            "{read}"
+        );
+        assert_eq!(
+            listed,
+            json!({ "tabs": [{ "id": "tab00001", "active": true, "opener": null }] })
+        );
+        assert_eq!(
+            second,
+            json!({ "tabs": [{ "id": "tab00002", "active": true, "opener": null }] })
+        );
+        assert!(
+            matches!(&foreign, Err(ClientError::Rpc(error)) if error.kind == ErrorKind::NoSuchTab),
+            "{foreign:?}"
+        );
+        assert_eq!(shared["tabs"].as_array().unwrap().len(), 3, "{shared}");
+        // The first context ended with its connection: its tab closed, the
+        // others stay. The second ends when its connection does.
+        assert!(wait_until(WAIT, || !tabs
+            .borrow()
+            .contains(&"tab00001".to_owned())));
+        assert!(wait_until(WAIT, || tabs.borrow().as_slice() == ["home0000"]));
+        assert!(
+            calls.borrow().iter().all(|call| !call.contains("home0000")),
+            "{:?}",
+            calls.borrow()
+        );
+        drop(server);
     }
 
     #[gtk4::test]

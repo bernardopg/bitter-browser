@@ -66,6 +66,18 @@ impl Client {
     /// refuses that while others are connected, and refuses others
     /// while this connection lasts.
     pub fn connect_as(directory: &Path, name: &str, exclusive: bool) -> Result<Self, ClientError> {
+        Self::connect_in(directory, name, exclusive, None)
+    }
+
+    /// Connects in a client context: the connection sees and uses only
+    /// the tabs of that context ([`crate::scope`]), which ends with the
+    /// last connection that names it.
+    pub fn connect_in(
+        directory: &Path,
+        name: &str,
+        exclusive: bool,
+        context: Option<&str>,
+    ) -> Result<Self, ClientError> {
         let not_running = |detail: String| {
             ClientError::NotRunning(format!(
                 "No browser is running with automation on ({detail}). \
@@ -93,6 +105,7 @@ impl Client {
                 "client": name,
                 "protocol": PROTOCOL_VERSION,
                 "exclusive": exclusive,
+                "context": context,
             }),
         )?;
         Ok(client)

@@ -123,7 +123,7 @@ stops the browser it started.
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `state save FILE`, `state load FILE` | Save the cookies and the local storage of the open sites to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
-| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. |
+| `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
 | `COMMAND --help`, `help COMMAND` | Print the usage of one command and its arguments. |
 | `man`, `reference` | Print the manual page (`man bitter-cli` where a package installed it), or the [tool reference](agent-tools.md) in Markdown. |
@@ -436,6 +436,22 @@ others, with the same error and the name of that client, until it
 disconnects. Use [named sessions](#sessions-and-profiles) to give each
 client a browser of its own instead.
 
+A client can also work in a **client context**: `"context": "NAME"` in
+`session.hello` (1 to 32 letters, digits, `-` and `_`). It then lists and
+uses only the tabs opened in that context: tabs it opened, the pop-ups of
+those tabs, and tabs other connections of the same context opened. A call
+without a tab goes to the context's current tab, the first `page.navigate`
+of a context without a tab opens one, and a tab id of another context is
+answered with `no_such_tab`. The context ends, and its tabs close, when its
+last connection does. Every MCP server works in a context of its own
+(`mcp-` and its process id) unless it was started with `--shared`; its
+workers over HTTP share that one context. What is set for the whole
+browser stays shared between contexts: the rules for dialogs, permissions
+and downloads, network rules (`block`, `mock`, `redirect`, `headers`,
+`offline`, `throttle`), emulation, cookies, the trace and the workspace on
+screen. Use [named sessions](#sessions-and-profiles) when clients need
+those apart too.
+
 When the browser stops, it closes every connection: a client that waits
 for an answer gets a connection error at once (exit status 3 of the
 command line).
@@ -511,6 +527,17 @@ address.
 `bitter-cli agent mcp` is an MCP server on standard input and output. It
 starts the browser at the first tool call (with `--headless`, without a
 window) unless `--no-start` is given.
+
+Each server sees and uses only the tabs it opens (its *client context*):
+`browser_tabs` lists them, a tool called without a `tab` acts on the
+server's own current tab, and the first `browser_goto` opens a tab instead
+of taking the one on screen. Two agents on one browser, such as two editor
+windows or two harnesses that start the same server, therefore never
+navigate each other's pages, and they share the profile and its sign-ins.
+The server's tabs close when it ends. `mcp --shared` uses every tab of the
+browser instead, as a command of `bitter-cli agent` does; `mcp --attached`
+always does. See [Several clients](#several-clients) for what clients still
+share.
 
 Claude Code:
 
@@ -824,6 +851,9 @@ from the same directory:
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"token":"…","client":"my-script","protocol":1}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.8.0","profile":"Agent","headless":true}}
 ```
+
+`session.hello` also takes `exclusive` (true to be the only client) and
+`context` (a [client context](#several-clients) to work in).
 
 | Method | Parameters | Result |
 | --- | --- | --- |

@@ -8,6 +8,7 @@
 //! - [`paths`]: where the socket and the session token are.
 //! - [`client`]: a blocking client.
 //! - [`launch`]: starting a browser when none runs.
+//! - [`scope`]: the tabs of one client context in a shared browser.
 //! - [`tools`]: the list of tools, for the command line and for MCP.
 //! - [`cli`]: the `bitter-cli agent` command line.
 //! - [`docs`]: shell completions, the manual page and the tool reference.
@@ -25,4 +26,5 @@ pub mod mcp;
 pub mod mcp_http;
 pub mod paths;
 pub mod protocol;
+pub mod scope;
 pub mod tools;
