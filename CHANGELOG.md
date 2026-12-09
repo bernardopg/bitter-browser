@@ -76,6 +76,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Long control directories.** A control socket path longer than the
+  107 bytes of a socket address was refused; the browser and
+  `bitter-cli` now reach it through its directory in `/proc/self/fd`.
 - **`eval` of a promise that never settles** reported a script error
   when the engine collected the promise before the time was up; it now
   reports a timeout, as it does otherwise.
