@@ -5444,11 +5444,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
         // A touch screen: taps, a coarse pointer and a sharper screen in
         // the style sheets and in matchMedia.
         assert_eq!(color("m"), "rgb(0, 0, 0)");
-        ok(
-            &f,
-            "browser.emulate",
-            json!({ "touch": true, "scale": 2 }),
-        );
+        ok(&f, "browser.emulate", json!({ "touch": true, "scale": 2 }));
         load(&f, "page.reload", json!({}));
         assert_eq!(color("m"), "rgb(0, 128, 0)");
         assert_eq!(color("r"), "rgb(0, 0, 255)");
@@ -5463,11 +5459,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
             value("window.events"),
             json!(["touchstart:1", "touchend", "pointer:touch", "click"])
         );
-        ok(
-            &f,
-            "browser.emulate",
-            json!({ "touch": false, "scale": 1 }),
-        );
+        ok(&f, "browser.emulate", json!({ "touch": false, "scale": 1 }));
         load(&f, "page.reload", json!({}));
         assert_eq!(color("m"), "rgb(0, 0, 0)");
         assert_eq!(value("matchMedia('(pointer: fine)').matches"), true);
