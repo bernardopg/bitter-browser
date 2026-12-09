@@ -19,6 +19,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   no video: the browser draws the page as screenshots do and GStreamer,
   which WebKitGTK already uses, encodes the pictures. Building the browser
   now needs the GStreamer development files.
+- **`text=NAME` in frames of other sites.** A name that no element of
+  the page has is looked for in its frames of other sites, such as an
+  embedded payment or sign-up form, and the frame that has it does the
+  click, the fill or the key press.
 - **IndexedDB in the storage state.** `state save` keeps the IndexedDB
   databases of the sites, with their stores, indexes and records (dates,
   binary data, blobs, maps and sets included), and `state load` writes

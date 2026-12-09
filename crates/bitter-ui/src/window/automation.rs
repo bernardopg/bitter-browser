@@ -2638,6 +2638,42 @@ document.getElementById("slow").addEventListener("click", (event) => {
             after.contains("textbox \"Card\" [ref=f1.e1]: 4111"),
             "{after}"
         );
+        // A name finds an element of a frame of another site when the
+        // page itself has none by that name.
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.fill",
+                    json!({ "target": "text=Card", "value": "5500" })
+                )["message"]
+            ),
+            "Filled the textbox “Card”."
+        );
+        ok(&f, "page.click", json!({ "target": "text=Send" }));
+        let named = ok(&f, "page.snapshot", json!({}));
+        assert!(
+            text(&named["snapshot"]).contains("- paragraph: paid 5500"),
+            "{named}"
+        );
+        let nowhere = run(
+            &f,
+            "page.click",
+            json!({ "target": "text=Nothing by this name" }),
+        )
+        .unwrap_err();
+        assert_eq!(nowhere.kind, ErrorKind::NoSuchElement);
+        assert!(
+            nowhere.message.starts_with("No link, button or field"),
+            "{}",
+            nowhere.message
+        );
+        ok(
+            &f,
+            "page.fill",
+            json!({ "target": "f1.e1", "value": "4111" }),
+        );
+        ok(&f, "page.click", json!({ "target": "f1.e2" }));
         // A place in the frame is given as the page sees it.
         let frame = ok(
             &f,
@@ -4261,7 +4297,13 @@ document.getElementById("slow").addEventListener("click", (event) => {
             ok(&f, "cookies.delete", json!({ "name": "seen" }))["deleted"],
             1
         );
-        assert_eq!(eval("document.cookie"), "");
+        // The web process learns of the deletion a moment later.
+        assert!(
+            crate::test_support::wait_until(Duration::from_secs(5), || eval("document.cookie")
+                == ""),
+            "{}",
+            eval("document.cookie")
+        );
         assert_eq!(
             ok(&f, "cookies.delete", json!({ "name": "seen", "url": net }))["deleted"],
             0
