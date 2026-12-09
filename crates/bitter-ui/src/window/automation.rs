@@ -703,11 +703,22 @@ impl Browser {
             &[],
         ));
         let console = log.clone();
+        let browser = Rc::downgrade(self);
         view.content
             .connect_script_message_received(Some(CONSOLE_HANDLER), move |_, value| {
                 let Ok(message) = serde_json::from_str::<Value>(value.to_str().as_str()) else {
                     return;
                 };
+                // A page took the storage of a loaded state.
+                if let Some(key) = message.get("state_applied").and_then(Value::as_str) {
+                    if let Some(browser) = browser.upgrade() {
+                        let key = key.to_owned();
+                        // Not while the engine delivers the message: the
+                        // scripts of the page change.
+                        glib::idle_add_local_once(move || browser.state_applied(&key));
+                    }
+                    return;
+                }
                 // What a rewrite rule made a request send: it takes the
                 // place of the latest report of that address.
                 if let Some(request) = message.get("rewritten") {
@@ -2127,6 +2138,23 @@ document.getElementById("slow").addEventListener("click", (event) => {
                     body.push_str("</main>");
                     crate::test_support::response("text/html; charset=utf-8", &[], &body)
                 }
+                "/holder" => page(
+                    "Holder",
+                    &[],
+                    &format!(
+                        "<p>Holder</p><iframe id=widget title=Widget \
+                         src=\"http://localhost:{port}/widget?{}\"></iframe>",
+                        target.split_once('?').map(|(_, query)| query).unwrap_or("")
+                    ),
+                ),
+                "/widget" => page(
+                    "Widget",
+                    &[],
+                    "<p id=out></p><script>const asked = new URLSearchParams(location.search); \
+                     if (asked.has('set')) { localStorage.setItem('token', asked.get('set')); } \
+                     if (asked.has('clear')) { localStorage.clear(); } \
+                     document.getElementById('out').textContent = 'token ' + (localStorage.getItem('token') || 'none');</script>",
+                ),
                 "/stored" => page(
                     "Stored",
                     &[],
@@ -2760,9 +2788,19 @@ document.getElementById("slow").addEventListener("click", (event) => {
         for part in ["After the frame", "Inner text", "paid 4111", "Deepest text"] {
             assert!(plain.contains(part), "{part} in {plain}");
         }
-        // HTML is the page's own document.
+        // HTML holds the documents of the frames, each in its iframe as
+        // srcdoc, the frame of the frame too.
         let html = ok(&f, "page.read", json!({ "format": "html" }));
-        assert!(!text(&html["content"]).contains("Inner text"));
+        let html = text(&html["content"]);
+        assert!(html.starts_with("<html"), "{html}");
+        assert!(html.contains("srcdoc=\"&lt;html"), "{html}");
+        assert!(
+            html.contains("Inner text") && html.contains("Deepest text"),
+            "{html}"
+        );
+        // The frame's frame, escaped once more inside it.
+        assert_eq!(html.matches("srcdoc=").count(), 2, "{html}");
+        assert!(html.contains("srcdoc=&quot;&amp;lt;html"), "{html}");
 
         // A value is read inside the frame a property names, whatever
         // site that frame is of.
@@ -4240,6 +4278,93 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 request.result.close(); done(names); }; })"
             ),
             json!(["blobs"])
+        );
+    }
+
+    #[gtk4::test]
+    fn frames_of_other_sites_and_caches_are_in_the_storage_state() {
+        let server = site();
+        let f = Fixture::new();
+        let top = server.base.clone();
+        let other = format!("http://localhost:{}", server.port());
+        let eval =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let frame_says = |wanted: &str| {
+            let mut snapshot = String::new();
+            let found = crate::test_support::wait_until(Duration::from_secs(10), || {
+                snapshot = text(&ok(&f, "page.snapshot", json!({}))["snapshot"]).to_owned();
+                snapshot.contains(wanted)
+            });
+            assert!(found, "{wanted} in {snapshot}");
+        };
+        // A frame of another site keeps a token; the page keeps a cache.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{top}/holder?set=kept") }),
+        );
+        frame_says("token kept");
+        assert_eq!(
+            eval(
+                "() => caches.open('v1').then((cache) => cache.put('/data.json', \
+                  new Response('cached', { headers: { 'Content-Type': 'text/plain' } }))).then(() => true)"
+            ),
+            true
+        );
+        let saved = ok(&f, "browser.state", json!({ "action": "save" }));
+        assert_eq!(saved["caches_saved"], 1, "{saved}");
+        let state = saved["state"].clone();
+        let entries = state["origins"].as_array().unwrap();
+        let frame = entries
+            .iter()
+            .find(|entry| entry["origin"] == other.as_str())
+            .unwrap_or_else(|| panic!("no frame entry in {entries:?}"));
+        assert_eq!(frame["top_origin"], top.as_str());
+        assert_eq!(frame["local_storage"], json!({ "token": "kept" }));
+        let page = entries
+            .iter()
+            .find(|entry| entry["origin"] == top.as_str())
+            .unwrap();
+        let cached = &page["cache_storage"][0];
+        assert_eq!(cached["name"], "v1");
+        assert!(text(&cached["entries"][0]["url"]).ends_with("/data.json"));
+
+        // Both are lost, then the state brings them back: the frame's
+        // token only in a page of its site.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{top}/holder?clear") }),
+        );
+        frame_says("token none");
+        eval("() => caches.delete('v1')");
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{top}/about") }),
+        );
+        ok(
+            &f,
+            "browser.state",
+            json!({ "action": "load", "state": state }),
+        );
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{other}/widget") }),
+        );
+        frame_says("token none");
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{top}/holder") }),
+        );
+        frame_says("token kept");
+        assert_eq!(
+            eval(
+                "() => caches.match('/data.json').then((answer) => answer ? answer.text() : 'none')"
+            ),
+            "cached"
         );
     }
 
