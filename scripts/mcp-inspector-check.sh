@@ -42,12 +42,13 @@ check() {
 }
 
 # Programs that start an MCP server give it few environment variables:
-# the Inspector passes this one on.
+# the Inspector passes this one on. --shared: the servers read the tab
+# opened above, not only tabs of their own.
 stdio() {
     name=$1
     pattern=$2
     shift 2
-    check "$name" "$pattern" -e "BITTER_AGENT_DIR=$dir" "$cli" agent mcp --no-start "$@"
+    check "$name" "$pattern" -e "BITTER_AGENT_DIR=$dir" "$cli" agent mcp --no-start --shared "$@"
 }
 
 stdio "tools/list" '"browser_snapshot"' --method tools/list
@@ -58,7 +59,7 @@ stdio "prompts/list" '"read_page"' --method prompts/list
 stdio "prompts/get" 'browser_goto' --method prompts/get --prompt-name read_page \
     --prompt-args url=http://127.0.0.1/
 
-"$cli" agent mcp --http 0 --no-start 2>"$dir/http.log" >/dev/null &
+"$cli" agent mcp --http 0 --no-start --shared 2>"$dir/http.log" >/dev/null &
 http=$!
 tries=0
 until grep -q 'is in' "$dir/http.log" 2>/dev/null; do
