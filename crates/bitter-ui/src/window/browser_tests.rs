@@ -1974,6 +1974,30 @@ fn the_manual_proxy_carries_ordinary_and_private_tabs_and_can_be_bypassed() {
 }
 
 #[gtk4::test]
+fn cookies_are_kept_on_disk_for_the_next_start() {
+    use crate::test_support::{Server, page};
+    let f = Fixture::new();
+    let site = Server::start(|_| {
+        page(
+            "signed in",
+            &["Set-Cookie: session_mark=kept; Max-Age=3600; Path=/"],
+            "<p>in</p>",
+        )
+    });
+    f.load(&format!("{}/", site.base), "signed in");
+    // The engine keeps cookies in memory only unless it is given a file
+    // (found on 2026-12-09: every sign-in ended with the browser).
+    let file = std::path::Path::new(f.profile.web_data_dir()).join(super::COOKIES_FILE);
+    assert!(
+        wait_until(WAIT, || std::fs::read(&file).is_ok_and(|bytes| bytes
+            .windows(12)
+            .any(|part| part == b"session_mark"))),
+        "{} does not hold the cookie",
+        file.display()
+    );
+}
+
+#[gtk4::test]
 fn third_party_cookies_follow_the_preference_and_first_party_ones_are_kept() {
     use crate::test_support::{Server, header, page, response};
     let f = Fixture::new();

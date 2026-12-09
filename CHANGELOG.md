@@ -36,6 +36,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Sign-ins are kept.** Cookies were held in memory only and every
+  sign-in ended with the browser: WebKitGTK stores them in a file only when
+  it is given one. Each profile now keeps its cookies in
+  `cookies.sqlite` in its website data directory.
 - **Waiting inside frames.** `wait --selector` and `wait --text`
   (`browser_wait`) look in the frames of the page too, also those of other
   sites such as an embedded form, and the result names the frame that
