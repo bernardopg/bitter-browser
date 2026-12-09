@@ -988,8 +988,9 @@ pub static TOOLS: &[Tool] = &[
         group: Group::Read,
         title: "Page performance",
         summary: "Measure how the page loaded: time to first byte, first and largest \
-                  contentful paint, layout shift, load time, and the slowest and largest \
-                  requests. With --reload, load the page again first for a clean \
+                  contentful paint, cumulative layout shift with the elements that moved, \
+                  long tasks, interaction to next paint, load time, and the slowest and \
+                  largest requests. With --reload, load the page again first for a clean \
                   measurement.",
         params: &[
             flag("reload", "Load the page again before measuring."),
@@ -1583,12 +1584,16 @@ pub fn render(result: &Value) -> String {
         let mut text: Vec<String> = metrics
             .iter()
             .map(|metric| {
+                let about = word(metric, "about");
                 let value = match (metric["value"].as_f64(), word(metric, "unit").as_str()) {
+                    // No value, and a reason other than the engine.
+                    (None, _) if !about.is_empty() => {
+                        return format!("{}: {about}", word(metric, "name"));
+                    }
                     (None, _) => "not measured by this engine".to_owned(),
                     (Some(value), "") => format!("{value}"),
                     (Some(value), unit) => format!("{value} {unit}"),
                 };
-                let about = word(metric, "about");
                 format!(
                     "{}: {value}{}",
                     word(metric, "name"),
@@ -1600,6 +1605,40 @@ pub fn render(result: &Value) -> String {
                 )
             })
             .collect();
+        if let Some(shifts) = result["shifts"].as_array().filter(|list| !list.is_empty()) {
+            text.push("Largest layout shifts:".to_owned());
+            for shift in shifts {
+                let moved: Vec<String> = shift["elements"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|element| {
+                        let at = |name: &str| {
+                            let point = &element[name];
+                            format!("{},{}", point[0], point[1])
+                        };
+                        format!(
+                            "{} ({} to {})",
+                            word(element, "element"),
+                            at("from"),
+                            at("to")
+                        )
+                    })
+                    .collect();
+                text.push(format!(
+                    "  {} at {} ms{}  {}",
+                    shift["value"],
+                    shift["at_ms"],
+                    if shift["expected"] == true {
+                        " after input"
+                    } else {
+                        ""
+                    },
+                    moved.join("; ")
+                ));
+            }
+        }
         for (title, name) in [
             ("Slowest requests", "slowest"),
             ("Largest requests", "largest"),
@@ -1844,14 +1883,23 @@ Allowed: location."
                 "metrics": [
                     { "name": "Time to first byte", "value": 12.5, "unit": "ms" },
                     { "name": "Largest contentful paint", "value": 80, "unit": "ms", "about": "img “Logo”" },
-                    { "name": "Cumulative layout shift", "value": null },
+                    { "name": "Total blocking time", "value": null },
+                    { "name": "Interaction to next paint", "value": null, "unit": "ms",
+                      "about": "no interaction with the page yet" },
+                    { "name": "Cumulative layout shift", "value": 0.25, "unit": "" },
                     { "name": "Requests", "value": 3, "unit": "" },
                 ],
+                "shifts": [{ "at_ms": 812, "value": 0.25, "expected": false, "elements": [
+                    { "element": "img “Banner”", "from": [0, 10], "to": [0, 210] },
+                ] }],
                 "slowest": [{ "duration_ms": 40, "bytes": 900, "url": "https://a.example/x.js" }],
                 "largest": [],
             })),
             "Time to first byte: 12.5 ms\nLargest contentful paint: 80 ms  (img “Logo”)\n\
-             Cumulative layout shift: not measured by this engine\nRequests: 3\n\
+             Total blocking time: not measured by this engine\n\
+             Interaction to next paint: no interaction with the page yet\n\
+             Cumulative layout shift: 0.25\nRequests: 3\n\
+             Largest layout shifts:\n  0.25 at 812 ms  img “Banner” (0,10 to 0,210)\n\
              Slowest requests:\n  40 ms  900 bytes  https://a.example/x.js"
         );
         assert_eq!(
