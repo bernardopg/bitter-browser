@@ -97,6 +97,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Filter list updates are tested end to end.** A test serves EasyList
+  and EasyPrivacy from a loopback server and checks download, blocking,
+  failed updates that keep the saved lists, and the refresh of old lists.
 - **A full disk is reported for the session too.** When the session
   cannot be saved, the notice now says to check disk space and profile
   permissions, like the history and bookmark notices. A browser test
