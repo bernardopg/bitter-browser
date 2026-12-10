@@ -13,6 +13,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   `dialogs --hold on` and `permissions --hold on`, the next ones wait
   for `--answer`, so a client can read a prompt's question before it
   replies; the rule answers after 60 seconds.
+- **Uploads of any size.** `upload` clicks the file field and answers
+  the file chooser the engine opens with the files, so the engine reads
+  them from the disk and the page gets a person's events; the 16 MiB
+  limit holds only for a field that opens no chooser.
 - **The engine's own console messages.** In a browser started for
   automation, `console` also lists what the engine writes to a page's
   console (failed loads, security and content policy messages), which
