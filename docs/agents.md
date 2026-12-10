@@ -788,7 +788,7 @@ without a tool call. They exist when the `read` group is offered:
 | `bitter-agent://page/screenshot` | A picture of the part on screen (PNG). |
 
 Each read asks the browser again. Text of a page is marked as data, as in
-a tool result. Over standard input and output a client can subscribe to a
+a tool result. A client can subscribe to a
 resource (`resources/subscribe`): the server then looks at it every two
 seconds and sends `notifications/resources/updated` when its content
 changed. A subscription to the screenshot takes a picture every two
@@ -841,8 +841,14 @@ claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
 - Four requests are served at once, each with a connection to the
   browser of its own (one with `--exclusive`). Calls on the same tab from
   two requests still follow one another in the browser.
-- The server opens no stream without a request, so a `GET` gets 405, and
-  resources cannot be subscribed to here.
+- A `GET` to `/mcp` that accepts `text/event-stream` opens the stream of
+  messages the server sends by itself: `notifications/resources/updated`
+  for the resources the client subscribed to (with a `POST` of
+  `resources/subscribe`), and a comment every 15 seconds while nothing
+  changes. One thread with its own connection to the browser serves every
+  open stream; the subscriptions are those of the server, shared by its
+  workers. A `GET` without that `Accept`, or to a server started with
+  `--exclusive` (one connection to the browser only), gets 405.
 
 ### Checked with the MCP Inspector
 
@@ -1163,8 +1169,6 @@ answered in order; several clients may be connected.
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
   and no grants.
-- MCP over HTTP has no stream that the server opens by itself, so no
-  resource subscriptions there.
 - A socket address holds at most 107 bytes of path. A longer control
   socket path (a long `BITTER_AGENT_DIR` or session name) is reached
   through its directory as `/proc/self/fd/N/agent.sock`, by the browser
