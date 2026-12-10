@@ -38,7 +38,13 @@ pub(super) struct InputState {
     connection: RefCell<Option<Option<Rc<XInput>>>>,
     /// The folder whose files a client may give to pages.
     pub(super) uploads: RefCell<Option<PathBuf>>,
+    /// The files the next file chooser of a page gets, during an upload;
+    /// set to None once it got them.
+    pub(super) chooser_files: RefCell<Option<Vec<String>>>,
 }
+
+/// How long the engine may take to open the file chooser of a click.
+const CHOOSER_WAIT: Duration = Duration::from_secs(3);
 
 /// The MIME type of a file by its name, for the common ones.
 fn mime_of(name: &str) -> &'static str {
@@ -211,8 +217,9 @@ impl Browser {
         Ok(focused["what"].as_str().unwrap_or("page").to_owned())
     }
 
-    /// Reads the files of an upload from the granted folder.
-    fn upload_files(&self, files: &[String]) -> Result<Vec<Value>, RpcError> {
+    /// The real paths of the files of an upload, each in the granted
+    /// folder, and their size together.
+    fn upload_paths(&self, files: &[String]) -> Result<(Vec<PathBuf>, u64), RpcError> {
         // With the grant, any file the person can read may be given.
         let anywhere = self.granted(bitter_agent::protocol::Grant::Uploads);
         let root = match self.agent.input.uploads.borrow().clone() {
@@ -252,33 +259,125 @@ impl Browser {
                     ),
                 ));
             }
-            let bytes = std::fs::read(&real).map_err(|error| {
-                failed(
-                    ErrorKind::InvalidParams,
-                    format!("The file {name} cannot be read: {error}"),
+            total += real.metadata().map_or(0, |meta| meta.len());
+            read.push(real);
+        }
+        Ok((read, total))
+    }
+
+    /// The files of an upload, read into memory for the page script: the
+    /// way when the engine opens no file chooser.
+    fn upload_files(paths: &[PathBuf], total: u64) -> Result<Vec<Value>, RpcError> {
+        if total > MAX_UPLOAD_BYTES {
+            return Err(failed(
+                ErrorKind::TooLarge,
+                format!(
+                    "The files are larger than {} MiB together, and the field opens no file \
+                     chooser that could take them from the disk.",
+                    MAX_UPLOAD_BYTES / 1024 / 1024
+                ),
+            ));
+        }
+        paths
+            .iter()
+            .map(|path| {
+                let bytes = std::fs::read(path).map_err(|error| {
+                    failed(
+                        ErrorKind::InvalidParams,
+                        format!("The file {} cannot be read: {error}", path.display()),
+                    )
+                })?;
+                let file_name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Ok(json!({
+                    "name": file_name,
+                    "mime": mime_of(&file_name),
+                    "base64": base64::encode(&bytes),
+                }))
+            })
+            .collect()
+    }
+
+    /// Gives files to a file field through the engine's own file chooser:
+    /// the field is clicked, and the chooser it opens gets the paths. The
+    /// engine reads the files from the disk, whatever their size, and the
+    /// page gets the events a person's choice makes. Falls back to the page
+    /// script when the field opens no chooser.
+    async fn upload(
+        self: &Rc<Self>,
+        tab: &Tab,
+        view: &TabView,
+        target: &Target,
+        files: &[String],
+    ) -> Result<Value, RpcError> {
+        let (paths, total) = self.upload_paths(files)?;
+        let opened = page_call(
+            view,
+            "open_chooser",
+            json!({ "target": target.to_json(), "count": paths.len(), "check": true }),
+            DEFAULT_TIMEOUT_MS,
+        )
+        .await?;
+        let named: Vec<String> = paths
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        self.agent.input.chooser_files.replace(Some(named));
+        page_call(
+            view,
+            "open_chooser",
+            json!({ "target": target.to_json(), "count": paths.len() }),
+            DEFAULT_TIMEOUT_MS,
+        )
+        .await?;
+        let began = std::time::Instant::now();
+        while self.agent.input.chooser_files.borrow().is_some() && began.elapsed() < CHOOSER_WAIT {
+            pause(Duration::from_millis(20)).await;
+        }
+        if self.agent.input.chooser_files.take().is_none() {
+            // The engine gives the field its files, and the page its
+            // events, a moment after the chooser closed.
+            let began = std::time::Instant::now();
+            while began.elapsed() < CHOOSER_WAIT {
+                let now = page_call(
+                    view,
+                    "open_chooser",
+                    json!({ "target": target.to_json(), "count": paths.len(), "check": true }),
+                    DEFAULT_TIMEOUT_MS,
                 )
-            })?;
-            total += bytes.len() as u64;
-            if total > MAX_UPLOAD_BYTES {
-                return Err(failed(
-                    ErrorKind::TooLarge,
-                    format!(
-                        "The files are larger than {} MiB together.",
-                        MAX_UPLOAD_BYTES / 1024 / 1024
-                    ),
-                ));
+                .await?;
+                if now["files"].as_u64() == Some(paths.len() as u64) {
+                    break;
+                }
+                pause(Duration::from_millis(20)).await;
             }
-            let file_name = real
-                .file_name()
+            // The page's own change handler runs in the next task.
+            pause(Duration::from_millis(50)).await;
+            let names: Vec<String> = paths
+                .iter()
+                .filter_map(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            read.push(json!({
-                "name": file_name,
-                "mime": mime_of(&file_name),
-                "base64": base64::encode(&bytes),
+                .collect();
+            return Ok(json!({
+                "message": format!(
+                    "Gave {} to the {}.",
+                    names.join(", "),
+                    opened["what"].as_str().unwrap_or("file field")
+                ),
+                "bytes": total,
+                "through": "file chooser",
             }));
         }
-        Ok(read)
+        let files = Self::upload_files(&paths, total)?;
+        self.agent_input(
+            tab,
+            view,
+            "upload",
+            json!({ "target": target.to_json(), "files": files }),
+        )
+        .await
     }
 
     /// Runs a call that gives input to a page.
@@ -448,14 +547,7 @@ impl Browser {
             }
             Call::Upload { tab, target, files } => {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
-                let files = self.upload_files(&files)?;
-                self.agent_input(
-                    &tab,
-                    &view,
-                    "upload",
-                    json!({ "target": target.to_json(), "files": files }),
-                )
-                .await
+                self.upload(&tab, &view, &target, &files).await
             }
             _ => Err(failed(ErrorKind::Internal, "Not an input call.")),
         }
