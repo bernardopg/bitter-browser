@@ -2062,8 +2062,12 @@ mod tests {
         crate::paths::prepare_dir(&attached).unwrap();
         // A stand-in for the browser: it records that it was asked, and
         // does what its first word says the person answered.
+        // Each stand-in gets its own file: writing over one that was just
+        // run can fail with "Text file busy" while it is still open.
+        let made = std::cell::Cell::new(0);
         let binary = |body: &str| {
-            let path = root.path().join("fake-browser");
+            made.set(made.get() + 1);
+            let path = root.path().join(format!("fake-browser-{}", made.get()));
             std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             path
@@ -2149,8 +2153,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let base = root.path().join("control");
         crate::paths::prepare_dir(&base).unwrap();
+        // Each stand-in gets its own file: writing over one that was just
+        // run can fail with "Text file busy" while it is still open.
+        let made = std::cell::Cell::new(0);
         let binary = |body: &str| {
-            let path = root.path().join("fake-browser");
+            made.set(made.get() + 1);
+            let path = root.path().join(format!("fake-browser-{}", made.get()));
             std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             path
