@@ -46,11 +46,28 @@ under <https://browser.bebitterbebetter.com.br/docs/>.
    pages, and externalized strings.
 5. UI-07: a compatibility matrix with sign-in pop-ups, video calls and media
    sites, now that the platform features exist.
-6. Automation follow-ups, now that AGT-01 to AGT-19 are done: a run of
-   the published Flatpak package headless, and the tests that fail only on
-   a heavily loaded machine (real input on the private display, the
-   download steps of the smoke test, and page loads in browser tests at a
-   load average above 20).
+6. Automation follow-ups, now that AGT-01 to AGT-19 are done and the
+   limits of WebKitGTK were worked around one by one (December 2026,
+   pull requests #113 to #130). What is left, each described under
+   [Limits](docs/agents.md#limits):
+   - Input in a person's window is made by script (`event.isTrusted` is
+     false), and a window let in with `attach` has no real input, no
+     network rules for the engine's own requests and no grants. Both
+     follow from driving a window on the person's own display.
+   - A mocked document's `location` still says `bitter-mock:`, and a site
+     with a strict `connect-src` can refuse a mocked answer.
+   - No CPU profile, flame chart, CPU throttling or heap snapshot: WebKit
+     gives no equivalent.
+   - A drag by script stays inside one document (real input crosses
+     frames); throttling slows connections, not single requests on a
+     kept-open connection.
+   - Headless mode without Xvfb (Broadway) has no real input.
+   - A run of the published Flatpak package headless, and reaching a
+     browser inside Flatpak from a program outside it.
+   - Tests that fail only on a loaded machine or CI runner. A full
+     `bitter-ui` test run kept every page's web process: 177 processes
+     and about 11 GB at once. Since #133 fixtures end them (60 processes,
+     3.3 GB), and views created outside the fixtures still keep theirs.
 
 ## P0 — Linux distribution (priority)
 
