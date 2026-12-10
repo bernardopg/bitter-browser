@@ -1625,29 +1625,32 @@ fn server_redirects_cannot_reach_files_browser_pages_or_other_applications() {
             wait_until(WAIT, || !site.requests_for(&second).is_empty()),
             "the chain for {name} was not followed"
         );
-        // The problem page names the site that redirected, never the
-        // refused address, and trying again asks the site again.
+        // The problem page names the site, never the refused address, and
+        // trying again asks the site again. The engine refuses some hops
+        // itself and reports the site's page as failed, the browser refuses
+        // the others; on CI runners a redirect to `file:` made the web
+        // process end instead (found on 2026-12-10), at the first address.
         let address = format!("{}{second}", site.base);
-        // The engine refuses some hops itself and reports the site's page
-        // as failed; the browser refuses the others.
-        let blocked = || view.problem_title().is_some() && tab.uri() == address;
+        let on_site = |uri: &str| uri == address || uri == format!("{}{first}", site.base);
+        let blocked = || view.problem_title().is_some() && on_site(&tab.uri());
         assert!(
             wait_until(WAIT, blocked),
             "{name}: the tab shows {:?} ({:?})",
             tab.uri(),
             view.problem_title()
         );
-        assert_eq!(*view.requested.borrow(), address);
-        assert_eq!(f.browser.toolbar.omnibar().text(), address);
+        assert!(on_site(&view.requested.borrow()), "{name}");
+        assert!(on_site(&f.browser.toolbar.omnibar().text()), "{name}");
         assert_ne!(view.web.title().as_deref(), Some("hijacked"), "{name}");
         assert!(
             f.window.window.visible_dialog().is_none(),
             "{name} asked to open another application"
         );
-        let asked = site.requests_for(&second).len();
+        let asked = || site.requests_for(&first).len() + site.requests_for(&second).len();
+        let before = asked();
         f.browser.command("reload");
         assert!(
-            wait_until(WAIT, || site.requests_for(&second).len() > asked),
+            wait_until(WAIT, || asked() > before),
             "{name}: trying again did not ask the site"
         );
         assert!(
