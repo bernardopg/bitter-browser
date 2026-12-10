@@ -1,6 +1,7 @@
 //! What a page did while a program controlled its tab: console messages
 //! and network requests, for the automation calls that list them.
 
+use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -81,7 +82,15 @@ pub struct Request {
     pub size: u64,
     /// Why the request failed, when it did.
     pub error: Option<String>,
+    /// The body, kept when the request finished, so it can be read after
+    /// its page is gone. Only small bodies are kept.
+    pub kept: Option<glib::Bytes>,
 }
+
+/// The largest body that is kept when its request finishes.
+pub const KEPT_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// The most bytes of bodies a page keeps; the oldest go first.
+pub const KEPT_BODIES_BYTES: usize = 32 * 1024 * 1024;
 
 /// The log of one page.
 pub struct AgentLog {

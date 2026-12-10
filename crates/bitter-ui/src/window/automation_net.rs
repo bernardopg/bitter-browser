@@ -332,32 +332,47 @@ impl Browser {
                             format!("The network list of this tab has no request {id}."),
                         )
                     })?;
-                let (resource, mime, url) = {
+                let (resource, mime, url, kept) = {
                     let entry = entry.borrow();
                     (
                         entry.resource.clone(),
                         entry.mime.clone(),
                         entry.url.clone(),
+                        entry.kept.clone(),
                     )
                 };
-                let resource = resource
-                    .ok_or_else(|| failed(ErrorKind::Internal, "The request has no body."))?;
-                let bytes = within(
-                    DEFAULT_TIMEOUT_MS,
-                    "Reading the body",
-                    resource.data_future(),
-                )
-                .await?
-                .map_err(|error| {
-                    failed(
-                        ErrorKind::NoSuchElement,
-                        format!(
-                            "The engine no longer has the body of request {id} ({}). Bodies \
-                                 can be read while their page is shown.",
-                            error.message()
-                        ),
-                    )
-                })?;
+                // A small body was kept whole when it arrived; a larger one
+                // the engine has while its page is shown. Once the page is
+                // gone the engine may answer with nothing that says so.
+                let read = match (&resource, &kept) {
+                    (Some(resource), None) => Some(
+                        within(
+                            DEFAULT_TIMEOUT_MS,
+                            "Reading the body",
+                            resource.data_future(),
+                        )
+                        .await?,
+                    ),
+                    _ => None,
+                };
+                let bytes: Vec<u8> = match (read, kept) {
+                    (_, Some(kept)) => kept.to_vec(),
+                    (Some(Ok(bytes)), None) => bytes,
+                    (Some(Err(error)), None) => {
+                        return Err(failed(
+                            ErrorKind::NoSuchElement,
+                            format!(
+                                "The engine no longer has the body of request {id} ({}). Bodies \
+                                 of up to 2 MiB are kept; larger ones can be read while their \
+                                 page is shown.",
+                                error.message()
+                            ),
+                        ));
+                    }
+                    (None, None) => {
+                        return Err(failed(ErrorKind::Internal, "The request has no body."));
+                    }
+                };
                 if bytes.len() > MAX_SCREENSHOT_BYTES {
                     return Err(failed(
                         ErrorKind::TooLarge,

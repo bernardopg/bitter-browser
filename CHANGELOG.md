@@ -9,6 +9,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Response bodies after the page is gone.** `body` reads a response of
+  up to 2 MiB also after its page was left: the browser keeps small
+  bodies when they arrive.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch
