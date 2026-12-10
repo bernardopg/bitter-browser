@@ -23,6 +23,28 @@ pub fn settle() {
     while context.iteration(false) {}
 }
 
+/// Ends the web process of every page view in the open windows. A view
+/// that outlives its test keeps its process: without this, a full test
+/// run held more than 170 web processes and about 11 GB at once, and on
+/// CI runners loads failed and cookies were lost (found on 2026-12-10).
+pub fn end_web_processes() {
+    use gtk4::prelude::*;
+    use webkit6::prelude::*;
+    fn walk(widget: &gtk4::Widget) {
+        if let Some(web) = widget.downcast_ref::<webkit6::WebView>() {
+            web.terminate_web_process();
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            walk(&current);
+            child = current.next_sibling();
+        }
+    }
+    for window in gtk4::Window::list_toplevels() {
+        walk(&window);
+    }
+}
+
 /// Iterates the main context until `done` holds or `timeout` passes.
 pub fn wait_until(timeout: std::time::Duration, mut done: impl FnMut() -> bool) -> bool {
     let context = gtk4::glib::MainContext::default();

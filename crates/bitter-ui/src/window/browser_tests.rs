@@ -172,6 +172,13 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
+        // Tabs of other workspaces are not in the window's widgets.
+        for tab in self.browser.loaded_tabs() {
+            if let Some(view) = tab.view() {
+                view.web.terminate_web_process();
+            }
+        }
+        crate::test_support::end_web_processes();
         self.window.window.close();
         self.window.window.destroy();
         settle();
