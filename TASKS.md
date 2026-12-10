@@ -39,9 +39,8 @@ under <https://browser.bebitterbebetter.com.br/docs/>.
 2. TEST-03 with SEC-04 and SEC-05: a disposable local CA, invalid
    certificates, mixed content, and permission denial and origin changes in
    the smoke test.
-3. NET-02 gaps: automated tests of network blocking and of the per-site
-   exception. A download size limit for filter lists was added; keep the
-   remaining coverage behavior-driven.
+3. NET-02 is done: filter list updates are tested against a loopback
+   server. Keep the remaining coverage behavior-driven.
 4. UI-06: keyboard and screen reader review of the new bars, panels and
    pages, and externalized strings.
 5. UI-07: a compatibility matrix with sign-in pop-ups, video calls and media
@@ -164,8 +163,8 @@ Decided on 2026-11-24 as the top priority. Details and status:
 
 - [ ] **NET-01 — Network ownership.** Define WebKit ownership of proxy, DNS, TLS and cookie behavior; implement only policies actually enforceable by the engine, document exceptions and test proxy/offline behavior. Depends: PRD-03, SEC-04.
   *Status:* Partial. WebKit owns networking. Preferences choose the system proxy settings, no proxy, or a manual `http`, `https` or `socks` proxy with exceptions, validated before use and without stored credentials; private tabs follow it. A browser test routes ordinary and private tabs through a loopback proxy and checks the exception list and "No proxy". DNS, TLS and cookie ownership stay with WebKit. Missing: verification on the Flatpak package and of system proxy settings on each desktop.
-- [ ] **NET-02 — Content blocking lifecycle.** If included in v1, integrate `bitter-adblock` with requests, define filter provenance, refresh, integrity, failure and resource limits; test rules and allowlists. Otherwise defer transparently and remove false UI claims. Depends: SEC-06.
-  *Status:* Partial. `bitter-adblock` converts lists, the browser downloads them over HTTPS in an ephemeral session, validates the format, rejects lists over the 8 MiB size limit, keeps the previous lists on failure, caps rules at 150,000 and refreshes every four days, with a per-site exception (#15). The smoke test proves the cached list blocks requests and that a per-site exception can be enabled and revoked without affecting a different host. Maintained-list updates remain outside the offline smoke test.
+- [x] **NET-02 — Content blocking lifecycle.** If included in v1, integrate `bitter-adblock` with requests, define filter provenance, refresh, integrity, failure and resource limits; test rules and allowlists. Otherwise defer transparently and remove false UI claims. Depends: SEC-06.
+  *Status:* Partial. `bitter-adblock` converts lists, the browser downloads them over HTTPS in an ephemeral session, validates the format, rejects lists over the 8 MiB size limit, keeps the previous lists on failure, caps rules at 150,000 and refreshes every four days, with a per-site exception (#15). The smoke test proves the cached list blocks requests and that a per-site exception can be enabled and revoked without affecting a different host. A unit test serves both lists from a loopback server: they are downloaded, saved and compiled, and their rule blocks a page's script; fresh lists are not fetched again; an error page, an oversized list and an unreachable site each fail the update while the saved lists keep blocking; and stale lists are fetched again, replacing the old rules. easylist.to publishes no signature, so integrity means the HTTPS transport, the format check and the size limit ([Daily browsing](docs/daily-browsing.md#privacy)).
 - [x] **DEV-01 — Developer tools.** Decide whether to expose WebKit inspector or implement additional tools; gate access appropriately and test opening, closing and production defaults. Remove placeholder claims. Depends: PRD-03.
   *Status:* WebKit inspector behind F12, Ctrl+Shift+I and Inspect Element, on by default and switchable in preferences, with an open and close smoke test (#15). `bitter-devtools` is not used.
 - [x] **CLI-01 — Command-line contract.** Either implement documented URI, profile, help, version and error semantics or remove the placeholder from shipped packages. Test invalid arguments and running-instance handling. Depends: DATA-01, PRD-03.

@@ -94,6 +94,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Filter list updates are tested end to end.** A test serves EasyList
+  and EasyPrivacy from a loopback server and checks download, blocking,
+  failed updates that keep the saved lists, and the refresh of old lists.
 - **Mocked answers keep their address.** Pages read the address a
   mocked answer stands for in `response.url` and `responseURL`, a mocked
   HTML document gets a `<base>` of it, and clients see it in place of
