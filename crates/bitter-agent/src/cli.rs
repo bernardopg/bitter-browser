@@ -211,6 +211,7 @@ pub fn help() -> String {
          --allow grants more: permissions, files, browser-pages,\n                         \
          uploads, profile; --yolo grants all of them.\n                         \
          --timezone ZONE sets the time zone pages are told;\n                         \
+         --scale N draws headless pages at N device pixels (1 to 3);\n                         \
          --temporary uses a profile that is removed at the end;\n                         \
          --owner PID ends the browser when that process ends\n  \
          stop                   Close that browser\n  \
@@ -380,6 +381,7 @@ struct StartOptions {
     timezone: Option<String>,
     temporary: bool,
     owner: Option<u32>,
+    scale: Option<u32>,
 }
 
 impl StartOptions {
@@ -421,6 +423,15 @@ impl StartOptions {
                 "--timezone takes a time zone name such as America/Sao_Paulo or UTC.",
             ));
         }
+        let scale = take_value(words, &["--scale"])?
+            .map(|scale| {
+                scale
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|scale| (1..=3).contains(scale))
+                    .ok_or_else(|| Failure::usage("--scale takes 1, 2 or 3."))
+            })
+            .transpose()?;
         let temporary = take_flag(words, "--temporary");
         if temporary && profile.is_some() {
             return Err(Failure::usage(
@@ -445,6 +456,7 @@ impl StartOptions {
             timezone,
             temporary,
             owner,
+            scale,
         })
     }
 }
@@ -504,6 +516,7 @@ impl Session<'_, '_> {
             allow: options.allow.as_deref(),
             profile: options.profile.as_deref(),
             timezone: options.timezone.as_deref(),
+            scale: options.scale,
             session: self.name.as_deref(),
             temporary: options.temporary,
             owner: options.owner,
@@ -1259,6 +1272,7 @@ impl Session<'_, '_> {
                     allow: options.allow.as_deref(),
                     profile: options.profile.as_deref(),
                     timezone: options.timezone.as_deref(),
+                    scale: options.scale,
                     session: session.as_deref(),
                     temporary: options.temporary,
                     owner,
@@ -1315,6 +1329,7 @@ impl Session<'_, '_> {
                         allow: options.allow.as_deref(),
                         profile: options.profile.as_deref(),
                         timezone: options.timezone.as_deref(),
+                        scale: options.scale,
                         session: session.as_deref(),
                         temporary: options.temporary,
                         owner,

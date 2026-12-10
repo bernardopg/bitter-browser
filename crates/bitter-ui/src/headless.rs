@@ -18,8 +18,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The size of the screen the pages are drawn on.
-const SCREEN: &str = "1440x900x24";
+/// The size of the screen the pages are drawn on, in pixels at a scale
+/// of 1.
+const SCREEN: (u32, u32) = (1440, 900);
+/// The largest device scale a headless display has.
+pub const MAX_SCALE: u32 = 3;
+
+/// The screen of the X server for a scale: larger by it, so the window has
+/// the same size in CSS pixels.
+fn screen(scale: u32) -> String {
+    format!("{}x{}x24", SCREEN.0 * scale, SCREEN.1 * scale)
+}
 
 /// The private display server. Dropping it stops the server.
 pub struct Display {
@@ -75,7 +84,7 @@ fn stop_with_the_browser(command: &mut Command) {
 
 /// Starts `program` as an X server on a free display number and returns
 /// it with the display's name, such as `:42`.
-pub fn start(program: &str) -> Result<(Display, String), StartError> {
+pub fn start(program: &str, scale: u32) -> Result<(Display, String), StartError> {
     let mut command = Command::new(program);
     command
         // The server writes its display number to this descriptor when it
@@ -85,7 +94,7 @@ pub fn start(program: &str) -> Result<(Display, String), StartError> {
             "1",
             "-screen",
             "0",
-            SCREEN,
+            &screen(scale),
             "-nolisten",
             "tcp",
         ])
@@ -207,19 +216,26 @@ pub fn start_broadway(program: &str, directory: &Path) -> Result<(Display, Strin
     Ok((display, format!(":{number}")))
 }
 
-/// Puts this process on a private display. Call it before GTK starts.
-pub fn enter() -> Result<Display, String> {
-    enter_with("Xvfb", "gtk4-broadwayd")
+/// Puts this process on a private display, drawn at `scale` device pixels
+/// for each CSS pixel. Call it before GTK starts.
+pub fn enter(scale: u32) -> Result<Display, String> {
+    enter_with("Xvfb", "gtk4-broadwayd", scale)
 }
 
-fn enter_with(xvfb: &str, broadway: &str) -> Result<Display, String> {
-    let display = match start(xvfb) {
+fn enter_with(xvfb: &str, broadway: &str, scale: u32) -> Result<Display, String> {
+    let scale = scale.clamp(1, MAX_SCALE);
+    let display = match start(xvfb, scale) {
         Ok((display, name)) => {
             // SAFETY: the process has one thread here: nothing else reads
             // or writes the environment.
             unsafe {
                 std::env::set_var("DISPLAY", name);
                 std::env::set_var("GDK_BACKEND", "x11");
+                if scale > 1 {
+                    // GTK draws the window, and the engine its pages, at
+                    // this many device pixels for each CSS pixel.
+                    std::env::set_var("GDK_SCALE", scale.to_string());
+                }
                 // No graphics card is behind this display.
                 if std::env::var_os("GSK_RENDERER").is_none() {
                     std::env::set_var("GSK_RENDERER", "cairo");
@@ -289,12 +305,13 @@ mod tests {
             folder.path(),
             &format!("echo \"$@\" > {}\necho 42\nexec sleep 30", marker.display()),
         );
-        let (display, name) = start(&server).unwrap();
+        let (display, name) = start(&server, 1).unwrap();
         assert_eq!(name, ":42");
         assert_eq!(
             std::fs::read_to_string(&marker).unwrap().trim(),
             "-displayfd 1 -screen 0 1440x900x24 -nolisten tcp"
         );
+        assert_eq!(screen(2), "2880x1800x24");
         let pid = display.child.id();
         drop(display);
         assert!(!std::path::Path::new(&format!("/proc/{pid}/stat")).exists());
@@ -302,13 +319,13 @@ mod tests {
 
     #[test]
     fn a_missing_or_failing_display_server_is_explained() {
-        let error = start("/nonexistent/Xvfb").err().unwrap();
+        let error = start("/nonexistent/Xvfb", 1).err().unwrap();
         assert!(matches!(&error, StartError::Missing(_)), "{error:?}");
         let error = error.into_message();
         assert!(error.contains("xorg-server-xvfb"), "{error}");
         let folder = tempfile::tempdir().unwrap();
         for body in ["exit 1", "echo nonsense\nexit 1"] {
-            let error = start(&script(folder.path(), body)).err().unwrap();
+            let error = start(&script(folder.path(), body), 1).err().unwrap();
             assert!(matches!(&error, StartError::Failed(_)), "{error:?}");
             assert!(error.into_message().contains("did not start"));
         }
@@ -369,7 +386,7 @@ mod tests {
 
     #[test]
     fn without_any_display_server_the_one_to_install_is_named() {
-        let error = enter_with("/nonexistent/Xvfb", "/nonexistent/gtk4-broadwayd")
+        let error = enter_with("/nonexistent/Xvfb", "/nonexistent/gtk4-broadwayd", 1)
             .err()
             .unwrap();
         assert!(error.contains("xorg-server-xvfb"), "{error}");
@@ -378,7 +395,7 @@ mod tests {
         // failure is the thing to correct.
         let folder = tempfile::tempdir().unwrap();
         let failing = script(folder.path(), "exit 1");
-        let error = enter_with(&failing, "/nonexistent/gtk4-broadwayd")
+        let error = enter_with(&failing, "/nonexistent/gtk4-broadwayd", 1)
             .err()
             .unwrap();
         assert!(error.contains("did not start"), "{error}");

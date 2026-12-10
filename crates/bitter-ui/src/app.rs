@@ -1173,6 +1173,14 @@ impl BitterApp {
             Some("GRANT,GRANT"),
         );
         app.add_main_option(
+            "automation-scale",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::Int,
+            "With --headless: device pixels for each CSS pixel, from 1 to 3",
+            Some("N"),
+        );
+        app.add_main_option(
             "automation-timezone",
             glib::Char::from(0),
             glib::OptionFlags::NONE,

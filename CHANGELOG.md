@@ -9,6 +9,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **A real device pixel ratio in headless mode.** `start --headless
+  --scale 2` (or 3) draws pages at that many device pixels for each CSS
+  pixel: `devicePixelRatio`, screenshots and real input follow.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch

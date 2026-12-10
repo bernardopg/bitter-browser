@@ -116,7 +116,7 @@ stops the browser it started.
 
 | Command | What it does |
 | --- | --- |
-| `start [--headless] [--hosts LIST] [--block-hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME \| --temporary] [--owner PID]` | Start the browser with automation on, or report that one is running. `--hosts` limits the pages it loads and `--block-hosts` names hosts it never loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode); `--temporary` and `--owner` are in [Sessions and profiles](#sessions-and-profiles). |
+| `start [--headless] [--hosts LIST] [--block-hosts LIST] [--uploads DIR] [--allow GRANTS \| --yolo] [--profile NAME \| --temporary] [--owner PID] [--scale N]` | Start the browser with automation on, or report that one is running. `--scale 2` (or 3) draws a headless browser at that many device pixels for each CSS pixel. `--hosts` limits the pages it loads and `--block-hosts` names hosts it never loads; `--uploads` names the folder whose files can be given to pages; `--allow` and `--yolo` give [grants](#grants-and-yolo-mode); `--temporary` and `--owner` are in [Sessions and profiles](#sessions-and-profiles). |
 | `stop` | Close that browser. |
 | `status` | Say whether it runs, with its version, profile and tab count. |
 | `sessions` | List the sessions that have a browser. |
@@ -1132,9 +1132,11 @@ answered in order; several clients may be connected.
 - The console is recorded by a script in the page, so a page can change
   what is reported, and messages before the first automated load of a tab
   are missing.
-- The pixel ratio is not the one the page is drawn at, and rewritten
-  media conditions are those of style sheets the page may read; the
-  page can see the rewritten conditions.
+- `emulate --scale` changes what scripts and style sheets are told, not
+  how the page is drawn; `start --headless --scale N` draws it at N device
+  pixels for each CSS pixel (`devicePixelRatio`, pictures and real input
+  follow). Rewritten media conditions are those of style sheets the page
+  may read, and the page can see them.
 - A video shows the page as `screenshot` draws it: the tab's page area,
   without the browser window, the pointer or sound.
 - Performance comes from the page's own timing entries and from what the
