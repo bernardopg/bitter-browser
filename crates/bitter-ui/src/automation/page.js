@@ -306,10 +306,13 @@ function inFrame(target) {
 // Runs an operation in a frame of another site and returns its result.
 async function callFrame(frame, operation, input) {
   const answer = await askFrame(frame, operation, input);
-  let parsed;
+  let parsed = null;
   try {
-    parsed = JSON.parse(answer);
+    parsed = answer === null ? null : JSON.parse(answer);
   } catch {
+    // Not an answer of this script: reported below.
+  }
+  if (!parsed || typeof parsed !== "object") {
     throw new Failure("no_such_element", "The frame did not answer. Take a new snapshot.");
   }
   if (parsed.error) {
@@ -721,7 +724,7 @@ function attributes(element, role) {
     }
   }
   if (role === "link" && element.href) {
-    parts.push(`href=${clip(String(element.href), 300)}`);
+    parts.push(`href=${clip(shortAddress(String(element.href)), 300)}`);
   }
   if (role === "iframe" && element.src) {
     parts.push(`src=${clip(String(element.src), 300)}`);
@@ -750,6 +753,25 @@ function attributes(element, role) {
     parts.push("focused");
   }
   return parts.map((part) => ` [${part}]`).join("");
+}
+
+// An address of the page's own site as its path: the snapshot names the
+// page's address, and every link to the site needs fewer tokens. In a
+// frame of another site the whole address stays, so it is not read as one
+// of the page's.
+function shortAddress(address) {
+  if (window !== window.top) {
+    return address;
+  }
+  try {
+    const url = new URL(address);
+    if (url.origin === location.origin && (url.protocol === "http:" || url.protocol === "https:")) {
+      return url.pathname + url.search + url.hash;
+    }
+  } catch {
+    // Not an address: shown as it is.
+  }
+  return address;
 }
 
 // The value a field shows. A password is never read.
@@ -823,8 +845,19 @@ function entries(node) {
     }
     return [{ line, children }];
   }
-  const children = childEntries(element);
+  let children = childEntries(element);
   const clickable = element.hasAttribute("onclick") || element.tabIndex >= 0;
+  if (tag === "LABEL" && element.control) {
+    // The text of a label is the name of its field, which the field's own
+    // line already says.
+    const control = element.control;
+    const controlName = isHidden(control) ? "" : nameOf(control, roleOf(control));
+    const named = children.filter((child) => child.line !== undefined);
+    const repeated = (child) =>
+      child.text !== undefined &&
+      (child.text === controlName || named.some((field) => field.line.includes(`"${child.text}"`)));
+    children = children.filter((child) => !repeated(child));
+  }
   if (!role && !clickable) {
     return children;
   }
@@ -840,6 +873,17 @@ function entries(node) {
   }
   if (children.length === 0 && !clickable && !label) {
     return [];
+  }
+  // A table cell that holds one element is that element: the row keeps
+  // the order of the cells, and a table needs far fewer lines.
+  if (
+    (role === "cell" || role === "gridcell") &&
+    !clickable &&
+    !label &&
+    children.length === 1 &&
+    children[0].line !== undefined
+  ) {
+    return children;
   }
   return [{ line, children }];
 }
@@ -1879,6 +1923,8 @@ function locate({ target, covered }) {
     view = view.parent;
   }
   state.seen = [];
+  state.handled = {};
+  state.navigations = [];
   return { x, y, what: describe(element) };
 }
 
@@ -1908,9 +1954,18 @@ function rect({ target }) {
 // Whether a click or a form submission since the last `locate` loads
 // another page.
 function outcome() {
-  const navigates = (state.seen || []).some(leaves);
+  const navigates =
+    (state.seen || []).some(leaves) || (state.navigations || []).some(leavesByScript);
   state.seen = [];
+  state.navigations = [];
   return { navigates };
+}
+
+// How many input events of a type this document has handled since the
+// last `locate` or `focus`: the browser waits for these instead of a
+// fixed time.
+function handled({ type }) {
+  return { count: state.handled?.[type] || 0 };
 }
 
 // Puts the keyboard focus on an element, or says where it is.
@@ -1923,6 +1978,8 @@ function focus({ target }) {
     }
   }
   state.seen = [];
+  state.handled = {};
+  state.navigations = [];
   return { what: describe(element) };
 }
 
@@ -2897,6 +2954,7 @@ const operations = {
   count_text: countText,
   rect,
   outcome,
+  handled,
   focus,
 };
 
@@ -2924,6 +2982,40 @@ if (!state.listening) {
   };
   addEventListener("click", keep, true);
   addEventListener("submit", keep, true);
+  // An event counts as handled once every listener of the page has run:
+  // a task queued while it is dispatched runs after them.
+  state.handled = {};
+  const count = (event) => {
+    const handled = state.handled;
+    setTimeout(() => {
+      handled[event.type] = (handled[event.type] || 0) + 1;
+    }, 0);
+  };
+  addEventListener("click", count, true);
+  addEventListener("keyup", count, true);
+  // A navigation a listener starts, by script or by a link: the browser
+  // waits for its page instead of a fixed time.
+  state.navigations = [];
+  if (typeof navigation === "object" && navigation) {
+    navigation.addEventListener("navigate", (event) => {
+      if (state.navigations.length < 10) {
+        state.navigations.push(event);
+      }
+    });
+  }
+}
+
+// Whether a navigation the page started loads another document: not one
+// within this document, a download, one the page cancelled, or one it
+// took over (the address then already shows its destination).
+function leavesByScript(event) {
+  return (
+    !event.defaultPrevented &&
+    !event.destination.sameDocument &&
+    !event.downloadRequest &&
+    !event.hashChange &&
+    location.href !== event.destination.url
+  );
 }
 
 function leavesThePage(event, path) {
@@ -2964,6 +3056,8 @@ try {
   }
   const seen = [];
   const note = (event) => seen.push(remember(event));
+  // A navigation the page's listeners start while the operation runs.
+  const navigationsBefore = (state.navigations ||= []).length;
   addEventListener("click", note, true);
   addEventListener("submit", note, true);
   let result;
@@ -3001,7 +3095,11 @@ try {
     removeEventListener("click", note, true);
     removeEventListener("submit", note, true);
   }
-  if (result && typeof result === "object" && seen.some(leaves)) {
+  if (
+    result &&
+    typeof result === "object" &&
+    (seen.some(leaves) || state.navigations.slice(navigationsBefore).some(leavesByScript))
+  ) {
     result.navigates = true;
   }
   return JSON.stringify({ ok: result });

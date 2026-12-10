@@ -49,6 +49,10 @@ const SHORT_ID: usize = 8;
 pub(super) const LOAD_START: Duration = Duration::from_secs(10);
 /// How long a click or a key gets to start a navigation.
 pub(super) const ACTION_START: Duration = Duration::from_millis(150);
+/// The same, once the page has handled the input and said whether its
+/// listeners started a navigation: only one started later, by a timer,
+/// still needs this time to show.
+pub(super) const HANDLED_START: Duration = Duration::from_millis(25);
 /// The largest picture sent to a client, in bytes of PNG.
 pub(super) const MAX_SCREENSHOT_BYTES: usize = 32 * 1024 * 1024;
 /// The longest value a script may return, in characters of JSON.
@@ -79,6 +83,9 @@ const HOLD_TIME: Duration = Duration::from_secs(60);
 pub(super) struct AgentState {
     /// Whether a program controls this window.
     pub(super) automated: Cell<bool>,
+    /// Whether the first tab a program opens may take over the start tab
+    /// of a profile of automation (see `BitterWindow::offer_start_tab`).
+    pub(super) start_tab_free: Cell<bool>,
     /// The hosts a client may load, when the session is limited to some.
     pub(super) hosts: RefCell<Option<Vec<String>>>,
     /// The hosts no page of the session loads from.
@@ -305,12 +312,17 @@ impl LoadWatch {
     ) -> Result<(), RpcError> {
         let began = Instant::now();
         let limit = Duration::from_millis(timeout_ms);
-        let step = Duration::from_millis(20);
+        let step = Duration::from_millis(5);
         while !self.started.get() && !gave_up() && began.elapsed() < start.min(limit) {
             pause(step).await;
         }
+        if !self.started.get() && !self.web.is_loading() {
+            // Nothing began: there is nothing to wait for.
+            return Ok(());
+        }
         // It ends, and no other load follows at once (a redirect by
-        // script, or the load that replaced a cancelled one).
+        // script, or the load that replaced a cancelled one): 20 ms
+        // without one.
         let mut quiet = 0;
         loop {
             let busy = self.web.is_loading() || (self.started.get() && !self.finished.get());
@@ -318,7 +330,7 @@ impl LoadWatch {
                 quiet = 0;
             } else {
                 quiet += 1;
-                if quiet >= 3 {
+                if quiet >= 4 {
                     return Ok(());
                 }
             }
@@ -543,6 +555,26 @@ impl Browser {
                 self.agent_watch(&view);
             }
         }
+    }
+
+    /// The start tab of a profile of automation, when the first tab a
+    /// program opens may take it over: the only tab, on screen, at the new
+    /// tab page, with nothing in its history. Asked once.
+    fn free_start_tab(&self, workspace: WorkspaceId, background: bool) -> Option<Rc<Tab>> {
+        if !self.agent.start_tab_free.replace(false) || background {
+            return None;
+        }
+        let tabs = self.all_tabs();
+        let [(place, tab)] = tabs.as_slice() else {
+            return None;
+        };
+        // The new tab page may still be loading: a program can call as
+        // soon as the browser listens.
+        let untouched = tab
+            .view()
+            .is_none_or(|view| !view.web.can_go_back() && !view.web.can_go_forward());
+        (*place == workspace && tab.uri() == crate::window::HOME_URI && !tab.private && untouched)
+            .then(|| tab.clone())
     }
 
     /// Ends automation of a window that stays open: dialogs and
@@ -1599,6 +1631,15 @@ impl Browser {
                 // A tab of the workspace that is not on screen stays in
                 // the background.
                 let background = background || workspace != self.workspace.get();
+                if let Some(tab) = self.free_start_tab(workspace, background) {
+                    // The engine would keep the process of the new tab page
+                    // for a later visit, which never comes: it ends now.
+                    if let Some(view) = tab.view() {
+                        view.process_ended_on_purpose.set(true);
+                        view.web.terminate_web_process();
+                    }
+                    return self.agent_navigate(&tab, &url, timeout_ms).await;
+                }
                 if !self.new_tab(workspace, &url, !background) {
                     return Err(failed(
                         ErrorKind::Internal,
@@ -2294,8 +2335,9 @@ impl Browser {
         input: InputWatch,
         mut result: Value,
         navigates: bool,
+        grace: Duration,
     ) -> Value {
-        let start = if navigates { LOAD_START } else { ACTION_START };
+        let start = if navigates { LOAD_START } else { grace };
         let refused = input.refused;
         let settled = input
             .watch
@@ -2352,7 +2394,11 @@ impl Browser {
                 .pointer
                 .replace(Some((tab.id.clone(), x, y)));
         }
-        Ok(self.end_input(tab, watch, result, navigates).await)
+        // The operation ran the page's listeners: a navigation they began
+        // is in `navigates`.
+        Ok(self
+            .end_input(tab, watch, result, navigates, HANDLED_START)
+            .await)
     }
 }
 
@@ -2447,6 +2493,7 @@ window.xhr = (path) => new Promise((resolve) => {
 <input id="typed" onkeydown="log('key:' + event.isTrusted + ':' + event.key)">
 <div id="track"><div id="knob"></div><div id="end"></div></div>
 <p><a id="go" href="/about">Go</a></p>
+<p><button id="away" onclick="location.href = '/about'">Away</button></p>
 <input id="name"><select id="size"><option value="s">Small</option><option value="l">Large</option></select>
 <input type="checkbox" id="agree"><input type="checkbox" id="news" checked>
 <input type="file" id="file" multiple onchange="log('files:' + [...this.files].map((file) => file.name + '/' + file.type + '/' + file.size).join(','))">
@@ -2649,6 +2696,37 @@ document.getElementById("slow").addEventListener("click", (event) => {
             "{method} did not answer"
         );
         outcome.borrow_mut().take().unwrap()
+    }
+
+    #[gtk4::test]
+    fn the_first_tab_a_program_opens_takes_over_the_unused_start_tab() {
+        let server = site();
+        let shop = format!("{}/", server.base);
+        let f = Fixture::new();
+        let start = f.active().id.clone();
+        // Only a profile of automation offers its start tab.
+        f.browser.agent.start_tab_free.set(true);
+        let opened = load(&f, "tabs.open", json!({ "url": shop }));
+        assert_eq!(text(&opened["tab"]), &start[..8]);
+        assert_eq!(opened["title"], "Shop");
+        assert_eq!(f.browser.all_tabs().len(), 1);
+        // Its new tab page ended on purpose: no problem page is shown.
+        assert_eq!(f.active().view().unwrap().problem_title(), None);
+        // Asked once: the next tab is a new one.
+        load(&f, "tabs.open", json!({ "url": shop }));
+        assert_eq!(f.browser.all_tabs().len(), 2);
+
+        // A tab with a history is not taken over. One profile is open at
+        // a time.
+        drop(f);
+        let f = Fixture::new();
+        load(&f, "page.navigate", json!({ "url": shop }));
+        let about = format!("{}/about", server.base);
+        load(&f, "page.navigate", json!({ "url": about }));
+        ok(&f, "page.back", json!({}));
+        f.browser.agent.start_tab_free.set(true);
+        load(&f, "tabs.open", json!({ "url": about }));
+        assert_eq!(f.browser.all_tabs().len(), 2);
     }
 
     fn ok(f: &Fixture, method: &str, params: Value) -> Value {
@@ -3525,30 +3603,27 @@ document.getElementById("slow").addEventListener("click", (event) => {
         assert_eq!(snapshot["url"], shop.as_str());
         assert_eq!(snapshot["title"], "Shop");
         assert_eq!(snapshot["truncated"], false);
-        let expected = format!(
+        let expected = String::from(
             "- main\n  \
                - heading \"Shop\" [level=1]\n  \
                - paragraph\n    \
                  - text: Buy\n    \
-                 - link \"more\" [ref=e1] [href={base}/about]\n    \
+                 - link \"more\" [ref=e1] [href=/about]\n    \
                  - text: now .\n  \
                - list\n    \
                  - listitem: Apples\n    \
                  - listitem: Pears\n  \
                - form\n    \
-                 - text: Search\n    \
                  - textbox \"Search\" [ref=e2]\n    \
                  - textbox \"Secret\" [ref=e3]: ••••\n    \
                  - combobox \"Size\" [ref=e4]: Small\n      \
                    - option \"Small\" [ref=e5] [selected]\n      \
                    - option \"Large\" [ref=e6]\n    \
                  - checkbox \"Gift\" [ref=e7]\n    \
-                 - text: Gift\n    \
                  - button \"Go\" [ref=e8]\n  \
                - button \"Show\" [ref=e9]\n  \
                - button \"Off\" [ref=e10] [disabled]\n  \
                - button \"Later\" [ref=e11]",
-            base = server.base
         );
         assert_eq!(text(&snapshot["snapshot"]), expected);
         // The same element keeps its reference in the next snapshot.
@@ -5059,6 +5134,12 @@ document.getElementById("slow").addEventListener("click", (event) => {
         // A link that is clicked loads its page before the call returns.
         let followed = ok(&f, "page.click", json!({ "target": "#go" }));
         assert_eq!(text(&followed["url"]), format!("{}/about", server.base));
+        assert_eq!(value("document.title"), "About");
+        // So does a page that a click's listener goes to by script: the
+        // page says that it began.
+        ok(&f, "page.back", json!({}));
+        let sent = ok(&f, "page.click", json!({ "target": "#away" }));
+        assert_eq!(text(&sent["url"]), format!("{}/about", server.base));
         assert_eq!(value("document.title"), "About");
         // What cannot be used is refused before any input is sent.
         assert_eq!(

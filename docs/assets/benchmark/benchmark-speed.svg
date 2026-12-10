@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904 810" width="904" height="810" role="img" aria-label="Time per call (ms)">
+<style>
+.surface{fill:#ffffff}.title{fill:#191919;font:600 15px system-ui,sans-serif}
+.panel{fill:#191919;font:600 12px system-ui,sans-serif}.label{fill:#4d4d4d;font:12px system-ui,sans-serif}
+.value{fill:#191919;font:12px system-ui,sans-serif}.note{fill:#666666;font:11px system-ui,sans-serif}
+.axis{stroke:#d9d9d9;stroke-width:1}
+.s-bitter{fill:#257de0}.s-playwright{fill:#f47230}.s-chrome-devtools{fill:#00b894}.s-lightpanda{fill:#f2a600}
+@media (prefers-color-scheme: dark){
+.surface{fill:#191919}.title,.panel,.value{fill:#efefef}.label{fill:#c4c4c4}.note{fill:#9c9c9c}
+.axis{stroke:#3d3d3d}
+.s-bitter{fill:#338ced}.s-playwright{fill:#e76624}.s-chrome-devtools{fill:#00a888}.s-lightpanda{fill:#d28e05}
+}
+</style>
+<rect class="surface" width="904" height="810" rx="8"/>
+<text class="title" x="16" y="28">Time per call (ms)</text>
+<text class="note" x="16" y="46">Median of 5 starts × 5 rounds, 2026-12-10, 12th Gen Intel(R) Core(TM) i7-1255U. Shorter is better.</text>
+<text class="panel" x="16" y="74">First page, with the start</text>
+<line class="axis" x1="152" x2="152" y1="82" y2="182"/>
+<text class="label" x="144" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="86" width="162.8" height="18" rx="4"><title>Bitter Browser: 915 ms</title></rect>
+<text class="value" x="320.8" y="99">915 ms</text>
+<text class="label" x="144" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="110" width="186.3" height="18" rx="4"><title>Playwright MCP: 1,047 ms</title></rect>
+<text class="value" x="344.3" y="123">1,047 ms</text>
+<text class="label" x="144" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="134" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 1,068 ms</title></rect>
+<text class="value" x="348.0" y="147">1,068 ms</text>
+<text class="label" x="144" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="158" width="3.4" height="18" rx="4"><title>Lightpanda: 19 ms</title></rect>
+<text class="value" x="161.4" y="171">19 ms</text>
+<text class="panel" x="456" y="74">Navigate</text>
+<line class="axis" x1="592" x2="592" y1="82" y2="182"/>
+<text class="label" x="584" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="86" width="121.2" height="18" rx="4"><title>Bitter Browser: 86.7 ms</title></rect>
+<text class="value" x="719.2" y="99">86.7 ms</text>
+<text class="label" x="584" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="110" width="96.2" height="18" rx="4"><title>Playwright MCP: 68.8 ms</title></rect>
+<text class="value" x="694.2" y="123">68.8 ms</text>
+<text class="label" x="584" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="134" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 136 ms</title></rect>
+<text class="value" x="788.0" y="147">136 ms</text>
+<text class="label" x="584" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="158" width="9.1" height="18" rx="4"><title>Lightpanda: 6.5 ms</title></rect>
+<text class="value" x="607.1" y="171">6.5 ms</text>
+<text class="panel" x="16" y="220">Snapshot</text>
+<line class="axis" x1="152" x2="152" y1="228" y2="328"/>
+<text class="label" x="144" y="245" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="232" width="129.9" height="18" rx="4"><title>Bitter Browser: 7.7 ms</title></rect>
+<text class="value" x="287.9" y="245">7.7 ms</text>
+<text class="label" x="144" y="269" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="256" width="190.0" height="18" rx="4"><title>Playwright MCP: 11.2 ms</title></rect>
+<text class="value" x="348.0" y="269">11.2 ms</text>
+<text class="label" x="144" y="293" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="280" width="168.9" height="18" rx="4"><title>Chrome DevTools MCP: 10.0 ms</title></rect>
+<text class="value" x="326.9" y="293">10.0 ms</text>
+<text class="label" x="144" y="317" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="304" width="4.1" height="18" rx="4"><title>Lightpanda: 0.2 ms</title></rect>
+<text class="value" x="162.1" y="317">0.2 ms</text>
+<text class="panel" x="456" y="220">Evaluate a script</text>
+<line class="axis" x1="592" x2="592" y1="228" y2="328"/>
+<text class="label" x="584" y="245" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="232" width="2.0" height="18" rx="4"><title>Bitter Browser: 1.5 ms</title></rect>
+<text class="value" x="600.0" y="245">1.5 ms</text>
+<text class="label" x="584" y="269" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="256" width="190.0" height="18" rx="4"><title>Playwright MCP: 509 ms</title></rect>
+<text class="value" x="788.0" y="269">509 ms</text>
+<text class="label" x="584" y="293" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="280" width="77.5" height="18" rx="4"><title>Chrome DevTools MCP: 208 ms</title></rect>
+<text class="value" x="675.5" y="293">208 ms</text>
+<text class="label" x="584" y="317" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="304" width="2.0" height="18" rx="4"><title>Lightpanda: 0.7 ms</title></rect>
+<text class="value" x="600.0" y="317">0.7 ms</text>
+<text class="panel" x="16" y="366">Screenshot</text>
+<line class="axis" x1="152" x2="152" y1="374" y2="474"/>
+<text class="label" x="144" y="391" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="378" width="108.2" height="18" rx="4"><title>Bitter Browser: 51.8 ms</title></rect>
+<text class="value" x="266.2" y="391">51.8 ms</text>
+<text class="label" x="144" y="415" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="402" width="106.0" height="18" rx="4"><title>Playwright MCP: 50.7 ms</title></rect>
+<text class="value" x="264.0" y="415">50.7 ms</text>
+<text class="label" x="144" y="439" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="426" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 90.9 ms</title></rect>
+<text class="value" x="348.0" y="439">90.9 ms</text>
+<text class="label" x="144" y="463" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="450" width="78.4" height="18" rx="4"><title>Lightpanda: 37.5 ms</title></rect>
+<text class="value" x="236.4" y="463">37.5 ms</text>
+<text class="panel" x="456" y="366">Fill a field</text>
+<line class="axis" x1="592" x2="592" y1="374" y2="474"/>
+<text class="label" x="584" y="391" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="378" width="24.9" height="18" rx="4"><title>Bitter Browser: 32.1 ms</title></rect>
+<text class="value" x="622.9" y="391">32.1 ms</text>
+<text class="label" x="584" y="415" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="402" width="31.7" height="18" rx="4"><title>Playwright MCP: 40.9 ms</title></rect>
+<text class="value" x="629.7" y="415">40.9 ms</text>
+<text class="label" x="584" y="439" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="426" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 245 ms</title></rect>
+<text class="value" x="788.0" y="439">245 ms</text>
+<text class="label" x="584" y="463" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="450" width="2.0" height="18" rx="4"><title>Lightpanda: 0.1 ms</title></rect>
+<text class="value" x="600.0" y="463">0.1 ms</text>
+<text class="panel" x="16" y="512">Click a button</text>
+<line class="axis" x1="152" x2="152" y1="520" y2="620"/>
+<text class="label" x="144" y="537" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="524" width="42.6" height="18" rx="4"><title>Bitter Browser: 125 ms</title></rect>
+<text class="value" x="200.6" y="537">125 ms</text>
+<text class="label" x="144" y="561" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="548" width="190.0" height="18" rx="4"><title>Playwright MCP: 558 ms</title></rect>
+<text class="value" x="348.0" y="561">558 ms</text>
+<text class="label" x="144" y="585" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="572" width="83.9" height="18" rx="4"><title>Chrome DevTools MCP: 246 ms</title></rect>
+<text class="value" x="241.9" y="585">246 ms</text>
+<text class="label" x="144" y="609" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="596" width="2.0" height="18" rx="4"><title>Lightpanda: 0.5 ms</title></rect>
+<text class="value" x="160.0" y="609">0.5 ms</text>
+<text class="panel" x="456" y="512">Click a link to a new page</text>
+<line class="axis" x1="592" x2="592" y1="520" y2="620"/>
+<text class="label" x="584" y="537" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="524" width="34.9" height="18" rx="4"><title>Bitter Browser: 112 ms</title></rect>
+<text class="value" x="632.9" y="537">112 ms</text>
+<text class="label" x="584" y="561" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="548" width="190.0" height="18" rx="4"><title>Playwright MCP: 608 ms</title></rect>
+<text class="value" x="788.0" y="561">608 ms</text>
+<text class="label" x="584" y="585" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="572" width="56.2" height="18" rx="4"><title>Chrome DevTools MCP: 180 ms</title></rect>
+<text class="value" x="654.2" y="585">180 ms</text>
+<text class="label" x="584" y="609" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="596" width="2.0" height="18" rx="4"><title>Lightpanda: 4.7 ms</title></rect>
+<text class="value" x="600.0" y="609">4.7 ms</text>
+<text class="panel" x="16" y="658">Whole form task</text>
+<line class="axis" x1="152" x2="152" y1="666" y2="766"/>
+<text class="label" x="144" y="683" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="670" width="40.4" height="18" rx="4"><title>Bitter Browser: 268 ms</title></rect>
+<text class="value" x="198.4" y="683">268 ms</text>
+<text class="label" x="144" y="707" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="694" width="190.0" height="18" rx="4"><title>Playwright MCP: 1,262 ms</title></rect>
+<text class="value" x="348.0" y="707">1,262 ms</text>
+<text class="label" x="144" y="731" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="718" width="127.1" height="18" rx="4"><title>Chrome DevTools MCP: 844 ms</title></rect>
+<text class="value" x="285.1" y="731">844 ms</text>
+<text class="label" x="144" y="755" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="742" width="2.0" height="18" rx="4"><title>Lightpanda: 7.7 ms</title></rect>
+<text class="value" x="160.0" y="755">7.7 ms</text>
+</svg>

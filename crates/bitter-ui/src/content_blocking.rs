@@ -81,6 +81,7 @@ pub struct ContentBlocker {
 
 impl ContentBlocker {
     pub fn new(compiled: &Path, lists: PathBuf) -> Rc<Self> {
+        remove_unfinished(compiled);
         let blocker = Rc::new(Self {
             store: UserContentFilterStore::new(&compiled.to_string_lossy()),
             lists,
@@ -191,6 +192,7 @@ impl ContentBlocker {
     }
 
     fn load_all(self: &Rc<Self>) {
+        tracing::debug!("Filter lists in {}", self.lists.display());
         let generation = self.generation.get();
         let builtin = Self::builtin_id();
         self.load_or_compile(builtin, None, generation);
@@ -216,10 +218,16 @@ impl ContentBlocker {
                 }
                 match result {
                     Ok(filter) => blocker.install(id, filter),
-                    Err(_) => match source {
-                        None => blocker.compile(id, BUILTIN_LIST.to_owned(), generation),
+                    Err(error) => match source {
+                        None => {
+                            tracing::debug!("No compiled filter {id}: {error}");
+                            blocker.compile(id, BUILTIN_LIST.to_owned(), generation)
+                        }
                         Some(path) => match std::fs::read_to_string(&path) {
-                            Ok(text) => blocker.compile(id, text, generation),
+                            Ok(text) => {
+                                tracing::debug!("No compiled filter {id}: {error}");
+                                blocker.compile(id, text, generation)
+                            }
                             // Not downloaded yet; the refresh fetches it.
                             Err(_) => blocker.refresh_status(),
                         },
@@ -323,6 +331,7 @@ impl ContentBlocker {
                 .and_then(|time| time.elapsed().ok())
                 .is_some_and(|age| age < REFRESH_AFTER);
             if !fresh {
+                tracing::debug!("Filter list {} is missing or stale", list.id);
                 self.download(list);
             }
         }
@@ -451,6 +460,30 @@ impl ContentBlocker {
     }
 }
 
+/// Removes what the engine left of compilations that never finished,
+/// such as in a browser that was killed: a file of a random name for each.
+/// Every profile shares the store, so only files of an hour ago go: one
+/// that another browser writes now is kept.
+fn remove_unfinished(compiled: &Path) {
+    for entry in std::fs::read_dir(compiled).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("ContentRuleList-"))
+        else {
+            continue;
+        };
+        // The names this browser gives filters have a hyphen.
+        let unfinished = suffix.len() == 6 && suffix.chars().all(|c| c.is_ascii_alphanumeric());
+        let old = modified(&entry.path())
+            .and_then(|time| time.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(60 * 60));
+        if unfinished && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path)
         .and_then(|meta| meta.modified())
@@ -497,6 +530,35 @@ mod tests {
                 .describe()
                 .ends_with("offline")
         );
+    }
+
+    #[test]
+    fn unfinished_compilations_of_an_hour_ago_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let hour_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let file = |name: &str, old: bool| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"x").unwrap();
+            if old {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_modified(hour_ago)
+                    .unwrap();
+            }
+            path
+        };
+        let left = file("ContentRuleList-AbC123", true);
+        let writing = file("ContentRuleList-XyZ789", false);
+        let compiled = file("ContentRuleList-easylist-v1", true);
+        let other = file("notes", true);
+        remove_unfinished(dir.path());
+        assert!(!left.exists());
+        assert!(writing.exists(), "a file another browser writes now stays");
+        assert!(compiled.exists() && other.exists());
+        // A store that does not exist yet is no error.
+        remove_unfinished(&dir.path().join("missing"));
     }
 
     #[test]

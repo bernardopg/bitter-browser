@@ -261,10 +261,7 @@ impl BitterWindow {
             Ok(expired) => tracing::info!("Forgot {expired} unused site permissions"),
             Err(error) => tracing::warn!("Could not forget expired site permissions: {error}"),
         }
-        let blocker = ContentBlocker::new(
-            &std::path::Path::new(&profile.web_cache_dir).join("content-filters"),
-            profile.filter_lists.clone(),
-        );
+        let blocker = ContentBlocker::new(&profile.compiled_filters, profile.filter_lists.clone());
         let downloads = Downloads::new(&feedback, config.clone(), profile.store("downloads.json"));
         downloads.attach(&network);
         toolbar.pack_end(downloads.widget());
@@ -382,6 +379,12 @@ impl BitterWindow {
         self.notify(&automation::notice(grants));
         self.browser.agent.grants.replace(grants.to_vec());
         self.browser.begin_automation();
+    }
+
+    /// Lets the first tab a program opens take over the start tab, while
+    /// nothing was loaded in it: one page and one web process fewer.
+    pub fn offer_start_tab(&self) {
+        self.browser.agent.start_tab_free.set(true);
     }
 
     /// Shows that a program controls this window by the person's leave:
@@ -1982,11 +1985,16 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
-        view.web.connect_web_process_terminated(move |web, _| {
+        view.web.connect_web_process_terminated(move |web, reason| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
                 && let Some(view) = tab.view_for(web)
             {
                 let view = &*view;
+                if reason == webkit6::WebProcessTerminationReason::TerminatedByApi
+                    && view.process_ended_on_purpose.take()
+                {
+                    return;
+                }
                 *view.requested.borrow_mut() = tab.uri();
                 view.show_problem(
                     "This tab stopped responding",

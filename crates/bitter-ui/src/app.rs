@@ -25,6 +25,29 @@ pub struct Roots {
     pub config: PathBuf,
     pub data: PathBuf,
     pub cache: PathBuf,
+    /// The filter lists and their compiled form: public data that every
+    /// profile shares, automation ones too, so none downloads and
+    /// compiles them again.
+    pub filters: SharedFilters,
+}
+
+/// Where the filter lists every profile shares are kept.
+#[derive(Clone)]
+pub struct SharedFilters {
+    /// The downloaded lists: `<data>/bitter-browser/filter-lists`.
+    pub lists: PathBuf,
+    /// The engine's compiled form of them:
+    /// `<cache>/bitter-browser/content-filters`.
+    pub compiled: PathBuf,
+}
+
+impl SharedFilters {
+    pub fn below(data: &Path, cache: &Path) -> Self {
+        Self {
+            lists: data.join("bitter-browser").join("filter-lists"),
+            compiled: cache.join("bitter-browser").join("content-filters"),
+        }
+    }
 }
 
 impl Roots {
@@ -35,11 +58,22 @@ impl Roots {
                 format!("Could not find an absolute {label} directory. Check HOME and your XDG settings.")
             })
         };
-        Ok(Self {
-            config: directory(dirs_config(), "configuration")?,
-            data: directory(dirs_data(), "data")?,
-            cache: directory(dirs_cache(), "cache")?,
-        })
+        Ok(Self::at(
+            directory(dirs_config(), "configuration")?,
+            directory(dirs_data(), "data")?,
+            directory(dirs_cache(), "cache")?,
+        ))
+    }
+
+    /// Profiles below these three directories, sharing their filters.
+    pub fn at(config: PathBuf, data: PathBuf, cache: PathBuf) -> Self {
+        let filters = SharedFilters::below(&data, &cache);
+        Self {
+            config,
+            data,
+            cache,
+            filters,
+        }
     }
 
     fn open(&self, id: &str) -> Result<Profile, bitter_core::paths::ProfileError> {
@@ -51,13 +85,14 @@ impl Roots {
     }
 
     /// The same three places, moved below `part` of the browser's own
-    /// directory in each.
+    /// directory in each. The filters stay shared.
     fn below(&self, part: &Path) -> Self {
         let below = |base: &Path| base.join("bitter-browser").join(part);
         Self {
             config: below(&self.config),
             data: below(&self.data),
             cache: below(&self.cache),
+            filters: self.filters.clone(),
         }
     }
 
@@ -794,7 +829,10 @@ impl Session {
         key: Key,
         protection: Protection,
     ) -> Result<(), OpenError> {
-        let unlocked = unlock(&paths, entry, key.clone())?;
+        let mut unlocked = unlock(&paths, entry, key.clone())?;
+        // The filters of every profile, the person's and automation's.
+        unlocked.data.filter_lists = self.roots.filters.lists.clone();
+        unlocked.data.compiled_filters = self.roots.filters.compiled.clone();
         crate::startup_step("profile unlocked");
         if let Some(registry) = self.registry.borrow_mut().as_mut() {
             for result in [
@@ -857,6 +895,11 @@ impl Session {
         let automation = self.automation.borrow().clone();
         if let Some(automation) = automation {
             window.mark_automated(&automation.grants);
+            if automation.profile.is_none() {
+                // Nobody uses the start tab of a profile of automation:
+                // the first tab a program opens takes it over.
+                window.offer_start_tab();
+            }
             if let Some(extension) = extension {
                 window.use_web_extension(extension);
             }
@@ -1686,11 +1729,7 @@ mod tests {
         fn session(&self) -> Rc<Session> {
             Session::new(
                 &crate::test_support::app(),
-                Roots {
-                    config: self.roots.config(),
-                    data: self.roots.data(),
-                    cache: self.roots.cache(),
-                },
+                Roots::at(self.roots.config(), self.roots.data(), self.roots.cache()),
                 Box::new(self.keys.clone()),
                 // Whatever the environment says, these tests use their keyring.
                 profile_session::KeyStorage::Keyring,
@@ -1928,10 +1967,12 @@ mod tests {
     fn sessions_have_their_own_profiles_and_temporary_ones_are_removed() {
         let _guard = gtk_lock();
         let setup = Setup::new(MemoryKeys::working());
-        let system = || Roots {
-            config: setup.roots.config(),
-            data: setup.roots.data(),
-            cache: setup.roots.cache(),
+        let system = || {
+            Roots::at(
+                setup.roots.config(),
+                setup.roots.data(),
+                setup.roots.cache(),
+            )
         };
         // A browser started with these automation options, as
         // `connect_activate` makes it.
@@ -1971,6 +2012,12 @@ mod tests {
             let roots = system().below(Path::new(part));
             [roots.config, roots.data, roots.cache]
         };
+        // Profiles of automation share the person's filter lists and
+        // their compiled form, so none downloads or compiles them again.
+        let shared = system().below(Path::new("automation/temporary/1")).filters;
+        assert_eq!(shared.lists, system().filters.lists);
+        assert_eq!(shared.compiled, system().filters.compiled);
+        assert!(shared.compiled.starts_with(setup.roots.cache()));
 
         // The person's browser is open the whole time: automation in a
         // profile of its own does not need it closed.

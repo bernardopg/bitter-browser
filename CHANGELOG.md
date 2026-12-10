@@ -101,6 +101,35 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Faster clicks, keys and fills in automation.** A click, a key or a
+  typed text waits until the page has handled the input, and the page
+  says whether its listeners started a navigation, instead of fixed
+  pauses: a click takes about 125 ms instead of 400 ms, a fill about
+  30 ms instead of 200 ms. A navigation that a page starts by a timer
+  later than 25 ms after the input is no longer waited for. A click at
+  the place of the click before it waits out the double-click time, so
+  two clicks never become a double click.
+- **Shorter snapshots.** A link to the page's own site shows its path
+  (`[href=/about]`), a table cell that holds one element is that element,
+  and the text of a label that only repeats its field's name is left
+  out. A table of 1500 rows takes 30% fewer characters.
+- **One filter store for every profile.** The filter lists and the
+  engine's compiled form of them are shared by all profiles, also those
+  of automation, so a new or temporary profile no longer downloads and
+  compiles them again: that took more than 10 seconds of processor time
+  and 200 MB at every start of `--temporary`.
+- **The start tab of an automation profile is taken over.** The first
+  tab a program opens in a profile of automation uses the unused new tab
+  page, and ends its process: one tab, one web process and five sandbox
+  processes fewer.
+- **A real benchmark.** `scripts/agent-benchmark.py` measures Bitter
+  Browser, Playwright MCP, Chrome DevTools MCP and Lightpanda on the same
+  pages, over several starts, with whole tasks, processor time, peak
+  memory, screenshot fidelity and features; `scripts/benchmark-report.py`
+  makes the tables and charts of [the benchmark](docs/agent-benchmark.md).
+- **The soak test covers the page tools and several sites.** Each cycle
+  spreads its tabs over four loopback sites and uses snapshot, read,
+  script, screenshot, PDF, fill, click, console and network.
 - **Filter list updates are tested end to end.** A test serves EasyList
   and EasyPrivacy from a loopback server and checks download, blocking,
   failed updates that keep the saved lists, and the refresh of old lists.
