@@ -399,11 +399,15 @@ list downloads follow the system settings.
 ```sh
 bitter-ui https://example.org        # opens in the running window, if any
 bitter-ui --version
+bitter-ui --debug-info               # versions of WebKitGTK, GTK and libadwaita
 bitter-ui --help
 bitter-cli https://example.org       # launcher with the same behavior
 bitter-cli --version
 xdg-settings set default-web-browser br.com.bebitterbebetter.browser.Bitter.desktop
 ```
+
+`--debug-info` prints the same versions as the Debugging Information of
+the About dialog; add them to a bug report.
 
 `bitter-cli agent` drives a separate browser for scripts and AI agents; see
 [Automation](agents.md).

@@ -1771,6 +1771,22 @@ def benchmark(binary, directory, base, samples):
     return runs
 
 
+def engine_versions(browser):
+    """The versions of the browser and its libraries, recorded with each run."""
+    info = subprocess.run([browser.binary, "--debug-info"], env=browser.env, capture_output=True,
+                          text=True, timeout=10)
+    assert info.returncode == 0, info
+    versions = dict(line.rsplit(" ", 1) for line in info.stdout.splitlines())
+    assert list(versions) == ["Bitter Browser", "WebKitGTK", "GTK", "libadwaita"], versions
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in versions.values()), versions
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("### Smoke test versions\n\n| Component | Version |\n| --- | --- |\n")
+            out.writelines(f"| {name} | {version} |\n" for name, version in versions.items())
+    return versions
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
@@ -1801,6 +1817,7 @@ def main():
         directory = Path(root)
         browser = Browser(args.binary, directory / "flow", args.screenshots)
         try:
+            print(json.dumps({"engine": engine_versions(browser)}), flush=True)
             print(json.dumps(run_flow(browser, base, launcher)), flush=True)
             print(json.dumps(window_geometry(args.binary, directory / "geometry")), flush=True)
             tls_browser = Browser(args.binary, directory / "tls", args.screenshots)

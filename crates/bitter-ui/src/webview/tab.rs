@@ -60,6 +60,8 @@ pub struct TabView {
     pub filter_state: Cell<Option<(u64, bool)>>,
     pub failed: Cell<bool>,
     pub cancelled: Cell<bool>,
+    /// The navigation policy refused where the loading page redirected to.
+    pub redirect_refused: Cell<bool>,
     pub certificate_failed: Cell<bool>,
     pub visited: Cell<bool>,
     /// The load failed while the computer was offline; it is tried again
@@ -268,6 +270,7 @@ impl TabView {
             filter_state: Cell::new(None),
             failed: Cell::new(false),
             cancelled: Cell::new(false),
+            redirect_refused: Cell::new(false),
             certificate_failed: Cell::new(false),
             visited: Cell::new(false),
             retry_online: Cell::new(false),
@@ -298,6 +301,7 @@ impl TabView {
     pub fn loading_started(&self) {
         self.failed.set(false);
         self.cancelled.set(false);
+        self.redirect_refused.set(false);
         self.certificate_failed.set(false);
         self.visited.set(false);
         self.retry_online.set(false);
@@ -309,6 +313,13 @@ impl TabView {
     fn clear_alternative(&self) {
         self.problem_action.set_visible(false);
         self.alternative.replace(None);
+    }
+
+    /// The title of the problem page, while it is shown.
+    #[cfg(test)]
+    pub fn problem_title(&self) -> Option<String> {
+        (self.pages.visible_child_name().as_deref() == Some("problem"))
+            .then(|| self.problem.title().to_string())
     }
 
     pub fn show_problem(&self, title: &str, description: &str, icon: &str) {

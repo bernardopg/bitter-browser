@@ -87,6 +87,20 @@ pub fn decide(source: &str, target: &str, user_gesture: bool) -> Decision {
     }
 }
 
+/// Decides where a page that is loading may redirect, from `source` to
+/// `target`. A server redirect stays on the web: `http` and `https` only.
+/// Anything else is refused, also what a page itself may open, because no
+/// site has a reason to redirect to a page-made document; other
+/// applications are reached as from a page, only after a click.
+pub fn decide_redirect(source: &str, target: &str, user_gesture: bool) -> Decision {
+    match decide(source, target, user_gesture) {
+        Decision::Allow if !matches!(scheme(target).as_deref(), Some("http" | "https")) => {
+            Decision::Refuse(Refusal::Unsupported)
+        }
+        decision => decision,
+    }
+}
+
 /// A short form of an address for a question to the user: no more than
 /// `limit` characters, with the cut marked.
 pub fn shortened(address: &str, limit: usize) -> String {
@@ -252,5 +266,45 @@ mod tests {
         assert_eq!(shortened("abcdefghij", 5), "abcd…");
         assert_eq!(shortened("line\nbreak\u{0007}", 40), "linebreak");
         assert_eq!(shortened("ação", 3), "aç…");
+    }
+
+    #[test]
+    fn redirects_stay_on_the_web() {
+        for target in ["https://other.example.test/", "http://127.0.0.1:8080/x"] {
+            assert_eq!(decide_redirect(WEB, target, false), Allow, "{target}");
+        }
+        for target in [
+            "data:text/html,<p>x</p>",
+            "javascript:void(0)",
+            "blob:https://example.test/1c2f",
+            "about:blank",
+            "about:config",
+            "vbscript:x",
+            "not an address",
+        ] {
+            for gesture in [false, true] {
+                assert_eq!(
+                    decide_redirect(WEB, target, gesture),
+                    Refuse(Refusal::Unsupported),
+                    "{target}"
+                );
+            }
+        }
+        assert_eq!(
+            decide_redirect(WEB, "file:///etc/passwd", false),
+            Refuse(Refusal::LocalFile)
+        );
+        assert_eq!(
+            decide_redirect(WEB, "bitter://settings", true),
+            Refuse(Refusal::InternalPage)
+        );
+        assert_eq!(
+            decide_redirect(WEB, "mailto:a@example.test", false),
+            Refuse(Refusal::ExternalWithoutGesture)
+        );
+        assert_eq!(
+            decide_redirect(WEB, "mailto:a@example.test", true),
+            External
+        );
     }
 }

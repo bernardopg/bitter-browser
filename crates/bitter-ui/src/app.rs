@@ -1117,6 +1117,14 @@ impl BitterApp {
             None,
         );
         app.add_main_option(
+            "debug-info",
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            "Show the versions of the browser, WebKitGTK, GTK and libadwaita and exit",
+            None,
+        );
+        app.add_main_option(
             "profile",
             glib::Char::from(b'p'),
             glib::OptionFlags::NONE,
@@ -1247,6 +1255,10 @@ impl BitterApp {
         app.connect_handle_local_options(move |app, options| {
             if options.contains("version") {
                 println!("Bitter Browser {}", env!("CARGO_PKG_VERSION"));
+                return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            if options.contains("debug-info") {
+                print!("{}", crate::dialogs::debug_info());
                 return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
             }
             if let Ok(Some(hosts)) = options.lookup::<String>("share-sign-ins") {

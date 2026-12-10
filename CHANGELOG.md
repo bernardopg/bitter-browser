@@ -9,6 +9,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **`bitter-ui --debug-info`.** Prints the versions of the browser,
+  WebKitGTK, GTK and libadwaita, as in the About dialog. The smoke
+  test records them with each run and in the CI job summary.
 - **A soak test.** `scripts/soak.py` drives a headless browser through
   cycles of opening, navigating and closing tabs on loopback pages for a
   set time, and fails when memory or processes keep growing. The method
@@ -126,6 +129,18 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **The address bar after a tab stops responding.** When a page's
+  process ended, the address bar went blank, or kept showing where the
+  page was going, such as a refused redirect target. It now shows the
+  tab's address.
+- **Redirects away from the web.** A server redirect was checked against
+  its own target, so the navigation policy let a site redirect to a
+  `bitter:` page (the engine refused it instead), and after a refused
+  redirect the tab showed and kept the refused address: trying again or
+  restoring the session then opened it as the person's own navigation.
+  Redirects now follow `http:` and `https:` only, are checked against the
+  page that redirected, and end on "This page was blocked" at that page's
+  address.
 - **Closed tabs kept their web processes in automation.** The network
   log of a browser started for automation kept every closed page alive,
   with its web process: a soak run reached 441 processes and 17 GiB in
