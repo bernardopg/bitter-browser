@@ -882,9 +882,37 @@ impl Browser {
                     }
                 };
                 let finished = entry.clone();
+                let keeping = network.clone();
                 resource.connect_finished(move |resource| {
                     answered(resource, &finished);
                     ended();
+                    // A small body is kept, to be read after its page is
+                    // gone; the oldest kept bodies go when there are many.
+                    let announced = finished.borrow().size as usize;
+                    if announced > crate::webview::agent_log::KEPT_BODY_BYTES {
+                        return;
+                    }
+                    let (entry, log) = (finished.clone(), keeping.clone());
+                    resource.data(gtk4::gio::Cancellable::NONE, move |data| {
+                        let Ok(bytes) = data else {
+                            return;
+                        };
+                        if bytes.len() > crate::webview::agent_log::KEPT_BODY_BYTES {
+                            return;
+                        }
+                        entry.borrow_mut().kept = Some(glib::Bytes::from_owned(bytes));
+                        let (requests, _) = log.network.list(false);
+                        let mut total = 0;
+                        for request in requests.iter().rev() {
+                            let mut request = request.borrow_mut();
+                            let size = request.kept.as_ref().map_or(0, |kept| kept.len());
+                            if total + size > crate::webview::agent_log::KEPT_BODIES_BYTES {
+                                request.kept = None;
+                            } else {
+                                total += size;
+                            }
+                        }
+                    });
                 });
                 resource.connect_failed(move |resource, error| {
                     answered(resource, &entry);
@@ -4010,6 +4038,14 @@ document.getElementById("slow").addEventListener("click", (event) => {
             kind(&f, "page.body", json!({ "id": 99_999 })),
             ErrorKind::NoSuchElement
         );
+        // A small body is kept: it can be read after its page is gone.
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/about", server.base) }),
+        );
+        let kept = ok(&f, "page.body", json!({ "id": library["id"] }));
+        assert_eq!(kept["text"], "window.lib = 1;");
     }
 
     #[gtk4::test]
