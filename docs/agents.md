@@ -1093,9 +1093,12 @@ answered in order; several clients may be connected.
 - Permission requests and dialogs are answered by a rule set beforehand,
   not one by one. A download is given another destination only with the
   grant `files` (`downloads --to DIR`).
-- A mocked response has a `bitter-mock:` address, which a page can read
-  from `response.url`, and a site with a strict content security policy
-  can refuse it. Mocking a whole document shows that address in the tab.
+- A mocked response comes from a `bitter-mock:` address. Pages are told
+  the address it stands for (`response.url`, `responseURL`), a mocked
+  HTML document gets a `<base>` of that address so its relative links
+  reach the site, and clients see that address too; `location` in a
+  mocked document still says `bitter-mock:`, and a site with a strict
+  content security policy (`connect-src`) can refuse the answer.
   A request can be given other headers, a made-up answer or another
   address (`redirect`). The engine gives no way to change a request's
   method or body, so `rewrite` does it in the page, before the request
