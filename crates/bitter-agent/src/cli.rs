@@ -1586,6 +1586,9 @@ mod tests {
             "start --block-hosts a/b",
             "start --allow everything",
             "start --timezone /etc/passwd",
+            "start --scale 9",
+            "start --scale 0",
+            "start --scale two",
             "start --yolo --allow files",
             "start --profile Work",
             "start --allow files --profile Work",
@@ -2022,6 +2025,30 @@ mod tests {
                 command.name == "help" || help().contains(command.name),
                 "{}",
                 command.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_scale_is_taken_from_one_to_three() {
+        let take = |line: &str| {
+            let mut words: Vec<String> = line.split_whitespace().map(String::from).collect();
+            match StartOptions::take(&mut words) {
+                Ok(options) => Ok((options.scale, words)),
+                Err(failure) => Err((failure.code, failure.message)),
+            }
+        };
+        assert_eq!(take("--scale 2"), Ok((Some(2), Vec::new())));
+        assert_eq!(
+            take("--scale 1 --headless"),
+            Ok((Some(1), vec!["--headless".to_owned()]))
+        );
+        assert_eq!(take("--headless").map(|(scale, _)| scale), Ok(None));
+        for bad in ["--scale 4", "--scale 0", "--scale -1", "--scale x"] {
+            assert_eq!(
+                take(bad),
+                Err((EXIT_USAGE, "--scale takes 1, 2 or 3.".to_owned())),
+                "{bad}"
             );
         }
     }
