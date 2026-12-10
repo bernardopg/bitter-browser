@@ -190,7 +190,7 @@ impl Browser {
     }
 
     fn permission_requested(
-        &self,
+        self: &Rc<Self>,
         tab: &Tab,
         web: &webkit6::WebView,
         request: &webkit6::PermissionRequest,

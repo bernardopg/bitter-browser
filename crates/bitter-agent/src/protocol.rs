@@ -798,6 +798,11 @@ pub enum Call {
         allow: Option<Vec<String>>,
         deny: Option<Vec<String>>,
         clear: bool,
+        /// Whether the next requests wait for `answer` instead of being
+        /// answered by the rule.
+        hold: Option<bool>,
+        /// Allow (true) or deny the request that waits longest.
+        answer: Option<bool>,
     },
     TabSelect {
         tab: String,
@@ -1032,6 +1037,12 @@ pub enum Call {
     Dialogs {
         policy: Option<DialogPolicy>,
         clear: bool,
+        /// Whether the next dialogs wait for `answer` instead of being
+        /// answered by the policy.
+        hold: Option<bool>,
+        /// The answer to the dialog that waits longest: OK or Cancel, and
+        /// the text of a prompt.
+        answer: Option<(bool, Option<String>)>,
     },
     Emulate {
         width: Option<u32>,
@@ -1350,6 +1361,17 @@ impl Call {
                 allow: p.texts("allow")?.map(permission_kinds).transpose()?,
                 deny: p.texts("deny")?.map(permission_kinds).transpose()?,
                 clear: p.flag("clear")?,
+                hold: p.optional_flag("hold")?,
+                answer: match p.text("answer")?.as_deref() {
+                    None => None,
+                    Some("allow") => Some(true),
+                    Some("deny") => Some(false),
+                    Some(other) => {
+                        return Err(RpcError::invalid(format!(
+                            "`answer` must be allow or deny, not “{other}”."
+                        )));
+                    }
+                },
             },
             "tabs.select" => Self::TabSelect {
                 tab: p.required("tab")?,
@@ -1855,6 +1877,29 @@ impl Call {
             },
             "browser.dialogs" => {
                 let (accept, text) = (p.optional_flag("accept")?, p.text("text")?);
+                let answer = match p.text("answer")?.as_deref() {
+                    None => None,
+                    Some(word @ ("accept" | "dismiss")) => {
+                        if accept.is_some() {
+                            return Err(RpcError::invalid(
+                                "Give `answer` for the dialog that waits, or `accept` for the \
+                                 next ones, not both.",
+                            ));
+                        }
+                        if word == "dismiss" && text.is_some() {
+                            return Err(RpcError::invalid(
+                                "`text` answers a prompt that is accepted.",
+                            ));
+                        }
+                        Some((word == "accept", text.clone()))
+                    }
+                    Some(other) => {
+                        return Err(RpcError::invalid(format!(
+                            "`answer` must be accept or dismiss, not “{other}”."
+                        )));
+                    }
+                };
+                let text = if answer.is_some() { None } else { text };
                 let policy = match (accept, text) {
                     (None, None) => None,
                     (None | Some(false), Some(_)) => {
@@ -1867,6 +1912,8 @@ impl Call {
                 Self::Dialogs {
                     policy,
                     clear: p.flag("clear")?,
+                    hold: p.optional_flag("hold")?,
+                    answer,
                 }
             }
             "browser.emulate" => {
@@ -2775,7 +2822,9 @@ mod tests {
             call("browser.dialogs", json!({})),
             Ok(Call::Dialogs {
                 policy: None,
-                clear: false
+                clear: false,
+                hold: None,
+                answer: None
             })
         );
         assert_eq!(
@@ -2788,14 +2837,18 @@ mod tests {
                     accept: true,
                     text: Some("yes".to_owned())
                 }),
-                clear: true
+                clear: true,
+                hold: None,
+                answer: None
             })
         );
         assert_eq!(
             call("browser.dialogs", json!({ "accept": false })),
             Ok(Call::Dialogs {
                 policy: Some(DialogPolicy::default()),
-                clear: false
+                clear: false,
+                hold: None,
+                answer: None
             })
         );
         assert_eq!(
@@ -3303,6 +3356,54 @@ mod tests {
         ] {
             assert!(call("browser.state", wrong.clone()).is_err(), "{wrong}");
         }
+        assert_eq!(
+            call(
+                "browser.dialogs",
+                json!({ "answer": "accept", "text": "Ada" })
+            ),
+            Ok(Call::Dialogs {
+                policy: None,
+                clear: false,
+                hold: None,
+                answer: Some((true, Some("Ada".to_owned()))),
+            })
+        );
+        assert_eq!(
+            call("browser.dialogs", json!({ "hold": true })),
+            Ok(Call::Dialogs {
+                policy: None,
+                clear: false,
+                hold: Some(true),
+                answer: None,
+            })
+        );
+        assert_eq!(
+            call(
+                "browser.permissions",
+                json!({ "hold": true, "answer": "deny" })
+            ),
+            Ok(Call::Permissions {
+                allow: None,
+                deny: None,
+                clear: false,
+                hold: Some(true),
+                answer: Some(false),
+            })
+        );
+        for (method, params) in [
+            ("browser.dialogs", json!({ "answer": "maybe" })),
+            (
+                "browser.dialogs",
+                json!({ "answer": "accept", "accept": true }),
+            ),
+            (
+                "browser.dialogs",
+                json!({ "answer": "dismiss", "text": "x" }),
+            ),
+            ("browser.permissions", json!({ "answer": "sometimes" })),
+        ] {
+            assert!(call(method, params.clone()).is_err(), "{method} {params}");
+        }
         for (method, params) in [
             ("page.body", json!({})),
             ("network.block", json!({ "patterns": [1] })),
@@ -3502,7 +3603,9 @@ mod tests {
             Ok(Call::Permissions {
                 allow: None,
                 deny: None,
-                clear: false
+                clear: false,
+                hold: None,
+                answer: None
             })
         );
         assert_eq!(
@@ -3513,7 +3616,9 @@ mod tests {
             Ok(Call::Permissions {
                 allow: Some(vec!["location".to_owned(), "camera".to_owned()]),
                 deny: Some(vec!["screen".to_owned()]),
-                clear: true
+                clear: true,
+                hold: None,
+                answer: None
             })
         );
         assert!(matches!(

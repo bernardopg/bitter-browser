@@ -520,9 +520,9 @@ Bring an element into view, or scroll the page (or the element) by a number of p
 
 ### Site permissions
 
-List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With --allow or --deny, set how the next requests are answered; requests are denied unless allowed. Allowing needs the grant `permissions`.
+List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With --allow or --deny, set how the next requests are answered; requests are denied unless allowed. With --hold on, the next requests wait for you: answer the oldest with --answer allow or deny. Allowing needs the grant `permissions`.
 
-- Command line: `bitter-cli agent permissions [--allow ALLOW] [--deny DENY] [--clear]`
+- Command line: `bitter-cli agent permissions [--allow ALLOW] [--deny DENY] [--hold HOLD] [--answer ANSWER] [--clear]`
 - MCP tool: `browser_permissions`
 - Protocol method: `browser.permissions`
 - The result holds text of the web page. The MCP server marks it as data.
@@ -531,13 +531,15 @@ List what sites asked permission for (location, camera, microphone, notification
 | --- | --- | --- | --- |
 | `allow` | string | no | Permissions to allow, separated by commas, or all. |
 | `deny` | string | no | Permissions to deny again, separated by commas, or all. |
+| `hold` | boolean | no | on: the next requests wait for --answer (60 seconds at most, then the rule answers); off: the rule answers them at once. |
+| `answer` | one of allow, deny | no | Answer the request that waits longest: allow or deny. |
 | `clear` | boolean | no | Forget the entries after listing them. |
 
 ### Page dialogs
 
-List the alert, confirm and prompt dialogs pages opened and how they were answered. With --accept or --dismiss, set how the next ones are answered; without a choice they are dismissed.
+List the alert, confirm and prompt dialogs pages opened and how they were answered. With --accept or --dismiss, set how the next ones are answered; without a choice they are dismissed. With --hold on, the next ones wait for you instead: answer the oldest with --answer accept or dismiss.
 
-- Command line: `bitter-cli agent dialogs [--accept] [--dismiss] [--text TEXT] [--clear]`
+- Command line: `bitter-cli agent dialogs [--accept] [--hold HOLD] [--answer ANSWER] [--dismiss] [--text TEXT] [--clear]`
 - MCP tool: `browser_dialogs`
 - Protocol method: `browser.dialogs`
 - The result holds text of the web page. The MCP server marks it as data.
@@ -545,6 +547,8 @@ List the alert, confirm and prompt dialogs pages opened and how they were answer
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accept` | boolean | no | Answer the next dialogs with OK. |
+| `hold` | boolean | no | on: the next dialogs wait for --answer (60 seconds at most, then the rule answers); off: the rule answers them at once. |
+| `answer` | one of accept, dismiss | no | Answer the dialog that waits longest: accept or dismiss. --text is what an accepted prompt gets. |
 | `text` | string | no | What to type in a prompt that is accepted. |
 | `clear` | boolean | no | Forget the entries after listing them. |
 

@@ -9,8 +9,16 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+<<<<<<< HEAD
 - **The pointer in videos.** A video draws the pointer where the last
   click, hover or drag of its tab put it.
+||||||| d1030b5
+=======
+- **Answer dialogs and permission requests one by one.** With
+  `dialogs --hold on` and `permissions --hold on`, the next ones wait
+  for `--answer`, so a client can read a prompt's question before it
+  replies; the rule answers after 60 seconds.
+>>>>>>> origin/main
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch
