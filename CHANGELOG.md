@@ -17,6 +17,9 @@ All notable changes to Bitter Browser are documented here. The format follows
   the file chooser the engine opens with the files, so the engine reads
   them from the disk and the page gets a person's events; the 16 MiB
   limit holds only for a field that opens no chooser.
+- **A real device pixel ratio in headless mode.** `start --headless
+  --scale 2` (or 3) draws pages at that many device pixels for each CSS
+  pixel: `devicePixelRatio`, screenshots and real input follow.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch
