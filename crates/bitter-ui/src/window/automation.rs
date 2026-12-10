@@ -435,6 +435,12 @@ fn fit_margins(web: &webkit6::WebView, page_box: Option<(i32, i32)>) {
     web.set_margin_bottom(bottom);
 }
 
+/// The address a client is told: for a made-up answer, the one it stands
+/// for.
+pub(super) fn shown_address(uri: &str) -> String {
+    crate::automation::webext::original_address(uri).unwrap_or_else(|| uri.to_owned())
+}
+
 /// The secret with which the page script of one document asks the page
 /// script of a frame of another site: random, new for each browser, and
 /// known to no page.
@@ -1257,7 +1263,7 @@ impl Browser {
     }
 
     pub(super) fn describe(&self, tab: &Tab) -> Value {
-        json!({ "tab": short(&tab.id), "url": tab.uri(), "title": tab.title() })
+        json!({ "tab": short(&tab.id), "url": shown_address(&tab.uri()), "title": tab.title() })
     }
 
     /// The tab after its page loaded, or why the page did not load.
@@ -1372,7 +1378,7 @@ impl Browser {
                     .map(|(workspace, tab)| {
                         json!({
                             "id": short(&tab.id),
-                            "url": tab.uri(),
+                            "url": shown_address(&tab.uri()),
                             "title": tab.title(),
                             "active": active.as_deref() == Some(tab.id.as_str()),
                             "loading": tab.view().is_some_and(|view| view.web.is_loading()),
@@ -1405,7 +1411,7 @@ impl Browser {
                 Ok(json!({
                     "message": if loading { "Stopped the load." } else { "Nothing was loading." },
                     "tab": short(&tab.id),
-                    "url": tab.uri(),
+                    "url": shown_address(&tab.uri()),
                 }))
             }
             Call::Permissions {
@@ -1757,7 +1763,7 @@ impl Browser {
                 let (tab, view) = self.agent_page(tab.as_deref()).await?;
                 let world = isolated.then_some(EVAL_WORLD);
                 let value = evaluate_in(&view, &script, world, timeout_ms).await?;
-                Ok(json!({ "value": value, "url": tab.uri() }))
+                Ok(json!({ "value": value, "url": shown_address(&tab.uri()) }))
             }
             call @ (Call::Click { .. }
             | Call::Hover { .. }
@@ -1860,7 +1866,9 @@ impl Browser {
                         entry
                     })
                     .collect();
-                Ok(json!({ "messages": messages, "dropped": dropped, "url": tab.uri() }))
+                Ok(
+                    json!({ "messages": messages, "dropped": dropped, "url": shown_address(&tab.uri()) }),
+                )
             }
             Call::Network {
                 tab,
@@ -1945,7 +1953,9 @@ impl Browser {
                         entry
                     })
                     .collect();
-                Ok(json!({ "requests": requests, "dropped": dropped, "url": tab.uri() }))
+                Ok(
+                    json!({ "requests": requests, "dropped": dropped, "url": shown_address(&tab.uri()) }),
+                )
             }
             call @ (Call::Body { .. }
             | Call::Block { .. }
@@ -2243,7 +2253,7 @@ impl Browser {
             })
             .await;
         if settled.is_ok() {
-            result["url"] = json!(tab.uri());
+            result["url"] = json!(shown_address(&tab.uri()));
         }
         // A pop-up the input opened is a new tab.
         let opened: Vec<String> = self
@@ -4136,6 +4146,44 @@ document.getElementById("slow").addEventListener("click", (event) => {
         assert_eq!(
             eval("fetch('/api/user').then(async (answer) => [answer.status, await answer.json()])"),
             json!([201, { "id": 7 }])
+        );
+        // The page is told the address the answer stands for.
+        assert!(
+            text(&eval("fetch('/api/user').then((answer) => answer.url)")).ends_with("/api/user"),
+        );
+        assert!(
+            text(&eval("new Promise((done) => { const request = new XMLHttpRequest(); \
+                request.open('GET', '/api/user'); request.onload = () => done(request.responseURL); \
+                request.send(); })"))
+            .ends_with("/api/user"),
+        );
+        // A made-up document: its links reach the site it stands for, and
+        // its address is that of the site.
+        ok(
+            &f,
+            "network.mock",
+            json!({ "pattern": "*/made-up/page", "content_type": "text/html",
+                    "body": "<html><head><title>Made up</title></head><body><a id=next href=next>Next</a></body></html>" }),
+        );
+        let shown = load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/made-up/page", server.base) }),
+        );
+        assert_eq!(shown["url"], format!("{}/made-up/page", server.base));
+        assert_eq!(
+            eval("document.getElementById('next').href"),
+            format!("{}/made-up/next", server.base)
+        );
+        assert!(
+            !ok(&f, "tabs.list", json!({}))["tabs"]
+                .to_string()
+                .contains("bitter-mock")
+        );
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/styled", server.base) }),
         );
         assert!(server.requests_for("/site.css").is_empty());
         assert!(server.requests_for("/lib.js").is_empty());

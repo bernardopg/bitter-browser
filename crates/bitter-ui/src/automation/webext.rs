@@ -22,6 +22,35 @@ const RULES_NAME: &str = "rules";
 /// The scheme of made-up responses.
 pub const MOCK_SCHEME: &str = "bitter-mock";
 
+/// The address a made-up answer stands for: what follows `?` in
+/// `bitter-mock://rule/N?ADDRESS`. None for any other address.
+pub fn original_address(uri: &str) -> Option<String> {
+    let rest = uri.strip_prefix(MOCK_SCHEME)?.strip_prefix("://rule/")?;
+    let (_, escaped) = rest.split_once('?')?;
+    glib::Uri::unescape_string(escaped, None::<&str>).map(|original| original.to_string())
+}
+
+/// A made-up HTML document with a `<base>` of the address it stands for,
+/// so its relative links and resources reach that site.
+fn with_base(body: &str, original: &str) -> String {
+    let escaped = original
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;");
+    let base = format!("<base href=\"{escaped}\">");
+    let lower = body.to_ascii_lowercase();
+    if lower.contains("<base") {
+        return body.to_owned();
+    }
+    match lower
+        .find("<head")
+        .and_then(|at| lower[at..].find('>').map(|end| at + end + 1))
+    {
+        Some(after) => format!("{}{base}{}", &body[..after], &body[after..]),
+        None => format!("{base}{body}"),
+    }
+}
+
 thread_local! {
     /// The installed extension: one per process, like the web context.
     static INSTALLED: RefCell<Option<Rc<WebExtension>>> = const { RefCell::new(None) };
@@ -104,7 +133,13 @@ impl WebExtension {
                 request.finish_error(&mut gone);
                 return;
             };
-            let body = glib::Bytes::from_owned(rule.body.into_bytes());
+            let mut body = rule.body;
+            if rule.content_type.starts_with("text/html")
+                && let Some(original) = request.uri().and_then(|uri| original_address(&uri))
+            {
+                body = with_base(&body, &original);
+            }
+            let body = glib::Bytes::from_owned(body.into_bytes());
             let length = body.len() as i64;
             let stream = gio::MemoryInputStream::from_bytes(&body);
             let response = webkit6::URISchemeResponse::new(&stream, length);
@@ -212,6 +247,27 @@ mod tests {
                 &[]
             ),
             "H\tX-Agent\ta b\nM\t0\t^.*\\/api\\/user$\nM\t1\t^https:\\/\\/a\\.example\\/x\\.png$\n"
+        );
+    }
+
+    #[test]
+    fn a_made_up_answer_names_the_address_it_stands_for() {
+        assert_eq!(
+            original_address("bitter-mock://rule/3?https%3A%2F%2Fshop.example%2Fa%3Fb%3D1"),
+            Some("https://shop.example/a?b=1".to_owned())
+        );
+        assert_eq!(original_address("https://shop.example/"), None);
+        assert_eq!(
+            with_base("<html><head><title>x</title>", "https://a.example/d/"),
+            "<html><head><base href=\"https://a.example/d/\"><title>x</title>"
+        );
+        assert_eq!(
+            with_base("<p>hi", "https://a.example/?a&b"),
+            "<base href=\"https://a.example/?a&amp;b\"><p>hi"
+        );
+        assert_eq!(
+            with_base("<base href=/x><p>", "https://a.example/"),
+            "<base href=/x><p>"
         );
     }
 

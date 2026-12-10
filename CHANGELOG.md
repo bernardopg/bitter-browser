@@ -89,6 +89,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Mocked answers keep their address.** Pages read the address a
+  mocked answer stands for in `response.url` and `responseURL`, a mocked
+  HTML document gets a `<base>` of it, and clients see it in place of
+  `bitter-mock:`.
 - **Agent tool inputs.** `browser_fill_form` also takes its fields as
   objects, `[{"target": "#name", "value": "Ada"}]`, the shape other MCP
   servers use, and every `bitter-cli agent` command prints its usage with
