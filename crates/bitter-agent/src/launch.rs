@@ -29,6 +29,8 @@ pub struct Launch<'a> {
     pub profile: Option<&'a str>,
     /// The time zone pages are told, such as `America/Sao_Paulo`.
     pub timezone: Option<&'a str>,
+    /// With `headless`: device pixels for each CSS pixel.
+    pub scale: Option<u32>,
     /// The name of the session: it has its own profile and control
     /// directory.
     pub session: Option<&'a str>,
@@ -91,6 +93,9 @@ pub fn connect_or_start(launch: &Launch) -> Result<(Client, bool), ClientError> 
     }
     if let Some(profile) = launch.profile {
         command.arg("--profile").arg(profile);
+    }
+    if let Some(scale) = launch.scale.filter(|_| launch.headless) {
+        command.arg("--automation-scale").arg(scale.to_string());
     }
     if let Some(timezone) = launch.timezone {
         command.arg("--automation-timezone").arg(timezone);
@@ -214,6 +219,7 @@ mod tests {
             allow: Some("all"),
             profile: Some("Work"),
             timezone: Some("UTC"),
+            scale: Some(2),
             session: Some("shop"),
             temporary: true,
             owner: Some(42),
@@ -257,7 +263,7 @@ mod tests {
                 .unwrap()
                 .trim(),
             format!(
-                "--automation --headless --automation-hosts example.org --automation-block-hosts ads.example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-timezone UTC --automation-session shop --automation-temporary --automation-owner 42 {}",
+                "--automation --headless --automation-hosts example.org --automation-block-hosts ads.example.org --automation-uploads /srv/files --automation-allow all --profile Work --automation-scale 2 --automation-timezone UTC --automation-session shop --automation-temporary --automation-owner 42 {}",
                 directory.display()
             )
         );

@@ -1052,8 +1052,22 @@ mod tests {
         ] {
             assert!(!is_loopback(authority), "{authority}");
         }
-        assert_eq!(reason(202), "Accepted");
-        assert_eq!(reason(599), "Error");
+        for (status, text) in [
+            (200, "OK"),
+            (202, "Accepted"),
+            (400, "Bad Request"),
+            (401, "Unauthorized"),
+            (403, "Forbidden"),
+            (404, "Not Found"),
+            (405, "Method Not Allowed"),
+            (413, "Content Too Large"),
+            (415, "Unsupported Media Type"),
+            (431, "Request Header Fields Too Large"),
+            (501, "Not Implemented"),
+            (599, "Error"),
+        ] {
+            assert_eq!(reason(status), text);
+        }
 
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();

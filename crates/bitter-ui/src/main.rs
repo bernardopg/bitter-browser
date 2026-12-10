@@ -54,7 +54,7 @@ fn main() -> gtk4::glib::ExitCode {
 
     // Before GTK looks for a display.
     let _display = if std::env::args().any(|argument| argument == "--headless") {
-        match headless::enter() {
+        match headless::enter(automation_scale(std::env::args())) {
             Ok(display) => {
                 startup_step("private display ready");
                 Some(display)
@@ -71,6 +71,24 @@ fn main() -> gtk4::glib::ExitCode {
     let app = BitterApp::new();
     startup_step("application made");
     app.run()
+}
+
+/// The device scale asked for with `--automation-scale`: device pixels for
+/// each CSS pixel, from 1 to 3; 1 when none is asked for.
+fn automation_scale(args: impl Iterator<Item = String>) -> u32 {
+    let args: Vec<String> = args.collect();
+    args.iter()
+        .enumerate()
+        .find_map(
+            |(index, argument)| match argument.strip_prefix("--automation-scale") {
+                Some("") => args.get(index + 1).cloned(),
+                Some(rest) => rest.strip_prefix('=').map(str::to_owned),
+                None => None,
+            },
+        )
+        .and_then(|scale| scale.parse::<u32>().ok())
+        .filter(|scale| (1..=headless::MAX_SCALE).contains(scale))
+        .unwrap_or(1)
 }
 
 /// The time zone asked for with `--automation-timezone`, when the browser
@@ -92,7 +110,17 @@ fn automation_time_zone(args: impl Iterator<Item = String>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::automation_time_zone;
+    use super::{automation_scale, automation_time_zone};
+
+    #[test]
+    fn the_device_scale_is_read_from_the_arguments() {
+        let scale = |line: &str| automation_scale(line.split(' ').map(str::to_owned));
+        assert_eq!(scale("bitter-ui --headless --automation-scale 2"), 2);
+        assert_eq!(scale("bitter-ui --headless --automation-scale=3"), 3);
+        assert_eq!(scale("bitter-ui --headless"), 1);
+        assert_eq!(scale("bitter-ui --headless --automation-scale 9"), 1);
+        assert_eq!(scale("bitter-ui --headless --automation-scale big"), 1);
+    }
 
     #[test]
     fn the_time_zone_option_is_read_for_an_automated_browser_only() {
