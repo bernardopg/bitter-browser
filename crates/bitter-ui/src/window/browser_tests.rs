@@ -921,6 +921,12 @@ fn a_damaged_session_file_is_kept_and_the_browser_starts_fresh() {
     assert_eq!(f.uris(WorkspaceId::Main), [HOME_URI]);
     assert!(f.browser.writer.borrow().is_none());
     f.browser.new_tab(WorkspaceId::Main, HISTORY, true);
+    // Close only after the page loaded: a web process still starting
+    // when the profile is removed cannot mount its folders, and the test
+    // binary aborts (found on 2026-12-10).
+    let tab = f.active();
+    assert!(wait_until(WAIT, || tab.title() == "History"
+        && tab.view().is_some_and(|view| !view.web.is_loading())));
     f.window.window.close();
     // The damaged session was moved into the profile as it was, and kept.
     assert_eq!(f.saved_session().as_deref(), Some("{ not json"));
