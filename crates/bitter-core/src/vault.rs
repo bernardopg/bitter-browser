@@ -214,6 +214,13 @@ impl Vault {
         })
     }
 
+    /// Makes the vault behave as if the disk were full, or lifts that and
+    /// checks the database. For tests of failure handling.
+    #[cfg(feature = "test-support")]
+    pub fn simulate_full_disk(&self, full: bool) -> io::Result<()> {
+        self.with(|conn| crate::storage::simulate_full_disk(conn, full))
+    }
+
     fn with<T>(&self, run: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> io::Result<T> {
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
         run(&conn).map_err(storage_error)
