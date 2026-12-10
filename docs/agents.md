@@ -1142,7 +1142,9 @@ answered in order; several clients may be connected.
   media conditions are those of style sheets the page may read; the
   page can see the rewritten conditions.
 - A video shows the page as `screenshot` draws it: the tab's page area,
-  without the browser window, the pointer or sound.
+  without the browser window or sound. The pointer is drawn where the
+  last `click`, `hover` or `drag` of the tab put it; a pointer the page
+  moves by itself is not.
 - Performance comes from the page's own timing entries and from what the
   browser measures itself (layout shift and long tasks, under
   [Commands](#commands)). Measured shifts follow the

@@ -9,6 +9,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **The pointer in videos.** A video draws the pointer where the last
+  click, hover or drag of its tab put it.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch

@@ -38,6 +38,9 @@ pub(super) struct InputState {
     connection: RefCell<Option<Option<Rc<XInput>>>>,
     /// The folder whose files a client may give to pages.
     pub(super) uploads: RefCell<Option<PathBuf>>,
+    /// Where the pointer was put last, in CSS pixels of a tab's page
+    /// area, for videos to show it.
+    pub(super) pointer: RefCell<Option<(String, f64, f64)>>,
 }
 
 /// The MIME type of a file by its name, for the common ones.
@@ -143,13 +146,16 @@ impl Browser {
             DEFAULT_TIMEOUT_MS,
         )
         .await?;
+        let (x, y) = (
+            found["x"].as_f64().unwrap_or(0.0),
+            found["y"].as_f64().unwrap_or(0.0),
+        );
         let place = self
-            .screen_point(
-                view,
-                found["x"].as_f64().unwrap_or(0.0),
-                found["y"].as_f64().unwrap_or(0.0),
-            )
+            .screen_point(view, x, y)
             .ok_or_else(|| failed(ErrorKind::Internal, "The window is gone."))?;
+        if let Some(tab) = self.tab_of_view(view) {
+            self.agent.input.pointer.replace(Some((tab, x, y)));
+        }
         Ok((
             place,
             found["what"].as_str().unwrap_or("element").to_owned(),

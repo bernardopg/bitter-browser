@@ -1020,6 +1020,14 @@ impl Browser {
         fit_margins(web, Some((width, height)));
     }
 
+    /// The id of the tab that shows a view.
+    pub(super) fn tab_of_view(&self, view: &TabView) -> Option<String> {
+        self.all_tabs()
+            .into_iter()
+            .find(|(_, tab)| tab.view().is_some_and(|shown| shown.web == view.web))
+            .map(|(_, tab)| tab.id.clone())
+    }
+
     pub(super) fn describe(&self, tab: &Tab) -> Value {
         json!({ "tab": short(&tab.id), "url": tab.uri(), "title": tab.title() })
     }
@@ -1984,6 +1992,17 @@ impl Browser {
             .as_object_mut()
             .and_then(|result| result.remove("navigates"))
             == Some(Value::Bool(true));
+        // Where the pointer is now, for a video to show it.
+        if let Some(place) = result
+            .as_object_mut()
+            .and_then(|fields| fields.remove("pointer"))
+            && let (Some(x), Some(y)) = (place[0].as_f64(), place[1].as_f64())
+        {
+            self.agent
+                .input
+                .pointer
+                .replace(Some((tab.id.clone(), x, y)));
+        }
         Ok(self.end_input(tab, watch, result, navigates).await)
     }
 }
