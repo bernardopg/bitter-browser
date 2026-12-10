@@ -20,6 +20,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **A real device pixel ratio in headless mode.** `start --headless
   --scale 2` (or 3) draws pages at that many device pixels for each CSS
   pixel: `devicePixelRatio`, screenshots and real input follow.
+- **Any character as a real key.** In headless mode, `type` gives a
+  character the US keyboard has no key for (`ç`, `ã`, `€`) a free key
+  code for its press, so pages get a person's key event for it.
 - **The engine's own console messages.** In a browser started for
   automation, `console` also lists what the engine writes to a page's
   console (failed loads, security and content policy messages), which
