@@ -1839,7 +1839,16 @@ impl Browser {
                         view.loading_started();
                         view.permissions.dismiss();
                     }
-                    if let Some(uri) = web.uri() {
+                    // A redirect away from the web fails next: the tab keeps
+                    // the address of the page that redirected.
+                    let away = event == webkit6::LoadEvent::Redirected
+                        && web.uri().is_some_and(|uri| {
+                            !matches!(
+                                crate::navigation::scheme(&uri).as_deref(),
+                                Some("http" | "https")
+                            )
+                        });
+                    if let Some(uri) = web.uri().filter(|_| !away) {
                         *view.requested.borrow_mut() = uri.to_string();
                         if browser.main_frame_started(&tab, view, &uri) {
                             return;
@@ -1886,6 +1895,28 @@ impl Browser {
                 return false;
             };
             let view = &*view;
+            // A redirect away from the web, refused by the navigation
+            // policy or by the engine. The tab keeps the address of the
+            // page that redirected: showing, reloading or restoring the
+            // refused one would open it as the user's own navigation.
+            let redirected_away = *view.requested.borrow() != uri
+                && !matches!(
+                    crate::navigation::scheme(uri).as_deref(),
+                    Some("http" | "https")
+                );
+            if view.redirect_refused.take() || redirected_away {
+                let address = view.requested.borrow().clone();
+                tab.update(&address, &address);
+                view.show_problem(
+                    "This page was blocked",
+                    "The site tried to send the browser to an address that web pages may not open.",
+                    "action-unavailable-symbolic",
+                );
+                browser.display_active_address(&tab);
+                browser.refresh_view(&tab, view);
+                browser.save_snapshot();
+                return true;
+            }
             if error.matches(webkit6::NetworkError::Cancelled)
                 || error.matches(webkit6::PolicyError::FrameLoadInterruptedByPolicyChange)
             {
@@ -2155,9 +2186,20 @@ impl Browser {
                     webkit6::NavigationType::BackForward | webkit6::NavigationType::Reload
                 )
             {
-                let source = web.uri().map(|uri| uri.to_string()).unwrap_or_default();
+                // During a redirect the view already reports the new
+                // address; the page that redirected is the one loading.
+                let source = if action.is_redirect() {
+                    view.requested.borrow().clone()
+                } else {
+                    web.uri().map(|uri| uri.to_string()).unwrap_or_default()
+                };
                 let gesture = action.is_user_gesture();
-                match crate::navigation::decide(&source, target, gesture) {
+                let verdict = if action.is_redirect() {
+                    crate::navigation::decide_redirect(&source, target, gesture)
+                } else {
+                    crate::navigation::decide(&source, target, gesture)
+                };
+                match verdict {
                     crate::navigation::Decision::Allow => {}
                     crate::navigation::Decision::Refuse(refusal) => {
                         tracing::warn!("Refused a page navigation: {refusal:?}");
@@ -2167,6 +2209,9 @@ impl Browser {
                             browser.toast(refusal.message());
                         }
                         browser.agent.refused.set(browser.agent.refused.get() + 1);
+                        if action.is_redirect() {
+                            view.redirect_refused.set(true);
+                        }
                         decision.ignore();
                         return true;
                     }

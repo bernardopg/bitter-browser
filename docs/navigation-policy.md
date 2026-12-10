@@ -62,8 +62,14 @@ The same rules apply to frames inside a page.
   opens with `window.open` needs a click or key press, and opens as a tab
   that keeps its connection to the page that opened it.
 - A link opened from a private tab opens in a private tab.
-- A redirect is checked like any other navigation by a page: a web site
-  cannot redirect to `file:` or `bitter:`.
+- A server redirect is checked against the page that redirected, and it
+  stays on the web: only `http:` and `https:` targets are followed. A
+  redirect to `file:`, `bitter:`, `data:`, `javascript:`, `about:` or
+  another application is refused, whether the browser or the engine
+  refuses it. The tab then shows "This page was blocked" (or the engine's
+  failure page) at the address of the page that redirected, never at the
+  refused one, so trying again asks the site again and the saved session
+  never holds the refused address.
 - HTTPS-only mode, when on, upgrades `http:` pages and asks before falling
   back; see [Daily browsing](daily-browsing.md#privacy).
 - A response the engine cannot display, or one marked as an attachment,
@@ -79,6 +85,12 @@ The same rules apply to frames inside a page.
   a page in the real browser tries `bitter:` actions, `file:`, `mailto:` and
   malformed addresses from scripts, frames and a scripted click. It stays
   where it is, history and bookmarks are untouched, and no question opens.
+- `window::browser_tests::server_redirects_cannot_reach_files_browser_pages_or_other_applications`:
+  a loopback server redirects twice, then to `file:`, `bitter:` actions,
+  `mailto:`, `about:`, `vbscript:`, `javascript:` and `data:`. Each load
+  ends on a problem page at the site's address; trying again asks the site
+  again, no question opens, the session keeps no refused address, and
+  history and bookmarks are untouched.
 - `window::browser_tests::another_application_is_opened_only_after_a_question`:
   the question's text, default answer and one-at-a-time rule.
 - `window::browser_tests::hostile_titles_and_addresses_cannot_script_internal_pages`:

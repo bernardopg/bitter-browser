@@ -9,6 +9,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **`bitter-ui --debug-info`.** Prints the versions of the browser,
+  WebKitGTK, GTK and libadwaita, as in the About dialog. The smoke
+  test records them with each run and in the CI job summary.
 - **Answer dialogs and permission requests one by one.** With
   `dialogs --hold on` and `permissions --hold on`, the next ones wait
   for `--answer`, so a client can read a prompt's question before it
@@ -114,6 +117,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Redirects away from the web.** A server redirect was checked against
+  its own target, so the navigation policy let a site redirect to a
+  `bitter:` page (the engine refused it instead), and after a refused
+  redirect the tab showed and kept the refused address: trying again or
+  restoring the session then opened it as the person's own navigation.
+  Redirects now follow `http:` and `https:` only, are checked against the
+  page that redirected, and end on "This page was blocked" at that page's
+  address.
 - **Long control directories.** A control socket path longer than the
   107 bytes of a socket address was refused; the browser and
   `bitter-cli` now reach it through its directory in `/proc/self/fd`.

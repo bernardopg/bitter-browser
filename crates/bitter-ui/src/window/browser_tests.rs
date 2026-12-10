@@ -1486,6 +1486,113 @@ next();
 }
 
 #[gtk4::test]
+fn server_redirects_cannot_reach_files_browser_pages_or_other_applications() {
+    let f = Fixture::new();
+    let kept = "https://example.test/keep";
+    f.browser.history.add_visit(kept, Some("Keep")).unwrap();
+    f.browser
+        .bookmarks
+        .add_bookmark(kept, Some("Keep"))
+        .unwrap();
+    let encoded: String = url::form_urlencoded::byte_serialize(kept.as_bytes()).collect();
+    // Each chain passes through the site before it points away from the web.
+    let targets = [
+        ("file", "file:///etc/passwd".to_owned()),
+        ("history", format!("bitter://history/delete?url={encoded}")),
+        (
+            "bookmarks",
+            format!("bitter://bookmarks/delete?url={encoded}"),
+        ),
+        ("settings", "bitter://settings".to_owned()),
+        ("mailto", "mailto:someone@example.test".to_owned()),
+        ("about", "about:config".to_owned()),
+        ("script", "vbscript:x".to_owned()),
+        (
+            "javascript",
+            "javascript:document.title='hijacked'".to_owned(),
+        ),
+        ("data", "data:text/html,<title>hijacked</title>".to_owned()),
+    ];
+    let routes: std::collections::HashMap<String, String> = targets
+        .iter()
+        .map(|(name, target)| (format!("/{name}/2"), target.clone()))
+        .collect();
+    let site = crate::test_support::Server::start(move |head| {
+        let path = head.split(' ').nth(1).unwrap_or("/");
+        let location = match path.strip_suffix("/1") {
+            // The first hop stays on the site, with another status code.
+            Some(name) => format!("{name}/2"),
+            None => match routes.get(path) {
+                Some(target) => target.clone(),
+                None => {
+                    return crate::test_support::page("Start", &[], "<p>start</p>");
+                }
+            },
+        };
+        let status = if path.ends_with("/1") {
+            "301 Moved Permanently"
+        } else {
+            "302 Found"
+        };
+        format!(
+            "HTTP/1.1 {status}\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+             Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes()
+    });
+    let start = format!("{}/start", site.base);
+    let tab = f.load(&start, "Start");
+    let view = tab.view().unwrap();
+    for (name, target) in &targets {
+        let first = format!("/{name}/1");
+        let second = format!("/{name}/2");
+        f.browser.navigate_active(&format!("{}{first}", site.base));
+        assert!(
+            wait_until(WAIT, || !site.requests_for(&second).is_empty()),
+            "the chain for {name} was not followed"
+        );
+        // The problem page names the site that redirected, never the
+        // refused address, and trying again asks the site again.
+        let address = format!("{}{second}", site.base);
+        // The engine refuses some hops itself and reports the site's page
+        // as failed; the browser refuses the others.
+        let blocked = || view.problem_title().is_some() && tab.uri() == address;
+        assert!(
+            wait_until(WAIT, blocked),
+            "{name}: the tab shows {:?} ({:?})",
+            tab.uri(),
+            view.problem_title()
+        );
+        assert_eq!(*view.requested.borrow(), address);
+        assert_eq!(f.browser.toolbar.omnibar().text(), address);
+        assert_ne!(view.web.title().as_deref(), Some("hijacked"), "{name}");
+        assert!(
+            f.window.window.visible_dialog().is_none(),
+            "{name} asked to open another application"
+        );
+        let asked = site.requests_for(&second).len();
+        f.browser.command("reload");
+        assert!(
+            wait_until(WAIT, || site.requests_for(&second).len() > asked),
+            "{name}: trying again did not ask the site"
+        );
+        assert!(
+            wait_until(WAIT, blocked),
+            "{name}: the retry was not blocked"
+        );
+        let saved = f.saved_session().unwrap_or_default();
+        assert!(
+            !saved.contains(target.as_str()) && !saved.contains("file:"),
+            "{name}: the session remembers the refused address"
+        );
+    }
+    assert!(f.history_urls().contains(&kept.to_owned()));
+    assert!(f.browser.bookmarks.is_bookmarked(kept).unwrap());
+    // Refused redirects are not the user's own clicks: no notices.
+    assert!(f.toasts().is_empty());
+}
+
+#[gtk4::test]
 fn another_application_is_opened_only_after_a_question() {
     let f = Fixture::new();
     let window = &f.window.window;
