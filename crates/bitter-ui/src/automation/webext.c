@@ -17,6 +17,12 @@
  *
  * A matching request is sent to the bitter-mock: scheme, which the
  * browser answers itself.
+ *
+ * It also tells the browser every message the engine writes to the
+ * console of a page (the console API, uncaught errors, network and
+ * security messages), as the user message "bitter-console" with
+ * (level, source, text, source id, line): pages cannot see or change
+ * this, unlike a script in the page.
  */
 #include <webkit/webkit-web-process-extension.h>
 
@@ -135,11 +141,60 @@ static gboolean on_send_request(WebKitWebPage *page, WebKitURIRequest *request,
     return FALSE;
 }
 
+static const char *console_level(WebKitConsoleMessageLevel level)
+{
+    switch (level) {
+    case WEBKIT_CONSOLE_MESSAGE_LEVEL_ERROR:
+        return "error";
+    case WEBKIT_CONSOLE_MESSAGE_LEVEL_WARNING:
+        return "warn";
+    case WEBKIT_CONSOLE_MESSAGE_LEVEL_DEBUG:
+        return "debug";
+    case WEBKIT_CONSOLE_MESSAGE_LEVEL_INFO:
+        return "info";
+    default:
+        return "log";
+    }
+}
+
+static const char *console_source(WebKitConsoleMessageSource source)
+{
+    switch (source) {
+    case WEBKIT_CONSOLE_MESSAGE_SOURCE_JAVASCRIPT:
+        return "javascript";
+    case WEBKIT_CONSOLE_MESSAGE_SOURCE_NETWORK:
+        return "network";
+    case WEBKIT_CONSOLE_MESSAGE_SOURCE_CONSOLE_API:
+        return "console";
+    case WEBKIT_CONSOLE_MESSAGE_SOURCE_SECURITY:
+        return "security";
+    default:
+        return "other";
+    }
+}
+
+static void on_console_message(WebKitWebPage *page, WebKitConsoleMessage *message, gpointer data)
+{
+    const char *text = webkit_console_message_get_text(message);
+    const char *source_id = webkit_console_message_get_source_id(message);
+    GVariant *parameters;
+    WebKitUserMessage *user;
+
+    (void)data;
+    parameters = g_variant_new("(ssssu)", console_level(webkit_console_message_get_level(message)),
+                               console_source(webkit_console_message_get_source(message)),
+                               text != NULL ? text : "", source_id != NULL ? source_id : "",
+                               webkit_console_message_get_line(message));
+    user = webkit_user_message_new("bitter-console", parameters);
+    webkit_web_page_send_message_to_view(page, user, NULL, NULL, NULL);
+}
+
 static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage *page, gpointer data)
 {
     (void)extension;
     (void)data;
     g_signal_connect(page, "send-request", G_CALLBACK(on_send_request), NULL);
+    g_signal_connect(page, "console-message-sent", G_CALLBACK(on_console_message), NULL);
 }
 
 G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(

@@ -60,6 +60,9 @@ const TOO_LARGE_MARK: &str = "bitter-agent-value-too-large:";
 
 /// The script message handler the console script reports to.
 const CONSOLE_HANDLER: &str = "bitterAgentConsole";
+/// The user message with which the web process extension reports what the
+/// engine wrote to a page's console.
+const ENGINE_CONSOLE: &str = "bitter-console";
 /// Runs in the page's own world before its scripts: reports console
 /// messages and uncaught errors to the browser.
 const CONSOLE_SCRIPT: &str = include_str!("../automation/console.js");
@@ -737,6 +740,39 @@ impl Browser {
             &[],
             &[],
         ));
+        // With the web process extension, what the engine itself writes to
+        // the console (failed loads, security and content policy
+        // messages), which no script in the page sees, is recorded too.
+        // The console API and uncaught errors come from the console
+        // script, which keeps every argument of a message.
+        let engine_console = self.agent.net.extension.borrow().is_some();
+        let from_engine = log.clone();
+        view.web.connect_user_message_received(move |_, message| {
+            if message.name().as_deref() != Some(ENGINE_CONSOLE) {
+                return false;
+            }
+            let Some((level, kind, text, source, line)) = message
+                .parameters()
+                .and_then(|parameters| parameters.get::<(String, String, String, String, u32)>())
+            else {
+                return true;
+            };
+            if !engine_console || kind == "console" || kind == "javascript" {
+                return true;
+            }
+            let place = match (source.is_empty(), line) {
+                (true, _) => String::new(),
+                (false, 0) => source,
+                (false, line) => format!("{source}:{line}"),
+            };
+            let text = format!("[{kind}] {text}");
+            from_engine.console.push(ConsoleMessage {
+                level,
+                text: clip(&text),
+                source: clip(&place),
+            });
+            true
+        });
         let console = log.clone();
         let browser = Rc::downgrade(self);
         view.content
@@ -4186,6 +4222,33 @@ document.getElementById("slow").addEventListener("click", (event) => {
         ok(&f, "network.redirect", json!({ "clear": true }));
         load(&f, "page.reload", json!({}));
         assert_eq!(eval("window.lib"), 1);
+
+        // What the engine itself says, such as a failed load, is in the
+        // console with what the page wrote, each once.
+        ok(&f, "page.console", json!({ "clear": true }));
+        eval(
+            "() => { const log = console.log; console.log = () => {}; log.call(console, 'still heard'); \
+              console.error('an error'); fetch('http://127.0.0.1:9/nowhere').catch(() => {}); return true; }",
+        );
+        let mut messages = Value::Null;
+        assert!(
+            wait_until(Duration::from_secs(5), || {
+                messages = ok(&f, "page.console", json!({}))["messages"].clone();
+                messages.to_string().contains("nowhere")
+            }),
+            "{messages}"
+        );
+        let list = messages.as_array().unwrap();
+        let heard: Vec<&Value> = list
+            .iter()
+            .filter(|message| message["text"] == "still heard")
+            .collect();
+        assert_eq!(heard.len(), 1, "once, not twice: {messages}");
+        assert!(
+            list.iter()
+                .any(|message| message["level"] == "error" && message["text"] == "an error"),
+            "{messages}"
+        );
     }
 
     #[gtk4::test]

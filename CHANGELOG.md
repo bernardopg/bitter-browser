@@ -23,6 +23,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **Any character as a real key.** In headless mode, `type` gives a
   character the US keyboard has no key for (`ç`, `ã`, `€`) a free key
   code for its press, so pages get a person's key event for it.
+- **The engine's own console messages.** In a browser started for
+  automation, `console` also lists what the engine writes to a page's
+  console (failed loads, security and content policy messages), which
+  no script in the page sees.
 - **The pointer in videos.** A video draws the pointer where the last
   click, hover or drag of its tab put it.
 - **Script input in your window behaves more like a person's.** A click
