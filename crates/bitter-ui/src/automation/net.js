@@ -166,6 +166,35 @@
     });
   };
 
+  // A made-up answer of the extension has a bitter-mock: address; the
+  // page is told the address it stands for.
+  const original = (address) => {
+    const text = String(address || "");
+    const at = text.indexOf("?");
+    if (!text.startsWith("bitter-mock://rule/") || at < 0) {
+      return text;
+    }
+    try {
+      return decodeURIComponent(text.slice(at + 1));
+    } catch {
+      return text;
+    }
+  };
+  for (const [proto, name] of [
+    [Response.prototype, "url"],
+    [XMLHttpRequest.prototype, "responseURL"],
+  ]) {
+    const real = Object.getOwnPropertyDescriptor(proto, name);
+    if (real?.get) {
+      Object.defineProperty(proto, name, {
+        configurable: true,
+        get() {
+          return original(real.get.call(this));
+        },
+      });
+    }
+  }
+
   const online = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
   if (online?.get) {
     Object.defineProperty(Navigator.prototype, "onLine", {

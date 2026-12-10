@@ -328,7 +328,7 @@ impl Browser {
                 Ok(_) => "ok".to_owned(),
                 Err(error) => format!("{}: {}", error.kind.name(), error.message),
             },
-            "url": tab.as_ref().map(|tab| tab.uri()).unwrap_or_default(),
+            "url": tab.as_ref().map(|tab| super::automation::shown_address(&tab.uri())).unwrap_or_default(),
         });
         // The browser's own pages are not for the client's eyes unless
         // the person granted them.
