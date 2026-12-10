@@ -2299,6 +2299,28 @@ async function fillForm({ fields }) {
   return { message: `Filled ${fields.length} fields.`, filled: fields.length };
 }
 
+// Opens the file chooser of a file field, whose files the browser gives;
+// with `check`, only checks that the field takes `count` files.
+function openChooser({ target, count, check }) {
+  const element = resolve(target);
+  const isFileField =
+    element.tagName.toUpperCase() === "INPUT" &&
+    (element.getAttribute("type") || "").toLowerCase() === "file";
+  if (!isFileField) {
+    throw new Failure("invalid_params", `The ${describe(element)} is not a file field.`);
+  }
+  if (element.disabled) {
+    throw new Failure("not_actionable", `The ${describe(element)} is disabled.`);
+  }
+  if (count > 1 && !element.multiple) {
+    throw new Failure("invalid_params", "This file field takes one file.");
+  }
+  if (!check) {
+    element.click();
+  }
+  return { what: describe(element), files: element.files?.length || 0 };
+}
+
 function upload({ target, files }) {
   const element = resolve(target);
   const isFileField =
@@ -2868,6 +2890,7 @@ const operations = {
   drag,
   fill_form: fillForm,
   upload,
+  open_chooser: openChooser,
   locate,
   measure,
   audit,
