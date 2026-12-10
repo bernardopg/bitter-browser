@@ -211,6 +211,7 @@ pub fn help() -> String {
          --allow grants more: permissions, files, browser-pages,\n                         \
          uploads, profile; --yolo grants all of them.\n                         \
          --timezone ZONE sets the time zone pages are told;\n                         \
+         --scale N draws headless pages at N device pixels (1 to 3);\n                         \
          --temporary uses a profile that is removed at the end;\n                         \
          --owner PID ends the browser when that process ends\n  \
          stop                   Close that browser\n  \
@@ -380,6 +381,7 @@ struct StartOptions {
     timezone: Option<String>,
     temporary: bool,
     owner: Option<u32>,
+    scale: Option<u32>,
 }
 
 impl StartOptions {
@@ -421,6 +423,15 @@ impl StartOptions {
                 "--timezone takes a time zone name such as America/Sao_Paulo or UTC.",
             ));
         }
+        let scale = take_value(words, &["--scale"])?
+            .map(|scale| {
+                scale
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|scale| (1..=3).contains(scale))
+                    .ok_or_else(|| Failure::usage("--scale takes 1, 2 or 3."))
+            })
+            .transpose()?;
         let temporary = take_flag(words, "--temporary");
         if temporary && profile.is_some() {
             return Err(Failure::usage(
@@ -445,6 +456,7 @@ impl StartOptions {
             timezone,
             temporary,
             owner,
+            scale,
         })
     }
 }
@@ -504,6 +516,7 @@ impl Session<'_, '_> {
             allow: options.allow.as_deref(),
             profile: options.profile.as_deref(),
             timezone: options.timezone.as_deref(),
+            scale: options.scale,
             session: self.name.as_deref(),
             temporary: options.temporary,
             owner: options.owner,
@@ -1259,6 +1272,7 @@ impl Session<'_, '_> {
                     allow: options.allow.as_deref(),
                     profile: options.profile.as_deref(),
                     timezone: options.timezone.as_deref(),
+                    scale: options.scale,
                     session: session.as_deref(),
                     temporary: options.temporary,
                     owner,
@@ -1315,6 +1329,7 @@ impl Session<'_, '_> {
                         allow: options.allow.as_deref(),
                         profile: options.profile.as_deref(),
                         timezone: options.timezone.as_deref(),
+                        scale: options.scale,
                         session: session.as_deref(),
                         temporary: options.temporary,
                         owner,
@@ -1571,6 +1586,9 @@ mod tests {
             "start --block-hosts a/b",
             "start --allow everything",
             "start --timezone /etc/passwd",
+            "start --scale 9",
+            "start --scale 0",
+            "start --scale two",
             "start --yolo --allow files",
             "start --profile Work",
             "start --allow files --profile Work",
@@ -2007,6 +2025,30 @@ mod tests {
                 command.name == "help" || help().contains(command.name),
                 "{}",
                 command.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_scale_is_taken_from_one_to_three() {
+        let take = |line: &str| {
+            let mut words: Vec<String> = line.split_whitespace().map(String::from).collect();
+            match StartOptions::take(&mut words) {
+                Ok(options) => Ok((options.scale, words)),
+                Err(failure) => Err((failure.code, failure.message)),
+            }
+        };
+        assert_eq!(take("--scale 2"), Ok((Some(2), Vec::new())));
+        assert_eq!(
+            take("--scale 1 --headless"),
+            Ok((Some(1), vec!["--headless".to_owned()]))
+        );
+        assert_eq!(take("--headless").map(|(scale, _)| scale), Ok(None));
+        for bad in ["--scale 4", "--scale 0", "--scale -1", "--scale x"] {
+            assert_eq!(
+                take(bad),
+                Err((EXIT_USAGE, "--scale takes 1, 2 or 3.".to_owned())),
+                "{bad}"
             );
         }
     }
