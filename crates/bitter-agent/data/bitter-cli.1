@@ -168,11 +168,11 @@ Move the pointer over an element, as far as the page's scripts can tell.
 \fBscroll [\-\-target TARGET] [\-\-dx DX] [\-\-dy DY] [\-\-tab TAB]\fR
 Bring an element into view, or scroll the page (or the element) by a number of pixels.
 .TP
-\fBpermissions [\-\-allow ALLOW] [\-\-deny DENY] [\-\-clear]\fR
-List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With \-\-allow or \-\-deny, set how the next requests are answered; requests are denied unless allowed. Allowing needs the grant `permissions`.
+\fBpermissions [\-\-allow ALLOW] [\-\-deny DENY] [\-\-hold HOLD] [\-\-answer ANSWER] [\-\-clear]\fR
+List what sites asked permission for (location, camera, microphone, notifications, clipboard, screen) and how they were answered. With \-\-allow or \-\-deny, set how the next requests are answered; requests are denied unless allowed. With \-\-hold on, the next requests wait for you: answer the oldest with \-\-answer allow or deny. Allowing needs the grant `permissions`.
 .TP
-\fBdialogs [\-\-accept] [\-\-dismiss] [\-\-text TEXT] [\-\-clear]\fR
-List the alert, confirm and prompt dialogs pages opened and how they were answered. With \-\-accept or \-\-dismiss, set how the next ones are answered; without a choice they are dismissed.
+\fBdialogs [\-\-accept] [\-\-hold HOLD] [\-\-answer ANSWER] [\-\-dismiss] [\-\-text TEXT] [\-\-clear]\fR
+List the alert, confirm and prompt dialogs pages opened and how they were answered. With \-\-accept or \-\-dismiss, set how the next ones are answered; without a choice they are dismissed. With \-\-hold on, the next ones wait for you instead: answer the oldest with \-\-answer accept or dismiss.
 .SS Tools of the group script
 .TP
 \fBeval SCRIPT [\-\-isolated] [\-\-tab TAB] [\-\-timeout\-ms TIMEOUT_MS]\fR
