@@ -165,7 +165,11 @@ impl Browser {
     fn net_is_plain(&self) -> bool {
         let net = &self.agent.net;
         if net.extension.borrow().is_some() {
-            return !net.offline.get() && net.rewrites.borrow().is_empty();
+            // Made-up answers need the script too: it tells pages the
+            // address they stand for.
+            return !net.offline.get()
+                && net.rewrites.borrow().is_empty()
+                && net.mocks.borrow().is_empty();
         }
         net.rewrites.borrow().is_empty()
             && net.mocks.borrow().is_empty()
