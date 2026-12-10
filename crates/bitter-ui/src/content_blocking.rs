@@ -74,6 +74,9 @@ pub struct ContentBlocker {
     listeners: RefCell<Vec<Box<dyn Fn()>>>,
     generation: Cell<u64>,
     revision: Cell<u64>,
+    /// A loopback server that stands in for the lists' sites in tests.
+    #[cfg(test)]
+    list_origin: RefCell<Option<String>>,
 }
 
 impl ContentBlocker {
@@ -88,6 +91,8 @@ impl ContentBlocker {
             listeners: RefCell::default(),
             generation: Cell::new(0),
             revision: Cell::new(0),
+            #[cfg(test)]
+            list_origin: RefCell::default(),
         });
         let weak = Rc::downgrade(&blocker);
         glib::timeout_add_local(CHECK_EVERY, move || {
@@ -323,12 +328,24 @@ impl ContentBlocker {
         }
     }
 
-    fn download(self: &Rc<Self>, list: &'static RemoteList) {
+    /// Where `list` is downloaded from; none while lists stay offline.
+    fn list_url(&self, list: &RemoteList) -> Option<String> {
+        #[cfg(test)]
+        if let Some(origin) = self.list_origin.borrow().as_deref() {
+            return Some(format!("{origin}/{}.txt", list.id));
+        }
         // Tests and offline builds block with the built-in list only.
         if std::env::var_os("BITTER_OFFLINE_FILTER_LISTS").is_some() {
+            return None;
+        }
+        Some(list.url.to_owned())
+    }
+
+    fn download(self: &Rc<Self>, list: &'static RemoteList) {
+        let Some(url) = self.list_url(list) else {
             self.refresh_status();
             return;
-        }
+        };
         if let Err(error) = std::fs::create_dir_all(&self.lists) {
             self.set_status(Status::Failed(error.to_string()));
             return;
@@ -336,7 +353,7 @@ impl ContentBlocker {
         // An ephemeral session keeps list updates out of the user's
         // downloads, cookies and cache.
         let session = webkit6::NetworkSession::new_ephemeral();
-        let Some(download) = session.download_uri(list.url) else {
+        let Some(download) = session.download_uri(&url) else {
             return;
         };
         self.downloads_pending.set(self.downloads_pending.get() + 1);
@@ -541,5 +558,156 @@ mod tests {
         let error = blocker.accept_download(list, &partial).unwrap_err();
         assert!(error.contains("filter list limit"));
         assert!(!blocker.source_path(list).exists());
+    }
+
+    /// A filter list with a rule for `blocked` and enough others to pass
+    /// the format check.
+    fn filter_list(blocked: &str) -> String {
+        let mut text = format!("[Adblock Plus 2.0]\n! Title: Test list\n{blocked}\n");
+        for index in 0..12 {
+            text.push_str(&format!("||rule{index}.example.test^\n"));
+        }
+        text
+    }
+
+    #[gtk4::test]
+    fn maintained_lists_are_downloaded_checked_kept_and_refreshed() {
+        use crate::test_support::{Server, page, response, settle, wait_until};
+        use std::sync::{Arc, Mutex};
+        let _webkit = webkit_lock();
+        const WAIT: Duration = Duration::from_secs(30);
+        let dir = tempfile::tempdir().unwrap();
+        // What the lists' stand-in site answers, and the page that loads a
+        // script the downloaded list blocks.
+        let answer = Arc::new(Mutex::new(response(
+            "text/plain",
+            &[],
+            &filter_list("/blocked-by-list.js"),
+        )));
+        let served = answer.clone();
+        let lists = Server::start(move |_| served.lock().unwrap().clone());
+        let site = Server::start(|head| {
+            if head.starts_with("GET / ") {
+                page(
+                    "Site",
+                    &[],
+                    r#"<script src="/blocked-by-list.js"></script>"#,
+                )
+            } else {
+                response("text/javascript", &[], "document.title = 'Loaded';")
+            }
+        });
+        let blocker = ContentBlocker::new(&dir.path().join("compiled"), dir.path().join("lists"));
+        blocker.list_origin.replace(Some(lists.base.clone()));
+        let ready = |blocker: &ContentBlocker| matches!(blocker.status(), Status::Ready { lists, .. } if lists == ["EasyList", "EasyPrivacy"]);
+        let failed = |blocker: &ContentBlocker, text: &str| matches!(blocker.status(), Status::Failed(error) if error.contains(text));
+        let blocks = |blocker: &ContentBlocker| -> bool {
+            let session = webkit6::NetworkSession::new_ephemeral();
+            let manager = UserContentManager::new();
+            blocker.apply(&manager, true);
+            let web = webkit6::WebView::builder()
+                .network_session(&session)
+                .user_content_manager(&manager)
+                .build();
+            let asked = site.requests_for("/").len();
+            let before = site.requests_for("/blocked-by-list.js").len();
+            use webkit6::prelude::*;
+            web.load_uri(&format!("{}/", site.base));
+            assert!(wait_until(WAIT, || site.requests_for("/").len() > asked
+                && !web.is_loading()));
+            settle();
+            let blocked = site.requests_for("/blocked-by-list.js").len() == before;
+            web.terminate_web_process();
+            blocked
+        };
+
+        // Both lists are downloaded, saved and compiled.
+        blocker.set_enabled(true);
+        assert!(
+            wait_until(WAIT, || ready(&blocker)),
+            "{:?}",
+            blocker.status()
+        );
+        assert_eq!(lists.requests_for("/easylist.txt").len(), 1);
+        assert_eq!(lists.requests_for("/easyprivacy.txt").len(), 1);
+        let saved = std::fs::read_to_string(blocker.source_path(&REMOTE_LISTS[0])).unwrap();
+        assert!(saved.contains("/blocked-by-list.js"));
+        assert!(blocks(&blocker), "the downloaded rule did not block");
+
+        // Fresh lists are not downloaded again.
+        blocker.refresh_stale();
+        settle();
+        assert_eq!(lists.requests().len(), 2);
+
+        // An answer that is not a filter list, one over the size limit and
+        // an unreachable site fail the update; the saved lists stay and
+        // keep blocking.
+        let attempts: [(Vec<u8>, &str); 2] = [
+            (
+                page("Sign in", &[], "<p>portal</p>"),
+                "did not return a filter list",
+            ),
+            (
+                response(
+                    "text/plain",
+                    &[],
+                    &filter_list(&"!".repeat(MAX_FILTER_LIST_BYTES as usize)),
+                ),
+                "byte filter list limit",
+            ),
+        ];
+        for (body, error) in attempts {
+            *answer.lock().unwrap() = body;
+            let asked = lists.requests().len();
+            blocker.update_now();
+            assert!(
+                wait_until(WAIT, || failed(&blocker, error)),
+                "{:?}",
+                blocker.status()
+            );
+            assert!(lists.requests().len() > asked);
+            assert_eq!(
+                std::fs::read_to_string(blocker.source_path(&REMOTE_LISTS[0])).unwrap(),
+                saved
+            );
+            assert!(blocks(&blocker), "a failed update dropped the saved rule");
+        }
+        let offline = format!("http://127.0.0.1:{}", {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        });
+        blocker.list_origin.replace(Some(offline));
+        blocker.update_now();
+        assert!(
+            wait_until(WAIT, || matches!(blocker.status(), Status::Failed(_))),
+            "{:?}",
+            blocker.status()
+        );
+        assert!(blocks(&blocker));
+
+        // A list older than the refresh age is downloaded again, and a
+        // good answer ends the failure with the new rules.
+        *answer.lock().unwrap() = response("text/plain", &[], &filter_list("/newer-rule.js"));
+        blocker.list_origin.replace(Some(lists.base.clone()));
+        let old = SystemTime::now() - REFRESH_AFTER - Duration::from_secs(60);
+        for list in &REMOTE_LISTS {
+            std::fs::File::options()
+                .write(true)
+                .open(blocker.source_path(list))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        let asked = lists.requests().len();
+        blocker.refresh_stale();
+        assert!(
+            wait_until(WAIT, || ready(&blocker)),
+            "{:?}",
+            blocker.status()
+        );
+        assert_eq!(lists.requests().len(), asked + 2);
+        let saved = std::fs::read_to_string(blocker.source_path(&REMOTE_LISTS[0])).unwrap();
+        assert!(saved.contains("/newer-rule.js"));
+        assert!(!blocks(&blocker), "the replaced rule still blocked");
     }
 }
