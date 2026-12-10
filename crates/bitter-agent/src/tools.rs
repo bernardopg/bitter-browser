@@ -964,7 +964,9 @@ pub static TOOLS: &[Tool] = &[
         summary: "List what sites asked permission for (location, camera, microphone, \
                   notifications, clipboard, screen) and how they were answered. With \
                   --allow or --deny, set how the next requests are answered; requests are \
-                  denied unless allowed. Allowing needs the grant `permissions`.",
+                  denied unless allowed. With --hold on, the next requests wait for you: answer \
+                  the oldest with --answer allow or deny. Allowing needs the grant \
+                  `permissions`.",
         params: &[
             text(
                 "allow",
@@ -978,6 +980,19 @@ pub static TOOLS: &[Tool] = &[
                 false,
                 "Permissions to deny again, separated by commas, or all.",
             ),
+            switch(
+                "hold",
+                "on: the next requests wait for --answer (60 seconds at most, then the rule \
+                 answers); off: the rule answers them at once.",
+            ),
+            Param {
+                name: "answer",
+                kind: Kind::Text,
+                required: false,
+                positional: false,
+                help: "Answer the request that waits longest: allow or deny.",
+                choices: &["allow", "deny"],
+            },
             CLEAR,
         ],
         page_content: true,
@@ -1083,9 +1098,24 @@ pub static TOOLS: &[Tool] = &[
         title: "Page dialogs",
         summary: "List the alert, confirm and prompt dialogs pages opened and how they were \
                   answered. With --accept or --dismiss, set how the next ones are answered; \
-                  without a choice they are dismissed.",
+                  without a choice they are dismissed. With --hold on, the next ones wait for \
+                  you instead: answer the oldest with --answer accept or dismiss.",
         params: &[
             flag("accept", "Answer the next dialogs with OK."),
+            switch(
+                "hold",
+                "on: the next dialogs wait for --answer (60 seconds at most, then the rule \
+                 answers); off: the rule answers them at once.",
+            ),
+            Param {
+                name: "answer",
+                kind: Kind::Text,
+                required: false,
+                positional: false,
+                help: "Answer the dialog that waits longest: accept or dismiss. --text is what an \
+                       accepted prompt gets.",
+                choices: &["accept", "dismiss"],
+            },
             flag("dismiss", "Answer the next dialogs with Cancel."),
             text(
                 "text",
