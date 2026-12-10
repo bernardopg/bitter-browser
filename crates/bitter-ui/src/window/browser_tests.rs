@@ -1253,6 +1253,80 @@ fn permission_questions_show_a_bar_and_answers_are_remembered_for_the_site() {
     assert!(f.toasts().is_empty());
 }
 
+#[gtk4::test]
+fn a_full_disk_keeps_saved_data_and_reports_each_failed_write() {
+    let f = Fixture::new();
+    let kept = "https://example.test/kept";
+    f.browser.history.add_visit(kept, Some("Kept")).unwrap();
+    f.browser
+        .bookmarks
+        .add_bookmark(kept, Some("Kept"))
+        .unwrap();
+    // Addresses longer than a database page need new pages.
+    let site = crate::test_support::Server::start(|_| {
+        crate::test_support::page("Long", &[], "<p>long</p>")
+    });
+    let full = |full: bool| {
+        f.browser.history.simulate_full_disk(full).unwrap();
+        f.browser.bookmarks.simulate_full_disk(full).unwrap();
+        f.vault.simulate_full_disk(full).unwrap();
+    };
+    let saw = |message: &str| {
+        wait_until(WAIT, || {
+            f.browser
+                .toasts
+                .borrow()
+                .iter()
+                .any(|toast| toast == message)
+        })
+    };
+    let page = format!("{}/long?{}", site.base, "q".repeat(12_000));
+    full(true);
+
+    // The visit of a loaded page cannot be recorded.
+    let tab = f.load(&page, "Long");
+    assert!(saw(
+        "History could not be saved. Check disk space and profile permissions."
+    ));
+    // Nor can the page be bookmarked; the star stays hollow.
+    f.browser.toggle_bookmark();
+    assert!(saw(
+        "Could not change bookmark. Check disk space and profile permissions."
+    ));
+    assert_eq!(f.star(), Some(false));
+    // Nor can the session with new tabs be saved.
+    let address = |n: usize| format!("http://127.0.0.1:9/{n}?{}", "q".repeat(3_000));
+    for n in 0..4 {
+        f.browser.new_tab(WorkspaceId::Main, &address(n), false);
+    }
+    assert!(saw(
+        "Session changes could not be saved. Check disk space and profile permissions."
+    ));
+    f.toasts();
+    // The browser keeps working, and what was saved before is intact.
+    assert_eq!(tab.uri(), page);
+    assert!(f.history_urls().contains(&kept.to_owned()));
+    assert!(f.browser.bookmarks.is_bookmarked(kept).unwrap());
+    assert!(!f.browser.bookmarks.is_bookmarked(&page).unwrap());
+    assert!(!f.saved_session().unwrap_or_default().contains(&address(0)));
+
+    // With space again, the databases are intact and writes succeed.
+    full(false);
+    f.browser.toggle_bookmark();
+    assert_eq!(f.toasts(), ["Bookmark saved"]);
+    assert!(f.browser.bookmarks.is_bookmarked(&page).unwrap());
+    f.browser.record_history(&page, Some("Long"));
+    assert!(f.history_urls().contains(&page));
+    f.browser.new_tab(WorkspaceId::Main, &address(4), false);
+    assert!(
+        wait_until(WAIT, || f
+            .saved_session()
+            .is_some_and(|saved| saved.contains(&address(4)))),
+        "the session was not saved again"
+    );
+    assert!(f.toasts().is_empty());
+}
+
 impl Fixture {
     /// Loads `uri` in the active tab and waits until the page finished.
     pub(super) fn load(&self, uri: &str, title: &str) -> Rc<Tab> {
