@@ -20,6 +20,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **A real device pixel ratio in headless mode.** `start --headless
   --scale 2` (or 3) draws pages at that many device pixels for each CSS
   pixel: `devicePixelRatio`, screenshots and real input follow.
+- **Any character as a real key.** In headless mode, `type` gives a
+  character the US keyboard has no key for (`ç`, `ã`, `€`) a free key
+  code for its press, so pages get a person's key event for it.
 - **The pointer in videos.** A video draws the pointer where the last
   click, hover or drag of its tab put it.
 - **Script input in your window behaves more like a person's.** A click
