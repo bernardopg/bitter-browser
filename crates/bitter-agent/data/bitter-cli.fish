@@ -190,6 +190,8 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from delete-cookie' -l url
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l allow
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l deny
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l hold
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l answer
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from permissions' -l clear
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l reload
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from perf' -l record
@@ -203,6 +205,8 @@ complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and __fish_seen
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from trace' -l output
 complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from trace' -a 'start stop'
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l accept
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l hold
+complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l answer
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l dismiss
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l text
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from dialogs' -l clear

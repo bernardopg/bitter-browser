@@ -1203,11 +1203,51 @@ function mainContent() {
 // What the frames of other sites said when asked to read themselves.
 let frameContent = new Map();
 
+// The HTML of an element with the documents of its frames in it: each
+// `<iframe>` of the copy carries its document as `srcdoc`, so the HTML
+// shows the frames without loading them. Frames of other sites are asked
+// for their own HTML.
+async function htmlWithFrames(node, depth) {
+  const copy = node.cloneNode(true);
+  const frames = [...node.querySelectorAll("iframe")];
+  const copies = [...copy.querySelectorAll("iframe")];
+  await Promise.all(
+    frames.map(async (frame, index) => {
+      const target = copies[index];
+      if (!target || depth >= MAX_FRAME_DEPTH || isHidden(frame)) {
+        return;
+      }
+      let inner = null;
+      if (isForeign(frame)) {
+        try {
+          inner = (
+            await callFrame(frame, "read", {
+              format: "html",
+              max_chars: 2000000,
+              offset: 0,
+              main: false,
+              depth: depth + 1,
+            })
+          ).content;
+        } catch {
+          // A frame that does not answer keeps its address only.
+        }
+      } else if (frame.contentDocument?.documentElement) {
+        inner = await htmlWithFrames(frame.contentDocument.documentElement, depth + 1);
+      }
+      if (inner) {
+        target.setAttribute("srcdoc", inner);
+      }
+    }),
+  );
+  return copy.outerHTML;
+}
+
 async function read({ format, max_chars, offset, main, depth }) {
   const root = main ? mainContent() : document.body;
   frameContent = new Map();
-  // The HTML of a frame is another document: only text and Markdown
-  // take the frames in.
+  // The HTML of a frame is another document: it goes into its `<iframe>`
+  // below, not into the page's text.
   if (format !== "html" && root && (depth || 0) < MAX_FRAME_DEPTH) {
     await Promise.all(
       foreignFrames(root).map(async (frame) => {
@@ -1230,7 +1270,8 @@ async function read({ format, max_chars, offset, main, depth }) {
   }
   let content = "";
   if (format === "html") {
-    content = (main ? root : document.documentElement)?.outerHTML || "";
+    const top = main ? root : document.documentElement;
+    content = top ? await htmlWithFrames(top, depth || 0) : "";
   } else if (format === "text") {
     // The page's own text, then what its frames say: the engine's text
     // of a page leaves its frames out.
@@ -2685,9 +2726,22 @@ function timings() {
 
 // ---- Local storage -------------------------------------------------------
 
-// Reads the local storage, the session storage and the IndexedDB
-// databases of the page's site, or writes them.
-async function storage({ items, session, indexed_db: databases }) {
+// Reads the local storage, the session storage, the IndexedDB databases,
+// the caches and the service workers of the page's site, or writes them.
+// With `frames`, the frames of other sites below are read too, each as
+// the page's site keeps it for them. `frame_writes` are given to those
+// frames: each writes the one of its own origin.
+async function storage({
+  items,
+  session,
+  indexed_db: databases,
+  cache_storage: cached,
+  service_workers: workers,
+  only_origin: onlyOrigin,
+  frames,
+  frame_writes: frameWrites,
+  depth = 0,
+}) {
   let stores;
   try {
     stores = [window.localStorage, window.sessionStorage];
@@ -2697,7 +2751,28 @@ async function storage({ items, session, indexed_db: databases }) {
   if (!stores || location.origin === "null") {
     return { origin: null, items: {}, session: {}, indexed_db: [] };
   }
-  if (items || session || databases) {
+  if (onlyOrigin !== undefined && onlyOrigin !== location.origin) {
+    return { origin: location.origin, skipped: true };
+  }
+  if (frameWrites?.length && depth < MAX_FRAME_DEPTH) {
+    await Promise.all(
+      foreignFrames(document).flatMap((frame) =>
+        frameWrites.map((entry) =>
+          callFrame(frame, "storage", {
+            items: entry.local_storage,
+            session: entry.session_storage,
+            indexed_db: entry.indexed_db,
+            cache_storage: entry.cache_storage,
+            service_workers: entry.service_workers,
+            only_origin: entry.origin,
+            frame_writes: frameWrites,
+            depth: depth + 1,
+          }).catch(() => null),
+        ),
+      ),
+    );
+  }
+  if (items || session || databases || cached || workers) {
     let written = 0;
     for (const [store, given] of [
       [stores[0], items],
@@ -2707,6 +2782,12 @@ async function storage({ items, session, indexed_db: databases }) {
         store.setItem(key, value);
         written += 1;
       }
+    }
+    if (cached?.length) {
+      await cachesWrite(cached);
+    }
+    if (workers?.length) {
+      workersWrite(workers);
     }
     if (!databases?.length) {
       return { origin: location.origin, written };
@@ -2722,6 +2803,9 @@ async function storage({ items, session, indexed_db: databases }) {
     ]);
     return { origin: location.origin, written, indexed_db: waited };
   }
+  if (frameWrites?.length) {
+    return { origin: location.origin, written: 0 };
+  }
   const read = (store) => {
     const found = {};
     for (let index = 0; index < store.length; index += 1) {
@@ -2731,13 +2815,28 @@ async function storage({ items, session, indexed_db: databases }) {
     return found;
   };
   const { databases: saved, skipped } = await idbRead();
-  return {
+  const { caches: cacheList, skipped: cacheSkipped } = await cachesRead();
+  const result = {
     origin: location.origin,
     items: read(stores[0]),
     session: read(stores[1]),
     indexed_db: saved,
     indexed_db_skipped: skipped,
+    cache_storage: cacheList,
+    cache_storage_skipped: cacheSkipped,
+    service_workers: await workersRead(),
   };
+  if (frames && depth < MAX_FRAME_DEPTH && document.body) {
+    const answers = await Promise.all(
+      foreignFrames(document).map((frame) =>
+        callFrame(frame, "storage", { frames: true, depth: depth + 1 }).catch(() => null),
+      ),
+    );
+    result.frames = answers
+      .filter((answer) => answer?.origin)
+      .flatMap((answer) => [answer, ...(answer.frames || [])].map(({ frames: _, ...rest }) => rest));
+  }
+  return result;
 }
 
 // ---- Dispatch ------------------------------------------------------------

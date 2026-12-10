@@ -122,7 +122,7 @@ stops the browser it started.
 | `sessions` | List the sessions that have a browser. |
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `sign-ins HOSTS` | Copy your sign-ins of these sites, such as `github.com,npmjs.com`, from the browser window you have open into the `Agent` profile, after you allow it in that window. See [Sessions and profiles](#sessions-and-profiles). |
-| `state save FILE`, `state load FILE` | Save the cookies and the local storage, session storage and IndexedDB databases of the sites to a file, or load them into the session. |
+| `state save FILE`, `state load FILE` | Save the cookies and the local storage, session storage, IndexedDB databases, caches and service workers of the sites and their frames to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--prewarm] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. `--prewarm` starts the browser with the server instead of at the first tool call. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
@@ -135,7 +135,7 @@ stops the browser it started.
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
 | `stop-loading` | Stop the load of a page. |
 | `downloads [--cancel] [--to DIR]` | List the downloads with their file, source and state; `--cancel` stops those under way. With the grant `files`, `--to DIR` has the next downloads saved to that directory, without a question; `--to ""` ends that. |
-| `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
+| `permissions [--allow KINDS] [--deny KINDS] [--hold on\|off] [--answer allow\|deny] [--clear]` | List what sites asked permission for; set how the next requests are answered, or hold them and answer each one. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. Elements and texts are looked for in frames too, also those of other sites, and the result says which frame matched. |
 | `snapshot [--offset N]` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html] [--main] [--offset N]` | The page's content, or only its main content. |
@@ -167,7 +167,7 @@ stops the browser it started.
 | `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
 | `cookies [--url URL] [--values]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. The list has no values, only their length: a value often signs you in. `--values` shows them, on the command line only; the MCP server never gives them. |
-| `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
+| `dialogs [--accept \| --dismiss] [--text TEXT] [--hold on\|off] [--answer accept\|dismiss] [--clear]` | List the dialogs pages opened; set how the next ones are answered, or hold them and answer each one after reading it. |
 | `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system] [--scale N] [--touch on\|off] [--reduced-motion on\|off] [--geolocation LAT,LON\|off] [--languages LIST]` | Set what pages see of the device; without options, report it. |
 
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
@@ -257,6 +257,16 @@ stops the browser it started.
   `fill`,
   `fill-form`, `select-option`, `scroll` and `upload` set the page's
   state directly in both modes.
+- **Answering one by one.** `dialogs --hold on` keeps the next alert,
+  confirm or prompt open: `dialogs` lists it under `waiting` with its
+  message and a prompt's default text, and `dialogs --answer accept
+  --text Ada` or `--answer dismiss` answers the one that waits longest.
+  `permissions --hold on` does the same for what sites ask for, answered
+  with `permissions --answer allow` (which needs the grant `permissions`)
+  or `deny`. A page waits while its dialog is open, so a script or a
+  click on it waits too: answer first. What is not answered within 60
+  seconds is answered by the rule (`--accept`/`--dismiss`, `--allow`),
+  and the entry says so. Leaving a page never waits.
 - **Typing.** `type` presses one key for each character and keeps what
   the field holds; `fill` replaces the field's text at once. A character
   the display's keyboard does not have (it has a US layout) is typed by
@@ -451,8 +461,9 @@ stops the browser it started.
   first call. Cookies, storage and history stay. Your own profile
   (`--profile`) keeps its tabs.
 - **Storage state.** `state save FILE` writes the cookies of the session
-  and the local storage and IndexedDB databases of its sites to a JSON
-  file; `state load FILE` puts them into a session, for example a
+  and the local storage, IndexedDB databases, caches (Cache Storage) and
+  service workers of its sites, and of their frames of other sites, to a
+  JSON file; `state load FILE` puts them into a session, for example a
   temporary one that should start signed in:
 
   ```sh
@@ -489,6 +500,18 @@ stops the browser it started.
   page that opens it waits until the saved one is written. A page that
   keeps the database open gets it when it closes it, at the latest when
   it is left, and `state load` says so.
+
+  Frames of other sites, such as an embedded sign-in or payment form,
+  keep their storage apart for each site they are in. Their entries name
+  that site (`top_origin`), and are given back only to a frame of their
+  origin in a page of that origin (`location.ancestorOrigins`); a page
+  that is open gets them at once. Each entry is given once: the page or
+  frame tells the browser it took it, and what it changes afterwards is
+  kept. Caches are saved with each answer's status, headers and body
+  (opaque answers of other sites cannot be read and are named in
+  `indexed_db_skipped`), up to 4 MiB of them for a site; service workers
+  are saved as their script and scope and registered again, so the
+  engine fetches their scripts from the site.
 - **Your sign-ins, for the agent.** `sign-ins HOSTS` asks you, in the
   browser window you have open, whether to share your sign-ins of these
   sites with the `Agent` profile:
@@ -775,7 +798,7 @@ without a tool call. They exist when the `read` group is offered:
 | `bitter-agent://page/screenshot` | A picture of the part on screen (PNG). |
 
 Each read asks the browser again. Text of a page is marked as data, as in
-a tool result. Over standard input and output a client can subscribe to a
+a tool result. A client can subscribe to a
 resource (`resources/subscribe`): the server then looks at it every two
 seconds and sends `notifications/resources/updated` when its content
 changed. A subscription to the screenshot takes a picture every two
@@ -828,8 +851,14 @@ claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
 - Four requests are served at once, each with a connection to the
   browser of its own (one with `--exclusive`). Calls on the same tab from
   two requests still follow one another in the browser.
-- The server opens no stream without a request, so a `GET` gets 405, and
-  resources cannot be subscribed to here.
+- A `GET` to `/mcp` that accepts `text/event-stream` opens the stream of
+  messages the server sends by itself: `notifications/resources/updated`
+  for the resources the client subscribed to (with a `POST` of
+  `resources/subscribe`), and a comment every 15 seconds while nothing
+  changes. One thread with its own connection to the browser serves every
+  open stream; the subscriptions are those of the server, shared by its
+  workers. A `GET` without that `Accept`, or to a server started with
+  `--exclusive` (one connection to the browser only), gets 405.
 
 ### Checked with the MCP Inspector
 
@@ -987,7 +1016,7 @@ from the same directory:
 | `browser.quit` | | `message` |
 | `browser.workspace` | `workspace` | `workspaces`: `name`, `shown`, `tabs`; `message` |
 | `browser.downloads` | `cancel`, `to` | `downloads`: `path`, `source`, `state`, `status`; `directory` |
-| `browser.permissions` | `allow`, `deny`, `clear` | `requests_seen`: `site`, `permission`, `answer`; `allowed`, `policy` |
+| `browser.permissions` | `allow`, `deny`, `clear`, `hold`, `answer` (`allow`, `deny`) | `requests_seen`: `id`, `site`, `permission`, `answer`; `allowed`, `policy`, `hold`, `waiting`, `answered` |
 | `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private`, `opener` |
 | `tabs.open` | `url`, `background`, `workspace`, `timeout_ms` | `tab`, `url`, `title` |
 | `tabs.select`, `tabs.close` | `tab` | `message` |
@@ -1030,7 +1059,7 @@ from the same directory:
 | `cookies.delete` | `name`, `url` | `deleted`, `message` |
 | `cookies.clear` | | `deleted`, `message` |
 | `browser.state` | `action` (`save`, `load`), `state` | save: `state` (`version`, `cookies`, `origins`), `cookies_saved`, `origins_saved`; load: `cookies_stored`, `cookies_expired`, `origins`, `message` |
-| `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
+| `browser.dialogs` | `accept`, `text`, `clear`, `hold`, `answer` (`accept`, `dismiss`) | `dialogs`: `id`, `type`, `message`, `default_text`, `answer`; `policy`, `accept`, `hold`, `waiting`, `answered` |
 | `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme`, `scale`, `touch`, `reduced_motion`, `geolocation`, `languages` | the same, and `message` |
 
 An error has the JSON-RPC `code` and `message`, and its kind in
@@ -1090,8 +1119,7 @@ answered in order; several clients may be connected.
 - Real input assumes the display's US keyboard layout and a window at the
   display's origin, which is what headless mode sets up.
 - An upload reads whole files into memory, at most 16 MiB in one call.
-- Permission requests and dialogs are answered by a rule set beforehand,
-  not one by one. A download is given another destination only with the
+- A download is given another destination only with the
   grant `files` (`downloads --to DIR`).
 - A mocked response comes from a `bitter-mock:` address. Pages are told
   the address it stands for (`response.url`, `responseURL`), a mocked
@@ -1139,20 +1167,20 @@ answered in order; several clients may be connected.
   costs. Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-- `read --format html` is the page's own document, without its frames.
-  A drag by script stays inside one
+- `read --format html` puts the document of each frame into the
+  `srcdoc` of its `<iframe>`, up to three frames deep. A drag by script stays inside one
   document; in headless mode with real input it crosses frames. A page
   that was open before automation began shows its frames of other sites
   after its next load.
-- The storage state does not hold the storage of frames of other sites,
-  cache storage or service workers, and reads the storage of a site that
-  is not open only when the history or a tab names one of its pages.
+- The storage state reads the storage of a site that is not open only
+  when the history or a tab names one of its pages, and the storage
+  frames of other sites keep for it only while a page of it is open. A
+  page could tell the browser it took the storage of a state before it
+  did, and so keep it from another page.
 - A window you let a program into has no real input (it is on your
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
   and no grants.
-- MCP over HTTP has no stream that the server opens by itself, so no
-  resource subscriptions there.
 - A socket address holds at most 107 bytes of path. A longer control
   socket path (a long `BITTER_AGENT_DIR` or session name) is reached
   through its directory as `/proc/self/fd/N/agent.sock`, by the browser

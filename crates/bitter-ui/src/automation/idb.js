@@ -293,3 +293,105 @@ function idbWrite(databases) {
     }),
   );
 }
+
+// ---- Cache Storage and service workers -----------------------------------
+
+const CACHE_MAX_CHARS = 4 * 1024 * 1024;
+
+// Every cache of the site with its entries; an entry too large for what
+// is left, or one the page may not read (an opaque answer), is named in
+// `skipped`.
+async function cachesRead() {
+  if (typeof caches === "undefined") {
+    return { caches: [], skipped: [] };
+  }
+  const found = [];
+  const skipped = [];
+  let left = CACHE_MAX_CHARS;
+  let names = [];
+  try {
+    names = await caches.keys();
+  } catch {
+    return { caches: [], skipped: [] };
+  }
+  for (const name of names) {
+    const cache = await caches.open(name);
+    const entries = [];
+    for (const request of await cache.keys()) {
+      const response = await cache.match(request);
+      if (!response || response.type === "opaque" || response.status === 0) {
+        skipped.push(`${name}: ${request.url}`);
+        continue;
+      }
+      const body = idbBase64(new Uint8Array(await response.clone().arrayBuffer()));
+      const entry = {
+        url: request.url,
+        method: request.method,
+        status: response.status,
+        status_text: response.statusText,
+        headers: [...response.headers],
+        body,
+      };
+      const size = JSON.stringify(entry).length;
+      if (size > left) {
+        skipped.push(`${name}: ${request.url}`);
+        continue;
+      }
+      left -= size;
+      entries.push(entry);
+    }
+    found.push({ name, entries });
+  }
+  return { caches: found, skipped };
+}
+
+// Puts the saved entries into the site's caches of those names.
+async function cachesWrite(saved) {
+  if (typeof caches === "undefined") {
+    return;
+  }
+  for (const { name, entries } of saved || []) {
+    const cache = await caches.open(name);
+    for (const entry of entries || []) {
+      try {
+        await cache.put(
+          new Request(entry.url, { method: entry.method || "GET" }),
+          new Response(entry.status === 204 || entry.status === 304 ? null : idbBytes(entry.body || ""), {
+            status: entry.status || 200,
+            statusText: entry.status_text || "",
+            headers: entry.headers || [],
+          }),
+        );
+      } catch {
+        // An entry the engine does not take back, such as one of a POST.
+      }
+    }
+  }
+}
+
+// The service workers of the site: their script and scope.
+async function workersRead() {
+  try {
+    const registrations = await navigator.serviceWorker?.getRegistrations();
+    return (registrations || [])
+      .map((registration) => {
+        const worker = registration.active || registration.waiting || registration.installing;
+        return worker ? { script_url: worker.scriptURL, scope: registration.scope } : null;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+// Registers the saved service workers again: the engine fetches their
+// scripts from the site.
+function workersWrite(saved) {
+  for (const worker of saved || []) {
+    try {
+      navigator.serviceWorker?.register(worker.script_url, { scope: worker.scope }).catch(() => {});
+    } catch {
+      // A script of another origin, or no service workers here.
+    }
+  }
+}
