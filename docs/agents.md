@@ -135,7 +135,7 @@ stops the browser it started.
 | `goto URL`, `back`, `forward`, `reload` | Navigate the tab and wait for the page. |
 | `stop-loading` | Stop the load of a page. |
 | `downloads [--cancel] [--to DIR]` | List the downloads with their file, source and state; `--cancel` stops those under way. With the grant `files`, `--to DIR` has the next downloads saved to that directory, without a question; `--to ""` ends that. |
-| `permissions [--allow KINDS] [--deny KINDS] [--clear]` | List what sites asked permission for; set how the next requests are answered. |
+| `permissions [--allow KINDS] [--deny KINDS] [--hold on\|off] [--answer allow\|deny] [--clear]` | List what sites asked permission for; set how the next requests are answered, or hold them and answer each one. |
 | `wait [--selector CSS] [--text TEXT] [--script JS] [--network-idle]` | Wait for an element, a text, a script that returns a true value, an idle network, or (with none) the load. Elements and texts are looked for in frames too, also those of other sites, and the result says which frame matched. |
 | `snapshot [--offset N]` | The page as a tree of headings, text, links and form fields. |
 | `read [--format markdown\|text\|html] [--main] [--offset N]` | The page's content, or only its main content. |
@@ -167,7 +167,7 @@ stops the browser it started.
 | `headers ['Name: value'...] [--clear]` | Add headers to your navigations and to the page's own requests. |
 | `throttle [--latency-ms N] [--kbps N]` | Slow the network down; without options, stop slowing it. |
 | `cookies [--url URL] [--values]`, `set-cookie URL NAME [VALUE]`, `delete-cookie NAME`, `clear-cookies` | Read and change the cookies of the automation profile. The list has no values, only their length: a value often signs you in. `--values` shows them, on the command line only; the MCP server never gives them. |
-| `dialogs [--accept \| --dismiss] [--text TEXT] [--clear]` | List the dialogs pages opened; set how the next ones are answered. |
+| `dialogs [--accept \| --dismiss] [--text TEXT] [--hold on\|off] [--answer accept\|dismiss] [--clear]` | List the dialogs pages opened; set how the next ones are answered, or hold them and answer each one after reading it. |
 | `emulate [--width N --height N] [--user-agent TEXT] [--color-scheme light\|dark\|system] [--scale N] [--touch on\|off] [--reduced-motion on\|off] [--geolocation LAT,LON\|off] [--languages LIST]` | Set what pages see of the device; without options, report it. |
 
 - **Tabs.** Commands act on the tab on screen, or on `--tab ID`. The id is
@@ -257,6 +257,16 @@ stops the browser it started.
   `fill`,
   `fill-form`, `select-option`, `scroll` and `upload` set the page's
   state directly in both modes.
+- **Answering one by one.** `dialogs --hold on` keeps the next alert,
+  confirm or prompt open: `dialogs` lists it under `waiting` with its
+  message and a prompt's default text, and `dialogs --answer accept
+  --text Ada` or `--answer dismiss` answers the one that waits longest.
+  `permissions --hold on` does the same for what sites ask for, answered
+  with `permissions --answer allow` (which needs the grant `permissions`)
+  or `deny`. A page waits while its dialog is open, so a script or a
+  click on it waits too: answer first. What is not answered within 60
+  seconds is answered by the rule (`--accept`/`--dismiss`, `--allow`),
+  and the entry says so. Leaving a page never waits.
 - **Typing.** `type` presses one key for each character and keeps what
   the field holds; `fill` replaces the field's text at once. A character
   the display's keyboard does not have (it has a US layout) is typed by
@@ -788,7 +798,7 @@ without a tool call. They exist when the `read` group is offered:
 | `bitter-agent://page/screenshot` | A picture of the part on screen (PNG). |
 
 Each read asks the browser again. Text of a page is marked as data, as in
-a tool result. Over standard input and output a client can subscribe to a
+a tool result. A client can subscribe to a
 resource (`resources/subscribe`): the server then looks at it every two
 seconds and sends `notifications/resources/updated` when its content
 changed. A subscription to the screenshot takes a picture every two
@@ -841,8 +851,14 @@ claude mcp add --transport http bitter-browser http://127.0.0.1:8765/mcp \
 - Four requests are served at once, each with a connection to the
   browser of its own (one with `--exclusive`). Calls on the same tab from
   two requests still follow one another in the browser.
-- The server opens no stream without a request, so a `GET` gets 405, and
-  resources cannot be subscribed to here.
+- A `GET` to `/mcp` that accepts `text/event-stream` opens the stream of
+  messages the server sends by itself: `notifications/resources/updated`
+  for the resources the client subscribed to (with a `POST` of
+  `resources/subscribe`), and a comment every 15 seconds while nothing
+  changes. One thread with its own connection to the browser serves every
+  open stream; the subscriptions are those of the server, shared by its
+  workers. A `GET` without that `Accept`, or to a server started with
+  `--exclusive` (one connection to the browser only), gets 405.
 
 ### Checked with the MCP Inspector
 
@@ -1000,7 +1016,7 @@ from the same directory:
 | `browser.quit` | | `message` |
 | `browser.workspace` | `workspace` | `workspaces`: `name`, `shown`, `tabs`; `message` |
 | `browser.downloads` | `cancel`, `to` | `downloads`: `path`, `source`, `state`, `status`; `directory` |
-| `browser.permissions` | `allow`, `deny`, `clear` | `requests_seen`: `site`, `permission`, `answer`; `allowed`, `policy` |
+| `browser.permissions` | `allow`, `deny`, `clear`, `hold`, `answer` (`allow`, `deny`) | `requests_seen`: `id`, `site`, `permission`, `answer`; `allowed`, `policy`, `hold`, `waiting`, `answered` |
 | `tabs.list` | | `tabs`: `id`, `url`, `title`, `active`, `loading`, `workspace`, `private`, `opener` |
 | `tabs.open` | `url`, `background`, `workspace`, `timeout_ms` | `tab`, `url`, `title` |
 | `tabs.select`, `tabs.close` | `tab` | `message` |
@@ -1043,7 +1059,7 @@ from the same directory:
 | `cookies.delete` | `name`, `url` | `deleted`, `message` |
 | `cookies.clear` | | `deleted`, `message` |
 | `browser.state` | `action` (`save`, `load`), `state` | save: `state` (`version`, `cookies`, `origins`), `cookies_saved`, `origins_saved`; load: `cookies_stored`, `cookies_expired`, `origins`, `message` |
-| `browser.dialogs` | `accept`, `text`, `clear` | `dialogs`: `type`, `message`, `answer`; `policy`, `accept` |
+| `browser.dialogs` | `accept`, `text`, `clear`, `hold`, `answer` (`accept`, `dismiss`) | `dialogs`: `id`, `type`, `message`, `default_text`, `answer`; `policy`, `accept`, `hold`, `waiting`, `answered` |
 | `browser.emulate` | `width`, `height`, `user_agent`, `color_scheme`, `scale`, `touch`, `reduced_motion`, `geolocation`, `languages` | the same, and `message` |
 
 An error has the JSON-RPC `code` and `message`, and its kind in
@@ -1103,8 +1119,7 @@ answered in order; several clients may be connected.
 - Real input assumes the display's US keyboard layout and a window at the
   display's origin, which is what headless mode sets up.
 - An upload reads whole files into memory, at most 16 MiB in one call.
-- Permission requests and dialogs are answered by a rule set beforehand,
-  not one by one. A download is given another destination only with the
+- A download is given another destination only with the
   grant `files` (`downloads --to DIR`).
 - A mocked response has a `bitter-mock:` address, which a page can read
   from `response.url`, and a site with a strict content security policy
@@ -1165,8 +1180,6 @@ answered in order; several clients may be connected.
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
   and no grants.
-- MCP over HTTP has no stream that the server opens by itself, so no
-  resource subscriptions there.
 - A socket address holds at most 107 bytes of path. A longer control
   socket path (a long `BITTER_AGENT_DIR` or session name) is reached
   through its directory as `/proc/self/fd/N/agent.sock`, by the browser
