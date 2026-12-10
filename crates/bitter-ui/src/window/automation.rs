@@ -855,6 +855,19 @@ impl Browser {
         // the upload call instead.
         let weak = Rc::downgrade(self);
         view.web.connect_run_file_chooser(move |_, request| {
+            // An upload waits for this chooser: it gets the files.
+            if let Some(browser) = weak.upgrade()
+                && let Some(files) = browser.agent.input.chooser_files.take()
+            {
+                let files: Vec<&str> = files.iter().map(String::as_str).collect();
+                let files = if request.selects_multiple() {
+                    &files[..]
+                } else {
+                    &files[..files.len().min(1)]
+                };
+                request.select_files(files);
+                return true;
+            }
             request.cancel();
             if let Some(browser) = weak.upgrade() {
                 browser.agent_note_dialog(json!({
@@ -4934,6 +4947,17 @@ document.getElementById("slow").addEventListener("click", (event) => {
             value("document.getElementById('file').files[0].text()"),
             "hello"
         );
+        assert_eq!(given["through"], "file chooser", "{given}");
+        // The engine reads the files from the disk: more than fits in a
+        // message.
+        let big = vec![b'x'; 20 * 1024 * 1024];
+        std::fs::write(root.join("big.bin"), &big).unwrap();
+        let given = upload(json!({ "target": "#one", "files": ["big.bin"] })).unwrap();
+        assert_eq!(given["bytes"], big.len());
+        assert_eq!(
+            value("document.getElementById('one').files[0].size"),
+            big.len()
+        );
         for (params, expected) in [
             (
                 json!({ "target": "#file", "files": ["link.txt"] }),
@@ -4970,13 +4994,6 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 "{params}"
             );
         }
-        std::fs::write(root.join("big.bin"), vec![0u8; 17 * 1024 * 1024]).unwrap();
-        assert_eq!(
-            upload(json!({ "target": "#file", "files": ["big.bin"] }))
-                .unwrap_err()
-                .kind,
-            ErrorKind::TooLarge
-        );
     }
 
     #[test]
