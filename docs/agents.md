@@ -1152,8 +1152,10 @@ answered in order; several clients may be connected.
   request begins. The bodies of `network --bodies` are those of requests
   the page makes itself (fetch, XMLHttpRequest, beacons and forms), without
   the passwords of a form, and the phases of `network --timing` are the
-  page's own timing entries. A request that never connects may be missing. A response body can be read
-  while its page is shown.
+  page's own timing entries. A request that never connects may be missing. A response body of up to 2 MiB
+  is kept when it arrives (32 MiB for a page, the oldest dropped first)
+  and can be read after its page is gone; a larger one only while its
+  page is shown.
 - Throttling slows connections, not single requests on a connection that
   is kept open, and it holds for the whole session.
 - What a page writes to its console is recorded by a script in the page,
