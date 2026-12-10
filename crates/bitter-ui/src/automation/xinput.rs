@@ -38,12 +38,21 @@ struct Functions {
     fake_motion: unsafe extern "C" fn(Display, c_int, c_int, c_int, c_ulong) -> c_int,
     fake_button: unsafe extern "C" fn(Display, c_uint, c_int, c_ulong) -> c_int,
     fake_key: unsafe extern "C" fn(Display, c_uint, c_int, c_ulong) -> c_int,
+    display_keycodes: unsafe extern "C" fn(Display, *mut c_int, *mut c_int) -> c_int,
+    get_keyboard_mapping: unsafe extern "C" fn(Display, u8, c_int, *mut c_int) -> *mut c_ulong,
+    change_keyboard_mapping:
+        unsafe extern "C" fn(Display, c_int, c_int, *const c_ulong, c_int) -> c_int,
+    free: unsafe extern "C" fn(*mut c_void) -> c_int,
 }
 
 /// A connection to the X server for sending input.
 pub struct XInput {
     display: Display,
     functions: Functions,
+    /// A key code the keyboard leaves free, for a character it has no key
+    /// for: the code gets that character for one key press. None when
+    /// every code is taken; looked for once.
+    spare: std::cell::OnceCell<Option<u8>>,
 }
 
 /// Looks a function up in a loaded library.
@@ -97,12 +106,20 @@ impl XInput {
                     fake_motion: symbol(xtst, "XTestFakeMotionEvent")?,
                     fake_button: symbol(xtst, "XTestFakeButtonEvent")?,
                     fake_key: symbol(xtst, "XTestFakeKeyEvent")?,
+                    display_keycodes: symbol(x11, "XDisplayKeycodes")?,
+                    get_keyboard_mapping: symbol(x11, "XGetKeyboardMapping")?,
+                    change_keyboard_mapping: symbol(x11, "XChangeKeyboardMapping")?,
+                    free: symbol(x11, "XFree")?,
                 },
             )
         };
         // SAFETY: a null name means the display of the environment.
         let display = unsafe { open_display(std::ptr::null()) };
-        (!display.is_null()).then_some(Self { display, functions })
+        (!display.is_null()).then_some(Self {
+            display,
+            functions,
+            spare: std::cell::OnceCell::new(),
+        })
     }
 
     fn sync(&self) {
@@ -151,6 +168,88 @@ impl XInput {
     /// Whether the keyboard has a key with this X name.
     pub fn has_key(&self, name: &str) -> bool {
         self.keycode(name).is_some()
+    }
+
+    /// Whether a key with this X name can be typed: the keyboard has it,
+    /// or a free key code can be given it.
+    pub fn can_type(&self, name: &str) -> bool {
+        self.has_key(name) || (self.keysym(name).is_some() && self.spare_code().is_some())
+    }
+
+    fn keysym(&self, name: &str) -> Option<c_ulong> {
+        let name = CString::new(name).ok()?;
+        // SAFETY: `name` is a C string.
+        let keysym = unsafe { (self.functions.string_to_keysym)(name.as_ptr()) };
+        (keysym != 0).then_some(keysym)
+    }
+
+    /// A key code with no symbol on it, the highest one.
+    fn spare_code(&self) -> Option<u8> {
+        *self.spare.get_or_init(|| {
+            let (mut low, mut high) = (0, 0);
+            // SAFETY: `display` is open and the out pointers are locals.
+            unsafe { (self.functions.display_keycodes)(self.display, &mut low, &mut high) };
+            for code in (low.max(8)..=high.min(255)).rev() {
+                let mut per_code = 0;
+                // SAFETY: as above; the mapping is freed below.
+                let symbols = unsafe {
+                    (self.functions.get_keyboard_mapping)(
+                        self.display,
+                        code as u8,
+                        1,
+                        &mut per_code,
+                    )
+                };
+                if symbols.is_null() {
+                    continue;
+                }
+                // SAFETY: the server returned `per_code` symbols.
+                let free =
+                    (0..per_code.max(0) as usize).all(|index| unsafe { *symbols.add(index) } == 0);
+                // SAFETY: `symbols` came from Xlib.
+                unsafe { (self.functions.free)(symbols.cast()) };
+                if free {
+                    return Some(code as u8);
+                }
+            }
+            None
+        })
+    }
+
+    /// Gives the free key code the symbol of a key the keyboard has no
+    /// key for, or takes it away again with `None`. The application must
+    /// see the new mapping before the key is pressed: let its main loop
+    /// run in between.
+    pub fn map_spare(&self, name: Option<&str>) -> bool {
+        let Some(code) = self.spare_code() else {
+            return false;
+        };
+        let keysym = match name {
+            Some(name) => match self.keysym(name) {
+                Some(keysym) => keysym,
+                None => return false,
+            },
+            None => 0,
+        };
+        // SAFETY: `display` is open; one symbol for one key code.
+        unsafe {
+            (self.functions.change_keyboard_mapping)(self.display, c_int::from(code), 1, &keysym, 1)
+        };
+        self.sync();
+        true
+    }
+
+    /// Presses and releases the free key code.
+    pub fn press_spare(&self) {
+        let Some(code) = self.spare_code() else {
+            return;
+        };
+        // SAFETY: `display` is open.
+        unsafe {
+            (self.functions.fake_key)(self.display, c_uint::from(code), 1, 0);
+            (self.functions.fake_key)(self.display, c_uint::from(code), 0, 0);
+        }
+        self.sync();
     }
 
     /// The key code of an X key name such as `Return` or `a`, and whether
@@ -244,6 +343,8 @@ pub fn x_key_name(key: &str) -> Option<String> {
         (Some(c), None) if (' '..='\u{ff}').contains(&c) && !c.is_control() => {
             Some(format!("0x{:x}", c as u32))
         }
+        // Any other character by its Unicode keysym name, such as U20AC.
+        (Some(c), None) if !c.is_control() => Some(format!("U{:04X}", c as u32)),
         _ if key.len() >= 2
             && key.starts_with('F')
             && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) =>
@@ -274,7 +375,9 @@ mod tests {
             ("Shift", Some("Shift_L")),
             ("F13", None),
             ("Launch", None),
-            ("€", None),
+            ("€", Some("U20AC")),
+            ("ç", Some("0xe7")),
+            ("\u{7}", None),
             ("", None),
         ] {
             assert_eq!(x_key_name(key).as_deref(), expected, "{key}");

@@ -4559,10 +4559,21 @@ document.getElementById("slow").addEventListener("click", (event) => {
         );
         ok(&f, "page.type", json!({ "text": "x" }));
         assert_eq!(value("document.getElementById('typed').value"), "x");
-        // A character the keyboard does not have is typed by the script.
-        ok(&f, "page.type", json!({ "text": "é" }));
-        assert_eq!(value("document.getElementById('typed').value"), "xé");
+        // A character the keyboard does not have gets a free key for its
+        // press: it is typed as a person's key too.
         events();
+        ok(&f, "page.type", json!({ "text": "é ação €" }));
+        assert_eq!(value("document.getElementById('typed').value"), "xé ação €");
+        let typed = events();
+        let keys: Vec<&Value> = typed.as_array().unwrap().iter().collect();
+        assert!(
+            keys.iter().all(|key| text(key).starts_with("key:true:")),
+            "{typed}"
+        );
+        assert!(
+            keys.contains(&&json!("key:true:ç")) && keys.contains(&&json!("key:true:€")),
+            "{typed}"
+        );
 
         // A drag holds the pointer down from one place to another.
         assert_eq!(

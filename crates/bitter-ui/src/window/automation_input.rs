@@ -399,21 +399,38 @@ impl Browser {
                         other => x_key_name(&other.to_string()),
                     })
                     .collect();
-                // A character the display's keyboard does not have is
-                // typed by the page script, with the rest of the text.
+                // A character the display's keyboard has no key for gets a
+                // free key code for its press; only where none is free, or
+                // the character has no X symbol, is the text typed by the
+                // page script.
                 let Some((input, keys)) = input
                     .zip(keys)
-                    .filter(|(input, keys)| keys.iter().all(|key| input.has_key(key)))
+                    .filter(|(input, keys)| keys.iter().all(|key| input.can_type(key)))
                 else {
                     return self.agent_input(&tab, &view, "type", script).await;
                 };
                 let what = self.real_focus(&view, &input, target.as_ref()).await?;
                 let watch = self.begin_input(&view);
+                let mut mapped = false;
                 for (index, key) in keys.iter().enumerate() {
-                    input.key(key, &[]);
+                    if input.has_key(key) {
+                        input.key(key, &[]);
+                    } else {
+                        // A free key code gets the character; the browser
+                        // reads the new mapping before the key comes.
+                        input.map_spare(Some(key));
+                        mapped = true;
+                        pause(SPARE_STEP).await;
+                        input.press_spare();
+                        pause(SPARE_STEP).await;
+                    }
                     if index % 16 == 15 {
                         pause(Duration::from_millis(10)).await;
                     }
+                }
+                if mapped {
+                    pause(SPARE_STEP).await;
+                    input.map_spare(None);
                 }
                 let message = format!("Typed {} characters into the {what}.", keys.len());
                 Ok(self
@@ -444,6 +461,9 @@ impl Browser {
         }
     }
 }
+
+/// How long the browser gets to read a new keyboard mapping.
+const SPARE_STEP: Duration = Duration::from_millis(40);
 
 #[cfg(test)]
 mod tests {
