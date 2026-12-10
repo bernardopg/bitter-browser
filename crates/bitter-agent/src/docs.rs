@@ -31,6 +31,7 @@ const START_OPTIONS: &[&str] = &[
     "--temporary",
     "--owner",
     "--timezone",
+    "--scale",
 ];
 
 /// The commands of the command line itself.
@@ -38,7 +39,7 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "start",
         usage: "start [--headless] [--hosts LIST] [--block-hosts LIST] [--uploads DIR] [--allow GRANTS | --yolo] \
-                [--profile NAME | --temporary] [--owner PID] [--timezone ZONE]",
+                [--profile NAME | --temporary] [--owner PID] [--timezone ZONE] [--scale N]",
         summary: "Start the browser with automation on, or report that one is running.",
         options: START_OPTIONS,
         words: &[],
@@ -122,6 +123,7 @@ pub static COMMANDS: &[Command] = &[
             "--temporary",
             "--owner",
             "--timezone",
+            "--scale",
         ],
         words: &[],
     },
