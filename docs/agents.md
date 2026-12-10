@@ -1153,9 +1153,14 @@ answered in order; several clients may be connected.
   while its page is shown.
 - Throttling slows connections, not single requests on a connection that
   is kept open, and it holds for the whole session.
-- The console is recorded by a script in the page, so a page can change
-  what is reported, and messages before the first automated load of a tab
-  are missing.
+- What a page writes to its console is recorded by a script in the page,
+  which keeps every argument of a message but which the page can change.
+  What the engine writes itself (failed loads, security and content
+  policy messages, marked `[network]`, `[security]` or `[other]`) comes
+  from the web process extension, which no page can see: only in a
+  browser started for automation, where every tab is recorded from its
+  start. A tab of a window that was open before automation began misses
+  the messages of its first load.
 - `emulate --scale` changes what scripts and style sheets are told, not
   how the page is drawn; `start --headless --scale N` draws it at N device
   pixels for each CSS pixel (`devicePixelRatio`, pictures and real input
