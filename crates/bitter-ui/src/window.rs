@@ -743,7 +743,9 @@ impl Browser {
                         Ok(()) => browser.session_failed.set(false),
                         Err(error) if !browser.session_failed.replace(true) => {
                             tracing::warn!("Could not save session: {error}");
-                            browser.toast("Session changes could not be saved.");
+                            browser.toast(
+                                "Session changes could not be saved. Check disk space and profile permissions.",
+                            );
                         }
                         Err(_) => {}
                     }

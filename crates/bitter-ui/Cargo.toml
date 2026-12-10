@@ -23,4 +23,5 @@ gstreamer = { version = "0.25", default-features = false }
 gstreamer-app = { version = "0.25", default-features = false }
 
 [dev-dependencies]
+bitter-core = { path = "../bitter-core", features = ["test-support"] }
 tempfile = "3"
