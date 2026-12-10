@@ -9,17 +9,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
-<<<<<<< HEAD
-- **A real device pixel ratio in headless mode.** `start --headless
-  --scale 2` (or 3) draws pages at that many device pixels for each CSS
-  pixel: `devicePixelRatio`, screenshots and real input follow.
-||||||| a2944b5
-=======
 - **Answer dialogs and permission requests one by one.** With
   `dialogs --hold on` and `permissions --hold on`, the next ones wait
   for `--answer`, so a client can read a prompt's question before it
   replies; the rule answers after 60 seconds.
->>>>>>> origin/main
+- **A real device pixel ratio in headless mode.** `start --headless
+  --scale 2` (or 3) draws pages at that many device pixels for each CSS
+  pixel: `devicePixelRatio`, screenshots and real input follow.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch
