@@ -324,6 +324,13 @@ async function forward(operation, input, { frame, target }) {
     // A link followed inside the frame loads the frame, not this page.
     delete result.navigates;
     // A place in the frame, as this document sees it.
+    if (Array.isArray(result.pointer)) {
+      const box = frame.getBoundingClientRect();
+      result.pointer = [
+        result.pointer[0] + box.left + frame.clientLeft,
+        result.pointer[1] + box.top + frame.clientTop,
+      ];
+    }
     if (typeof result.x === "number" && typeof result.y === "number") {
       const box = frame.getBoundingClientRect();
       result.x += box.left + frame.clientLeft;
@@ -1947,9 +1954,9 @@ function click({ target, double }) {
     }
     element.click();
     pointer(element, "dblclick", at);
-    return { message: `Double-clicked the ${what}.` };
+    return { message: `Double-clicked the ${what}.`, pointer: [at.x, at.y] };
   }
-  return { message: `Clicked the ${what}.` };
+  return { message: `Clicked the ${what}.`, pointer: [at.x, at.y] };
 }
 
 // The element the pointer was last moved over, to tell it when it leaves.
@@ -1972,7 +1979,7 @@ function hover({ target }) {
   element.dispatchEvent(
     new at.view.MouseEvent("mouseenter", { view: at.view, clientX: at.x, clientY: at.y }),
   );
-  return { message: `Moved the pointer over the ${what}.` };
+  return { message: `Moved the pointer over the ${what}.`, pointer: [at.x, at.y] };
 }
 
 function scroll({ target, dx, dy }) {
@@ -2255,7 +2262,7 @@ function drag({ from, to }) {
   }
   pointer(end.element, "pointerup", end.at);
   pointer(end.element, "mouseup", end.at);
-  return { message: `Dragged the ${what} to the ${where}.` };
+  return { message: `Dragged the ${what} to the ${where}.`, pointer: [end.at.x, end.at.y] };
 }
 
 async function fillForm({ fields }) {
