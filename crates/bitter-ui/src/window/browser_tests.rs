@@ -1253,6 +1253,11 @@ impl Fixture {
         // A loopback connection can fail once on a busy CI runner (found
         // on 2026-11-29): the load is then tried again, twice at most.
         for attempt in 0..3 {
+            if let Some(view) = self.active().view() {
+                // The flag is cleared only when the next load starts, so a
+                // retry would otherwise see the last failure at once.
+                view.failed.set(false);
+            }
             self.browser.navigate_active(uri);
             let tab = self.active();
             let loaded =
