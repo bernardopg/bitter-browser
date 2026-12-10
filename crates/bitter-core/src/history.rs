@@ -66,6 +66,13 @@ impl History {
         Ok(Self { conn })
     }
 
+    /// Makes the database behave as if the disk were full, or lifts that
+    /// and checks the database. For tests of failure handling.
+    #[cfg(feature = "test-support")]
+    pub fn simulate_full_disk(&self, full: bool) -> Result<()> {
+        crate::storage::simulate_full_disk(&self.conn, full)
+    }
+
     pub fn open_for_search(data_dir: &std::path::Path) -> Result<Self> {
         Self::open_for_search_at(&data_dir.join("history.sqlite"), None)
     }

@@ -94,6 +94,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **A full disk is reported for the session too.** When the session
+  cannot be saved, the notice now says to check disk space and profile
+  permissions, like the history and bookmark notices. A browser test
+  fills the profile's databases and checks every notice, that the data
+  saved before is intact and that saving works again with space.
 - **Mocked answers keep their address.** Pages read the address a
   mocked answer stands for in `response.url` and `responseURL`, a mocked
   HTML document gets a `<base>` of it, and clients see it in place of
