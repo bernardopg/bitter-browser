@@ -860,12 +860,17 @@ impl Browser {
                 }));
                 network.network.push(entry.clone());
                 network.began();
-                // A request ends once, whichever signal says so first.
+                // The resource's handlers hold the log and the entry weakly:
+                // the entry holds the resource, and the resource holds the
+                // engine's page. Strong links would form a cycle that kept
+                // every closed page, and its web process, alive.
                 let open = Rc::new(Cell::new(true));
                 let ended = {
-                    let (log, open) = (network.clone(), open);
+                    let (log, open) = (Rc::downgrade(&network), open);
                     move || {
-                        if open.replace(false) {
+                        if open.replace(false)
+                            && let Some(log) = log.upgrade()
+                        {
                             log.ended();
                         }
                     }
@@ -881,9 +886,13 @@ impl Browser {
                         entry.response_headers = headers(response.http_headers());
                     }
                 };
-                let finished = entry.clone();
-                let keeping = network.clone();
+                let finished = Rc::downgrade(&entry);
+                let keeping = Rc::downgrade(&network);
                 resource.connect_finished(move |resource| {
+                    let (Some(finished), Some(keeping)) = (finished.upgrade(), keeping.upgrade())
+                    else {
+                        return;
+                    };
                     answered(resource, &finished);
                     ended();
                     // A small body is kept, to be read after its page is
@@ -892,9 +901,11 @@ impl Browser {
                     if announced > crate::webview::agent_log::KEPT_BODY_BYTES {
                         return;
                     }
-                    let (entry, log) = (finished.clone(), keeping.clone());
+                    let (entry, log) = (Rc::downgrade(&finished), Rc::downgrade(&keeping));
                     resource.data(gtk4::gio::Cancellable::NONE, move |data| {
-                        let Ok(bytes) = data else {
+                        let (Ok(bytes), Some(entry), Some(log)) =
+                            (data, entry.upgrade(), log.upgrade())
+                        else {
                             return;
                         };
                         if bytes.len() > crate::webview::agent_log::KEPT_BODY_BYTES {
@@ -914,7 +925,11 @@ impl Browser {
                         }
                     });
                 });
+                let failing = Rc::downgrade(&entry);
                 resource.connect_failed(move |resource, error| {
+                    let Some(entry) = failing.upgrade() else {
+                        return;
+                    };
                     answered(resource, &entry);
                     entry.borrow_mut().error = Some(clip(error.message()));
                     also_ended();
@@ -2661,6 +2676,36 @@ document.getElementById("slow").addEventListener("click", (event) => {
         value
             .as_str()
             .unwrap_or_else(|| panic!("not text: {value}"))
+    }
+
+    #[gtk4::test]
+    fn a_closed_tab_releases_the_pages_its_network_log_saw() {
+        let server = site();
+        let f = Fixture::new();
+        // As in a browser started for automation: every page is watched.
+        f.browser.agent.automated.set(true);
+        let opened = load(
+            &f,
+            "tabs.open",
+            json!({ "url": format!("{}/about", server.base) }),
+        );
+        let tab = opened["tab"].as_str().unwrap().to_owned();
+        let requests = ok(&f, "page.network", json!({}))["requests"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert!(requests > 0, "the log saw no request");
+        let view = f.active().view().unwrap();
+        let page = view.web.main_resource().unwrap().downgrade();
+        drop(view);
+        ok(&f, "tabs.close", json!({ "tab": tab }));
+        // The log kept each request's resource, and the resource's handlers
+        // kept the log: the page, and with it its web process, outlived
+        // the tab (found by the soak test on 2026-12-10).
+        assert!(
+            wait_until(Duration::from_secs(20), || page.upgrade().is_none()),
+            "the closed tab's page is still alive"
+        );
     }
 
     #[gtk4::test]

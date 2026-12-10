@@ -251,8 +251,8 @@ over HTTP, and a headless run of the published Flatpak package.
   *Status:* [Coverage policy](docs/coverage.md): line coverage is measured per crate and for the workspace in CI (90.06% on 2026-11-29, up from 50.63% that day and a 40.24% baseline on 2026-11-19), floors per crate are enforced by `scripts/check-coverage.py`, and the exclusion list with reasons is in `scripts/coverage-floors.json`. Branch coverage needs a nightly toolchain and is documented as not measured.
 - [x] **TEST-05 — Continuous integration.** Run formatting, lint, unit/integration, coverage, workflow validation, CodeQL and dependency checks on protected PRs; test artifacts and caching safely for untrusted forks. Document required check ownership and failure response. Depends: TEST-01–04.
   *Status:* Formatting, Clippy, `cargo audit`, coverage, the display and smoke tests, CodeQL, dependency review and vendored source checks run on every PR and gate auto-merge (#5, #9, #11).
-- [ ] **TEST-06 — Performance and soak.** Define hardware and repeatable startup, navigation, memory, tab-count and long-running benchmarks; investigate regressions and publish reproducible measurements. Depends: PRD-04.
-  *Status:* Partial. The smoke harness measures startup and memory with 0, 50 and 100 saved tabs (#8). No soak test.
+- [x] **TEST-06 — Performance and soak.** Define hardware and repeatable startup, navigation, memory, tab-count and long-running benchmarks; investigate regressions and publish reproducible measurements. Depends: PRD-04.
+  *Status:* [Performance and soak](docs/performance.md) defines the measurements, the machine they ran on and the results. The smoke harness measures startup and memory with 0, 50 and 100 saved tabs (#8). `scripts/soak.py` drives a headless browser through cycles of opening, navigating and closing tabs for a set time and fails on memory growth, processes left behind or failed commands. Its first run found that closed tabs kept their web processes in automation (441 processes and 17 GiB after two minutes); fixed with a regression test. A 10-minute run then grew 0.24 MiB per cycle with 36 to 38 processes.
 
 ## P0 — Distribution and operations
 
