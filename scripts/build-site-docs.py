@@ -54,6 +54,8 @@ GUIDES = [
      "Every tool with its command, MCP name, protocol method and parameters.", "Automate"),
     ("agent-benchmark", "docs/agent-benchmark.md", "Automation benchmark",
      "The MCP server measured against Playwright MCP and Chrome DevTools MCP on the same pages.", "Automate"),
+    ("performance", "docs/performance.md", "Performance and soak",
+     "How startup, navigation, memory and long runs are measured, and the latest results.", "Project"),
     ("support", "docs/support.md", "Release and support contract",
      "Target systems, what is supported and what a production release needs.", "Project"),
     ("threat-model", "docs/threat-model.md", "Threat model",
