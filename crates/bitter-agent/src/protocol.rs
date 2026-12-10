@@ -486,16 +486,29 @@ pub struct StateOrigin {
     /// `name`, `version` and `stores`, each store with `name`,
     /// `key_path`, `auto_increment`, `indexes` and `records`.
     pub indexed_db: Vec<Value>,
+    /// The site's caches: `name` and `entries`, each with `url`,
+    /// `method`, `status`, `status_text`, `headers` and a base64 `body`.
+    pub cache_storage: Vec<Value>,
+    /// The site's service workers: `script_url` and `scope`.
+    pub service_workers: Vec<Value>,
+    /// For a frame of another site: the origin of the page it is in,
+    /// whose site keeps the frame's storage apart.
+    pub top_origin: Option<String>,
 }
 
 impl std::fmt::Debug for StateOrigin {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "StateOrigin({}, {} items, {} databases)",
+            "StateOrigin({}{}, {} items, {} databases, {} caches)",
             self.origin,
+            self.top_origin
+                .as_deref()
+                .map(|top| format!(" in {top}"))
+                .unwrap_or_default(),
             self.local_storage.len() + self.session_storage.len(),
-            self.indexed_db.len()
+            self.indexed_db.len(),
+            self.cache_storage.len()
         )
     }
 }
@@ -620,11 +633,58 @@ fn parse_state(state: &Value) -> Result<(Vec<StateCookie>, Vec<StateOrigin>), Rp
                 ));
             }
         }
+        let objects = |name: &str| -> Result<Vec<Value>, RpcError> {
+            match entry.get(name) {
+                None | Some(Value::Null) => Ok(Vec::new()),
+                Some(Value::Array(list))
+                    if list.len() <= MAX_STATE_DATABASES && list.iter().all(Value::is_object) =>
+                {
+                    Ok(list.clone())
+                }
+                Some(_) => Err(wrong(&format!(
+                    "`{name}` must be a list of at most {MAX_STATE_DATABASES} objects"
+                ))),
+            }
+        };
+        let cache_storage = objects("cache_storage")?;
+        if !cache_storage.iter().all(|cache| {
+            cache.get("name").is_some_and(Value::is_string)
+                && cache.get("entries").is_none_or(Value::is_array)
+        }) {
+            return Err(wrong("a cache needs a `name` and a list of `entries`"));
+        }
+        let service_workers = objects("service_workers")?;
+        if !service_workers
+            .iter()
+            .all(|worker| worker.get("script_url").is_some_and(Value::is_string))
+        {
+            return Err(wrong("a service worker needs a `script_url`"));
+        }
+        let top_origin = match text(entry, "top_origin") {
+            None => None,
+            Some(top) => Some(
+                url::Url::parse(&top)
+                    .ok()
+                    .filter(|url| {
+                        matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
+                    })
+                    .map(|url| url.origin().ascii_serialization())
+                    .ok_or_else(|| {
+                        wrong(&format!(
+                            "“{}” is not the origin of a site",
+                            top.escape_debug()
+                        ))
+                    })?,
+            ),
+        };
         origins.push(StateOrigin {
             origin: parsed.origin().ascii_serialization(),
             local_storage: items("local_storage")?,
             session_storage: items("session_storage")?,
             indexed_db: databases,
+            cache_storage,
+            service_workers,
+            top_origin,
         });
     }
     Ok((cookies, origins))
@@ -3185,7 +3245,10 @@ mod tests {
             "origins": [
                 { "origin": "https://example.org/some/page", "local_storage": { "token": "t0p" },
                   "session_storage": { "step": "2" } },
-                { "origin": "http://localhost:8080", "indexed_db": [
+                { "origin": "http://localhost:8080", "top_origin": "https://shop.example/cart",
+                  "cache_storage": [{ "name": "v1", "entries": [] }],
+                  "service_workers": [{ "script_url": "http://localhost:8080/sw.js", "scope": "http://localhost:8080/" }],
+                  "indexed_db": [
                     { "name": "app", "version": 3, "stores": [
                         { "name": "notes", "key_path": "id", "records": [
                             { "key": 1, "value": { "id": 1, "text": "hello" } },
@@ -3224,6 +3287,9 @@ mod tests {
                         local_storage: vec![("token".to_owned(), "t0p".to_owned())],
                         session_storage: vec![("step".to_owned(), "2".to_owned())],
                         indexed_db: Vec::new(),
+                        cache_storage: Vec::new(),
+                        service_workers: Vec::new(),
+                        top_origin: None,
                     },
                     StateOrigin {
                         origin: "http://localhost:8080".to_owned(),
@@ -3234,6 +3300,11 @@ mod tests {
                                 { "key": 1, "value": { "id": 1, "text": "hello" } },
                             ] },
                         ] })],
+                        cache_storage: vec![json!({ "name": "v1", "entries": [] })],
+                        service_workers: vec![
+                            json!({ "script_url": "http://localhost:8080/sw.js", "scope": "http://localhost:8080/" })
+                        ],
+                        top_origin: Some("https://shop.example".to_owned()),
                     },
                 ],
             }
@@ -3268,6 +3339,12 @@ mod tests {
                 "origins": [{ "origin": "https://a.example", "local_storage": { "a": 1 } }] } }),
             json!({ "action": "load", "state": { "version": 1,
                 "origins": [{ "origin": "https://a.example", "indexed_db": {} }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "cache_storage": [{}] }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "service_workers": [{ "scope": "/" }] }] } }),
+            json!({ "action": "load", "state": { "version": 1,
+                "origins": [{ "origin": "https://a.example", "top_origin": "file:///x" }] } }),
             json!({ "action": "load", "state": { "version": 1,
                 "origins": [{ "origin": "https://a.example", "indexed_db": [{ "name": "a" }] }] } }),
             json!({ "action": "load", "state": { "version": 1, "origins": [{

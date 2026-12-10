@@ -122,7 +122,7 @@ stops the browser it started.
 | `sessions` | List the sessions that have a browser. |
 | `attach` | Ask the person, in the browser window that is open, to let this program control it; commands then take `--attached`. See [Sessions and profiles](#sessions-and-profiles). |
 | `sign-ins HOSTS` | Copy your sign-ins of these sites, such as `github.com,npmjs.com`, from the browser window you have open into the `Agent` profile, after you allow it in that window. See [Sessions and profiles](#sessions-and-profiles). |
-| `state save FILE`, `state load FILE` | Save the cookies and the local storage, session storage and IndexedDB databases of the sites to a file, or load them into the session. |
+| `state save FILE`, `state load FILE` | Save the cookies and the local storage, session storage, IndexedDB databases, caches and service workers of the sites and their frames to a file, or load them into the session. |
 | `fetch URL [--dump markdown\|text\|html\|snapshot]` | Print one page and close its tab. |
 | `mcp [--read-only] [--caps GROUPS] [--headless] [--hosts LIST] [--uploads DIR] [--no-start] [--keep] [--exclusive] [--shared] [--prewarm] [--http PORT]` | Serve MCP on standard input and output, or [over HTTP](#over-http) on a port of this machine. The browser it starts ends with it unless `--keep` is given; with `--exclusive`, the browser accepts no other client meanwhile. The server uses only the tabs it opens, which close when it ends; `--shared` uses every tab. `--prewarm` starts the browser with the server instead of at the first tool call. |
 | `completions bash\|zsh\|fish` | Print the completion script of a shell. Packages install the three scripts. |
@@ -461,8 +461,9 @@ stops the browser it started.
   first call. Cookies, storage and history stay. Your own profile
   (`--profile`) keeps its tabs.
 - **Storage state.** `state save FILE` writes the cookies of the session
-  and the local storage and IndexedDB databases of its sites to a JSON
-  file; `state load FILE` puts them into a session, for example a
+  and the local storage, IndexedDB databases, caches (Cache Storage) and
+  service workers of its sites, and of their frames of other sites, to a
+  JSON file; `state load FILE` puts them into a session, for example a
   temporary one that should start signed in:
 
   ```sh
@@ -499,6 +500,18 @@ stops the browser it started.
   page that opens it waits until the saved one is written. A page that
   keeps the database open gets it when it closes it, at the latest when
   it is left, and `state load` says so.
+
+  Frames of other sites, such as an embedded sign-in or payment form,
+  keep their storage apart for each site they are in. Their entries name
+  that site (`top_origin`), and are given back only to a frame of their
+  origin in a page of that origin (`location.ancestorOrigins`); a page
+  that is open gets them at once. Each entry is given once: the page or
+  frame tells the browser it took it, and what it changes afterwards is
+  kept. Caches are saved with each answer's status, headers and body
+  (opaque answers of other sites cannot be read and are named in
+  `indexed_db_skipped`), up to 4 MiB of them for a site; service workers
+  are saved as their script and scope and registered again, so the
+  engine fetches their scripts from the site.
 - **Your sign-ins, for the agent.** `sign-ins HOSTS` asks you, in the
   browser window you have open, whether to share your sign-ins of these
   sites with the `Agent` profile:
@@ -1145,14 +1158,16 @@ answered in order; several clients may be connected.
   costs. Network throttling exists (`throttle`).
 - Memory is the resident memory of the browser's processes as the kernel
   reports it, not a heap snapshot.
-- `read --format html` is the page's own document, without its frames.
-  A drag by script stays inside one
+- `read --format html` puts the document of each frame into the
+  `srcdoc` of its `<iframe>`, up to three frames deep. A drag by script stays inside one
   document; in headless mode with real input it crosses frames. A page
   that was open before automation began shows its frames of other sites
   after its next load.
-- The storage state does not hold the storage of frames of other sites,
-  cache storage or service workers, and reads the storage of a site that
-  is not open only when the history or a tab names one of its pages.
+- The storage state reads the storage of a site that is not open only
+  when the history or a tab names one of its pages, and the storage
+  frames of other sites keep for it only while a page of it is open. A
+  page could tell the browser it took the storage of a state before it
+  did, and so keep it from another page.
 - A window you let a program into has no real input (it is on your
   display), no network rules for the engine's own requests (the web
   process extension is loaded only by a browser started for automation)
