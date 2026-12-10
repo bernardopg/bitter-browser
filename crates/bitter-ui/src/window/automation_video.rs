@@ -137,6 +137,71 @@ fn rgba(picture: &Pixbuf, size: (i32, i32)) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The shape of the pointer, its tip at 0,0, in CSS pixels.
+const ARROW: [(f64, f64); 7] = [
+    (0.0, 0.0),
+    (0.0, 17.0),
+    (4.0, 13.0),
+    (7.0, 20.0),
+    (9.5, 19.0),
+    (6.5, 12.0),
+    (12.0, 12.0),
+];
+
+fn inside(polygon: &[(f64, f64)], x: f64, y: f64) -> bool {
+    let mut inside = false;
+    let mut last = polygon[polygon.len() - 1];
+    for &point in polygon {
+        if (point.1 > y) != (last.1 > y)
+            && x < (last.0 - point.0) * (y - point.1) / (last.1 - point.1) + point.0
+        {
+            inside = !inside;
+        }
+        last = point;
+    }
+    inside
+}
+
+/// Draws the pointer, black with a white edge, with its tip at `x`, `y`
+/// device pixels of RGBA rows `width` pixels wide.
+fn draw_pointer(pixels: &mut [u8], width: usize, x: f64, y: f64, scale: f64) {
+    let height = pixels.len() / 4 / width.max(1);
+    let shape = |grow: f64| -> Vec<(f64, f64)> {
+        ARROW
+            .iter()
+            .map(|(px, py)| {
+                (
+                    x + (px * grow - 1.0 * (grow - 1.0)) * scale,
+                    y + (py * grow - 1.0 * (grow - 1.0)) * scale,
+                )
+            })
+            .collect()
+    };
+    for (polygon, color) in [(shape(1.2), [255, 255, 255]), (shape(1.0), [0, 0, 0])] {
+        let right = polygon.iter().map(|point| point.0).fold(x, f64::max).ceil() as usize;
+        let bottom = polygon.iter().map(|point| point.1).fold(y, f64::max).ceil() as usize;
+        let left = polygon
+            .iter()
+            .map(|point| point.0)
+            .fold(x, f64::min)
+            .max(0.0) as usize;
+        let top = polygon
+            .iter()
+            .map(|point| point.1)
+            .fold(y, f64::min)
+            .max(0.0) as usize;
+        for row in top..bottom.min(height) {
+            for column in left..right.min(width) {
+                if inside(&polygon, column as f64 + 0.5, row as f64 + 0.5) {
+                    let at = (row * width + column) * 4;
+                    pixels[at..at + 3].copy_from_slice(&color);
+                    pixels[at + 3] = 255;
+                }
+            }
+        }
+    }
+}
+
 impl Recording {
     /// Sends a picture, stamped with the time since the video began.
     fn push(&self, pixels: Vec<u8>) {
@@ -199,6 +264,14 @@ impl Recording {
                     }
                 };
                 pixels = rgba(&picture, size);
+                // The pointer, where the last input put it in this tab.
+                let pointer = browser.agent.input.pointer.borrow().clone();
+                if let (Some(frame), Some((shown, x, y))) = (pixels.as_mut(), pointer)
+                    && shown == tab.id
+                {
+                    let ratio = f64::from(size.0) / f64::from(view.web.width().max(1));
+                    draw_pointer(frame, size.0 as usize, x * ratio, y * ratio, ratio);
+                }
             }
         }
         match pixels {
@@ -373,5 +446,22 @@ impl Browser {
             result["truncated"] = json!(true);
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draw_pointer;
+
+    #[test]
+    fn the_pointer_is_drawn_with_its_tip_at_its_place() {
+        let width = 40;
+        let mut pixels = vec![128u8; width * 40 * 4];
+        draw_pointer(&mut pixels, width, 10.0, 10.0, 1.0);
+        let at = |x: usize, y: usize| pixels[(y * width + x) * 4..(y * width + x) * 4 + 3].to_vec();
+        // Inside the arrow it is black, far from it unchanged.
+        assert_eq!(at(11, 18), vec![0, 0, 0]);
+        assert_eq!(at(35, 35), vec![128, 128, 128]);
+        assert_eq!(at(5, 5), vec![128, 128, 128]);
     }
 }
