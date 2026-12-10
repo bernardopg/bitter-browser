@@ -1640,7 +1640,8 @@ fn server_redirects_cannot_reach_files_browser_pages_or_other_applications() {
             view.problem_title()
         );
         assert!(on_site(&view.requested.borrow()), "{name}");
-        assert!(on_site(&f.browser.toolbar.omnibar().text()), "{name}");
+        let shown = f.browser.toolbar.omnibar().text();
+        assert!(on_site(&shown), "{name}: the address bar shows {shown:?}");
         assert_ne!(view.web.title().as_deref(), Some("hijacked"), "{name}");
         assert!(
             f.window.window.visible_dialog().is_none(),
@@ -2037,6 +2038,9 @@ fn a_crashed_page_shows_a_recovery_page_and_reloads() {
     assert!(wait_until(WAIT, || !view.web.is_loading()
         && view.web.title().as_deref() == Some("History")));
 
+    // The address bar may show where the page was going, such as a
+    // redirect target the engine refused (found on a CI runner).
+    f.browser.toolbar.omnibar().set_text("file:///etc/passwd");
     view.web.terminate_web_process();
     assert!(
         wait_until(WAIT, || view.failed.get()),
@@ -2044,6 +2048,7 @@ fn a_crashed_page_shows_a_recovery_page_and_reloads() {
     );
     assert_eq!(*view.requested.borrow(), HISTORY);
     assert_eq!(tab.uri(), HISTORY);
+    assert_eq!(f.browser.toolbar.omnibar().text(), HISTORY);
     assert!(!view.retry_online.get());
 
     // Reload brings the page back in the same tab.

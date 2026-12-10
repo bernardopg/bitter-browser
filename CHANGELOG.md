@@ -122,6 +122,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **The address bar after a tab stops responding.** When a page's
+  process ended, the address bar went blank, or kept showing where the
+  page was going, such as a refused redirect target. It now shows the
+  tab's address.
 - **Redirects away from the web.** A server redirect was checked against
   its own target, so the navigation policy let a site redirect to a
   `bitter:` page (the engine refused it instead), and after a refused

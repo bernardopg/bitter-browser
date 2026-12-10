@@ -1993,6 +1993,9 @@ impl Browser {
                     "Reload this tab to continue browsing.",
                     "dialog-warning-symbolic",
                 );
+                // The address bar may show where the page was going when
+                // its process ended, such as a refused redirect target.
+                browser.display_active_address(&tab);
                 browser.refresh_view(&tab, view);
             }
         });
@@ -2000,8 +2003,10 @@ impl Browser {
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
         view.web.connect_uri_notify(move |web| {
+            // A page whose process ended reports no address: the tab keeps
+            // its own.
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
-                && let Some(uri) = web.uri()
+                && let Some(uri) = web.uri().filter(|uri| !uri.is_empty())
             {
                 if browser.is_active(&tab) && !browser.toolbar.omnibar().editing() {
                     browser.toolbar.omnibar().set_text(address_text(&uri));
