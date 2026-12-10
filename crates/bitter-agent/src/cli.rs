@@ -556,10 +556,13 @@ impl Session<'_, '_> {
                 result["path"] = json!(path);
                 result["message"] = json!(format!(
                     "Saved {} cookie(s) and the storage of {} site(s), with {} IndexedDB \
-                     database(s), to {path}. Keep the file to yourself: it signs in as you.",
+                     database(s), {} cache(s) and {} service worker(s), to {path}. Keep the \
+                     file to yourself: it signs in as you.",
                     result["cookies_saved"].as_u64().unwrap_or(0),
                     result["origins_saved"].as_u64().unwrap_or(0),
                     result["databases_saved"].as_u64().unwrap_or(0),
+                    result["caches_saved"].as_u64().unwrap_or(0),
+                    result["service_workers_saved"].as_u64().unwrap_or(0),
                 ));
                 if let Some(skipped) = result["indexed_db_skipped"].as_array() {
                     let named: Vec<String> = skipped
@@ -570,6 +573,7 @@ impl Session<'_, '_> {
                                 site["origin"].as_str().unwrap_or(""),
                                 site["databases"]
                                     .as_array()
+                                    .or_else(|| site["cache entries"].as_array())
                                     .map(Vec::as_slice)
                                     .unwrap_or_default()
                                     .iter()
@@ -1354,6 +1358,7 @@ impl Session<'_, '_> {
             &token,
             workers,
             self.env.http_limit,
+            !exclusive,
         )?;
         Ok(())
     }

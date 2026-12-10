@@ -76,13 +76,13 @@ _bitter_cli() {
         set-cookie) options="--path --secure --http-only --max-age"; words="" ;;
         delete-cookie) options="--url"; words="" ;;
         clear-cookies) options=""; words="" ;;
-        permissions) options="--allow --deny --clear"; words="" ;;
+        permissions) options="--allow --deny --hold --answer --clear"; words="" ;;
         perf) options="--reload --record --tab --timeout-ms"; words="" ;;
         memory) options=""; words="" ;;
         audit) options="--tab"; words="" ;;
         video) options="--fps --tab --output"; words="start stop" ;;
         trace) options="--output"; words="start stop" ;;
-        dialogs) options="--accept --dismiss --text --clear"; words="" ;;
+        dialogs) options="--accept --hold --answer --dismiss --text --clear"; words="" ;;
         emulate) options="--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages"; words="" ;;
     esac
     if [[ $cur == -* ]]; then
