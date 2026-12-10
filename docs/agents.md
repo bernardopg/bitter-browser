@@ -248,8 +248,13 @@ stops the browser it started.
   events (`event.isTrusted` is true), CSS `:hover` applies, a click counts
   as a user gesture, and the page's own drag and drop works. With a
   window on your screen the pointer and the keyboard are yours, so the
-  same commands are carried out by a script in the page instead: the
-  events are not trusted and `:hover` does not apply. `fill`,
+  same commands are carried out by a script in the page instead. The
+  engine runs that script as a user gesture, so a click may still open
+  a pop-up, enter full screen or start sound, and the browser makes CSS
+  `:hover` follow: each style sheet the page may read gets a copy of its
+  `:hover` rules for an attribute (`data-bitter-hover`) that the hovered
+  element and its ancestors carry. Only `event.isTrusted` stays false.
+  `fill`,
   `fill-form`, `select-option`, `scroll` and `upload` set the page's
   state directly in both modes.
 - **Typing.** `type` presses one key for each character and keeps what
@@ -307,7 +312,13 @@ stops the browser it started.
   - *Scale* (the device pixel ratio), *touch* and *geolocation* are
     answers to the page's scripts: `devicePixelRatio`,
     `navigator.maxTouchPoints` and `navigator.geolocation` say what you
-    set, and the page is drawn as before.
+    set. Media queries follow too, in `matchMedia` and in the style
+    sheets the page may read, whose conditions are rewritten: with touch,
+    `pointer: coarse` and `hover: none`; with a scale, `resolution` and
+    `-webkit-device-pixel-ratio`. With touch, a click is a tap: the page
+    gets `touchstart` and `touchend` before pointer events of type
+    `touch` and the click. The page is drawn at the display's own pixel
+    ratio.
   - *Reduced motion* turns the desktop's animations off for the browser,
     which the engine can report to pages, and answers scripts that ask
     through `matchMedia`.
@@ -1085,11 +1096,10 @@ answered in order; several clients may be connected.
 
 ## Limits
 
-- With a window on a person's screen, input is made by script: the
-  events are not trusted, a page that requires a real gesture (opening a
-  pop-up, entering full screen, starting sound) does not accept them, and
-  `hover` reaches the page's scripts, not CSS `:hover`. Headless mode has
-  none of these limits.
+- With a window on a person's screen, input is made by script, so
+  `event.isTrusted` is false, and `:hover` copies are made only for style
+  sheets the page may read (not those of other sites without CORS).
+  Headless mode has neither limit.
 - Real input assumes the display's US keyboard layout and a window at the
   display's origin, which is what headless mode sets up.
 - An upload reads whole files into memory, at most 16 MiB in one call.
@@ -1122,9 +1132,9 @@ answered in order; several clients may be connected.
 - The console is recorded by a script in the page, so a page can change
   what is reported, and messages before the first automated load of a tab
   are missing.
-- The pixel ratio, touch and geolocation are told to scripts only: style
-  sheets and the engine's own behavior (touch events, `pointer: coarse`)
-  do not change.
+- The pixel ratio is not the one the page is drawn at, and rewritten
+  media conditions are those of style sheets the page may read; the
+  page can see the rewritten conditions.
 - A video shows the page as `screenshot` draws it: the tab's page area,
   without the browser window, the pointer or sound.
 - Performance comes from the page's own timing entries and from what the
@@ -1155,8 +1165,11 @@ answered in order; several clients may be connected.
   and no grants.
 - MCP over HTTP has no stream that the server opens by itself, so no
   resource subscriptions there.
-- The path of the control socket can have at most 107 bytes: a long
-  `BITTER_AGENT_DIR` or session name is refused with that reason.
+- A socket address holds at most 107 bytes of path. A longer control
+  socket path (a long `BITTER_AGENT_DIR` or session name) is reached
+  through its directory as `/proc/self/fd/N/agent.sock`, by the browser
+  and by `bitter-cli`; other programs that connect to the socket
+  themselves need the same, or a shorter directory.
 - Headless mode without Xvfb has no real input and no exact window size.
 - The published Flatpak package itself was not run headless, only a
   build inside its runtime's sandbox; reaching a browser inside Flatpak

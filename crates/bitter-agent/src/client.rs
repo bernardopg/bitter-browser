@@ -87,7 +87,7 @@ impl Client {
         let token = paths::read_token(directory)
             .map_err(|error| not_running(format!("no session token: {error}")))?;
         let socket = directory.join(SOCKET_NAME);
-        let stream = UnixStream::connect(&socket)
+        let stream = paths::connect_socket(&socket)
             .map_err(|error| not_running(format!("{}: {error}", socket.display())))?;
         let reader = stream
             .try_clone()

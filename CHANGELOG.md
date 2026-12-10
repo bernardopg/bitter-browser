@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Script input in your window behaves more like a person's.** A click
+  made by script still counts as a gesture (pop-ups, full screen,
+  sound), CSS `:hover` now follows `hover` and `click`, and with touch
+  emulation a click is a tap with touch events, while `pointer: coarse`,
+  `hover: none` and the emulated resolution apply to style sheets and
+  `matchMedia`.
 - **More of a site in the storage state.** `state save` also keeps the
   storage of frames of other sites (for the site they are in), Cache
   Storage and service workers, and `state load` gives them back.
@@ -78,6 +84,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Long control directories.** A control socket path longer than the
+  107 bytes of a socket address was refused; the browser and
+  `bitter-cli` now reach it through its directory in `/proc/self/fd`.
 - **`eval` of a promise that never settles** reported a script error
   when the engine collected the promise before the time was up; it now
   reports a timeout, as it does otherwise.
