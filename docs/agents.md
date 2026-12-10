@@ -261,10 +261,13 @@ stops the browser it started.
   the field holds; `fill` replaces the field's text at once. A character
   the display's keyboard does not have (it has a US layout) is typed by
   the page script.
-- **Uploads.** `upload` reads the files itself and gives them to the file
-  field. Only files inside the folder named with `--uploads` are read,
-  after links are followed, and at most 16 MiB in one call. Without
-  `--uploads` nothing can be uploaded.
+- **Uploads.** `upload` clicks the file field and answers the file
+  chooser the engine opens with the files, so the engine reads them from
+  the disk, whatever their size, and the page gets the events of a
+  person's choice. Only files inside the folder named with `--uploads`
+  are given, after links are followed. A field that opens no chooser
+  gets the files from the page script, at most 16 MiB in one call.
+  Without `--uploads` nothing can be uploaded.
 - **Navigation after input.** When a click or a key follows a link or sends
   a form, the call returns after the new page has loaded. A navigation that
   a script of the page starts is noticed only when it begins within a
@@ -1089,7 +1092,10 @@ answered in order; several clients may be connected.
   Headless mode has neither limit.
 - Real input assumes the display's US keyboard layout and a window at the
   display's origin, which is what headless mode sets up.
-- An upload reads whole files into memory, at most 16 MiB in one call.
+- An upload goes through the field's own file chooser, which the
+  engine opens when the field is clicked: the engine reads the files from
+  the disk, whatever their size. A field that opens no chooser gets the
+  files from the page script instead, at most 16 MiB together.
 - Permission requests and dialogs are answered by a rule set beforehand,
   not one by one. A download is given another destination only with the
   grant `files` (`downloads --to DIR`).
