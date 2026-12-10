@@ -268,9 +268,12 @@ stops the browser it started.
   seconds is answered by the rule (`--accept`/`--dismiss`, `--allow`),
   and the entry says so. Leaving a page never waits.
 - **Typing.** `type` presses one key for each character and keeps what
-  the field holds; `fill` replaces the field's text at once. A character
-  the display's keyboard does not have (it has a US layout) is typed by
-  the page script.
+  the field holds; `fill` replaces the field's text at once. With real
+  input, a character the display's keyboard has no key for (it has a US
+  layout), such as `ç`, `ã` or `€`, is given a free key code for its
+  press, so it too is a person's key to the page; only a character
+  without an X symbol, or a keyboard with no free code, is typed by the
+  page script.
 - **Uploads.** `upload` clicks the file field and answers the file
   chooser the engine opens with the files, so the engine reads them from
   the disk, whatever their size, and the page gets the events of a
@@ -1119,8 +1122,8 @@ answered in order; several clients may be connected.
   `event.isTrusted` is false, and `:hover` copies are made only for style
   sheets the page may read (not those of other sites without CORS).
   Headless mode has neither limit.
-- Real input assumes the display's US keyboard layout and a window at the
-  display's origin, which is what headless mode sets up.
+- Real input assumes a window at the display's origin, which is what
+  headless mode sets up.
 - An upload goes through the field's own file chooser, which the
   engine opens when the field is clicked: the engine reads the files from
   the disk, whatever their size. A field that opens no chooser gets the
