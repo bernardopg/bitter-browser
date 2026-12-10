@@ -27,6 +27,8 @@ All notable changes to Bitter Browser are documented here. The format follows
   automation, `console` also lists what the engine writes to a page's
   console (failed loads, security and content policy messages), which
   no script in the page sees.
+- **The pointer in videos.** A video draws the pointer where the last
+  click, hover or drag of its tab put it.
 - **Script input in your window behaves more like a person's.** A click
   made by script still counts as a gesture (pop-ups, full screen,
   sound), CSS `:hover` now follows `hover` and `click`, and with touch
