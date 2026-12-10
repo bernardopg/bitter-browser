@@ -62,6 +62,9 @@ pub struct TabView {
     pub cancelled: Cell<bool>,
     /// The navigation policy refused where the loading page redirected to.
     pub redirect_refused: Cell<bool>,
+    /// The browser ended the page's process itself, to free it: its end
+    /// is no problem to show.
+    pub process_ended_on_purpose: Cell<bool>,
     pub certificate_failed: Cell<bool>,
     pub visited: Cell<bool>,
     /// The load failed while the computer was offline; it is tried again
@@ -271,6 +274,7 @@ impl TabView {
             failed: Cell::new(false),
             cancelled: Cell::new(false),
             redirect_refused: Cell::new(false),
+            process_ended_on_purpose: Cell::new(false),
             certificate_failed: Cell::new(false),
             visited: Cell::new(false),
             retry_online: Cell::new(false),

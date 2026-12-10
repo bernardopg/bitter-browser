@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904 372" width="904" height="372" role="img" aria-label="Snapshot size (characters)">
+<style>
+.surface{fill:#ffffff}.title{fill:#191919;font:600 15px system-ui,sans-serif}
+.panel{fill:#191919;font:600 12px system-ui,sans-serif}.label{fill:#4d4d4d;font:12px system-ui,sans-serif}
+.value{fill:#191919;font:12px system-ui,sans-serif}.note{fill:#666666;font:11px system-ui,sans-serif}
+.axis{stroke:#d9d9d9;stroke-width:1}
+.s-bitter{fill:#257de0}.s-playwright{fill:#f47230}.s-chrome-devtools{fill:#00b894}.s-lightpanda{fill:#f2a600}
+@media (prefers-color-scheme: dark){
+.surface{fill:#191919}.title,.panel,.value{fill:#efefef}.label{fill:#c4c4c4}.note{fill:#9c9c9c}
+.axis{stroke:#3d3d3d}
+.s-bitter{fill:#338ced}.s-playwright{fill:#e76624}.s-chrome-devtools{fill:#00a888}.s-lightpanda{fill:#d28e05}
+}
+</style>
+<rect class="surface" width="904" height="372" rx="8"/>
+<text class="title" x="16" y="28">Snapshot size (characters)</text>
+<text class="note" x="16" y="46">Median of 5 starts × 5 rounds, 2026-12-10, 12th Gen Intel(R) Core(TM) i7-1255U. Shorter is better.</text>
+<text class="panel" x="16" y="74">Form</text>
+<line class="axis" x1="152" x2="152" y1="82" y2="182"/>
+<text class="label" x="144" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="86" width="178.8" height="18" rx="4"><title>Bitter Browser: 432 </title></rect>
+<text class="value" x="336.8" y="99">432</text>
+<text class="label" x="144" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="110" width="190.0" height="18" rx="4"><title>Playwright MCP: 459 </title></rect>
+<text class="value" x="348.0" y="123">459</text>
+<text class="label" x="144" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="134" width="179.2" height="18" rx="4"><title>Chrome DevTools MCP: 433 </title></rect>
+<text class="value" x="337.2" y="147">433</text>
+<text class="label" x="144" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="158" width="95.6" height="18" rx="4"><title>Lightpanda: 231 </title></rect>
+<text class="value" x="253.6" y="171">231</text>
+<text class="panel" x="456" y="74">Article</text>
+<line class="axis" x1="592" x2="592" y1="82" y2="182"/>
+<text class="label" x="584" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="86" width="182.0" height="18" rx="4"><title>Bitter Browser: 27,706 </title></rect>
+<text class="value" x="780.0" y="99">27,706</text>
+<text class="label" x="584" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="110" width="190.0" height="18" rx="4"><title>Playwright MCP: 28,918 </title></rect>
+<text class="value" x="788.0" y="123">28,918</text>
+<text class="label" x="584" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="134" width="184.6" height="18" rx="4"><title>Chrome DevTools MCP: 28,094 </title></rect>
+<text class="value" x="782.6" y="147">28,094</text>
+<text class="label" x="584" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="158" width="182.0" height="18" rx="4"><title>Lightpanda: 27,704 </title></rect>
+<text class="value" x="780.0" y="171">27,704</text>
+<text class="panel" x="16" y="220">Table of 1500 rows</text>
+<line class="axis" x1="152" x2="152" y1="228" y2="328"/>
+<text class="label" x="144" y="245" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="232" width="86.1" height="18" rx="4"><title>Bitter Browser: 177,686 </title></rect>
+<text class="value" x="244.1" y="245">177,686</text>
+<text class="label" x="144" y="269" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="256" width="190.0" height="18" rx="4"><title>Playwright MCP: 392,175 </title></rect>
+<text class="value" x="348.0" y="269">392,175</text>
+<text class="label" x="144" y="293" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="280" width="91.3" height="18" rx="4"><title>Chrome DevTools MCP: 188,377 </title></rect>
+<text class="value" x="249.3" y="293">188,377</text>
+<text class="label" x="144" y="317" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="304" width="50.0" height="18" rx="4"><title>Lightpanda: 103,219 </title></rect>
+<text class="value" x="208.0" y="317">103,219</text>
+</svg>

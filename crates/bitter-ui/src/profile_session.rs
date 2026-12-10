@@ -304,6 +304,8 @@ pub struct ProfileData {
     pub web_cache_dir: String,
     /// Downloaded filter lists; public data shared by every profile.
     pub filter_lists: PathBuf,
+    /// The engine's compiled form of the filter lists.
+    pub compiled_filters: PathBuf,
     pub history_db: PathBuf,
     pub bookmarks_db: PathBuf,
     pub key: Key,
@@ -374,6 +376,7 @@ pub fn unlock(paths: &Profile, entry: &ProfileEntry, key: Key) -> Result<Unlocke
             web_data_dir: paths.web_data_dir().to_owned(),
             web_cache_dir: paths.web_cache_dir().to_owned(),
             filter_lists: paths.data_dir().join("filter-lists"),
+            compiled_filters: Path::new(paths.web_cache_dir()).join("content-filters"),
             history_db,
             bookmarks_db,
             key,

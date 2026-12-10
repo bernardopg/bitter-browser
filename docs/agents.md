@@ -619,7 +619,7 @@ cleared when you log out: copy the file if you need it longer.
   - heading "Shop" [level=1]
   - paragraph
     - text: Buy
-    - link "more" [ref=e1] [href=https://shop.example/about]
+    - link "more" [ref=e1] [href=/about]
     - text: now.
   - form
     - textbox "Search" [ref=e2]
@@ -633,6 +633,9 @@ cleared when you log out: copy the file if you need it longer.
 ```
 
 Elements a person can use carry a reference. Hidden elements are left out.
+A link to the page's own site shows its path, such as `[href=/about]`; a
+link to another site shows the whole address. A table cell that holds a
+single element is shown as that element, in the order of the row.
 
 A frame of the same site is part of the tree. A frame of another site is
 too, and says so: its line carries `[frame=f1]`, and the references of its

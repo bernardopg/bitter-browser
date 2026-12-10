@@ -8,7 +8,7 @@
 //! so input is made by a script in the page instead.
 
 use super::Browser;
-use super::automation::{InputWatch, failed, page_call, pause};
+use super::automation::{ACTION_START, HANDLED_START, InputWatch, failed, page_call, pause};
 use crate::automation::xinput::{XInput, x_key_name};
 use crate::webview::tab::{Tab, TabView};
 use bitter_agent::base64;
@@ -27,6 +27,17 @@ use webkit6::prelude::*;
 const STEP: Duration = Duration::from_millis(40);
 /// How long the page gets to react before the browser asks what happened.
 const REACTION: Duration = Duration::from_millis(120);
+/// How long the pointer rests where it moved before a button is pressed.
+const POINTER_REST: Duration = Duration::from_millis(10);
+/// How long the page gets to say whether the input led away.
+const OUTCOME_TIMEOUT_MS: u64 = 2000;
+/// How long input gets to reach the page before the browser asks whether
+/// it was handled. Asked sooner, the engine refused what the listener of a
+/// real click asked for that needs a person's gesture, such as a
+/// notification permission.
+const BEFORE_ASKING: Duration = Duration::from_millis(80);
+/// How often the browser asks whether the page handled the input.
+const HANDLED_POLL: Duration = Duration::from_millis(4);
 
 /// How input reaches pages, for the whole window.
 #[derive(Default)]
@@ -44,6 +55,24 @@ pub(super) struct InputState {
     /// The files the next file chooser of a page gets, during an upload;
     /// set to None once it got them.
     pub(super) chooser_files: RefCell<Option<Vec<String>>>,
+    /// When and where on the screen the last real click ended.
+    last_click: Cell<Option<(std::time::Instant, i32, i32)>>,
+}
+
+impl InputState {
+    /// How long to wait before a click at this place on the screen, so
+    /// the display does not count it with the last one as a double click.
+    fn double_click_wait(&self, x: i32, y: i32) -> Option<Duration> {
+        let (when, last_x, last_y) = self.last_click.get()?;
+        let settings = gtk4::Settings::default()?;
+        let time = Duration::from_millis(settings.gtk_double_click_time().max(0) as u64);
+        let distance = settings.gtk_double_click_distance().max(0);
+        let near = (x - last_x).abs() <= distance && (y - last_y).abs() <= distance;
+        // A little more than the display's time, which it measures from
+        // the press.
+        let wanted = time + Duration::from_millis(20);
+        (near && when.elapsed() < wanted).then(|| wanted - when.elapsed())
+    }
 }
 
 /// How long the engine may take to open the file chooser of a click.
@@ -182,22 +211,66 @@ impl Browser {
         Ok((tab, view, input))
     }
 
+    /// Waits until the page has handled `count` input events of `kind`
+    /// (`click` or `keyup`), for at most `limit`. Says whether it did:
+    /// the page then also knows whether its listeners started a
+    /// navigation, so the browser need not wait to see one begin.
+    async fn page_handled(
+        view: &TabView,
+        watch: &InputWatch,
+        kind: &str,
+        count: usize,
+        limit: Duration,
+    ) -> bool {
+        let began = std::time::Instant::now();
+        pause(BEFORE_ASKING.min(limit)).await;
+        loop {
+            if watch.load_began() {
+                // The input led away: the new page is what to wait for.
+                return true;
+            }
+            // A call that reaches a page as it is replaced may never be
+            // answered: each one gets what is left of the time.
+            let left = limit.saturating_sub(began.elapsed()).max(HANDLED_POLL * 10);
+            let seen = page_call(
+                view,
+                "handled",
+                json!({ "type": kind }),
+                left.as_millis() as u64,
+            )
+            .await
+            .ok()
+            .and_then(|answer| answer["count"].as_u64());
+            match seen {
+                Some(seen) if seen >= count as u64 => return true,
+                // The page that would answer is gone: a new one loads.
+                None => return false,
+                Some(_) if began.elapsed() >= limit => return false,
+                Some(_) => pause(HANDLED_POLL).await,
+            }
+        }
+    }
+
     /// After real input: whether a click or a form led away, then the
-    /// wait for the new page.
+    /// wait for the new page. `handled` says that the page handled the
+    /// input (see `page_handled`); otherwise the caller waited a fixed
+    /// time, and a navigation by script gets longer to begin.
     async fn finish_real(
         self: &Rc<Self>,
         tab: &Tab,
         view: &TabView,
         watch: InputWatch,
         result: Value,
+        handled: bool,
     ) -> Value {
-        pause(REACTION).await;
         let navigates = watch.load_began()
-            || page_call(view, "outcome", json!({}), DEFAULT_TIMEOUT_MS)
+            // A page that is being replaced may never answer.
+            || page_call(view, "outcome", json!({}), OUTCOME_TIMEOUT_MS)
                 .await
                 // The page that would answer is gone: a new one loads.
                 .map_or(true, |outcome| outcome["navigates"] == true);
-        self.end_input(tab, watch, result, navigates).await
+        let grace = if handled { HANDLED_START } else { ACTION_START };
+        self.end_input(tab, watch, result, navigates, grace).await
     }
 
     /// Gives the keyboard to an element of the page, or keeps it where
@@ -407,20 +480,36 @@ impl Browser {
                 };
                 let ((x, y), what) = self.locate(&view, &target, true).await?;
                 let watch = self.begin_input(&view);
+                // A click soon after another at the same place would be
+                // the second half of a double click.
+                if let Some(wait) = self.agent.input.double_click_wait(x, y) {
+                    pause(wait).await;
+                }
                 input.move_to(x, y);
-                pause(STEP).await;
-                for _ in 0..if double { 2 } else { 1 } {
+                // A double click keeps the pace the display needs to see
+                // two clicks and then a double one.
+                pause(if double { STEP } else { POINTER_REST }).await;
+                let clicks = if double { 2 } else { 1 };
+                for _ in 0..clicks {
                     input.button(1, true);
                     input.button(1, false);
-                    pause(STEP).await;
+                    if double {
+                        pause(STEP).await;
+                    }
                 }
+                self.agent
+                    .input
+                    .last_click
+                    .set(Some((std::time::Instant::now(), x, y)));
+                let handled =
+                    Self::page_handled(&view, &watch, "click", clicks, STEP + REACTION).await;
                 let message = if double {
                     format!("Double-clicked the {what}.")
                 } else {
                     format!("Clicked the {what}.")
                 };
                 Ok(self
-                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .finish_real(&tab, &view, watch, json!({ "message": message }), handled)
                     .await)
             }
             Call::Hover { tab, target } => {
@@ -433,9 +522,10 @@ impl Browser {
                 let ((x, y), what) = self.locate(&view, &target, false).await?;
                 let watch = self.begin_input(&view);
                 input.move_to(x, y);
+                pause(REACTION).await;
                 let message = format!("Moved the pointer over the {what}.");
                 Ok(self
-                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .finish_real(&tab, &view, watch, json!({ "message": message }), false)
                     .await)
             }
             Call::Drag { tab, from, to } => {
@@ -470,9 +560,10 @@ impl Browser {
                 }
                 input.button(1, false);
                 let (_, where_to) = end?;
+                pause(REACTION).await;
                 let message = format!("Dragged the {what} to the {where_to}.");
                 Ok(self
-                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .finish_real(&tab, &view, watch, json!({ "message": message }), false)
                     .await)
             }
             Call::Press { tab, key, target } => {
@@ -488,9 +579,10 @@ impl Browser {
                 let watch = self.begin_input(&view);
                 let modifiers: Vec<&str> = modifiers.iter().map(String::as_str).collect();
                 input.key(&name, &modifiers);
+                let handled = Self::page_handled(&view, &watch, "keyup", 1, REACTION).await;
                 let message = format!("Pressed {key} on the {what}.");
                 Ok(self
-                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .finish_real(&tab, &view, watch, json!({ "message": message }), handled)
                     .await)
             }
             Call::Type { tab, target, text } => {
@@ -537,9 +629,11 @@ impl Browser {
                     pause(SPARE_STEP).await;
                     input.map_spare(None);
                 }
+                let handled =
+                    Self::page_handled(&view, &watch, "keyup", keys.len(), REACTION).await;
                 let message = format!("Typed {} characters into the {what}.", keys.len());
                 Ok(self
-                    .finish_real(&tab, &view, watch, json!({ "message": message }))
+                    .finish_real(&tab, &view, watch, json!({ "message": message }), handled)
                     .await)
             }
             Call::FillForm { tab, fields } => {

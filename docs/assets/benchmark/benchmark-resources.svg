@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904 372" width="904" height="372" role="img" aria-label="Memory, processor time and processes">
+<style>
+.surface{fill:#ffffff}.title{fill:#191919;font:600 15px system-ui,sans-serif}
+.panel{fill:#191919;font:600 12px system-ui,sans-serif}.label{fill:#4d4d4d;font:12px system-ui,sans-serif}
+.value{fill:#191919;font:12px system-ui,sans-serif}.note{fill:#666666;font:11px system-ui,sans-serif}
+.axis{stroke:#d9d9d9;stroke-width:1}
+.s-bitter{fill:#257de0}.s-playwright{fill:#f47230}.s-chrome-devtools{fill:#00b894}.s-lightpanda{fill:#f2a600}
+@media (prefers-color-scheme: dark){
+.surface{fill:#191919}.title,.panel,.value{fill:#efefef}.label{fill:#c4c4c4}.note{fill:#9c9c9c}
+.axis{stroke:#3d3d3d}
+.s-bitter{fill:#338ced}.s-playwright{fill:#e76624}.s-chrome-devtools{fill:#00a888}.s-lightpanda{fill:#d28e05}
+}
+</style>
+<rect class="surface" width="904" height="372" rx="8"/>
+<text class="title" x="16" y="28">Memory, processor time and processes</text>
+<text class="note" x="16" y="46">Median of 5 starts × 5 rounds, 2026-12-10, 12th Gen Intel(R) Core(TM) i7-1255U. Shorter is better.</text>
+<text class="panel" x="16" y="74">Memory at most (MiB)</text>
+<line class="axis" x1="152" x2="152" y1="82" y2="182"/>
+<text class="label" x="144" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="86" width="84.5" height="18" rx="4"><title>Bitter Browser: 408 </title></rect>
+<text class="value" x="242.5" y="99">408</text>
+<text class="label" x="144" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="110" width="162.5" height="18" rx="4"><title>Playwright MCP: 784 </title></rect>
+<text class="value" x="320.5" y="123">784</text>
+<text class="label" x="144" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="134" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 916 </title></rect>
+<text class="value" x="348.0" y="147">916</text>
+<text class="label" x="144" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="158" width="6.8" height="18" rx="4"><title>Lightpanda: 32.7 </title></rect>
+<text class="value" x="164.8" y="171">32.7</text>
+<text class="panel" x="456" y="74">Memory at the end (MiB)</text>
+<line class="axis" x1="592" x2="592" y1="82" y2="182"/>
+<text class="label" x="584" y="99" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="86" width="82.5" height="18" rx="4"><title>Bitter Browser: 387 </title></rect>
+<text class="value" x="680.5" y="99">387</text>
+<text class="label" x="584" y="123" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="110" width="162.3" height="18" rx="4"><title>Playwright MCP: 760 </title></rect>
+<text class="value" x="760.3" y="123">760</text>
+<text class="label" x="584" y="147" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="134" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 890 </title></rect>
+<text class="value" x="788.0" y="147">890</text>
+<text class="label" x="584" y="171" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="158" width="6.4" height="18" rx="4"><title>Lightpanda: 30.2 </title></rect>
+<text class="value" x="604.4" y="171">30.2</text>
+<text class="panel" x="16" y="220">Processor time for the run (s)</text>
+<line class="axis" x1="152" x2="152" y1="228" y2="328"/>
+<text class="label" x="144" y="245" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="152" y="232" width="91.1" height="18" rx="4"><title>Bitter Browser: 9.1 </title></rect>
+<text class="value" x="249.1" y="245">9.1</text>
+<text class="label" x="144" y="269" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="152" y="256" width="190.0" height="18" rx="4"><title>Playwright MCP: 18.9 </title></rect>
+<text class="value" x="348.0" y="269">18.9</text>
+<text class="label" x="144" y="293" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="152" y="280" width="152.3" height="18" rx="4"><title>Chrome DevTools MCP: 15.1 </title></rect>
+<text class="value" x="310.3" y="293">15.1</text>
+<text class="label" x="144" y="317" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="152" y="304" width="9.9" height="18" rx="4"><title>Lightpanda: 1.0 </title></rect>
+<text class="value" x="167.9" y="317">1.0</text>
+<text class="panel" x="456" y="220">Processes</text>
+<line class="axis" x1="592" x2="592" y1="228" y2="328"/>
+<text class="label" x="584" y="245" text-anchor="end">Bitter Browser</text>
+<rect class="s-bitter" x="592" y="232" width="158.3" height="18" rx="4"><title>Bitter Browser: 10 </title></rect>
+<text class="value" x="756.3" y="245">10</text>
+<text class="label" x="584" y="269" text-anchor="end">Playwright MCP</text>
+<rect class="s-playwright" x="592" y="256" width="174.2" height="18" rx="4"><title>Playwright MCP: 11 </title></rect>
+<text class="value" x="772.2" y="269">11</text>
+<text class="label" x="584" y="293" text-anchor="end">Chrome DevTools MCP</text>
+<rect class="s-chrome-devtools" x="592" y="280" width="190.0" height="18" rx="4"><title>Chrome DevTools MCP: 12 </title></rect>
+<text class="value" x="788.0" y="293">12</text>
+<text class="label" x="584" y="317" text-anchor="end">Lightpanda</text>
+<rect class="s-lightpanda" x="592" y="304" width="15.8" height="18" rx="4"><title>Lightpanda: 1 </title></rect>
+<text class="value" x="613.8" y="317">1</text>
+</svg>
