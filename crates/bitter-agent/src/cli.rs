@@ -1373,6 +1373,7 @@ impl Session<'_, '_> {
             &token,
             workers,
             self.env.http_limit,
+            !exclusive,
         )?;
         Ok(())
     }

@@ -146,13 +146,13 @@ case $command in
     set-cookie) options=(--path --secure --http-only --max-age); choices=() ;;
     delete-cookie) options=(--url); choices=() ;;
     clear-cookies) options=(); choices=() ;;
-    permissions) options=(--allow --deny --clear); choices=() ;;
+    permissions) options=(--allow --deny --hold --answer --clear); choices=() ;;
     perf) options=(--reload --record --tab --timeout-ms); choices=() ;;
     memory) options=(); choices=() ;;
     audit) options=(--tab); choices=() ;;
     video) options=(--fps --tab --output); choices=(start stop) ;;
     trace) options=(--output); choices=(start stop) ;;
-    dialogs) options=(--accept --dismiss --text --clear); choices=() ;;
+    dialogs) options=(--accept --hold --answer --dismiss --text --clear); choices=() ;;
     emulate) options=(--width --height --user-agent --color-scheme --scale --touch --reduced-motion --geolocation --languages); choices=() ;;
 esac
 if [[ $PREFIX == -* ]]; then

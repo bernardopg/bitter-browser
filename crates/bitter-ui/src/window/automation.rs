@@ -67,6 +67,9 @@ const CONSOLE_SCRIPT: &str = include_str!("../automation/console.js");
 pub(super) const NETWORK_QUIET: Duration = Duration::from_millis(500);
 /// How many answered dialogs the window remembers.
 const MAX_DIALOGS: usize = 100;
+/// How long a dialog or a permission request waits for the client before
+/// the rule answers it: a page that waits is stopped.
+const HOLD_TIME: Duration = Duration::from_secs(60);
 
 /// What automation keeps for the whole window.
 #[derive(Default)]
@@ -91,6 +94,17 @@ pub(super) struct AgentState {
     allowed_permissions: RefCell<Vec<String>>,
     /// The permission requests of sites and how they were answered.
     permission_requests: RefCell<VecDeque<Value>>,
+    /// Whether the next dialogs wait for the client's answer.
+    dialog_hold: Cell<bool>,
+    /// The dialogs that wait, with the id of their entry.
+    held_dialogs: RefCell<VecDeque<(u64, webkit6::ScriptDialog)>>,
+    /// Whether the next permission requests wait for the client's answer.
+    permission_hold: Cell<bool>,
+    /// The permission requests that wait, with the id of their entry and
+    /// what they ask for.
+    held_permissions: RefCell<VecDeque<(u64, webkit6::PermissionRequest, Vec<String>)>>,
+    /// The id of the next entry that waits.
+    next_held: Cell<u64>,
     /// How input reaches pages.
     pub(super) input: super::automation_input::InputState,
     /// Device emulation and the trace under way.
@@ -546,7 +560,7 @@ impl Browser {
     /// Answers a site's permission request by the client's rule, when a
     /// program controls the window. Returns whether it was answered.
     pub(super) fn agent_answers_permission(
-        &self,
+        self: &Rc<Self>,
         origin: &str,
         request: &webkit6::PermissionRequest,
     ) -> bool {
@@ -566,6 +580,27 @@ impl Browser {
                 kinds.iter().all(|kind| has(kind))
             }
         };
+        if self.agent.permission_hold.get() && kinds != ["devices"] {
+            let id = self.held_id();
+            self.agent.held_permissions.borrow_mut().push_back((
+                id,
+                request.clone(),
+                kinds.iter().map(|kind| (*kind).to_owned()).collect(),
+            ));
+            self.note_permission(json!({
+                "id": id,
+                "site": origin,
+                "permission": kinds.join("+"),
+                "answer": "waiting",
+            }));
+            let weak = Rc::downgrade(self);
+            glib::timeout_add_local_once(HOLD_TIME, move || {
+                if let Some(browser) = weak.upgrade() {
+                    browser.answer_permission(Some(id), None);
+                }
+            });
+            return true;
+        }
         if allowed {
             request.allow();
         } else {
@@ -843,6 +878,36 @@ impl Browser {
             };
             let policy = browser.agent.dialog_policy.borrow().clone();
             use webkit6::ScriptDialogType::*;
+            // The client answers it, or the policy after a while; leaving
+            // a page does not wait.
+            if browser.agent.dialog_hold.get() && dialog.dialog_type() != BeforeUnloadConfirm {
+                let id = browser.held_id();
+                let kind = match dialog.dialog_type() {
+                    Alert => "alert",
+                    Confirm => "confirm",
+                    Prompt => "prompt",
+                    _ => "dialog",
+                };
+                browser
+                    .agent
+                    .held_dialogs
+                    .borrow_mut()
+                    .push_back((id, dialog.clone()));
+                browser.agent_note_dialog(json!({
+                    "id": id,
+                    "type": kind,
+                    "message": clip(dialog.message().as_deref().unwrap_or("")),
+                    "default_text": dialog.prompt_get_default_text().map(|text| text.to_string()),
+                    "answer": "waiting",
+                }));
+                let weak = Rc::downgrade(&browser);
+                glib::timeout_add_local_once(HOLD_TIME, move || {
+                    if let Some(browser) = weak.upgrade() {
+                        browser.answer_dialog(Some(id), None);
+                    }
+                });
+                return true;
+            }
             let (kind, answer) = match dialog.dialog_type() {
                 Alert => ("alert", "closed".to_owned()),
                 Confirm => {
@@ -883,6 +948,128 @@ impl Browser {
             true
         });
         log
+    }
+
+    fn held_id(&self) -> u64 {
+        let id = self.agent.next_held.get() + 1;
+        self.agent.next_held.set(id);
+        id
+    }
+
+    fn note_permission(&self, entry: Value) {
+        let mut seen = self.agent.permission_requests.borrow_mut();
+        if seen.len() >= MAX_DIALOGS {
+            seen.pop_front();
+        }
+        seen.push_back(entry);
+    }
+
+    /// Writes the answer into the entry of a request or dialog that waited.
+    fn note_answer(list: &RefCell<VecDeque<Value>>, id: u64, answer: &str) {
+        if let Some(entry) = list.borrow_mut().iter_mut().find(|entry| entry["id"] == id) {
+            entry["answer"] = json!(answer);
+        }
+    }
+
+    /// Answers the permission request that waits longest, or the one of
+    /// `id`: allowed or denied, or by the rule without an answer. Returns
+    /// its entry.
+    fn answer_permission(&self, id: Option<u64>, allow: Option<bool>) -> Option<Value> {
+        let (id, request, kinds) = {
+            let mut held = self.agent.held_permissions.borrow_mut();
+            let at = match id {
+                Some(id) => held.iter().position(|(held, _, _)| *held == id)?,
+                None => 0,
+            };
+            held.remove(at)?
+        };
+        let allowed = allow.unwrap_or_else(|| {
+            let rule = self.agent.allowed_permissions.borrow();
+            kinds.iter().all(|kind| rule.contains(kind))
+        });
+        if allowed {
+            request.allow();
+        } else {
+            request.deny();
+        }
+        let answer = match (allow.is_some(), allowed) {
+            (true, true) => "allowed",
+            (true, false) => "denied",
+            (false, true) => "allowed by the rule after 60 s",
+            (false, false) => "denied by the rule after 60 s",
+        };
+        Self::note_answer(&self.agent.permission_requests, id, answer);
+        self.agent
+            .permission_requests
+            .borrow()
+            .iter()
+            .find(|entry| entry["id"] == id)
+            .cloned()
+    }
+
+    /// Answers the dialog that waits longest, or the one of `id`: with the
+    /// client's answer, or by the policy without one. Returns its entry.
+    fn answer_dialog(
+        &self,
+        id: Option<u64>,
+        answer: Option<(bool, Option<String>)>,
+    ) -> Option<Value> {
+        let (id, dialog) = {
+            let mut held = self.agent.held_dialogs.borrow_mut();
+            let at = match id {
+                Some(id) => held.iter().position(|(held, _)| *held == id)?,
+                None => 0,
+            };
+            held.remove(at)?
+        };
+        let by_rule = answer.is_none();
+        let (accept, text) = answer.unwrap_or_else(|| {
+            let policy = self.agent.dialog_policy.borrow();
+            (policy.accept, policy.text.clone())
+        });
+        use webkit6::ScriptDialogType::*;
+        let mut said = match dialog.dialog_type() {
+            Alert => "closed".to_owned(),
+            Confirm => {
+                dialog.confirm_set_confirmed(accept);
+                if accept { "accepted" } else { "dismissed" }.to_owned()
+            }
+            Prompt if accept => {
+                let text = text.unwrap_or_else(|| {
+                    dialog
+                        .prompt_get_default_text()
+                        .map(Into::into)
+                        .unwrap_or_default()
+                });
+                dialog.prompt_set_text(&text);
+                format!("answered “{text}”")
+            }
+            Prompt => "dismissed".to_owned(),
+            _ => {
+                dialog.confirm_set_confirmed(true);
+                "closed".to_owned()
+            }
+        };
+        dialog.close();
+        if by_rule {
+            said.push_str(" by the rule after 60 s");
+        }
+        Self::note_answer(&self.agent.dialogs, id, &said);
+        self.agent
+            .dialogs
+            .borrow()
+            .iter()
+            .find(|entry| entry["id"] == id)
+            .cloned()
+    }
+
+    /// The dialogs and permission requests that wait for an answer.
+    fn waiting(list: &RefCell<VecDeque<Value>>) -> Vec<Value> {
+        list.borrow()
+            .iter()
+            .filter(|entry| entry["answer"] == "waiting")
+            .cloned()
+            .collect()
     }
 
     fn agent_note_dialog(&self, dialog: Value) {
@@ -1172,8 +1359,14 @@ impl Browser {
                     "url": tab.uri(),
                 }))
             }
-            Call::Permissions { allow, deny, clear } => {
-                if allow.as_ref().is_some_and(|kinds| !kinds.is_empty())
+            Call::Permissions {
+                allow,
+                deny,
+                clear,
+                hold,
+                answer,
+            } => {
+                if (allow.as_ref().is_some_and(|kinds| !kinds.is_empty()) || answer == Some(true))
                     && !self.granted(Grant::Permissions)
                 {
                     return Err(failed(
@@ -1182,6 +1375,20 @@ impl Browser {
                          browser can grant it with --allow permissions.",
                     ));
                 }
+                if let Some(hold) = hold {
+                    self.agent.permission_hold.set(hold);
+                }
+                let answered = match answer {
+                    Some(allow) => {
+                        Some(self.answer_permission(None, Some(allow)).ok_or_else(|| {
+                            failed(
+                                ErrorKind::InvalidParams,
+                                "No permission request waits for an answer.",
+                            )
+                        })?)
+                    }
+                    None => None,
+                };
                 {
                     let mut rule = self.agent.allowed_permissions.borrow_mut();
                     for kind in allow.unwrap_or_default() {
@@ -1200,14 +1407,18 @@ impl Browser {
                     .cloned()
                     .collect();
                 if clear {
-                    self.agent.permission_requests.borrow_mut().clear();
+                    // What still waits stays listed.
+                    self.agent
+                        .permission_requests
+                        .borrow_mut()
+                        .retain(|entry| entry["answer"] == "waiting");
                 }
                 let rule = self.agent.allowed_permissions.borrow();
                 let allowed: Vec<&str> = PERMISSION_KINDS
                     .into_iter()
                     .filter(|kind| rule.iter().any(|allowed| allowed == kind))
                     .collect();
-                Ok(json!({
+                let mut result = json!({
                     "requests_seen": seen,
                     "allowed": allowed,
                     "policy": if allowed.is_empty() {
@@ -1215,7 +1426,13 @@ impl Browser {
                     } else {
                         format!("Allowed: {}. Everything else is denied.", allowed.join(", "))
                     },
-                }))
+                    "hold": self.agent.permission_hold.get(),
+                    "waiting": Self::waiting(&self.agent.permission_requests),
+                });
+                if let Some(answered) = answered {
+                    result["answered"] = answered;
+                }
+                Ok(result)
             }
             Call::Downloads { cancel, to } => {
                 if cancel {
@@ -1693,13 +1910,33 @@ impl Browser {
             | Call::CookieSet { .. }
             | Call::CookieDelete { .. }
             | Call::CookiesClear) => self.automate_network(call).await,
-            Call::Dialogs { policy, clear } => {
+            Call::Dialogs {
+                policy,
+                clear,
+                hold,
+                answer,
+            } => {
                 if let Some(policy) = policy {
                     self.agent.dialog_policy.replace(policy);
                 }
+                if let Some(hold) = hold {
+                    self.agent.dialog_hold.set(hold);
+                }
+                let answered = match answer {
+                    Some(answer) => {
+                        Some(self.answer_dialog(None, Some(answer)).ok_or_else(|| {
+                            failed(ErrorKind::InvalidParams, "No dialog waits for an answer.")
+                        })?)
+                    }
+                    None => None,
+                };
                 let dialogs: Vec<Value> = self.agent.dialogs.borrow().iter().cloned().collect();
                 if clear {
-                    self.agent.dialogs.borrow_mut().clear();
+                    // What still waits stays listed.
+                    self.agent
+                        .dialogs
+                        .borrow_mut()
+                        .retain(|entry| entry["answer"] == "waiting");
                 }
                 let policy = self.agent.dialog_policy.borrow();
                 let text = match (&policy.accept, &policy.text) {
@@ -1709,7 +1946,17 @@ impl Browser {
                         format!("The next dialogs are accepted; prompts are answered “{text}”.")
                     }
                 };
-                Ok(json!({ "dialogs": dialogs, "policy": text, "accept": policy.accept }))
+                let mut result = json!({
+                    "dialogs": dialogs,
+                    "policy": text,
+                    "accept": policy.accept,
+                    "hold": self.agent.dialog_hold.get(),
+                    "waiting": Self::waiting(&self.agent.dialogs),
+                });
+                if let Some(answered) = answered {
+                    result["answered"] = answered;
+                }
+                Ok(result)
             }
             Call::Emulate {
                 width,
@@ -5588,6 +5835,70 @@ document.getElementById("slow").addEventListener("click", (event) => {
         load(&f, "page.reload", json!({}));
         assert_eq!(color("m"), "rgb(0, 0, 0)");
         assert_eq!(value("matchMedia('(pointer: fine)').matches"), true);
+    }
+
+    #[gtk4::test]
+    fn dialogs_and_permission_requests_wait_for_the_answer_of_the_client() {
+        let server = site();
+        let f = Fixture::new();
+        f.browser.agent.grants.replace(Grant::ALL.to_vec());
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/ask", server.base) }),
+        );
+        let value =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        let held = ok(&f, "browser.dialogs", json!({ "hold": true }));
+        assert_eq!(held["hold"], true);
+        // The page asks; the client reads the question and answers it.
+        value(
+            "setTimeout(() => { document.title = 'got ' + prompt('Your name?', 'nobody'); }, 300)",
+        );
+        let mut waiting = Value::Null;
+        assert!(wait_until(Duration::from_secs(5), || {
+            waiting = ok(&f, "browser.dialogs", json!({}))["waiting"].clone();
+            waiting.as_array().is_some_and(|list| !list.is_empty())
+        }));
+        assert_eq!(waiting[0]["type"], "prompt");
+        assert_eq!(waiting[0]["message"], "Your name?");
+        assert_eq!(waiting[0]["default_text"], "nobody");
+        let answered = ok(
+            &f,
+            "browser.dialogs",
+            json!({ "answer": "accept", "text": "Ada" }),
+        );
+        assert_eq!(answered["answered"]["answer"], "answered “Ada”");
+        assert_eq!(answered["waiting"], json!([]));
+        assert!(wait_until(Duration::from_secs(5), || value(
+            "document.title"
+        ) == "got Ada"));
+        assert_eq!(
+            kind(&f, "browser.dialogs", json!({ "answer": "dismiss" })),
+            ErrorKind::InvalidParams
+        );
+        ok(&f, "browser.dialogs", json!({ "hold": false }));
+
+        // A permission request waits too, and is allowed one by one.
+        ok(&f, "browser.permissions", json!({ "hold": true }));
+        ok(&f, "page.click", json!({ "target": "#ask" }));
+        let mut waiting = Value::Null;
+        assert!(wait_until(Duration::from_secs(5), || {
+            waiting = ok(&f, "browser.permissions", json!({}))["waiting"].clone();
+            waiting.as_array().is_some_and(|list| !list.is_empty())
+        }));
+        assert_eq!(waiting[0]["permission"], "notifications");
+        let answered = ok(&f, "browser.permissions", json!({ "answer": "allow" }));
+        assert_eq!(answered["answered"]["answer"], "allowed");
+        assert!(wait_until(Duration::from_secs(5), || {
+            value("document.getElementById('out').textContent") == "granted"
+        }));
+        // Allowing one by one needs the grant as allowing by rule does.
+        f.browser.agent.grants.replace(Vec::new());
+        assert_eq!(
+            kind(&f, "browser.permissions", json!({ "answer": "allow" })),
+            ErrorKind::Unauthorized
+        );
     }
 
     #[gtk4::test]

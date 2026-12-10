@@ -4,8 +4,10 @@
 //! in the response; a client that accepts `text/event-stream` and sends a
 //! progress token gets a stream instead, with progress messages while the
 //! call runs and the answer as its last event. A client that closes the
-//! connection cancels its call. The server opens no stream without a
-//! request, so a `GET` is answered with 405, as the transport allows.
+//! connection cancels its call. A `GET` that accepts `text/event-stream`
+//! opens the stream of messages the server sends by itself: there the
+//! client hears when a resource it subscribed to changes. A thread of its
+//! own, with its own connection to the browser, serves every such stream.
 //!
 //! Several requests are served at once, each worker with a connection to
 //! the browser of its own.
@@ -15,11 +17,12 @@
 //! web page that makes the browser of the same machine send a request
 //! here (DNS rebinding) is refused even before the token is.
 
-use crate::mcp::Server;
+use crate::mcp::{Server, SharedSubscriptions};
 use crate::paths;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// The path of the endpoint.
@@ -174,9 +177,31 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// Whether the request may be answered at all, and with its body as
-/// text. Otherwise, what to refuse it with.
-fn admit<'r>(token: &str, request: &'r HttpRequest) -> Result<&'r str, HttpResponse> {
+/// What an admitted request asks for.
+enum Admitted<'r> {
+    /// Messages to answer: the body as text.
+    Messages(&'r str),
+    /// The stream of the server's own messages.
+    Stream,
+}
+
+/// How often an open event stream hears that the server is still there.
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+/// Whether the client takes an event stream.
+fn accepts_stream(request: &HttpRequest) -> bool {
+    request.accept.as_deref().is_some_and(|accept| {
+        accept.split(',').any(|kind| {
+            kind.split(';')
+                .next()
+                .is_some_and(|kind| kind.trim() == "text/event-stream")
+        })
+    })
+}
+
+/// Whether the request may be answered at all, and what it asks for.
+/// Otherwise, what to refuse it with.
+fn admit<'r>(token: &str, request: &'r HttpRequest) -> Result<Admitted<'r>, HttpResponse> {
     let refused = |response: HttpResponse| Err(response);
     // Before the token: a page of another site must learn nothing here,
     // not even whether its token was right.
@@ -222,10 +247,17 @@ fn admit<'r>(token: &str, request: &'r HttpRequest) -> Result<&'r str, HttpRespo
             "The endpoint of this server is /mcp.",
         ));
     }
+    if request.method == "GET" && accepts_stream(request) {
+        return Ok(Admitted::Stream);
+    }
     if request.method != "POST" {
-        // No stream without a request, and no session to end.
-        let mut response = HttpResponse::refusal(405, "Send messages with POST.");
-        response.headers.push(("Allow", "POST".to_owned()));
+        // No session to end.
+        let mut response = HttpResponse::refusal(
+            405,
+            "Send messages with POST, or open the event stream with a GET that accepts \
+             text/event-stream.",
+        );
+        response.headers.push(("Allow", "GET, POST".to_owned()));
         return refused(response);
     }
     let json_body = request.content_type.as_deref().is_some_and(|kind| {
@@ -240,6 +272,7 @@ fn admit<'r>(token: &str, request: &'r HttpRequest) -> Result<&'r str, HttpRespo
         ));
     }
     std::str::from_utf8(&request.body)
+        .map(Admitted::Messages)
         .or_else(|_| refused(HttpResponse::refusal(400, "The body is not UTF-8.")))
 }
 
@@ -307,14 +340,9 @@ fn stream_answer(server: &mut Server, stream: &mut TcpStream, text: &str) -> std
 /// Whether the request asks for its answer as a stream: the client
 /// takes one, and the one message it sends carries a progress token.
 fn wants_stream(request: &HttpRequest, text: &str) -> bool {
-    request.accept.as_deref().is_some_and(|accept| {
-        accept.split(',').any(|kind| {
-            kind.split(';')
-                .next()
-                .is_some_and(|kind| kind.trim() == "text/event-stream")
-        })
-    }) && serde_json::from_str::<Value>(text)
-        .is_ok_and(|message| !message["params"]["_meta"]["progressToken"].is_null())
+    accepts_stream(request)
+        && serde_json::from_str::<Value>(text)
+            .is_ok_and(|message| !message["params"]["_meta"]["progressToken"].is_null())
 }
 
 /// Answers the messages of one request as JSON. A client that leaves
@@ -401,21 +429,47 @@ pub fn listen(port: u16) -> std::io::Result<TcpListener> {
 /// browser of its own.
 pub const WORKERS: usize = 4;
 
-/// Serves one connection.
-fn serve_one(server: &mut Server, mut stream: TcpStream, token: &str) {
+/// Serves one connection. An event stream is handed to `streams`.
+fn serve_one(
+    server: &mut Server,
+    mut stream: TcpStream,
+    token: &str,
+    streams: Option<&mpsc::Sender<TcpStream>>,
+) {
     // One slow client must not hold a worker for ever.
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
     let request = read_request(&mut BufReader::new(&stream));
     let response = match &request {
         Ok(request) => match admit(token, request) {
-            Ok(text) if wants_stream(request, text) => {
+            Ok(Admitted::Stream) if streams.is_none() => {
+                let mut response = HttpResponse::refusal(
+                    405,
+                    "This server has the browser to itself (--exclusive): it opens no event \
+                     stream. Send messages with POST.",
+                );
+                response.headers.push(("Allow", "POST".to_owned()));
+                response
+            }
+            Ok(Admitted::Stream) => {
+                let opened = stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                          Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+                    )
+                    .and_then(|()| stream.flush());
+                if let (Ok(()), Some(streams)) = (opened, streams) {
+                    let _ = streams.send(stream);
+                }
+                return;
+            }
+            Ok(Admitted::Messages(text)) if wants_stream(request, text) => {
                 // A client that left gets no answer.
                 let _ = stream_answer(server, &mut stream, text);
                 let _ = stream.shutdown(std::net::Shutdown::Both);
                 return;
             }
-            Ok(text) => respond(server, &stream, text),
+            Ok(Admitted::Messages(text)) => respond(server, &stream, text),
             Err(refusal) => refusal,
         },
         Err((status, message)) => HttpResponse::refusal(*status, message),
@@ -425,36 +479,123 @@ fn serve_one(server: &mut Server, mut stream: TcpStream, token: &str) {
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
+/// Serves the event streams that `streams` hands over: every
+/// `SUBSCRIPTION_INTERVAL` it looks at the resources subscribed to and
+/// tells every stream which changed. Returns when no stream is open and
+/// no more can come.
+fn serve_streams(
+    mut server: Server,
+    streams: &mpsc::Receiver<TcpStream>,
+    shared: &SharedSubscriptions,
+) {
+    let mut open: Vec<TcpStream> = Vec::new();
+    let mut quiet_since = std::time::Instant::now();
+    loop {
+        let wait = if open.is_empty() {
+            Duration::from_secs(3600)
+        } else {
+            crate::mcp::SUBSCRIPTION_INTERVAL
+        };
+        match streams.recv_timeout(wait) {
+            Ok(stream) => {
+                let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
+                open.push(stream);
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) if open.is_empty() => return,
+            Err(_) => {}
+        }
+        open.retain(|stream| !has_left(stream));
+        if open.is_empty() {
+            continue;
+        }
+        let uris: Vec<&'static str> = shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .copied()
+            .collect();
+        let mut events = String::new();
+        for uri in server.follow(&uris) {
+            let note = json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/resources/updated",
+                "params": { "uri": uri },
+            });
+            events.push_str(&event(&note.to_string()));
+        }
+        if events.is_empty() && quiet_since.elapsed() >= KEEP_ALIVE {
+            // A comment: proxies and clients see the stream is alive.
+            events.push_str(": still here\n\n");
+        }
+        if events.is_empty() {
+            continue;
+        }
+        quiet_since = std::time::Instant::now();
+        open.retain_mut(|stream| {
+            stream
+                .write_all(events.as_bytes())
+                .and_then(|()| stream.flush())
+                .is_ok()
+        });
+    }
+}
+
 /// Answers requests with `workers` at once, each with a server of its
-/// own from `make`, for as long as the process runs. With a `limit`, one
-/// worker serves that many connections and returns: for tests.
+/// own from `make`, for as long as the process runs. One more server from
+/// `make` serves the event streams. With a `limit`, one worker serves
+/// that many connections and returns once its streams have ended: for
+/// tests. Without `event_stream` (a client that must have the browser to
+/// itself has one connection only), no stream is opened and resources
+/// cannot be subscribed to.
 pub fn serve<'a>(
     make: &(dyn Fn() -> Server<'a> + Sync),
     listener: &TcpListener,
     token: &str,
     workers: usize,
     limit: Option<usize>,
+    event_stream: bool,
 ) -> std::io::Result<()> {
-    if let Some(limit) = limit {
+    let shared = SharedSubscriptions::default();
+    let (streams, waiting) = mpsc::channel::<TcpStream>();
+    let server = || {
         let mut server = make();
-        for _ in 0..limit {
-            let (stream, _) = listener.accept()?;
-            serve_one(&mut server, stream, token);
+        if event_stream {
+            server.share_subscriptions(shared.clone());
         }
-        return Ok(());
-    }
+        server
+    };
     std::thread::scope(|scope| {
+        let server = &server;
+        let shared = &shared;
+        let stream_server = scope.spawn(move || {
+            if event_stream {
+                serve_streams(server(), &waiting, shared);
+            }
+        });
+        if let Some(limit) = limit {
+            let mut worker = server();
+            for _ in 0..limit {
+                let (stream, _) = listener.accept()?;
+                serve_one(&mut worker, stream, token, event_stream.then_some(&streams));
+            }
+            drop(streams);
+            let _ = stream_server.join();
+            return Ok(());
+        }
         let running: Vec<_> = (0..workers.max(1))
             .map(|_| {
+                let streams = streams.clone();
                 scope.spawn(move || -> std::io::Result<()> {
-                    let mut server = make();
+                    let mut worker = server();
                     loop {
                         let (stream, _) = listener.accept()?;
-                        serve_one(&mut server, stream, token);
+                        serve_one(&mut worker, stream, token, event_stream.then_some(&streams));
                     }
                 })
             })
             .collect();
+        drop(streams);
         for worker in running {
             worker.join().unwrap_or(Ok(()))?;
         }
@@ -510,7 +651,7 @@ mod tests {
             let path = path.clone();
             Server::new(Options::default(), move || Client::connect(&path, "mcp"))
         };
-        serve(&make, &listener, "s3cret", 1, Some(count)).unwrap();
+        serve(&make, &listener, "s3cret", 1, Some(count), true).unwrap();
         client.join().unwrap()
     }
 
@@ -632,7 +773,7 @@ mod tests {
             let path = path.clone();
             Server::new(Options::default(), move || Client::connect(&path, "mcp"))
         };
-        serve(&make, &listener, "s3cret", 1, Some(3)).unwrap();
+        serve(&make, &listener, "s3cret", 1, Some(3), true).unwrap();
         let [streamed, plain, untaken] = client.join().unwrap();
 
         let (head, body) = streamed.split_once("\r\n\r\n").unwrap();
@@ -676,7 +817,7 @@ mod tests {
         let (listening, token) = (listener.try_clone().unwrap(), "s3cret");
         std::thread::spawn(move || {
             let make = make;
-            let _ = serve(&make, &listening, token, 3, None);
+            let _ = serve(&make, &listening, token, 3, None, true);
         });
         let request = |body: String| {
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -728,6 +869,81 @@ mod tests {
     }
 
     #[test]
+    fn a_subscribed_resource_is_announced_on_the_event_stream() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static TABS: AtomicU64 = AtomicU64::new(1);
+        let browser = FakeBrowser::start(|method, _| match method {
+            "tabs.list" => {
+                let count = TABS.load(Ordering::SeqCst);
+                let tabs: Vec<Value> = (0..count)
+                    .map(|index| json!({ "id": format!("t{index}"), "title": "T", "url": "https://a.example/", "active": index == 0 }))
+                    .collect();
+                Ok(json!({ "tabs": tabs }))
+            }
+            _ => Ok(Value::Null),
+        });
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let path = browser.path().to_owned();
+        let server = std::thread::spawn(move || {
+            let make = || {
+                let path = path.clone();
+                Server::new(Options::default(), move || Client::connect(&path, "mcp"))
+            };
+            serve(&make, &listener, "s3cret", 1, Some(3), true).unwrap();
+        });
+        let send = |request: String| {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .write_all(request.replace("PORT", &port.to_string()).as_bytes())
+                .unwrap();
+            stream
+        };
+        // The capability is on offer over HTTP too.
+        let mut hello = send(post(
+            AUTHORIZED,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#,
+        ));
+        hello.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = String::new();
+        hello.read_to_string(&mut answer).unwrap();
+        assert!(answer.contains(r#""subscribe":true"#), "{answer}");
+        // The stream opens; then the client subscribes.
+        let mut events = send(format!(
+            "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{AUTHORIZED}\
+             Accept: text/event-stream\r\n\r\n"
+        ));
+        let mut subscribed = send(post(
+            AUTHORIZED,
+            r#"{"jsonrpc":"2.0","id":2,"method":"resources/subscribe","params":{"uri":"bitter-agent://tabs"}}"#,
+        ));
+        subscribed.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = String::new();
+        subscribed.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        // The tabs change: the stream says so.
+        std::thread::sleep(crate::mcp::SUBSCRIPTION_INTERVAL + Duration::from_millis(500));
+        TABS.store(2, Ordering::SeqCst);
+        events
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut seen = String::new();
+        let mut buffer = [0u8; 4096];
+        while !seen.contains("notifications/resources/updated") {
+            let read = events.read(&mut buffer).unwrap();
+            assert!(read > 0, "{seen}");
+            seen.push_str(&String::from_utf8_lossy(&buffer[..read]));
+        }
+        assert!(
+            seen.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream"),
+            "{seen}"
+        );
+        assert!(seen.contains(r#""uri":"bitter-agent://tabs""#), "{seen}");
+        drop(events);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn requests_without_the_token_or_from_elsewhere_are_refused() {
         let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
         let json = "Content-Type: application/json\r\n";
@@ -773,7 +989,11 @@ mod tests {
             "{}",
             answers[0].1
         );
-        assert!(answers[9].1.contains("Allow: POST"), "{}", answers[9].1);
+        assert!(
+            answers[9].1.contains("Allow: GET, POST"),
+            "{}",
+            answers[9].1
+        );
         // A refusal says why, as a JSON-RPC error without an id.
         assert_eq!(answers[3].2["id"], Value::Null);
         assert!(

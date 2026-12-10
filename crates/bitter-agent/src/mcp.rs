@@ -39,7 +39,12 @@ const RESOURCE_NOT_FOUND: i64 = -32002;
 pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_secs(2);
 
 /// How often the resources a client subscribed to are looked at again.
-const SUBSCRIPTION_INTERVAL: Duration = Duration::from_secs(2);
+pub(crate) const SUBSCRIPTION_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The resources the client of the HTTP transport subscribed to, shared by
+/// the servers of its workers and of its event stream.
+pub type SharedSubscriptions =
+    std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<&'static str>>>;
 
 /// Something the browser shows now, to read without a tool call.
 struct Resource {
@@ -189,8 +194,8 @@ pub struct Options {
     /// The tool groups on offer.
     pub groups: Vec<Group>,
     /// Whether a client can subscribe to resources: only where the
-    /// server can send a message of its own, which is standard input and
-    /// output.
+    /// server can send a message of its own, over standard input and
+    /// output or the event stream of the HTTP transport.
     pub subscriptions: bool,
 }
 
@@ -220,6 +225,8 @@ pub struct Server<'a> {
     /// The resources a client subscribed to, each with a mark of what it
     /// held when it was last looked at.
     subscribed: std::collections::BTreeMap<&'static str, u64>,
+    /// Over HTTP, where the subscriptions are kept for every worker.
+    shared: Option<SharedSubscriptions>,
 }
 
 fn server_info() -> Value {
@@ -248,7 +255,28 @@ impl<'a> Server<'a> {
             connect: Box::new(connect),
             client: None,
             subscribed: std::collections::BTreeMap::new(),
+            shared: None,
         }
+    }
+
+    /// Keeps the subscriptions in `shared`, for a server whose event
+    /// stream is served elsewhere: the HTTP transport.
+    pub fn share_subscriptions(&mut self, shared: SharedSubscriptions) {
+        self.options.subscriptions = true;
+        self.shared = Some(shared);
+    }
+
+    /// Follows exactly the resources `uris` and returns those that changed
+    /// since they were last looked at; a resource new to the list is not.
+    pub fn follow(&mut self, uris: &[&'static str]) -> Vec<&'static str> {
+        self.subscribed.retain(|uri, _| uris.contains(uri));
+        for uri in uris {
+            if !self.subscribed.contains_key(uri) {
+                let mark = self.resource_mark(uri);
+                self.subscribed.insert(uri, mark);
+            }
+        }
+        self.changed_resources()
     }
 
     fn offered(&self) -> impl Iterator<Item = &'static Tool> + '_ {
@@ -418,7 +446,16 @@ impl<'a> Server<'a> {
                     Some(json!({ "uri": uri })),
                 )
             })?;
-        if on {
+        if let Some(shared) = &self.shared {
+            let mut shared = shared
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if on {
+                shared.insert(resource.uri);
+            } else {
+                shared.remove(resource.uri);
+            }
+        } else if on {
             let mark = self.resource_mark(resource.uri);
             self.subscribed.insert(resource.uri, mark);
         } else {
