@@ -514,7 +514,20 @@ pub mod testing {
             self.dir.path().join("cache")
         }
         pub fn open(&self, id: &str) -> Profile {
-            Profile::open_named_at(&self.config(), &self.data(), &self.cache(), id).unwrap()
+            // A process that another test starts holds the lock files open
+            // between its fork and its exec: a lock this test just released
+            // can look taken for a moment.
+            let began = std::time::Instant::now();
+            loop {
+                match Profile::open_named_at(&self.config(), &self.data(), &self.cache(), id) {
+                    Err(bitter_core::paths::ProfileError::InUse(_))
+                        if began.elapsed() < std::time::Duration::from_secs(5) =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    opened => return opened.unwrap(),
+                }
+            }
         }
     }
 

@@ -558,8 +558,8 @@ impl Browser {
     }
 
     /// The start tab of a profile of automation, when the first tab a
-    /// program opens may take it over: the only tab, on screen, at the new
-    /// tab page, with nothing in its history. Asked once.
+    /// program opens replaces it: the only tab, on screen, at the new tab
+    /// page, with nothing in its history. Asked once.
     fn free_start_tab(&self, workspace: WorkspaceId, background: bool) -> Option<Rc<Tab>> {
         if !self.agent.start_tab_free.replace(false) || background {
             return None;
@@ -1631,15 +1631,9 @@ impl Browser {
                 // A tab of the workspace that is not on screen stays in
                 // the background.
                 let background = background || workspace != self.workspace.get();
-                if let Some(tab) = self.free_start_tab(workspace, background) {
-                    // The engine would keep the process of the new tab page
-                    // for a later visit, which never comes: it ends now.
-                    if let Some(view) = tab.view() {
-                        view.process_ended_on_purpose.set(true);
-                        view.web.terminate_web_process();
-                    }
-                    return self.agent_navigate(&tab, &url, timeout_ms).await;
-                }
+                // The unused start tab closes once the new tab has loaded,
+                // and its page and process with it.
+                let start = self.free_start_tab(workspace, background);
                 if !self.new_tab(workspace, &url, !background) {
                     return Err(failed(
                         ErrorKind::Internal,
@@ -1653,6 +1647,11 @@ impl Browser {
                     .ok_or_else(|| failed(ErrorKind::Internal, "The new tab is missing."))?;
                 let view = self.materialize(&tab);
                 loaded(&view, LOAD_START, timeout_ms).await?;
+                if let Some(start) = start
+                    && self.tab_position(&start.id).is_some()
+                {
+                    self.close(&start.id);
+                }
                 self.landed(&tab, &view)
             }
             Call::TabSelect { tab } => {
@@ -2707,18 +2706,20 @@ document.getElementById("slow").addEventListener("click", (event) => {
         // Only a profile of automation offers its start tab.
         f.browser.agent.start_tab_free.set(true);
         let opened = load(&f, "tabs.open", json!({ "url": shop }));
-        assert_eq!(text(&opened["tab"]), &start[..8]);
+        assert_ne!(text(&opened["tab"]), &start[..8]);
         assert_eq!(opened["title"], "Shop");
+        // The start tab closed: one tab, on screen.
         assert_eq!(f.browser.all_tabs().len(), 1);
-        // Its new tab page ended on purpose: no problem page is shown.
-        assert_eq!(f.active().view().unwrap().problem_title(), None);
+        assert_eq!(f.active().id[..8], *text(&opened["tab"]));
         // Asked once: the next tab is a new one.
         load(&f, "tabs.open", json!({ "url": shop }));
         assert_eq!(f.browser.all_tabs().len(), 2);
+    }
 
-        // A tab with a history is not taken over. One profile is open at
-        // a time.
-        drop(f);
+    #[gtk4::test]
+    fn a_start_tab_with_a_history_is_not_replaced() {
+        let server = site();
+        let shop = format!("{}/", server.base);
         let f = Fixture::new();
         load(&f, "page.navigate", json!({ "url": shop }));
         let about = format!("{}/about", server.base);
