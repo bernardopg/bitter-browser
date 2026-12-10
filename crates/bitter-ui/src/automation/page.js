@@ -306,10 +306,13 @@ function inFrame(target) {
 // Runs an operation in a frame of another site and returns its result.
 async function callFrame(frame, operation, input) {
   const answer = await askFrame(frame, operation, input);
-  let parsed;
+  let parsed = null;
   try {
-    parsed = JSON.parse(answer);
+    parsed = answer === null ? null : JSON.parse(answer);
   } catch {
+    // Not an answer of this script: reported below.
+  }
+  if (!parsed || typeof parsed !== "object") {
     throw new Failure("no_such_element", "The frame did not answer. Take a new snapshot.");
   }
   if (parsed.error) {
