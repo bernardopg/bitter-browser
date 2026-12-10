@@ -1624,6 +1624,9 @@ function prepare(element) {
   return { x, y, view };
 }
 
+// Whether the client emulates a touch screen: set for each input call.
+let touching = false;
+
 function pointer(element, type, at) {
   const Kind = type.startsWith("pointer") ? at.view.PointerEvent : at.view.MouseEvent;
   element.dispatchEvent(
@@ -1636,10 +1639,150 @@ function pointer(element, type, at) {
       clientY: at.y,
       button: 0,
       buttons: type.endsWith("down") ? 1 : 0,
-      pointerType: "mouse",
+      pointerType: touching ? "touch" : "mouse",
       isPrimary: true,
     }),
   );
+}
+
+// A finger on the element and off it again, as a touch screen reports a
+// tap before the mouse events it also sends.
+function tap(element, at) {
+  const view = at.view;
+  let touch;
+  try {
+    touch = new view.Touch({
+      identifier: 1,
+      target: element,
+      clientX: at.x,
+      clientY: at.y,
+      pageX: at.x + view.scrollX,
+      pageY: at.y + view.scrollY,
+      radiusX: 10,
+      radiusY: 10,
+      force: 1,
+    });
+  } catch {
+    // WebKitGTK has no Touch constructor, only the older factory.
+    try {
+      const doc = element.ownerDocument;
+      touch = doc.createTouch(
+        view,
+        element,
+        1,
+        at.x + view.scrollX,
+        at.y + view.scrollY,
+        at.x + view.screenX,
+        at.y + view.screenY,
+      );
+    } catch {
+      touch = null;
+    }
+  }
+  for (const [type, touches] of [
+    ["touchstart", [touch]],
+    ["touchend", []],
+  ]) {
+    // WebKitGTK takes touch lists, not arrays.
+    const list = (items) => {
+      const doc = element.ownerDocument;
+      try {
+        return doc.createTouchList ? doc.createTouchList(...items) : items;
+      } catch {
+        return items;
+      }
+    };
+    const present = touch ? touches.filter(Boolean) : [];
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view,
+      touches: list(present),
+      targetTouches: list(present),
+      changedTouches: list(touch ? [touch] : []),
+    };
+    let event;
+    try {
+      event = new view.TouchEvent(type, init);
+    } catch {
+      event = new view.UIEvent(type, init);
+    }
+    element.dispatchEvent(event);
+  }
+}
+
+// ---- :hover for script input ---------------------------------------------
+//
+// Events from a script do not move the engine's pointer, so `:hover` does
+// not apply. Each style sheet the page may read gets, after every rule
+// with `:hover`, a copy for the attribute below, which the hovered
+// element and its ancestors carry.
+const HOVER = "data-bitter-hover";
+const hoverDone = (state.hoverDone ||= new WeakSet());
+
+function hoverRules(rules, owner) {
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index];
+    if (hoverDone.has(rule)) {
+      continue;
+    }
+    hoverDone.add(rule);
+    if (rule.cssRules && typeof rule.insertRule === "function" && !rule.selectorText) {
+      hoverRules(rule.cssRules, rule);
+      continue;
+    }
+    const selector = rule.selectorText;
+    if (!selector || !selector.includes(":hover")) {
+      continue;
+    }
+    const copy = `${selector.replaceAll(":hover", `[${HOVER}]`)} { ${rule.style.cssText} }`;
+    try {
+      owner.insertRule(copy, index + 1);
+      hoverDone.add(rules[index + 1]);
+      index += 1;
+    } catch {
+      // A selector the engine does not take back.
+    }
+  }
+}
+
+function hoverSheets(root) {
+  const sheets = [...root.styleSheets, ...(root.adoptedStyleSheets || [])];
+  for (const sheet of sheets) {
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // Another site's sheet: not readable.
+    }
+    hoverRules(rules, sheet);
+  }
+}
+
+function showHover(element) {
+  for (const old of document.querySelectorAll(`[${HOVER}]`)) {
+    old.removeAttribute(HOVER);
+  }
+  for (const frameDocument of sameSiteDocuments(document).slice(1)) {
+    for (const old of frameDocument.querySelectorAll?.(`[${HOVER}]`) || []) {
+      old.removeAttribute(HOVER);
+    }
+  }
+  if (!element) {
+    return;
+  }
+  hoverSheets(element.ownerDocument);
+  let node = element;
+  while (node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      node.setAttribute(HOVER, "");
+    }
+    if (node.getRootNode?.() instanceof ShadowRoot && !node.parentNode?.host) {
+      hoverSheets(node.getRootNode());
+    }
+    node = node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentNode;
+  }
 }
 
 // The element a target names and the place in it to act on. A target can
@@ -1740,9 +1883,15 @@ function click({ target, double }) {
   // Named before the click: the page may change it.
   const what = describe(element);
   uncovered(element, at);
+  if (touching) {
+    tap(element, at);
+  }
   for (const type of ["pointerover", "mouseover", "pointerdown", "mousedown"]) {
     pointer(element, type, at);
   }
+  // The pointer is over the element now, as after a person's click; a
+  // tap leaves nothing hovered.
+  showHover(touching ? null : element);
   if (typeof element.focus === "function") {
     element.focus({ preventScroll: true });
   }
@@ -1778,6 +1927,7 @@ function hover({ target }) {
   for (const type of ["pointerover", "mouseover", "pointermove", "mousemove"]) {
     pointer(element, type, at);
   }
+  showHover(element);
   element.dispatchEvent(
     new at.view.MouseEvent("mouseenter", { view: at.view, clientX: at.x, clientY: at.y }),
   );
@@ -2679,6 +2829,7 @@ function leavesThePage(event, path) {
 
 try {
   const run = operations[operation];
+  touching = false;
   if (!run) {
     throw new Failure("internal", `The page script has no operation “${operation}”.`);
   }
@@ -2689,6 +2840,7 @@ try {
   let result;
   try {
     const given = JSON.parse(input);
+    touching = given.touch === true;
     const framed = inFrame(given.target);
     const [from, to] = [inFrame(given.from), inFrame(given.to)];
     if (from || to) {

@@ -9,6 +9,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Script input in your window behaves more like a person's.** A click
+  made by script still counts as a gesture (pop-ups, full screen,
+  sound), CSS `:hover` now follows `hover` and `click`, and with touch
+  emulation a click is a tap with touch events, while `pointer: coarse`,
+  `hover: none` and the emulated resolution apply to style sheets and
+  `matchMedia`.
 - **Resource subscriptions over HTTP.** `bitter-cli agent mcp --http`
   serves the event stream a client opens with `GET /mcp`, and tells it
   there when a resource it subscribed to changes.
