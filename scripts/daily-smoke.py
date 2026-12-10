@@ -24,7 +24,7 @@ from collections import Counter
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 
 def solid_png(size, rgb):
     def chunk(kind, data):
@@ -1330,8 +1330,28 @@ def untrusted_certificate(browser, base, directory):
                 control.close()
             browser.start()
             browser.enter(uri)
+
+            def again(attempt):
+                if attempt == "navigation":
+                    browser.enter(uri)
+                else:
+                    browser.frame("untrusted-certificate")
+                    browser.key("ctrl+r")
+
             for attempt in ("navigation", "retry"):
-                error = handshakes.get(timeout=12)
+                # A busy runner can lose the typed address or the key, and
+                # no handshake comes (found on 2026-12-10): ask once more,
+                # and say which step it was if that fails too.
+                try:
+                    error = handshakes.get(timeout=12)
+                except Empty:
+                    print(f"No TLS handshake after the {attempt}; trying it again",
+                          flush=True)
+                    again(attempt)
+                    try:
+                        error = handshakes.get(timeout=12)
+                    except Empty:
+                        raise AssertionError(f"No TLS handshake after the {attempt}") from None
                 # TLS backends can send a certificate alert or reset the
                 # socket when cancelling a failed certificate handshake.
                 assert isinstance(error, ConnectionResetError) or (
