@@ -15,6 +15,11 @@ All notable changes to Bitter Browser are documented here. The format follows
   emulation a click is a tap with touch events, while `pointer: coarse`,
   `hover: none` and the emulated resolution apply to style sheets and
   `matchMedia`.
+- **More of a site in the storage state.** `state save` also keeps the
+  storage of frames of other sites (for the site they are in), Cache
+  Storage and service workers, and `state load` gives them back.
+- **Frames in `read --format html`.** Each `<iframe>` of the HTML carries
+  its document as `srcdoc`, also for frames of other sites.
 - **Resource subscriptions over HTTP.** `bitter-cli agent mcp --http`
   serves the event stream a client opens with `GET /mcp`, and tells it
   there when a resource it subscribed to changes.

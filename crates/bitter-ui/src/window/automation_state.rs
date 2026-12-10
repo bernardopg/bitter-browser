@@ -7,6 +7,10 @@
 //! each site its storage when a page of that site next starts, before the
 //! page's own scripts run.
 //!
+//! Frames of other sites keep their storage apart for each site they are
+//! in: their entries name that site's origin (`top_origin`), and they are
+//! given back only to frames of their origin in a page of that origin.
+//!
 //! The engine cannot read the storage of a site that is not open either.
 //! To save it, the browser shows an empty document of that site in a view
 //! that is in no window, loaded from no server, and reads the storage
@@ -20,7 +24,7 @@ use crate::webview::tab::TabView;
 use bitter_agent::protocol::{
     DEFAULT_TIMEOUT_MS, ErrorKind, RpcError, STATE_VERSION, StateCookie, StateOrigin,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -29,12 +33,29 @@ use webkit6::prelude::*;
 /// Reads and writes IndexedDB databases; shared with the page script.
 const IDB_SCRIPT: &str = include_str!("../automation/idb.js");
 
-/// Writes the storage of the page's site, at the start of a page.
+/// Writes the storage of the page's site, at the start of a page or of a
+/// frame. A frame's storage goes only to a frame in a page of its top
+/// origin, as `location.ancestorOrigins` names it.
 const STATE_SCRIPT: &str = "const saved = (__CONFIG__); \
     if (location.origin !== saved.origin) { return; } \
+    if (saved.top) { const above = location.ancestorOrigins; \
+      if (window === window.top || !above || above[above.length - 1] !== saved.top) { return; } } \
     try { for (const [key, value] of saved.local) { localStorage.setItem(key, value); } \
     for (const [key, value] of saved.session) { sessionStorage.setItem(key, value); } } catch {} \
-    if (saved.indexed_db.length) { try { idbWrite(saved.indexed_db).catch(() => {}); } catch {} }";
+    if (saved.indexed_db.length) { try { idbWrite(saved.indexed_db).catch(() => {}); } catch {} } \
+    if (saved.cache_storage.length) { try { cachesWrite(saved.cache_storage).catch(() => {}); } catch {} } \
+    if (saved.service_workers.length) { workersWrite(saved.service_workers); } \
+    try { window.webkit?.messageHandlers?.bitterAgentConsole?.postMessage( \
+      JSON.stringify({ state_applied: saved.key })); } catch {}";
+
+/// The key of a pending entry: the origin, and for a frame the origin of
+/// the page it is in.
+fn pending_key(origin: &str, top: Option<&str>) -> String {
+    match top {
+        Some(top) => format!("{origin} in {top}"),
+        None => origin.to_owned(),
+    }
+}
 
 /// The most sites that are not open whose storage a save reads.
 const MAX_CLOSED_SITES: usize = 200;
@@ -42,12 +63,80 @@ const MAX_CLOSED_SITES: usize = 200;
 const CLOSED_SITES_TIME: Duration = Duration::from_secs(60);
 
 /// What a site kept: its local storage, the session storage of a tab of
-/// it, and its IndexedDB databases.
+/// it, its IndexedDB databases, its caches and its service workers. For a
+/// frame of another site, also the origin of the page it was in.
 #[derive(Clone, Default)]
 pub(super) struct Stored {
+    pub(super) origin: String,
+    pub(super) top: Option<String>,
     pub(super) local: Vec<(String, String)>,
     pub(super) session: Vec<(String, String)>,
     pub(super) indexed_db: Vec<Value>,
+    pub(super) cache_storage: Vec<Value>,
+    pub(super) service_workers: Vec<Value>,
+}
+
+impl Stored {
+    /// The entry of a saved state.
+    fn to_entry(&self) -> Value {
+        let mut entry = json!({ "origin": self.origin, "local_storage": object(&self.local) });
+        if let Some(top) = &self.top {
+            entry["top_origin"] = json!(top);
+        }
+        for (name, list) in [
+            ("indexed_db", &self.indexed_db),
+            ("cache_storage", &self.cache_storage),
+            ("service_workers", &self.service_workers),
+        ] {
+            if !list.is_empty() {
+                entry[name] = json!(list);
+            }
+        }
+        if !self.session.is_empty() {
+            entry["session_storage"] = object(&self.session);
+        }
+        entry
+    }
+
+    /// What a page script read, as an entry; None for nothing worth
+    /// keeping.
+    fn from_read(read: &Value, top: Option<String>) -> Option<Self> {
+        let origin = read["origin"].as_str()?.to_owned();
+        let pairs = |name: &str| -> Vec<(String, String)> {
+            read[name]
+                .as_object()
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.as_str().unwrap_or("").to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let list = |name: &str| read[name].as_array().cloned().unwrap_or_default();
+        let stored = Self {
+            origin,
+            top,
+            local: pairs("items"),
+            session: pairs("session"),
+            indexed_db: list("indexed_db"),
+            cache_storage: list("cache_storage")
+                .into_iter()
+                .filter(|cache| {
+                    cache["entries"]
+                        .as_array()
+                        .is_some_and(|entries| !entries.is_empty())
+                })
+                .collect(),
+            service_workers: list("service_workers"),
+        };
+        (!stored.local.is_empty()
+            || !stored.session.is_empty()
+            || !stored.indexed_db.is_empty()
+            || !stored.cache_storage.is_empty()
+            || !stored.service_workers.is_empty())
+        .then_some(stored)
+    }
 }
 
 fn object(items: &[(String, String)]) -> Value {
@@ -90,15 +179,19 @@ impl Browser {
         for old in log.state_scripts.borrow_mut().drain(..) {
             view.content.remove_script(&old);
         }
-        for (origin, stored) in self.agent.pending_storage.borrow().iter() {
-            let Ok(url) = url::Url::parse(origin) else {
+        for stored in self.agent.pending_storage.borrow().values() {
+            let Ok(url) = url::Url::parse(&stored.origin) else {
                 continue;
             };
             let config = json!({
-                "origin": origin,
+                "key": pending_key(&stored.origin, stored.top.as_deref()),
+                "origin": stored.origin,
+                "top": stored.top,
                 "local": stored.local,
                 "session": stored.session,
                 "indexed_db": stored.indexed_db,
+                "cache_storage": stored.cache_storage,
+                "service_workers": stored.service_workers,
             });
             let source = format!(
                 "(() => {{\n{IDB_SCRIPT}\n{}\n}})();",
@@ -107,15 +200,34 @@ impl Browser {
             // Only the pages of the site get the script; a pattern has no
             // port, so the script checks the origin again.
             let pattern = format!("{}://{}/*", url.scheme(), url.host_str().unwrap_or(""));
+            let frames = if stored.top.is_some() {
+                webkit6::UserContentInjectedFrames::AllFrames
+            } else {
+                webkit6::UserContentInjectedFrames::TopFrame
+            };
             let script = webkit6::UserScript::new(
                 &source,
-                webkit6::UserContentInjectedFrames::TopFrame,
+                frames,
                 webkit6::UserScriptInjectionTime::Start,
                 &[pattern.as_str()],
                 &[],
             );
             view.content.add_script(&script);
             log.state_scripts.borrow_mut().push(script);
+        }
+    }
+
+    /// A page or a frame took the storage that waited for it: what it
+    /// changes from now on is its own.
+    pub(super) fn state_applied(self: &Rc<Self>, key: &str) {
+        if self
+            .agent
+            .pending_storage
+            .borrow_mut()
+            .remove(key)
+            .is_some()
+        {
+            self.refresh_state_scripts();
         }
     }
 
@@ -142,7 +254,8 @@ impl Browser {
         self.agent
             .pending_storage
             .borrow_mut()
-            .retain(|origin, _| !shown.contains(origin));
+            // A frame's entry waits until its frame says it took it.
+            .retain(|_, stored| stored.top.is_some() || !shown.contains(&stored.origin));
         if self.agent.pending_storage.borrow().len() != before {
             self.refresh_state_scripts();
         }
@@ -239,63 +352,42 @@ impl Browser {
     }
 
     /// The cookies of the session and the storage of the sites: of those
-    /// open in a tab as their pages have it, of the others as the profile
-    /// keeps it.
+    /// open in a tab as their pages have it, with their frames of other
+    /// sites, of the others as the profile keeps it.
     pub(super) async fn state_save(self: &Rc<Self>) -> Result<Value, RpcError> {
         let mut cookies = self.cookies(None).await?;
         let cookies: Vec<Value> = cookies.iter_mut().map(cookie_json).collect();
         // What was loaded and not opened yet is still part of the state.
-        let mut origins: BTreeMap<String, (Value, Value, Value)> = self
-            .agent
-            .pending_storage
-            .borrow()
-            .iter()
-            .map(|(origin, stored)| {
-                (
-                    origin.clone(),
-                    (
-                        object(&stored.local),
-                        object(&stored.session),
-                        json!(stored.indexed_db),
-                    ),
-                )
-            })
-            .collect();
+        let mut origins: BTreeMap<String, Stored> = self.agent.pending_storage.borrow().clone();
         let mut open = BTreeSet::new();
         let mut skipped = Vec::new();
-        let mut take = |read: &Value, from_tab: bool| {
-            let filled = |name: &str| {
-                read[name]
-                    .as_object()
-                    .is_some_and(|items| !items.is_empty())
-            };
-            let databases = read["indexed_db"]
-                .as_array()
-                .filter(|list| !list.is_empty());
+        let mut take = |read: &Value, top: Option<String>, from_tab: bool| {
             let Some(origin) = read["origin"].as_str() else {
                 return;
             };
-            if let Some(names) = read["indexed_db_skipped"]
-                .as_array()
-                .filter(|list| !list.is_empty())
-            {
-                skipped.push(json!({ "origin": origin, "databases": names }));
+            for (field, kind) in [
+                ("indexed_db_skipped", "databases"),
+                ("cache_storage_skipped", "cache entries"),
+            ] {
+                if let Some(names) = read[field].as_array().filter(|list| !list.is_empty()) {
+                    skipped.push(json!({ "origin": origin, kind: names }));
+                }
             }
-            if !(filled("items") || filled("session") || databases.is_some()) {
+            let Some(stored) = Stored::from_read(read, top.clone()) else {
                 return;
-            }
-            // The local storage and the databases are the site's; the
-            // session storage is a tab's, and the first tab of a site gives
-            // it.
-            let entry = origins
-                .entry(origin.to_owned())
-                .or_insert_with(|| (json!({}), json!({}), json!([])));
-            entry.0 = read["items"].clone();
-            if from_tab && entry.1.as_object().is_none_or(Map::is_empty) {
-                entry.1 = read["session"].clone();
-            }
-            if let Some(databases) = databases {
-                entry.2 = json!(databases);
+            };
+            let key = pending_key(origin, top.as_deref());
+            // The local storage and the rest are the site's; the session
+            // storage is a tab's, and the first tab of a site gives it.
+            match origins.get_mut(&key) {
+                Some(known) if from_tab && !known.session.is_empty() => {
+                    let session = std::mem::take(&mut known.session);
+                    *known = stored;
+                    known.session = session;
+                }
+                _ => {
+                    origins.insert(key, stored);
+                }
             }
         };
         for view in self.watched_views() {
@@ -307,39 +399,46 @@ impl Browser {
             }
             // A page that cannot be asked, such as one that crashed, has
             // no storage to save.
-            let Ok(read) = page_call(&view, "storage", json!({}), DEFAULT_TIMEOUT_MS).await else {
+            let Ok(read) = page_call(
+                &view,
+                "storage",
+                json!({ "frames": true }),
+                DEFAULT_TIMEOUT_MS,
+            )
+            .await
+            else {
                 continue;
             };
+            take(&read, None, true);
+            for frame in read["frames"].as_array().into_iter().flatten() {
+                if frame["origin"]
+                    .as_str()
+                    .is_some_and(|inner| inner != origin)
+                {
+                    take(frame, Some(origin.clone()), true);
+                }
+            }
             open.insert(origin);
-            take(&read, true);
         }
         let closed = self.closed_sites(&open).await;
         for read in self.read_closed_sites(&closed).await {
-            take(&read, false);
+            take(&read, None, false);
         }
-        let origins: Vec<Value> = origins
-            .into_iter()
-            .map(|(origin, (local, session, databases))| {
-                let mut entry = json!({ "origin": origin, "local_storage": local });
-                if session.as_object().is_some_and(|items| !items.is_empty()) {
-                    entry["session_storage"] = session;
-                }
-                if databases.as_array().is_some_and(|list| !list.is_empty()) {
-                    entry["indexed_db"] = databases;
-                }
-                entry
-            })
-            .collect();
-        let databases: usize = origins
-            .iter()
-            .filter_map(|entry| entry["indexed_db"].as_array())
-            .map(Vec::len)
-            .sum();
+        let entries: Vec<Value> = origins.values().map(Stored::to_entry).collect();
+        let count = |field: &str| -> usize {
+            entries
+                .iter()
+                .filter_map(|entry| entry[field].as_array())
+                .map(Vec::len)
+                .sum()
+        };
         let mut result = json!({
             "cookies_saved": cookies.len(),
-            "origins_saved": origins.len(),
-            "databases_saved": databases,
-            "state": { "version": STATE_VERSION, "cookies": cookies, "origins": origins },
+            "origins_saved": entries.len(),
+            "databases_saved": count("indexed_db"),
+            "caches_saved": count("cache_storage"),
+            "service_workers_saved": count("service_workers"),
+            "state": { "version": STATE_VERSION, "cookies": cookies, "origins": entries },
         });
         if !skipped.is_empty() {
             // Too large for one save: named, not left out in silence.
@@ -410,42 +509,67 @@ impl Browser {
             stored += 1;
         }
         let sites = origins.len();
+        let mut frame_writes = Vec::new();
         {
             let mut pending = self.agent.pending_storage.borrow_mut();
             for origin in origins {
-                if !origin.local_storage.is_empty()
-                    || !origin.session_storage.is_empty()
-                    || !origin.indexed_db.is_empty()
+                let stored = Stored {
+                    origin: origin.origin,
+                    top: origin.top_origin,
+                    local: origin.local_storage,
+                    session: origin.session_storage,
+                    indexed_db: origin.indexed_db,
+                    cache_storage: origin.cache_storage,
+                    service_workers: origin.service_workers,
+                };
+                if Stored::from_read(
+                    &json!({
+                        "origin": stored.origin,
+                        "items": object(&stored.local),
+                        "session": object(&stored.session),
+                        "indexed_db": stored.indexed_db,
+                        "cache_storage": stored.cache_storage,
+                        "service_workers": stored.service_workers,
+                    }),
+                    None,
+                )
+                .is_none()
                 {
-                    pending.insert(
-                        origin.origin,
-                        Stored {
-                            local: origin.local_storage,
-                            session: origin.session_storage,
-                            indexed_db: origin.indexed_db,
-                        },
-                    );
+                    continue;
                 }
+                if stored.top.is_some() {
+                    frame_writes.push(stored.clone());
+                }
+                pending.insert(pending_key(&stored.origin, stored.top.as_deref()), stored);
             }
         }
-        // A site that is open gets its storage now.
+        // A site that is open gets its storage now, and so do its frames.
         let mut waiting = Vec::new();
         for view in self.watched_views() {
             let Some(origin) = origin_of(&view.web.uri().unwrap_or_default()) else {
                 continue;
             };
+            if view.web.is_loading() {
+                continue;
+            }
             let stored = self.agent.pending_storage.borrow().get(&origin).cloned();
-            if let Some(stored) = stored.filter(|_| !view.web.is_loading()) {
-                let written = page_call(
-                    &view,
-                    "storage",
-                    json!({
-                        "items": object(&stored.local),
-                        "session": object(&stored.session),
-                        "indexed_db": stored.indexed_db,
-                    }),
-                    DEFAULT_TIMEOUT_MS,
-                )
+            let frames: Vec<Value> = frame_writes
+                .iter()
+                .filter(|frame| frame.top.as_deref() == Some(origin.as_str()))
+                .map(Stored::to_entry)
+                .collect();
+            if stored.is_none() && frames.is_empty() {
+                continue;
+            }
+            let mut input = json!({ "frame_writes": frames });
+            if let Some(stored) = &stored {
+                input["items"] = object(&stored.local);
+                input["session"] = object(&stored.session);
+                input["indexed_db"] = json!(stored.indexed_db);
+                input["cache_storage"] = json!(stored.cache_storage);
+                input["service_workers"] = json!(stored.service_workers);
+            }
+            let written = page_call(&view, "storage", input, DEFAULT_TIMEOUT_MS)
                 .await
                 .map_err(|error| {
                     failed(
@@ -456,16 +580,15 @@ impl Browser {
                         ),
                     )
                 })?;
-                match written["indexed_db"].as_str() {
-                    Some("waiting") => waiting.push(origin),
-                    Some(problem) if problem.starts_with("not written") => {
-                        return Err(failed(
-                            ErrorKind::Internal,
-                            format!("The IndexedDB of {origin} is {problem}"),
-                        ));
-                    }
-                    _ => {}
+            match written["indexed_db"].as_str() {
+                Some("waiting") => waiting.push(origin),
+                Some(problem) if problem.starts_with("not written") => {
+                    return Err(failed(
+                        ErrorKind::Internal,
+                        format!("The IndexedDB of {origin} is {problem}"),
+                    ));
                 }
+                _ => {}
             }
         }
         self.refresh_state_scripts();
