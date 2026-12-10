@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **A soak test.** `scripts/soak.py` drives a headless browser through
+  cycles of opening, navigating and closing tabs on loopback pages for a
+  set time, and fails when memory or processes keep growing. The method
+  and results are in the new guide [Performance and soak](docs/performance.md).
 - **Answer dialogs and permission requests one by one.** With
   `dialogs --hold on` and `permissions --hold on`, the next ones wait
   for `--answer`, so a client can read a prompt's question before it
@@ -122,6 +126,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Closed tabs kept their web processes in automation.** The network
+  log of a browser started for automation kept every closed page alive,
+  with its web process: a soak run reached 441 processes and 17 GiB in
+  two minutes. Closed pages are now released.
 - **Long control directories.** A control socket path longer than the
   107 bytes of a socket address was refused; the browser and
   `bitter-cli` now reach it through its directory in `/proc/self/fd`.
