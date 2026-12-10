@@ -15,6 +15,11 @@ All notable changes to Bitter Browser are documented here. The format follows
   emulation a click is a tap with touch events, while `pointer: coarse`,
   `hover: none` and the emulated resolution apply to style sheets and
   `matchMedia`.
+- **More of a site in the storage state.** `state save` also keeps the
+  storage of frames of other sites (for the site they are in), Cache
+  Storage and service workers, and `state load` gives them back.
+- **Frames in `read --format html`.** Each `<iframe>` of the HTML carries
+  its document as `srcdoc`, also for frames of other sites.
 - **Phone sizes in `emulate`.** A page area narrower or lower than the
   window can be, such as 390 by 700 pixels, is given to the pages
   themselves, in the middle of the area, so pages, media queries and
