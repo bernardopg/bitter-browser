@@ -5727,7 +5727,9 @@ document.getElementById("slow").addEventListener("click", (event) => {
         let held = ok(&f, "browser.dialogs", json!({ "hold": true }));
         assert_eq!(held["hold"], true);
         // The page asks; the client reads the question and answers it.
-        value("setTimeout(() => { document.title = 'got ' + prompt('Your name?', 'nobody'); }, 300)");
+        value(
+            "setTimeout(() => { document.title = 'got ' + prompt('Your name?', 'nobody'); }, 300)",
+        );
         let mut waiting = Value::Null;
         assert!(wait_until(Duration::from_secs(5), || {
             waiting = ok(&f, "browser.dialogs", json!({}))["waiting"].clone();
