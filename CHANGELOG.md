@@ -118,9 +118,9 @@ All notable changes to Bitter Browser are documented here. The format follows
   of automation, so a new or temporary profile no longer downloads and
   compiles them again: that took more than 10 seconds of processor time
   and 200 MB at every start of `--temporary`.
-- **The start tab of an automation profile is taken over.** The first
-  tab a program opens in a profile of automation uses the unused new tab
-  page, and ends its process: one tab, one web process and five sandbox
+- **The start tab of an automation profile is replaced.** When the first
+  tab a program opens in a profile of automation has loaded, the unused
+  new tab page closes: one tab, one web process and five sandbox
   processes fewer.
 - **A real benchmark.** `scripts/agent-benchmark.py` measures Bitter
   Browser, Playwright MCP, Chrome DevTools MCP and Lightpanda on the same
@@ -157,6 +157,15 @@ All notable changes to Bitter Browser are documented here. The format follows
   does not lose it in the middle of a call (AGT-17).
 
 ### Fixed
+
+- **Content blocking said it was ready too soon.** When both lists were
+  updated, the status turned to ready as soon as the first one was
+  compiled, while the other still blocked with its old rules. It now
+  waits for every list.
+- **Frames of other sites that answer late.** A frame that missed the
+  first greeting while busy is greeted again, and the operation it runs
+  has a time of its own; a frame that does not answer is reported as
+  such, not as a script error.
 
 - **The address bar after a tab stops responding.** When a page's
   process ended, the address bar went blank, or kept showing where the
