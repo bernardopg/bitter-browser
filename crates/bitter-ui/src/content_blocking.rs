@@ -71,6 +71,9 @@ pub struct ContentBlocker {
     filters: RefCell<Vec<(String, UserContentFilter)>>,
     status: RefCell<Status>,
     downloads_pending: Cell<usize>,
+    /// Lists being converted and compiled: the status is not ready until
+    /// every one is installed.
+    compiles_pending: Cell<usize>,
     listeners: RefCell<Vec<Box<dyn Fn()>>>,
     generation: Cell<u64>,
     revision: Cell<u64>,
@@ -89,6 +92,7 @@ impl ContentBlocker {
             filters: RefCell::default(),
             status: RefCell::new(Status::Off),
             downloads_pending: Cell::new(0),
+            compiles_pending: Cell::new(0),
             listeners: RefCell::default(),
             generation: Cell::new(0),
             revision: Cell::new(0),
@@ -237,6 +241,7 @@ impl ContentBlocker {
     }
 
     fn compile(self: &Rc<Self>, id: String, list: String, generation: u64) {
+        self.compiles_pending.set(self.compiles_pending.get() + 1);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let Ok((full, network)) = gio::spawn_blocking(move || {
@@ -251,6 +256,9 @@ impl ContentBlocker {
             })
             .await
             else {
+                if let Some(blocker) = weak.upgrade() {
+                    blocker.compiled();
+                }
                 return;
             };
             let Some(blocker) = weak.upgrade() else {
@@ -272,10 +280,14 @@ impl ContentBlocker {
                     return;
                 };
                 if blocker.generation.get() != generation {
+                    blocker.compiled();
                     return;
                 }
                 match (result, fallback) {
-                    (Ok(filter), _) => blocker.install(id, filter),
+                    (Ok(filter), _) => {
+                        blocker.compiled();
+                        blocker.install(id, filter);
+                    }
                     (Err(error), Some(fallback)) => {
                         tracing::warn!(
                             "Could not compile {id}, retrying without element hiding: {error}"
@@ -284,10 +296,17 @@ impl ContentBlocker {
                     }
                     (Err(error), None) => {
                         tracing::warn!("Could not compile {id}: {error}");
+                        blocker.compiled();
                         blocker.set_status(Status::Failed(error.to_string()));
                     }
                 }
             });
+    }
+
+    /// One compilation that `compile` began has ended.
+    fn compiled(&self) {
+        self.compiles_pending
+            .set(self.compiles_pending.get().saturating_sub(1));
     }
 
     fn install(&self, id: String, filter: UserContentFilter) {
@@ -301,7 +320,10 @@ impl ContentBlocker {
     }
 
     fn refresh_status(&self) {
-        if !self.enabled.get() || self.downloads_pending.get() > 0 {
+        if !self.enabled.get()
+            || self.downloads_pending.get() > 0
+            || self.compiles_pending.get() > 0
+        {
             return;
         }
         if matches!(*self.status.borrow(), Status::Failed(_)) {

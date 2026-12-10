@@ -127,8 +127,10 @@ function frameToken(origin) {
   return sha256(`${key}\n${origin}\n${key}`);
 }
 
-// How long a frame may take to answer.
+// How long a frame may take to answer that it is there.
 const FRAME_WAIT = 2000;
+// How long a frame that answered may take to run an operation.
+const CALL_WAIT = 10000;
 // How deep frames of other sites are followed into one another.
 const MAX_FRAME_DEPTH = 3;
 
@@ -142,7 +144,10 @@ function isForeign(frame) {
 }
 
 // Asks a frame of another site to run an operation. Resolves with the
-// frame's answer, or with nothing when it does not answer.
+// frame's answer, or with nothing when it does not answer: the frame has
+// FRAME_WAIT to greet, and greeted is asked again once on the way, in
+// case it missed the first greeting while busy; then CALL_WAIT to run the
+// operation.
 function askFrame(frame, operation, input) {
   return new Promise((resolve) => {
     const inner = frame.contentWindow;
@@ -150,37 +155,64 @@ function askFrame(frame, operation, input) {
       resolve(null);
       return;
     }
-    const timer = setTimeout(() => resolve(null), FRAME_WAIT);
-    const hello = new MessageChannel();
-    hello.port1.onmessage = (greeting) => {
-      const origin = greeting.data?.origin;
-      if (typeof origin !== "string" || !/^https?:\/\/[^/]+$/.test(origin)) {
+    let done = false;
+    let greeted = false;
+    let timer;
+    const finish = (value) => {
+      if (!done) {
+        done = true;
         clearTimeout(timer);
-        resolve(null);
-        return;
-      }
-      const call = new MessageChannel();
-      call.port1.onmessage = (answer) => {
-        clearTimeout(timer);
-        resolve(typeof answer.data === "string" ? answer.data : null);
-      };
-      try {
-        inner.postMessage(
-          {
-            bitterAgent: "call",
-            token: frameToken(origin),
-            operation,
-            input: JSON.stringify(input),
-          },
-          origin,
-          [call.port2],
-        );
-      } catch {
-        clearTimeout(timer);
-        resolve(null);
+        // Why the last frame that gave nothing did not answer.
+        state.frameSilence = value !== null ? null : greeted ? "operation" : "greeting";
+        resolve(value);
       }
     };
-    inner.postMessage({ bitterAgent: "hello" }, "*", [hello.port2]);
+    timer = setTimeout(() => finish(null), FRAME_WAIT);
+    const greet = () => {
+      const hello = new MessageChannel();
+      hello.port1.onmessage = (greeting) => {
+        if (greeted || done) {
+          return;
+        }
+        greeted = true;
+        const origin = greeting.data?.origin;
+        if (typeof origin !== "string" || !/^https?:\/\/[^/]+$/.test(origin)) {
+          finish(null);
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(null), CALL_WAIT);
+        const call = new MessageChannel();
+        call.port1.onmessage = (answer) => {
+          finish(typeof answer.data === "string" ? answer.data : null);
+        };
+        try {
+          inner.postMessage(
+            {
+              bitterAgent: "call",
+              token: frameToken(origin),
+              operation,
+              input: JSON.stringify(input),
+            },
+            origin,
+            [call.port2],
+          );
+        } catch {
+          finish(null);
+        }
+      };
+      try {
+        inner.postMessage({ bitterAgent: "hello" }, "*", [hello.port2]);
+      } catch {
+        finish(null);
+      }
+    };
+    greet();
+    setTimeout(() => {
+      if (!greeted && !done) {
+        greet();
+      }
+    }, FRAME_WAIT / 4);
   });
 }
 
@@ -313,7 +345,12 @@ async function callFrame(frame, operation, input) {
     // Not an answer of this script: reported below.
   }
   if (!parsed || typeof parsed !== "object") {
-    throw new Failure("no_such_element", "The frame did not answer. Take a new snapshot.");
+    throw new Failure(
+      "no_such_element",
+      state.frameSilence === "operation"
+        ? `The frame did not finish “${operation}” in time.`
+        : "The frame did not answer. Take a new snapshot.",
+    );
   }
   if (parsed.error) {
     throw new Failure(parsed.error.kind, parsed.error.message);

@@ -13,8 +13,10 @@
 </p>
 
 <p align="center">
+  <a href="https://browser.bebitterbebetter.com.br/"><b>Website</b></a> ·
   <a href="#install"><b>Install</b></a> ·
   <a href="#features"><b>Features</b></a> ·
+  <a href="#for-ai-agents"><b>AI agents</b></a> ·
   <a href="#build-from-source"><b>Build</b></a> ·
   <a href="#documentation"><b>Docs</b></a> ·
   <a href="TASKS.md"><b>Roadmap</b></a> ·
@@ -27,7 +29,11 @@
 
 Bitter Browser is a web browser for the Linux desktop, built with Rust, GTK 4,
 libadwaita and WebKitGTK 6. Tabs live in a vertical sidebar, split across two
-workspaces, and the interface follows the GNOME design language.
+workspaces, and the interface follows the GNOME design language. It is also
+a browser for AI agents: Claude Code, Codex, Gemini CLI, pi and other agent
+tools drive it through its MCP server, in a profile of their own.
+
+Website and documentation: <https://browser.bebitterbebetter.com.br/>
 
 > [!WARNING]
 > Bitter Browser is **experimental** and has not had an independent security
@@ -117,6 +123,33 @@ Default browser** or run
 distribution and desktop (GNOME, KDE Plasma, Xfce, Cinnamon, MATE), upgrades
 from the old `com.bitterbrowser.Browser` ID and uninstalling.
 
+## For AI agents
+
+The browser has an MCP server, `bitter-cli agent mcp`, that any MCP client
+starts on its own. Add it once to your agent tool:
+
+| Tool | Command |
+| --- | --- |
+| Claude Code | `claude mcp add --scope user bitter-browser -- bitter-cli agent mcp --headless --prewarm` |
+| Codex | `codex mcp add bitter-browser -- bitter-cli agent mcp --headless --prewarm` |
+| Gemini CLI | `gemini mcp add bitter-browser bitter-cli agent mcp --headless --prewarm` |
+| pi | `pi mcp add bitter-browser -- bitter-cli agent mcp --headless --prewarm` |
+| Amp | `amp mcp add bitter-browser -- bitter-cli agent mcp --headless --prewarm` |
+
+Cursor, VS Code, Zed, OpenCode, Crush, Kiro, Windsurf, Cline, Goose,
+Continue, GitHub Copilot CLI and others are in
+[Set up for AI agents](docs/agent-setup.md), with clients that take only an
+address (HTTP) and agents that use the command line instead of MCP. The
+agent works in a separate `Agent` profile, beside your own browser; pages
+load in a window without a screen, and your own window is used only after
+you allow it. What the agent can do is in [Automation](docs/agents.md) and
+the [tool reference](docs/agent-tools.md).
+
+Measured on the same pages, it starts sooner than Playwright MCP and Chrome
+DevTools MCP and does a whole form task in 268 ms, against 1262 ms and
+844 ms, with half their memory. The method, every measure and the steps
+where it loses are in the [benchmark](docs/agent-benchmark.md).
+
 ## Keyboard shortcuts
 
 | Action | Shortcut |
@@ -193,9 +226,10 @@ The usage guides are also on the website:
 | [Navigation policy](docs/navigation-policy.md) | Which addresses load, and who may ask for them |
 | [Backup, export and import](docs/backup.md) | Moving bookmarks and history between browsers and computers |
 | [Automation](docs/agents.md) | Driving the browser from scripts and AI agents: commands, MCP server, headless mode, protocol and limits |
-| [Set up for AI agents](docs/agent-setup.md) | Installing the browser and connecting it to Claude Code, Codex, Gemini CLI, Cursor, VS Code, Zed, OpenCode and other agent tools |
+| [Set up for AI agents](docs/agent-setup.md) | Installing the browser and connecting it to Claude Code, Codex, Gemini CLI, pi, Cursor, VS Code, Zed, OpenCode, Amp, Crush and other agent tools, or using it from the command line |
 | [Automation tools](docs/agent-tools.md) | Every tool with its command line, MCP name, protocol method and parameters |
-| [Automation benchmark](docs/agent-benchmark.md) | The MCP server measured against Playwright MCP and Chrome DevTools MCP on the same pages |
+| [Automation benchmark](docs/agent-benchmark.md) | The MCP server measured against Playwright MCP, Chrome DevTools MCP and Lightpanda on the same pages, with charts |
+| [Performance and soak](docs/performance.md) | Startup, navigation, memory and long-run measurements, and the regressions they found |
 | [ADR 0001](docs/adr/0001-automation-interface.md) | Why the browser has its own control interface, with what WebDriver and the remote inspector can do on WebKitGTK |
 | [Threat model](docs/threat-model.md) | Trust boundaries, threats and what is verified |
 | [Web compatibility](docs/web-compatibility.md) | What was checked on local fixtures and real sites |

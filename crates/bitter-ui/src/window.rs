@@ -381,7 +381,7 @@ impl BitterWindow {
         self.browser.begin_automation();
     }
 
-    /// Lets the first tab a program opens take over the start tab, while
+    /// Lets the first tab a program opens replace the start tab, while
     /// nothing was loaded in it: one page and one web process fewer.
     pub fn offer_start_tab(&self) {
         self.browser.agent.start_tab_free.set(true);
@@ -1985,16 +1985,11 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
-        view.web.connect_web_process_terminated(move |web, reason| {
+        view.web.connect_web_process_terminated(move |web, _| {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
                 && let Some(view) = tab.view_for(web)
             {
                 let view = &*view;
-                if reason == webkit6::WebProcessTerminationReason::TerminatedByApi
-                    && view.process_ended_on_purpose.take()
-                {
-                    return;
-                }
                 *view.requested.borrow_mut() = tab.uri();
                 view.show_problem(
                     "This tab stopped responding",
