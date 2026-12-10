@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+# Hooks for tests of other crates, such as a simulated full disk.
+test-support = []
+
 [dependencies]
 rusqlite.workspace = true
 toml_edit.workspace = true

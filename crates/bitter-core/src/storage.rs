@@ -69,6 +69,32 @@ pub(crate) fn open(
     })
 }
 
+/// Makes the database behave as if the disk were full, or lifts that.
+///
+/// A full database may not grow past its current size, so a write that
+/// needs another page fails with `SQLITE_FULL`, the error SQLite reports
+/// when the disk is full. Lifting the limit also checks that the failed
+/// writes left the database intact. For tests of failure handling.
+#[cfg(feature = "test-support")]
+pub(crate) fn simulate_full_disk(conn: &Connection, full: bool) -> rusqlite::Result<()> {
+    if full {
+        // Free pages would take new writes: pack the file first.
+        conn.execute_batch("VACUUM")?;
+        let pages: u32 = conn.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        return conn.pragma_update(None, "max_page_count", pages);
+    }
+    conn.pragma_update(None, "max_page_count", 0xFFFF_FFFE_u32)?;
+    let check: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    if check == "ok" {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            Some(check),
+        ))
+    }
+}
+
 fn upgrade(conn: &mut Connection, migration: &str, probes: &[&str]) -> Result<(), SchemaError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;

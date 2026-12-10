@@ -298,7 +298,14 @@ the address bar is tinted while it is shown.
 EasyList and EasyPrivacy are downloaded from easylist.to into the profile,
 converted to WebKit content blocker rules and compiled by WebKit, which
 caches the result. Lists refresh every four days and from Preferences →
-Privacy → Update Now. A failed update keeps the previous lists. Filters
+Privacy → Update Now. Each list comes over HTTPS from its published
+address, in a private session without cookies or cache; a download is
+accepted only when it looks like a filter list (an `[Adblock` header and
+more than ten rules) and is no larger than 8 MiB. A failed update (an
+error page, an oversized answer, no connection) keeps the previous lists,
+which go on blocking, and Preferences says that the update failed until
+the next one succeeds. There is no signature to check: easylist.to
+publishes none. Filters
 that WebKit cannot express (regular expressions, scriptlets, `$csp`,
 `$redirect` and similar) are skipped rather than approximated. Turn blocking
 off for a site from the address bar icon.
@@ -440,7 +447,10 @@ permission that is remembered and reported to the page, the context menu,
 the Web Inspector, element hiding by the built-in filter list and the site,
 clearing and permissions panels. It also checks that a split view follows
 Ctrl+F6 and a click, and comes back after a restart. Filter list downloads are disabled in the
-test through `BITTER_OFFLINE_FILTER_LISTS`. It
+test through `BITTER_OFFLINE_FILTER_LISTS`; the unit test
+`content_blocking::tests::maintained_lists_are_downloaded_checked_kept_and_refreshed`
+serves the lists from a loopback server instead and follows them through
+download, blocking, three failed updates and a refresh of stale lists. It
 also checks that the 50-tab and
 100-tab fixtures request only the selected page at launch. Time ends when
 the window becomes visible. RSS covers the browser process and excludes
