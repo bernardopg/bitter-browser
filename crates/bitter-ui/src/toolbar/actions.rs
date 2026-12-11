@@ -1,6 +1,7 @@
 use gtk4::prelude::*;
 
 pub struct Actions {
+    loading: std::cell::Cell<bool>,
     container: gtk4::Box,
     back: gtk4::Button,
     forward: gtk4::Button,
@@ -10,18 +11,21 @@ pub struct Actions {
 impl Actions {
     pub fn new() -> Self {
         let container = gtk4::Box::builder().spacing(4).build();
-        let back = button("go-previous-symbolic", "Back (Alt+Left)", "win.back");
-        let forward = button("go-next-symbolic", "Forward (Alt+Right)", "win.forward");
-        let reload = button("view-refresh-symbolic", "Reload (Ctrl+R)", "win.reload");
+        let back = button("go-previous-symbolic", "Back", "win.back");
+        let forward = button("go-next-symbolic", "Forward", "win.forward");
+        let reload = button("view-refresh-symbolic", "Reload", "win.reload");
         for button in [&back, &forward, &reload] {
             container.append(button);
         }
-        Self {
+        let actions = Self {
+            loading: std::cell::Cell::new(false),
             container,
             back,
             forward,
             reload,
-        }
+        };
+        actions.refresh_tooltips();
+        actions
     }
 
     pub fn widget(&self) -> &gtk4::Widget {
@@ -54,14 +58,28 @@ impl Actions {
         } else {
             "view-refresh-symbolic"
         });
-        let label = if loading {
-            "Stop loading (Escape)"
+        self.loading.set(loading);
+        let label = if loading { "Stop loading" } else { "Reload" };
+        let tooltip = if loading {
+            "Stop loading (Escape)".to_owned()
         } else {
-            "Reload (Ctrl+R)"
+            crate::commands::tooltip("Reload", "refresh")
         };
-        self.reload.set_tooltip_text(Some(label));
+        self.reload.set_tooltip_text(Some(&tooltip));
         self.reload
             .update_property(&[gtk4::accessible::Property::Label(label)]);
+    }
+
+    /// Shows the current shortcuts in the tooltips.
+    pub fn refresh_tooltips(&self) {
+        self.back
+            .set_tooltip_text(Some(&crate::commands::tooltip("Back", "back")));
+        self.forward
+            .set_tooltip_text(Some(&crate::commands::tooltip("Forward", "forward")));
+        if !self.loading.get() {
+            self.reload
+                .set_tooltip_text(Some(&crate::commands::tooltip("Reload", "refresh")));
+        }
     }
 }
 

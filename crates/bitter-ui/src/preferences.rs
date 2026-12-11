@@ -120,6 +120,12 @@ pub trait Hooks {
     fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String>;
     /// Imports a backup or bookmark file. Returns what to tell the user.
     fn import_backup(&self, path: &Path) -> Result<String, String>;
+    /// The web address new tabs open instead of the browser's page.
+    fn start_address(&self) -> Option<String>;
+    /// Makes new tabs open `address`, or the browser's page with `None`.
+    fn set_start_address(&self, address: Option<String>) -> Result<(), String>;
+    /// Opens the Keyboard Shortcuts dialog over the preferences.
+    fn show_shortcuts(&self, parent: &adw::PreferencesDialog);
 }
 
 pub fn current(state: &PreferenceState) -> Preferences {
@@ -435,6 +441,21 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         |prefs| prefs.restore_session,
         |prefs, value| prefs.restore_session = value,
     );
+    start_page_rows(context, &startup);
+    let keyboard = group(page, "Keyboard", None);
+    let shortcuts = adw::ButtonRow::builder()
+        .title("Customize Keyboard Shortcuts")
+        .end_icon_name("go-next-symbolic")
+        .build();
+    let weak = Rc::downgrade(context);
+    shortcuts.connect_activated(move |_| {
+        if let Some(context) = weak.upgrade()
+            && let Some(dialog) = context.dialog.upgrade()
+        {
+            context.hooks.show_shortcuts(&dialog);
+        }
+    });
+    keyboard.add(&shortcuts);
     let memory = group(page, "Memory", None);
     choice(
         context,
@@ -477,6 +498,80 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         |prefs| prefs.spell_check,
         |prefs, value| prefs.spell_check = value,
     );
+}
+
+/// What a new tab opens: the browser's page, or a web address.
+fn start_page_rows(context: &Rc<Context>, group: &adw::PreferencesGroup) {
+    let current = context.hooks.start_address();
+    let choice = adw::ComboRow::builder()
+        .title("New tabs open")
+        .subtitle("The start page with your sites, or a page of the web")
+        .model(&gtk4::StringList::new(&["Start page", "A web address"]))
+        .selected(u32::from(current.is_some()))
+        .sensitive(context.editable)
+        .build();
+    let address = adw::EntryRow::builder()
+        .title("Address, such as google.com")
+        .input_purpose(gtk4::InputPurpose::Url)
+        .show_apply_button(true)
+        .text(current.as_deref().unwrap_or_default())
+        .visible(current.is_some())
+        .build();
+    group.add(&choice);
+    group.add(&address);
+    let weak = Rc::downgrade(context);
+    let field = address.clone();
+    choice.connect_selected_notify(move |choice| {
+        let Some(context) = weak.upgrade() else {
+            return;
+        };
+        let web = choice.selected() == 1;
+        field.set_visible(web);
+        if web {
+            // The address is saved once it is applied.
+            field.grab_focus();
+        } else if let Err(error) = context.hooks.set_start_address(None) {
+            context.report("The start page could not be saved", &error);
+        }
+    });
+    let weak = Rc::downgrade(context);
+    address.connect_apply(move |row| {
+        let Some(context) = weak.upgrade() else {
+            return;
+        };
+        match start_address(&row.text()) {
+            Some(address) => match context.hooks.set_start_address(Some(address.clone())) {
+                Ok(()) => {
+                    row.set_text(&address);
+                    row.remove_css_class("error");
+                    context.notify("New tabs open this address.");
+                }
+                Err(error) => context.report("The start page could not be saved", &error),
+            },
+            None => row.add_css_class("error"),
+        }
+    });
+}
+
+/// A typed start page as a web address: `google.com` becomes
+/// `https://google.com/`.
+fn start_address(input: &str) -> Option<String> {
+    let input = input.trim();
+    if input.is_empty() || input.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let candidate = if input.contains("://") {
+        input.to_owned()
+    } else {
+        format!("https://{input}")
+    };
+    let parsed = url::Url::parse(&candidate).ok()?;
+    let host = parsed.host_str()?;
+    if !(host.contains('.') || host == "localhost") {
+        return None;
+    }
+    let address = parsed.to_string();
+    bitter_core::new_tab::web_address(&address).then_some(address)
 }
 
 fn appearance_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
@@ -1313,6 +1408,7 @@ mod tests {
 
     #[derive(Default)]
     struct FakeHooks {
+        start: RefCell<Option<String>>,
         applied: Cell<Option<Preferences>>,
         permissions: RefCell<Vec<SitePermission>>,
         files: RefCell<Vec<String>>,
@@ -1367,6 +1463,16 @@ mod tests {
                     skipped: 2,
                 }),
             }
+        }
+        fn start_address(&self) -> Option<String> {
+            self.start.borrow().clone()
+        }
+        fn set_start_address(&self, address: Option<String>) -> Result<(), String> {
+            self.start.replace(address);
+            Ok(())
+        }
+        fn show_shortcuts(&self, _: &adw::PreferencesDialog) {
+            self.files.borrow_mut().push("shortcuts".into());
         }
         fn import_backup(&self, path: &Path) -> Result<String, String> {
             if path.file_name().is_some_and(|name| name == "locked.json") {

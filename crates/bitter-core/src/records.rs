@@ -20,11 +20,11 @@ struct Envelope<T> {
     data: T,
 }
 
-fn invalid(message: &str) -> io::Error {
+pub(crate) fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
 }
 
-fn load<T: DeserializeOwned + Default>(store: &Store, version: u32) -> io::Result<T> {
+pub(crate) fn load<T: DeserializeOwned + Default>(store: &Store, version: u32) -> io::Result<T> {
     let Some(bytes) = store.read(MAX_BYTES)? else {
         return Ok(T::default());
     };
@@ -35,7 +35,7 @@ fn load<T: DeserializeOwned + Default>(store: &Store, version: u32) -> io::Resul
     Ok(envelope.data)
 }
 
-fn save<T: Serialize>(store: &Store, version: u32, data: &T) -> io::Result<()> {
+pub(crate) fn save<T: Serialize>(store: &Store, version: u32, data: &T) -> io::Result<()> {
     let bytes = serde_json::to_vec(&Envelope { version, data })?;
     if bytes.len() > MAX_BYTES {
         return Err(invalid("file is too large"));

@@ -25,7 +25,7 @@ impl Toolbar {
 
         let sidebar = gtk4::Button::builder()
             .icon_name("sidebar-show-symbolic")
-            .tooltip_text("Toggle sidebar (F9)")
+            .tooltip_text(crate::commands::tooltip("Toggle sidebar", "toggle_sidebar"))
             .action_name("win.toggle_sidebar")
             .build();
         sidebar.update_property(&[gtk4::accessible::Property::Label("Toggle sidebar")]);
@@ -77,6 +77,17 @@ impl Toolbar {
     /// Adds a widget to the end of the header bar, left of earlier ones.
     pub fn pack_end(&self, widget: &impl IsA<gtk4::Widget>) {
         self.header.pack_end(widget);
+    }
+
+    /// Shows the current shortcuts in the tooltips.
+    pub fn refresh_tooltips(&self) {
+        self.actions.refresh_tooltips();
+        self.sidebar
+            .set_tooltip_text(Some(&crate::commands::tooltip(
+                "Toggle sidebar",
+                "toggle_sidebar",
+            )));
+        self.omnibar.set_bookmark(self.omnibar.bookmark_state());
     }
 
     pub fn omnibar(&self) -> &omnibar::Omnibar {

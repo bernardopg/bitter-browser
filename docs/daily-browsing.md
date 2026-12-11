@@ -36,6 +36,44 @@ The main menu at the end of the toolbar lists the same actions with their
 shortcuts, zoom buttons, **Keyboard Shortcuts** and **About Bitter
 Browser**. The command palette (Ctrl+K) finds every command by name.
 
+### Changing shortcuts
+
+The table lists the default keys. **Keyboard Shortcuts** (Ctrl+?, the main
+menu, or **Preferences › General › Customize Keyboard Shortcuts**) lists
+every command with the keys it uses now, and lets you change them:
+
+- **Change**: click a command and press the new keys. A shortcut needs
+  Ctrl, Alt or Super, or a function key, so that it never takes a letter
+  you type. Enter or **Set Shortcut** keeps it, Escape cancels.
+- **Remove**: press Backspace in the same dialog.
+- **Conflicts**: when another command already uses the keys, the dialog
+  names it, and setting them moves them from that command. A warning icon
+  marks shortcuts that clash, for example after an import.
+- **Restore**: the undo button on a changed command gives back its default
+  keys; **Restore All** does so for every command.
+
+Ctrl+1 to Ctrl+9, F10, F11 and Ctrl+Q stay as they are. Shortcuts are saved
+in the profile, so each profile has its own.
+
+## New Tab page
+
+A new tab shows the sites you visit most, with their icons. Hover a tile,
+or reach it with Tab, to see its buttons:
+
+- **‹ ›** move it one place earlier or later; you can also drag it.
+- **✎** edits its name and address, **×** removes it.
+- **Add site** (above the grid) adds a site by its address, such as
+  `github.com`.
+
+After the first change the grid is your own list of up to 12 sites, and
+stays as you left it. **Use frequently visited** goes back to the sites you
+visit most; sites you removed from that list stay hidden.
+
+To open another page in new tabs, such as a search engine or GitHub, choose
+**Preferences › General › New tabs open › A web address** and type the
+address. **Customize** on the New Tab page goes there. Private tabs always
+open the built-in page, so they never load a site by themselves.
+
 ## Profiles
 
 The button at the foot of the sidebar shows the profile in use and opens

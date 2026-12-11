@@ -504,13 +504,65 @@ pub const COMMANDS: &[Command] = &[
     ),
 ];
 
+thread_local! {
+    /// The shortcuts the person changed, by command id, for the profile on
+    /// screen. Set by the window when it opens and after each change.
+    static CHANGED: std::cell::RefCell<std::collections::BTreeMap<String, Vec<String>>> =
+        std::cell::RefCell::default();
+}
+
+/// Uses these changed shortcuts from now on; commands not listed have
+/// their defaults.
+pub fn set_changed(changed: std::collections::BTreeMap<String, Vec<String>>) {
+    CHANGED.with(|current| *current.borrow_mut() = changed);
+}
+
+/// Shortcuts that cannot be changed: what they do and their accelerator.
+pub const FIXED: &[(&str, &str)] = &[
+    ("Switch to tab 1", "<Control>1"),
+    ("Switch to tab 2", "<Control>2"),
+    ("Switch to tab 3", "<Control>3"),
+    ("Switch to tab 4", "<Control>4"),
+    ("Switch to tab 5", "<Control>5"),
+    ("Switch to tab 6", "<Control>6"),
+    ("Switch to tab 7", "<Control>7"),
+    ("Switch to tab 8", "<Control>8"),
+    ("Switch to the last tab", "<Control>9"),
+    ("Toggle Full Screen", "F11"),
+    ("Main menu", "F10"),
+    ("Quit", "<Control>q"),
+];
+
 impl Command {
+    /// Whether the person may change this command's shortcuts. Full screen
+    /// keeps F11, which the window handles before pages see it.
+    pub fn editable(&self) -> bool {
+        self.id != "fullscreen"
+    }
+
+    /// The accelerators in use: the person's, or the defaults.
+    pub fn accels(&self) -> Vec<String> {
+        CHANGED
+            .with(|changed| changed.borrow().get(self.id).cloned())
+            .unwrap_or_else(|| {
+                self.accelerators
+                    .iter()
+                    .map(|accelerator| (*accelerator).to_owned())
+                    .collect()
+            })
+    }
+
+    /// Whether the person changed this command's shortcuts.
+    pub fn changed(&self) -> bool {
+        CHANGED.with(|changed| changed.borrow().contains_key(self.id))
+    }
+
     /// The first accelerator as people read it, such as `Ctrl+Shift+T`.
     pub fn shortcut(&self) -> String {
         match self.id {
             "fullscreen" => "F11".into(),
             _ => self
-                .accelerators
+                .accels()
                 .first()
                 .map(|accelerator| shortcut_label(accelerator))
                 .unwrap_or_default(),
@@ -537,9 +589,80 @@ pub fn search(query: &str) -> Vec<&'static Command> {
         .collect()
 }
 
-#[cfg(test)]
 pub fn find(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|command| command.id == id)
+}
+
+/// The shortcut of a command as people read it, or nothing.
+pub fn shortcut_of(id: &str) -> String {
+    find(id).map(Command::shortcut).unwrap_or_default()
+}
+
+/// A tooltip with the command's shortcut, such as `Downloads (Ctrl+J)`.
+pub fn tooltip(text: &str, id: &str) -> String {
+    match shortcut_of(id) {
+        shortcut if shortcut.is_empty() => text.to_owned(),
+        shortcut => format!("{text} ({shortcut})"),
+    }
+}
+
+/// The canonical form of an accelerator, so `<Ctrl>T` and `<Control>t`
+/// compare equal; `None` when GTK cannot read it.
+pub fn normalize(accelerator: &str) -> Option<String> {
+    let (key, modifiers) = gtk4::accelerator_parse(accelerator)?;
+    let key = key.to_lower();
+    gtk4::accelerator_valid(key, modifiers)
+        .then(|| gtk4::accelerator_name(key, modifiers).to_string())
+}
+
+/// Who else uses an accelerator: a command other than `except`, or a fixed
+/// shortcut. Returns the title to show.
+pub fn used_by(accelerator: &str, except: &str) -> Option<String> {
+    let wanted = normalize(accelerator)?;
+    let same = |other: &str| normalize(other).as_deref() == Some(wanted.as_str());
+    COMMANDS
+        .iter()
+        .filter(|command| command.id != except)
+        .find(|command| command.accels().iter().any(|other| same(other)))
+        .map(|command| command.title.to_owned())
+        .or_else(|| {
+            FIXED
+                .iter()
+                .find(|(_, fixed)| same(fixed))
+                .map(|(title, _)| (*title).to_owned())
+        })
+}
+
+/// Whether an accelerator belongs to a shortcut that cannot be changed.
+pub fn fixed(accelerator: &str) -> bool {
+    let wanted = normalize(accelerator);
+    wanted.is_some() && FIXED.iter().any(|(_, fixed)| normalize(fixed) == wanted)
+}
+
+/// The commands whose shortcuts clash with another command's or a fixed
+/// one, each with what it clashes with.
+pub fn conflicts() -> Vec<(&'static str, String)> {
+    COMMANDS
+        .iter()
+        .filter_map(|command| {
+            command
+                .accels()
+                .iter()
+                .find_map(|accelerator| used_by(accelerator, command.id))
+                .map(|other| (command.id, other))
+        })
+        .collect()
+}
+
+/// Whether a key may be a shortcut: with Ctrl, Alt or Super, or a function
+/// key. A letter alone would take it from text fields and pages.
+pub fn acceptable(key: gtk4::gdk::Key, modifiers: gtk4::gdk::ModifierType) -> bool {
+    use gtk4::gdk::ModifierType;
+    let strong = ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SUPER_MASK;
+    use gtk4::glib::translate::IntoGlib;
+    let function = (gtk4::gdk::Key::F1.into_glib()..=gtk4::gdk::Key::F35.into_glib())
+        .contains(&key.into_glib());
+    gtk4::accelerator_valid(key, modifiers) && (modifiers.intersects(strong) || function)
 }
 
 /// Turns a GTK accelerator such as `<Control><Shift>t` into `Ctrl+Shift+T`.

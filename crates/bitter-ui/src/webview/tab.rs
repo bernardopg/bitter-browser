@@ -68,6 +68,8 @@ pub struct TabView {
     /// when the connection returns.
     pub retry_online: Cell<bool>,
     pub requested: RefCell<String>,
+    /// The sites an internal page lists, whose icons it shows once known.
+    pub listed_sites: RefCell<Vec<String>>,
     /// What the page did under automation; set when a program first works
     /// with this page.
     pub agent: std::cell::OnceCell<Rc<super::agent_log::AgentLog>>,
@@ -275,6 +277,7 @@ impl TabView {
             visited: Cell::new(false),
             retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
+            listed_sites: RefCell::default(),
             agent: Default::default(),
         }
     }

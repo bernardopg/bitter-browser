@@ -19,6 +19,7 @@ mod profile_gate;
 mod profile_session;
 mod profiles_dialog;
 mod session_writer;
+mod shortcut_editor;
 mod sidebar;
 mod style;
 mod suggestion_worker;

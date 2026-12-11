@@ -16,21 +16,25 @@ use crate::webview::context_menu::{self, MenuActions};
 use crate::webview::permissions::{self, Prompt, Request};
 use crate::webview::tab::{Engine, Tab, TabView};
 use bitter_core::config::Preferences;
+use bitter_core::keybindings::KeyBindings;
+use bitter_core::new_tab::NewTabPage;
 use bitter_core::records::{Permission, SiteSettings, ZoomLevels, site_origin};
 use bitter_core::session::{
     self, FolderColor, HOME_URI, MAX_FOLDERS, MAX_PINS, MAX_TABS, SavedFolder, SavedPin, SavedTab,
     SavedWorkspace, Session, WorkspaceId,
 };
 use bitter_core::{bookmarks::Bookmarks, config::SearchEngine, history::History};
+use customize::changed_shortcuts;
 use gtk4::{gio, glib, prelude::*};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use webkit6::prelude::*;
 
+mod customize;
 mod hooks;
 mod organize;
 use organize::{display_order, sidebar_rows};
@@ -108,6 +112,12 @@ struct Browser {
     page_fullscreen: Cell<bool>,
     zoom_toast: RefCell<Option<adw::Toast>>,
     zoom_levels: RefCell<ZoomLevels>,
+    /// The keyboard shortcuts the person changed.
+    key_bindings: RefCell<KeyBindings>,
+    /// What a new tab shows.
+    new_tab_page: RefCell<NewTabPage>,
+    /// Site icons as `data:` addresses for internal pages, by page address.
+    favicons: RefCell<HashMap<String, String>>,
     history: History,
     bookmarks: Bookmarks,
     preferences: PreferenceState,
@@ -160,6 +170,16 @@ impl BitterWindow {
         // class, leaving the content area unpainted and text colors unset.
         window.add_css_class("browser-chrome");
         let window_state = window_state::load(&window);
+        // The profile's shortcuts, before the widgets that show them.
+        let (key_bindings, bindings_error) = KeyBindings::open(profile.store("shortcuts.json"));
+        if let Some(error) = bindings_error {
+            tracing::warn!("Could not read the keyboard shortcuts: {error}");
+        }
+        commands::set_changed(changed_shortcuts(&key_bindings));
+        let (new_tab_page, new_tab_error) = NewTabPage::open(profile.store("new-tab.json"));
+        if let Some(error) = new_tab_error {
+            tracing::warn!("Could not read the New Tab settings: {error}");
+        }
         let sidebar = Sidebar::new();
         let toolbar = Toolbar::new();
         let stack = gtk4::Stack::builder()
@@ -285,6 +305,9 @@ impl BitterWindow {
             page_fullscreen: Cell::new(false),
             zoom_toast: Default::default(),
             zoom_levels: RefCell::new(zoom_levels),
+            key_bindings: RefCell::new(key_bindings),
+            new_tab_page: RefCell::new(new_tab_page),
+            favicons: Default::default(),
             history,
             bookmarks,
             preferences: config,
@@ -529,8 +552,8 @@ impl Browser {
                 }
             });
             window.add_action(&action);
-            app.set_accels_for_action(&format!("win.{id}"), command.accelerators);
         }
+        self.apply_shortcuts(app);
         // Ctrl+1 to Ctrl+8 pick a tab by position; Ctrl+9 picks the last one.
         let select_tab = gio::SimpleAction::new("select_tab", Some(glib::VariantTy::INT32));
         let weak = Rc::downgrade(self);
@@ -814,7 +837,7 @@ impl Browser {
                 }
             }),
             "home" => self.navigate_active(HOME_URI),
-            "shortcuts" => self.present_dialog(&crate::dialogs::shortcuts()),
+            "shortcuts" => self.show_shortcuts(None),
             "about" => self.present_dialog(&crate::dialogs::about()),
             "next_tab" => self.cycle(1),
             "previous_tab" => self.cycle(-1),
@@ -1735,26 +1758,47 @@ impl Browser {
 
     /// The same, with extra request headers for a web address.
     fn navigate_with(&self, tab: &Tab, view: &TabView, uri: &str, headers: &[(String, String)]) {
+        // A new tab opens the page the person chose instead of the
+        // browser's own; a private one keeps its explanation.
+        let start = (uri == HOME_URI && !tab.private)
+            .then(|| self.start_address())
+            .flatten();
+        let uri = start.as_deref().unwrap_or(uri);
+        let mut listed = Vec::new();
         let html = match uri {
             HOME_URI if tab.private => Some(internal_pages::private_tab(&Look::current())),
-            HOME_URI => Some(internal_pages::new_tab(
-                &Look::current(),
-                &self.frequent_sites(),
-            )),
+            HOME_URI => {
+                let (sites, customized) = self.new_tab_sites();
+                listed = sites.iter().map(|site| site.url.clone()).collect();
+                Some(internal_pages::new_tab(
+                    &Look::current(),
+                    &internal_pages::NewTabView {
+                        sites: &sites,
+                        customized,
+                    },
+                ))
+            }
             "bitter://history" => Some(match self.history.recent(100) {
-                Ok(rows) => internal_pages::list(&Look::current(), ListKind::History, &rows),
+                Ok(rows) => {
+                    listed = rows.iter().map(|(url, _)| url.clone()).collect();
+                    internal_pages::list(&Look::current(), ListKind::History, &rows)
+                }
                 Err(error) => {
                     internal_pages::unavailable(&Look::current(), "History", &error.to_string())
                 }
             }),
             "bitter://bookmarks" => Some(match self.bookmarks.get_all() {
-                Ok(rows) => internal_pages::list(&Look::current(), ListKind::Bookmarks, &rows),
+                Ok(rows) => {
+                    listed = rows.iter().map(|(url, _)| url.clone()).collect();
+                    internal_pages::list(&Look::current(), ListKind::Bookmarks, &rows)
+                }
                 Err(error) => {
                     internal_pages::unavailable(&Look::current(), "Bookmarks", &error.to_string())
                 }
             }),
             _ => None,
         };
+        view.listed_sites.replace(listed);
         let title = match uri {
             HOME_URI => home_title(tab.private),
             "bitter://history" => "History",
@@ -1876,6 +1920,10 @@ impl Browser {
                         let title = web.title().filter(|title| !title.trim().is_empty());
                         tab.update(&uri, title.as_deref().unwrap_or(&uri));
                         browser.display_active_address(&tab);
+                        let listed = view.listed_sites.take();
+                        if !listed.is_empty() && uri.starts_with("bitter://") {
+                            browser.fill_favicons(&tab, view, listed);
+                        }
                         if !view.cancelled.get() {
                             view.visited.set(true);
                             if !tab.private {
@@ -2172,6 +2220,16 @@ impl Browser {
                 && let Some(bookmark) = internal_edit_target(uri)
             {
                 browser.edit_bookmark(&bookmark);
+                decision.ignore();
+                return true;
+            }
+            if action.is_user_gesture()
+                && let Some(uri) = request_uri.as_deref()
+                && let Some(changed) = browser.handle_new_tab_action(&tab.uri(), uri)
+            {
+                if changed {
+                    browser.refresh_new_tab_pages();
+                }
                 decision.ignore();
                 return true;
             }
