@@ -14,7 +14,7 @@ most of it works, until its remaining gaps are closed.
 | Browsing | Profiles, tabs in two workspaces with folders that can be customized and pinned, quick-access pins, a split view, a memory saver that unloads idle tabs, layout densities with a sidebar and a toolbar that hide (Zen Mode), private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs with `window.opener`, context menu, Web Inspector, printing. |
 | Privacy and security | Per-site permissions, ad and tracker blocking (built-in list, EasyList, EasyPrivacy), HTTPS-only mode, tracking prevention, third-party cookie policy, permission expiry, a written navigation policy, clearing browsing data. No independent security review yet. |
 | Data | Profiles with SQLCipher-encrypted databases (history, bookmarks, settings, session, site settings, zoom and download records), keys in the system keyring or behind a password, locked XDG directories, versioned migrations, and a checked move of the plain files of earlier versions. Website data kept by WebKit is separate per profile and not encrypted. |
-| Packaging | Offline Flatpak, Debian and RPM packages and a portable archive for x86-64 and aarch64, a signed pacman repository and three AUR packages. The release workflow installs the native packages on the distribution images of both architectures. Releases include signed tags, SBOMs, checksums and provenance attestations. A generator for signed APT and RPM repositories exists; they are not published yet. |
+| Packaging | Offline Flatpak, Debian and RPM packages and a portable archive for x86-64 and aarch64, a signed pacman repository and three AUR packages. The release workflow installs the native packages on the distribution images of both architectures. Releases include signed tags, SBOMs, checksums and provenance attestations. Signed APT and RPM repositories on the project site carry every release since 2026-12-11; the packages add them from 0.9.0 on. |
 | Verification | v0.8.0 passed 475 automated tests and reached 92.85% line coverage. The suite includes browser tests on temporary profiles. CI enforces a coverage floor per crate and runs a separate Xvfb smoke test against loopback fixtures. |
 | Automation | Complete for scripts and AI agents (AGT-01 to AGT-14): a control socket with a documented protocol, `bitter-cli agent` with one command per tool, an MCP server over standard input and output and over HTTP, and a headless mode, in profiles kept apart from the person's. Page reading, real input, dialogs, downloads, console, network, screenshots, PDF, traces, emulation, performance, named sessions, storage state and consent in the window (`attach`). What the engine does not allow is in the [limits](docs/agents.md#limits). |
 | Not started | Engine and sandbox review (SEC-01), independent reviews of the threat model and the navigation policy, screen-reader review and localization, private windows, extensions decision. |
@@ -29,10 +29,12 @@ under <https://browser.bebitterbebetter.com.br/docs/>.
 
 ### Recommended next work
 
-0. DIST-04, DIST-06 and DIST-07: the five desktop-session checks of the
-   default browser, production signing and publication of the APT and RPM
-   repositories, and Arch packages for aarch64. Distribution stays first
-   (owner decision, 2026-11-24).
+0. DIST-04 and DIST-07: the five desktop-session checks of the default
+   browser and Arch packages for aarch64. Distribution stays first (owner
+   decision, 2026-11-24).
+0. DEV-02: the hosted Web Inspector, for 0.9.0 (owner decision,
+   2026-12-11). The native developer tools (DEV-03 to DEV-10) follow after
+   0.9.0; see [Developer tools](#p1--developer-tools-hosted-inspector-and-bitter-devtools).
 1. PRD-02 and PRD-04: an independent review of the threat model and a run
    of the release gates on a candidate; without them none of the P0 gates
    can be signed off.
@@ -84,7 +86,7 @@ Decided on 2026-11-24 as the top priority. Details and status:
 - [ ] **DIST-05 — Flathub (owner, postponed).** The owner writes the Flathub manifest by hand and submits it (Flathub forbids AI-written manifests and AI-opened submissions), discloses AI use, then verifies the app ID with the token on `browser.bebitterbebetter.com.br`. Depends: DIST-04, a release without known Flatpak bugs.
   *Status:* Postponed by the owner on 2026-11-25. Upstream metadata, app ID, domain and the step-by-step guide ([docs/flathub.md](docs/flathub.md)) are ready.
 - [ ] **DIST-06 — APT, DNF and openSUSE repositories.** Automatic updates for `.deb` and `.rpm` users through COPR, the openSUSE Build Service or signed repositories on the project site. Depends: DIST-01.
-  *Status:* The [signed repository generator](docs/distribution.md#signed-apt-and-rpm-updates) produces APT and RPM repositories from release assets. Clean Debian, Fedora and openSUSE containers installed v0.6.2 and upgraded to v0.7.0 with a disposable signing key. Production signing and publication remain open.
+  *Status:* Signed [APT and RPM repositories](docs/distribution.md#apt-and-rpm-repositories) are live at `browser.bebitterbebetter.com.br/packages/` with v0.8.0, signed with the *Bitter Browser Repositories* key; the *Repositories* workflow publishes each release and installs from them on Debian, Ubuntu and Fedora (#142). The `.deb` and `.rpm` add the repositories from 0.9.0 on, and the installer adds the pacman repository. Open: the first release that updates installed packages through them (0.9.0), and openSUSE, which has no repository file in the RPM yet.
 - [ ] **DIST-07 — AppImage and aarch64.** An AppImage that keeps WebKit's bubblewrap sandbox (private mount namespace for the helper path, AppArmor on Ubuntu 24.04+), and arm64 builds of every format on GitHub's arm64 runners. Depends: DIST-01.
   *Status:* [Native ARM jobs](docs/distribution.md#aarch64-packaging) build Debian, RPM, portable and Flatpak packages on hosted ARM runners and install them on Debian, Ubuntu, Fedora and openSUSE on every pull request; v0.8.0 is the first release with them. Arch ARM packaging and an AppImage that preserves the sandbox remain open.
 - [ ] **DIST-08 — Project website.** `browser.bebitterbebetter.com.br` with the brand, downloads, `install.sh` redirect and the Flathub verification file; keep the owner's main site deploy from deleting it. Depends: BRAND-01.
@@ -171,6 +173,183 @@ Decided on 2026-11-24 as the top priority. Details and status:
   *Status:* The [single-profile launcher contract](docs/daily-browsing.md#command-line-and-default-browser) specifies file and URL inputs. The CI smoke verifies unknown-option rejection and handoff through the installed launcher to the running application.
 - [ ] **EXT-01 — Extensions and credentials decision.** Explicitly decide support for extensions, password management, sync and account features; exclude them from v1 unless threat model, privacy design, consent and maintenance capacity are approved. Depends: PRD-01, PRD-02.
   *Status:* Not decided.
+
+## P1 — Developer tools: hosted inspector and Bitter DevTools
+
+Decided by the owner on 2026-12-11, after the review of the Web Inspector
+in #143. That review found every panel of WebKit's inspector working, and
+these limits of WebKitGTK 2.54 that the browser cannot change from outside:
+
+- The inspector's page is WebKit's own (a `WebKitWebViewBase` without a
+  user content manager): no style, font or string of it can be changed.
+  Its form controls use the GTK font size, larger than the rest of it, and
+  its strings follow the system language, while the browser is in English.
+- The public API has no setter for the docked height, which goes back to
+  its default each time the inspector closes, and no call to start the
+  element picker (#143 hands the key press to the inspector instead).
+- A `console.table` logged before the inspector opened shows an empty row.
+
+Two layers answer this. **Layer 1** (DEV-02) hosts WebKit's inspector in
+the browser's own dock and window, which the browser draws, sizes and
+remembers. **Layer 2** (DEV-03 to DEV-10) adds native panels drawn with
+GTK and libadwaita for the everyday tasks (console, network, storage,
+page), built on what the automation layer already records; the Web
+Inspector stays for the deep work (elements and styles, debugger,
+timelines, layers).
+
+### Roadmap
+
+| Milestone | Release | Scope | Sprints | Target window |
+| --- | --- | --- | --- | --- |
+| **M1 — Hosted inspector** | 0.9.0 | DEV-02 | 1 to 3 | 2026-12-14 to 2027-01-03 |
+| **M2 — DevTools foundation, Console and Network** | 0.10.0 | DEV-03 to DEV-05, DEV-08 (frame) | 4 to 8 | 2027-01-04 to 2027-02-07 |
+| **M3 — Storage, Page and polish** | 0.11.0 | DEV-06, DEV-07, DEV-08 (rest), DEV-09, DEV-10 | 9 to 12 | 2027-02-08 to 2027-03-07 |
+
+Sprints last one week. The windows are targets for planning, not promises:
+a milestone ships when its acceptance evidence is linked, and a release is
+not held for it. M2 starts only after 0.9.0 is out.
+
+### Milestones and acceptance
+
+- **M1 — Hosted inspector (0.9.0).** The Web Inspector opens in a dock that
+  belongs to the browser, at the bottom or the side, with a handle in the
+  browser's style, and keeps its size and side per profile across closing
+  and restarts. Its own window has a libadwaita header bar, an English
+  title naming the site, the app icon and a remembered size. F12,
+  Ctrl+Shift+I and Ctrl+Shift+C keep working, also in split view, private
+  tabs and Zen Mode. Browser tests, a smoke scenario and screenshots in
+  light and dark are the evidence.
+- **M2 — DevTools foundation, Console and Network (0.10.0).** An ADR fixes
+  the architecture; a native DevTools panel shares the dock with the
+  inspector; the Console and Network panels reach the acceptance listed
+  under DEV-04 and DEV-05; with the panel closed, a page costs no more
+  memory or time than before (measured).
+- **M3 — Storage, Page and polish (0.11.0).** Storage and Page panels,
+  keyboard and screen-reader review of every panel, documentation,
+  screenshots, and the soak test with the panel open.
+
+### Sprints
+
+**Sprint 1 (2026-12-14 to 2026-12-20) — M1: spike and dock.**
+- DEV-02.1 spike, recorded in the pull request: what the `attach`,
+  `detach`, `open-window` and `closed` signals allow, whether the browser
+  may parent `WebInspector::web_view()` itself, what the inspector's own
+  dock buttons (bottom, side, window) emit, and whether its drag of the
+  top edge still works in a dock of the browser. Decide between hosting
+  the view and keeping WebKit's dock with the size restored; write the
+  answer into DEV-02.
+- DEV-02.2 the dock container (bottom).
+- DEV-02.4 the profile record of size and side.
+
+**Sprint 2 (2026-12-21 to 2026-12-27) — M1: side, window and lifecycle.**
+- DEV-02.3 the side dock and switching between the two docks.
+- DEV-02.5 the inspector window.
+- DEV-02.6 lifecycle across tabs, split view, private tabs, unloading,
+  web process crashes, full screen and Zen Mode.
+- DEV-02.7 keyboard and commands.
+
+**Sprint 3 (2026-12-28 to 2027-01-03) — M1: finish and verify.**
+- DEV-02.8 the look in light and dark and in the three densities.
+- DEV-02.9 tests and smoke scenario; DEV-02.10 documentation and
+  screenshots; DEV-02.11 upstream reports. M1 review, then 0.9.0.
+
+**Sprint 4 (2027-01-04 to 2027-01-10) — M2: architecture.**
+- DEV-03 the ADR, the data sources and their cost, the privacy rules, the
+  design specification of the panels.
+- DEV-08.1 the panel frame in the dock: its tabs, the button that opens
+  the Web Inspector, the commands and shortcuts.
+
+**Sprints 5 and 6 (2027-01-11 to 2027-01-24) — M2: Console.**
+- DEV-04.1 to DEV-04.6.
+
+**Sprints 7 and 8 (2027-01-25 to 2027-02-07) — M2: Network.**
+- DEV-05.1 to DEV-05.7. M2 review and measurements, then 0.10.0.
+
+**Sprints 9 and 10 (2027-02-08 to 2027-02-21) — M3: Storage and Page.**
+- DEV-06.1 to DEV-06.4; DEV-07.1 to DEV-07.5.
+
+**Sprints 11 and 12 (2027-02-22 to 2027-03-07) — M3: polish and release.**
+- DEV-08.2 to DEV-08.5, DEV-09, DEV-10. M3 review, then 0.11.0.
+
+### Layer 1 — Hosted inspector
+
+- [ ] **DEV-02 — Host the Web Inspector in the browser's dock and window.** Depends: DEV-01, #143.
+  *Status:* Not started. Since #143, Ctrl+Shift+C starts the picker, the inspector's window is named after the site and carries the app ID, and every window's X11 class matches the desktop file.
+  - **DEV-02.1 — Spike.** Prototype on a branch; answer the questions of Sprint 1 with screenshots and the WebKitGTK version. If the view cannot be hosted, fall back to WebKit's dock and restore its size by the means the spike finds, and keep DEV-02.3 to DEV-02.8 for what still applies. *Done when* the decision and its evidence are in the pull request and this task.
+  - **DEV-02.2 — Dock container.** A `GtkPaned` per tab view holds the page and the inspector; the page keeps its minimum size (at least 200 px) and the inspector its own (at least 120 px); the handle uses the browser's separator style; the inspector leaves the pane when it closes, so a closed inspector costs no space. *Done when* opening, resizing by the handle and closing work on a loopback page, and a browser test checks the sizes.
+  - **DEV-02.3 — Side dock.** Docked at the bottom or on the right; the inspector's own dock buttons and a command (*Dock Inspector at the Side* / *at the Bottom*) switch it. *Done when* both docks and the switch work from the inspector's buttons and the palette, with a browser test.
+  - **DEV-02.4 — Remembered layout.** The side and the size (as a share of the tab view, so it fits other window sizes) are saved in the profile (`inspector.json`, a versioned record like the other profile documents) and used for every tab of the profile. *Done when* a browser test closes and reopens the inspector and restarts the profile, and the size and side come back.
+  - **DEV-02.5 — Inspector window.** The inspector's own window is the browser's: an `adw::Window` with a header bar (title "Web Inspector", the site as subtitle, buttons to dock it at the bottom or the side), the app icon and application ID, its size saved in the profile, closed with its tab. *Done when* moving the inspector to its window and back works from both its own buttons and the header bar, the title follows navigation, and the window closes with its tab or the browser.
+  - **DEV-02.6 — Lifecycle.** Each tab keeps its own inspector state; switching tabs shows the right dock or window; the memory saver never unloads a tab whose inspector is open; a web process crash closes the inspector cleanly; split view shows the inspector of the pane in use; private tabs and Zen Mode keep the dock; full screen of the page hides the dock and brings it back. *Done when* browser tests cover tab switch, unload, split view, private tab, crash and full screen.
+  - **DEV-02.7 — Keyboard and commands.** F12 and Ctrl+Shift+I toggle the dock or the window, Ctrl+Shift+C picks (both presses as in #143), Escape in the inspector stays the inspector's; the dock commands are in the palette and the shortcut editor; focus returns to the page when the inspector closes. *Done when* a browser test drives each shortcut and the focus is checked.
+  - **DEV-02.8 — Look.** The dock's frame, handle and corners follow the content area in light and dark and in Comfortable, Compact and Ultra Compact; no double borders with the page or the sidebar. *Done when* screenshots of each combination are in the pull request and reviewed.
+  - **DEV-02.9 — Verification.** Unit tests of the layout record; browser tests listed above; a smoke scenario that opens the dock, resizes it, moves it to the side and to its window and back, and restarts; coverage floors raised. *Done when* the full suite and the smoke test pass in CI and locally.
+  - **DEV-02.10 — Documentation.** The *Web Inspector* section of [Daily browsing](docs/daily-browsing.md), the changelog, the product screenshots with the dock, and DEV-01's status. *Done when* the docs match the behavior and the website shows them.
+  - **DEV-02.11 — Upstream.** Draft WebKit bug reports with reduced cases for: a setter for the docked height, a call that starts the element picker, the GTK font of the inspector's form controls, and the empty `console.table` row; the owner files them. *Done when* the drafts are attached to the DEV-02 issue.
+
+### Layer 2 — Bitter DevTools (native panels)
+
+- [ ] **DEV-03 — Architecture of the native developer tools (ADR).** Depends: DEV-02.
+  An ADR in `docs/adr/` that decides:
+  - **Data sources.** What each panel reads and from where: the console and network capture of the automation layer (`window/automation_net.rs`, `automation_capture.rs`, the engine's own console messages), cookies through WebKit's cookie manager, storage through scripts in an isolated world, performance and memory as the `perf` and `memory` tools read them.
+  - **Cost.** Capture starts for a tab when its panel opens and stops when it closes. Limits per tab (for example 5,000 console messages, 2,000 requests, response bodies up to 2 MiB kept in memory only) and what is dropped first.
+  - **Privacy.** Nothing a panel shows is written to disk; private tabs are never captured unless their own panel is open; response bodies and cookies are never logged; clearing browsing data clears the panels.
+  - **Sharing with automation.** One recorder serves both, so an automation client and the panel see the same entries, and the panel never changes what a client reads.
+  - **Design.** A specification in the brand book's terms: typography, colors of levels and statuses, row heights per density, empty states, icons.
+  *Done when* the ADR is merged and its limits are measured on a loopback page.
+- [ ] **DEV-04 — Console panel.** Depends: DEV-03, DEV-08.1.
+  - **DEV-04.1** A list of messages with level, text, source (file and line), count of repeats and time; virtualized (`GtkListView`) for thousands of rows.
+  - **DEV-04.2** Filters by level, a text filter, *Preserve log* across navigations, *Clear*.
+  - **DEV-04.3** An input line that runs an expression in the page (main world, as the person asked) with history (Up and Down) and multi-line entry (Shift+Enter); results as text, and objects as an expandable JSON tree.
+  - **DEV-04.4** Errors with their stack; a click on a source opens the Web Inspector (it cannot be sent to a line: say so in the tooltip).
+  - **DEV-04.5** Copy a message, copy all, save as text.
+  - **DEV-04.6** Browser tests on a loopback page that logs every level, throws, logs before the panel opens and floods 10,000 messages.
+  *Done when* the six items pass their tests and screenshots in light and dark are reviewed.
+- [ ] **DEV-05 — Network panel.** Depends: DEV-03, DEV-08.1.
+  - **DEV-05.1** A virtualized list: name, method, status, type, initiator, size, time, and a waterfall column; failed and blocked requests marked.
+  - **DEV-05.2** Filters by type (document, script, style, image, font, fetch/XHR, media, other), by status class and by text; *Preserve log*; *Clear*.
+  - **DEV-05.3** Details of a request: request and response headers, query and form parameters, timing, and the response body (text with syntax colors for JSON, HTML, CSS and JavaScript; images shown; up to 2 MiB).
+  - **DEV-05.4** Export as HAR (the automation layer's `har.rs`) and copy as `curl`.
+  - **DEV-05.5** Controls the automation layer already has, for the tab: throttling profiles, offline, and blocking a request's address from its menu.
+  - **DEV-05.6** A summary bar: requests, transferred and total size, load time.
+  - **DEV-05.7** Browser tests against loopback fixtures: redirects, 404, blocked, throttled, a large body, a binary body, a service worker if the engine reports it.
+  *Done when* the seven items pass their tests and the panel shows the same entries as `bitter-cli agent network` for the same page.
+- [ ] **DEV-06 — Storage panel.** Depends: DEV-03, DEV-08.1.
+  - **DEV-06.1** Cookies of the site: list, edit value and expiry, delete, clear; flags (`HttpOnly`, `Secure`, `SameSite`) shown.
+  - **DEV-06.2** Local and session storage: list, edit, delete, clear, through a script in an isolated world.
+  - **DEV-06.3** IndexedDB: databases, stores and records, read only.
+  - **DEV-06.4** *Clear site data* with the same rules as Preferences; browser tests for each.
+  *Done when* edits show in the page at once and survive a reload where the storage does.
+- [ ] **DEV-07 — Page panel.** Depends: DEV-03, DEV-08.1.
+  - **DEV-07.1** Site information: address, connection and certificate, permissions granted (from the site panel).
+  - **DEV-07.2** Performance: navigation timing, LCP, CLS and the long tasks the `perf` tool reads.
+  - **DEV-07.3** Memory: the web process's memory as the `memory` tool reads it, with a refresh.
+  - **DEV-07.4** Emulation for the tab: viewport size, device scale, color scheme, reduced motion, touch, as the `emulate` tool does; reset.
+  - **DEV-07.5** Screenshot of the visible area or the full page to a file.
+  *Done when* each item has a browser test on a loopback page.
+- [ ] **DEV-08 — Panel experience.** Depends: DEV-02.
+  - **DEV-08.1** The panel lives in the dock of DEV-02 as tabs (Console, Network, Storage, Page) with a button that opens the Web Inspector in the same dock; it remembers the last tab and its size per profile.
+  - **DEV-08.2** Commands and shortcuts: *Show Console*, *Show Network*, *Show Storage*, *Show Page*, editable in the shortcut editor (defaults to be decided without conflicts, for example Ctrl+Shift+J for the console).
+  - **DEV-08.3** Keyboard: every control reachable, lists move with arrows, Ctrl+F filters, Escape clears the filter.
+  - **DEV-08.4** Screen reader: named rows and controls, announced new errors (rate limited); a review with Orca recorded in UI-06.
+  - **DEV-08.5** Densities, light and dark, and the browser's fonts; no inspector-like gray: the panels use the browser's colors.
+  *Done when* the five items have screenshots and the Orca review is recorded.
+- [ ] **DEV-09 — Verification of the developer tools.** Depends: DEV-04 to DEV-08.
+  Browser tests per panel (listed above); a smoke scenario that opens every panel on the fixture page; a measurement that a tab costs no more memory and load time with the panel closed than without it (within noise), and the cost with it open; a 10-minute soak run with the panel open (`scripts/soak.py`) without growth; coverage floors raised. *Done when* the measurements are in [Performance and soak](docs/performance.md).
+- [ ] **DEV-10 — Documentation and release of the developer tools.** Depends: DEV-09.
+  A *Developer tools* guide (panels, shortcuts, limits, what stays in the Web Inspector), changelog entries per release, screenshots, the website's guide list, and DEV-01 updated. *Done when* the guide is published on the website.
+
+### Backlog (not scheduled)
+
+- Highlight an element in the page from the native panels (an overlay drawn by a script in an isolated world), and an element picker of the browser's own that opens the Web Inspector on the chosen element.
+- A *Sources* list of the page's scripts and styles, read only, with a search across them.
+- Console messages of service workers and other workers, if the engine reports them.
+- Network: replay a request, edit and resend, request blocking rules kept per site.
+- Storage: Cache Storage and service worker registrations.
+- Performance: a frame timeline and CPU profiles, if a future WebKitGTK exposes them (today it does not; see [Limits](docs/agents.md#limits)).
+- Localization of the panels with the rest of the browser (UI-06).
+- Remote inspection of a page in another Bitter Browser profile or a headless session.
+- Upstream API proposals to WebKitGTK from DEV-02.11, and adopting them when they land.
 
 ## P1 — Agent automation: MCP, CLI and headless
 
