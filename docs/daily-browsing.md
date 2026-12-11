@@ -23,6 +23,7 @@
 | Show downloads | Ctrl+J |
 | Print the page | Ctrl+P |
 | Open or close the Web Inspector | F12 or Ctrl+Shift+I |
+| Pick an element to inspect | Ctrl+Shift+C |
 | Clear browsing data | Ctrl+Shift+Delete |
 | Show or hide the sidebar | F9 |
 | Turn Zen Mode on or off | Ctrl+Alt+Z |
@@ -257,6 +258,30 @@ mode, and Escape returns control to the page in that case. The window keeps
 its size and maximized state between launches when the GSettings schema is
 installed, as it is in Flatpak and Meson installations. Tabs show the site
 icon; restored tabs show the stored icon before their page loads.
+
+## Web Inspector
+
+The Web Inspector is WebKit's developer tool: Elements (the page's tree,
+its styles, the box model and the computed values), Console, Sources with
+breakpoints, Network, Timelines, Storage (cookies, local and session
+storage), Graphics, Layers and Audit. Each tab has its own inspector, which
+stays open while you switch to other tabs.
+
+- **Open or close**: F12 or Ctrl+Shift+I, **Developer Tools** in the
+  command palette, or **Inspect Element** in a page's context menu, which
+  also selects the element under the pointer.
+- **Pick an element**: Ctrl+Shift+C on the page, then click the element.
+  The first press opens the inspector when it is closed; press it again to
+  pick. The crosshair button of the inspector does the same.
+- **Dock**: the inspector opens under the page. Drag its top edge to give
+  it more room, or use the buttons at its top left to dock it at the side
+  or move it to a window of its own, which is named after the inspected
+  site.
+
+The inspector follows the light or dark style of the browser. Its own
+words follow the system language. **Preferences › Advanced › Developer
+tools** turns it off, together with **Inspect Element** in the context
+menu.
 
 ## Layout and Zen Mode
 
