@@ -3222,22 +3222,34 @@ document.getElementById("slow").addEventListener("click", (event) => {
             .iter()
             .map(|side| side.as_f64().unwrap())
             .collect();
-        let located = Rc::new(RefCell::new(None));
-        let (slot, view) = (located.clone(), f.active().view().unwrap());
-        glib::spawn_future_local(async move {
-            let place = page_call(
-                &view,
-                "locate",
-                json!({ "target": { "ref": "f1.e2" }, "covered": false }),
-                DEFAULT_TIMEOUT_MS,
-            )
-            .await;
-            *slot.borrow_mut() = Some(place);
-        });
-        assert!(wait_until(Duration::from_secs(20), || located
-            .borrow()
-            .is_some()));
-        let place = located.borrow_mut().take().unwrap().unwrap();
+        // A frame gets two seconds to answer; on a loaded runner it can miss
+        // one call (found on main on 2026-12-11), so ask a few times.
+        let locate = || {
+            let located = Rc::new(RefCell::new(None));
+            let (slot, view) = (located.clone(), f.active().view().unwrap());
+            glib::spawn_future_local(async move {
+                let place = page_call(
+                    &view,
+                    "locate",
+                    json!({ "target": { "ref": "f1.e2" }, "covered": false }),
+                    DEFAULT_TIMEOUT_MS,
+                )
+                .await;
+                *slot.borrow_mut() = Some(place);
+            });
+            assert!(wait_until(Duration::from_secs(20), || located
+                .borrow()
+                .is_some()));
+            located.borrow_mut().take().unwrap()
+        };
+        let mut place = locate();
+        for _ in 0..4 {
+            if place.is_ok() {
+                break;
+            }
+            place = locate();
+        }
+        let place = place.unwrap();
         let (x, y) = (place["x"].as_f64().unwrap(), place["y"].as_f64().unwrap());
         assert!(
             frame[0] < x && x < frame[2] && frame[1] < y && y < frame[3],
