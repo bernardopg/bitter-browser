@@ -167,8 +167,9 @@ where it loses are in the [benchmark](docs/agent-benchmark.md).
 | Private tab · quick-access pin · mute tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>M</kbd> |
 | Preferences · quit | <kbd>Ctrl</kbd>+<kbd>,</kbd> · <kbd>Ctrl</kbd>+<kbd>Q</kbd> |
 
-See [daily browsing](docs/daily-browsing.md) for the full list, or press
-<kbd>Ctrl</kbd>+<kbd>?</kbd> in the browser.
+Every shortcut can be changed, removed or restored in the browser
+(<kbd>Ctrl</kbd>+<kbd>?</kbd>), and each profile keeps its own. See
+[daily browsing](docs/daily-browsing.md) for the full list.
 
 ## Build from source
 

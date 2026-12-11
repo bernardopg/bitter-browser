@@ -259,10 +259,17 @@ def run(binary):
     shot("palette-dark", "dark", "main", 1, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("ctrl+l"),
                   lambda s: s.key("ctrl+k"), lambda s: s.type("tab"), lambda s: s.center_popups()])
-    shot("newtab-light", "light", "main", 4, 0, seed=True,
-         main=MAIN + ["bitter://newtab"], actions=[lambda s: s.visit_tabs(len(MAIN) + 1)])
-    shot("history-dark", "dark", "second", 2, 2, seed=True,
-         actions=[lambda s: s.visit_tabs(len(SECOND))])
+    # The New Tab and History pages show the icons of the sites the engine
+    # has seen: every listed site is opened once, then the page is reloaded.
+    everything = MAIN + SECOND[:2]
+    shot("newtab-light", "light", "main", len(everything), 0, seed=True,
+         main=everything + ["bitter://newtab"],
+         actions=[lambda s: s.visit_tabs(len(everything) + 1), lambda s: s.key("ctrl+r"),
+                  lambda s: time.sleep(2)])
+    shot("history-dark", "dark", "second", 0, len(everything), seed=True,
+         second=everything + ["bitter://history"],
+         actions=[lambda s: s.visit_tabs(len(everything) + 1), lambda s: s.key("ctrl+r"),
+                  lambda s: time.sleep(2)])
     # Two tabs side by side; the left pane is the one in use.
     shot("split-dark", "dark", "main", 0, 0, split=(0, 1))
     # The Privacy page of Preferences: its tab is the third in the dialog header.

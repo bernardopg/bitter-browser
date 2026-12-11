@@ -71,55 +71,194 @@ impl ListKind {
                 "No history yet",
                 "Pages you visit appear here, newest first.",
             ),
-            Self::Bookmarks => (
-                "No bookmarks yet",
-                "Press Ctrl+D on any page to save it here.",
-            ),
+            Self::Bookmarks => ("No bookmarks yet", ""),
+        }
+    }
+
+    /// The empty page's explanation, with the current shortcut.
+    fn empty_message(&self) -> String {
+        match self {
+            Self::History => self.empty().1.to_owned(),
+            Self::Bookmarks => match crate::commands::shortcut_of("bookmark_page") {
+                shortcut if shortcut.is_empty() => {
+                    "Use the star in the address bar on any page to save it here.".to_owned()
+                }
+                shortcut => format!("Press {shortcut} on any page to save it here."),
+            },
         }
     }
 }
 
-pub fn new_tab(look: &Look, frequent: &[(String, String)]) -> String {
+/// What the New Tab page shows besides its greeting.
+pub struct NewTabView<'a> {
+    /// The sites of the grid, in order.
+    pub sites: &'a [bitter_core::new_tab::Site],
+    /// Whether the grid is the person's own list rather than the history's.
+    pub customized: bool,
+}
+
+/// A shortcut as keys for the page, such as `<kbd>Ctrl</kbd><kbd>L</kbd>`;
+/// nothing when the command has none.
+fn keys(id: &str) -> String {
+    let shortcut = crate::commands::shortcut_of(id);
+    if shortcut.is_empty() {
+        return String::new();
+    }
+    // `Ctrl++` splits into `Ctrl` and `+`.
+    let mut parts: Vec<String> = Vec::new();
+    for part in shortcut.split('+') {
+        match parts.last_mut() {
+            _ if !part.is_empty() => parts.push(part.to_owned()),
+            Some(last) if last.is_empty() => *last = "+".to_owned(),
+            _ => parts.push(String::new()),
+        }
+    }
+    parts
+        .iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| format!("<kbd>{}</kbd>", escape_html(part)))
+        .collect()
+}
+
+fn encoded(url: &str) -> String {
+    escape_html(&url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>())
+}
+
+pub fn new_tab(look: &Look, view: &NewTabView) -> String {
     let mut tiles = String::new();
-    for (url, title) in frequent.iter().filter(|(url, _)| linkable(url)).take(8) {
-        let host = display_host(url);
-        let label = if title.trim().is_empty() {
+    let sites: Vec<_> = view
+        .sites
+        .iter()
+        .filter(|site| linkable(&site.url))
+        .take(bitter_core::new_tab::MAX_SITES)
+        .collect();
+    let count = sites.len();
+    for (index, site) in sites.iter().enumerate() {
+        let host = display_host(&site.url);
+        let label = if site.title.trim().is_empty() {
             &host
         } else {
-            title
+            &site.title
+        };
+        let url = encoded(&site.url);
+        let earlier = if index > 0 {
+            format!(
+                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="Move earlier" aria-label="Move earlier">&#x2039;</a>"#,
+                to = index - 1
+            )
+        } else {
+            String::new()
+        };
+        let later = if index + 1 < count {
+            format!(
+                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="Move later" aria-label="Move later">&#x203a;</a>"#,
+                to = index + 1
+            )
+        } else {
+            String::new()
         };
         let _ = write!(
             tiles,
-            r#"<a class="tile" href="{url}" title="{tooltip}">{avatar}<span class="tile-title">{label}</span><span class="tile-host">{host}</span></a>"#,
-            url = escape_html(url),
-            tooltip = escape_html(url),
-            avatar = avatar(&host),
+            r#"<div class="tile" data-url="{url}" data-index="{index}"><a class="tile-link" href="{href}">{avatar}<span class="tile-title">{label}</span><span class="tile-host">{host}</span></a><div class="tile-actions"><span class="tile-move">{earlier}{later}</span><span class="tile-edit"><a class="tile-action" href="bitter://newtab/edit?url={url}" title="Edit" aria-label="Edit">&#x270e;</a><a class="tile-action" href="bitter://newtab/remove?url={url}" title="Remove" aria-label="Remove">&#xd7;</a></span></div></div>"#,
+            href = escape_html(&site.url),
+            avatar = avatar_for(&site.url, &host),
             label = escape_html(label),
             host = escape_html(&host),
         );
     }
-    let frequent = if tiles.is_empty() {
-        String::new()
+    let can_add = count < bitter_core::new_tab::MAX_SITES;
+    // With sites, Add is a link of the heading; alone, it is a tile.
+    if count == 0 {
+        tiles.push_str(
+            r#"<a class="tile add" href="bitter://newtab/add" title="Add a site"><span class="avatar add-mark" aria-hidden="true">+</span><span class="tile-title">Add site</span><span class="tile-host">&#xa0;</span></a>"#,
+        );
+    }
+    let heading = if view.customized {
+        "Your sites"
     } else {
-        format!(
-            r#"<section class="frequent"><h2>Frequently visited</h2><div class="tiles">{tiles}</div></section>"#
-        )
+        "Frequently visited"
     };
+    let reset = if view.customized {
+        r#"<a class="section-action" href="bitter://newtab/reset">Use frequently visited</a>"#
+    } else {
+        ""
+    };
+    let add = if can_add && count > 0 {
+        r#"<a class="section-action" href="bitter://newtab/add">Add site</a>"#
+    } else {
+        ""
+    };
+    let hints = [
+        ("focus_omnibar", "Address bar"),
+        ("palette", "Commands"),
+        ("reopen_tab", "Reopen tab"),
+    ]
+    .iter()
+    .filter_map(|(id, label)| {
+        let keys = keys(id);
+        (!keys.is_empty()).then(|| format!("<li>{keys} {label}</li>"))
+    })
+    .collect::<String>();
     let body = format!(
         r#"<header class="hero">
   <div class="mark" aria-hidden="true">{MARK}</div>
   <h1>Where to next?</h1>
   <p class="lede">Type an address or a search in the bar above.</p>
-  <ul class="hints" aria-label="Shortcuts">
-    <li><kbd>Ctrl</kbd><kbd>L</kbd> Address bar</li>
-    <li><kbd>Ctrl</kbd><kbd>K</kbd> Commands</li>
-    <li><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd> Reopen tab</li>
-  </ul>
+  <ul class="hints" aria-label="Shortcuts">{hints}</ul>
 </header>
-{frequent}"#
+<section class="frequent">
+  <div class="section-head"><h2>{heading}</h2><div class="section-actions">{add}{reset}<a class="section-action" href="bitter://newtab/settings">Customize</a></div></div>
+  <div class="tiles" id="tiles">{tiles}</div>
+</section>"#
     );
-    page(look, "New Tab", "page-newtab", &body, false)
+    page_with(look, "New Tab", "page-newtab", &body, TILE_SCRIPT)
 }
+
+/// Lets the sites of the grid be dragged to another place. The drop asks
+/// the browser to move the site, as the arrow links do.
+const TILE_SCRIPT: &str = r##"<script>
+// A site is dragged with the pointer: it follows the pointer, the site under
+// it is marked, and letting go there asks the browser to move it.
+let drag = null;
+const tiles = () => [...document.querySelectorAll(".tile[data-url]")];
+for (const tile of tiles()) {
+  tile.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest(".tile-action")) return;
+    drag = { tile, x: event.clientX, y: event.clientY, moving: false, target: null };
+  });
+}
+addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (!drag.moving && Math.hypot(dx, dy) < 6) return;
+  drag.moving = true;
+  drag.tile.classList.add("dragging");
+  drag.tile.style.transform = `translate(${dx}px, ${dy}px)`;
+  drag.tile.style.pointerEvents = "none";
+  const under = document.elementFromPoint(event.clientX, event.clientY)?.closest(".tile[data-url]");
+  const target = under && under !== drag.tile ? under : null;
+  if (target !== drag.target) {
+    drag.target?.classList.remove("drop-target");
+    target?.classList.add("drop-target");
+    drag.target = target;
+  }
+});
+addEventListener("pointerup", () => {
+  if (!drag) return;
+  const { tile, moving, target } = drag;
+  drag = null;
+  if (!moving) return;
+  tile.classList.remove("dragging");
+  tile.style.transform = "";
+  tile.style.pointerEvents = "";
+  target?.classList.remove("drop-target");
+  // The click that ends a drag does not open the site.
+  addEventListener("click", (event) => event.preventDefault(), { capture: true, once: true });
+  if (target) {
+    location.href = "bitter://newtab/move?url=" + tile.dataset.url + "&to=" + target.dataset.index;
+  }
+});
+</script>"##;
 
 /// The page a new private tab opens with: what the mode keeps and what it
 /// does not, in plain words.
@@ -162,7 +301,8 @@ pub fn private_tab(look: &Look) -> String {
 pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
     let title = kind.title();
     if rows.is_empty() {
-        let (heading, message) = kind.empty();
+        let heading = kind.empty().0;
+        let message = escape_html(&kind.empty_message());
         let body = format!(
             r#"<h1>{title}</h1><section class="empty"><div class="empty-mark" aria-hidden="true">{MARK}</div><h2>{heading}</h2><p>{message}</p></section>"#
         );
@@ -175,7 +315,7 @@ pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
         let search = format!("{label} {url}").to_lowercase();
         let inner = format!(
             r#"{avatar}<span class="text"><span class="title">{label}</span><span class="url">{url}</span></span>"#,
-            avatar = avatar(&host),
+            avatar = avatar_for(url, &host),
             label = escape_html(label),
             url = escape_html(url),
         );
@@ -267,6 +407,19 @@ fn display_host(url: &str) -> String {
         .unwrap_or_else(|| url.to_owned())
 }
 
+/// A site's initial, which the browser replaces with the site's icon once
+/// it has one for `url`.
+fn avatar_for(url: &str, host: &str) -> String {
+    avatar(host).replacen(
+        "<span class=\"avatar\"",
+        &format!(
+            "<span class=\"avatar\" data-favicon=\"{}\"",
+            escape_html(url)
+        ),
+        1,
+    )
+}
+
 /// A colored initial derived from the host, standing in for a site icon.
 fn avatar(host: &str) -> String {
     let host = site_name(host);
@@ -309,9 +462,18 @@ pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src
                        img-src data:; base-uri 'none'; form-action 'none'";
 
 fn page(look: &Look, title: &str, class: &str, body: &str, filter: bool) -> String {
+    page_with(
+        look,
+        title,
+        class,
+        body,
+        if filter { FILTER_SCRIPT } else { "" },
+    )
+}
+
+fn page_with(look: &Look, title: &str, class: &str, body: &str, script: &str) -> String {
     let accent = &look.accent;
     let theme = if look.dark { "dark" } else { "light" };
-    let script = if filter { FILTER_SCRIPT } else { "" };
     format!(
         r#"<!doctype html>
 <html class="{theme}" lang="en">
@@ -385,15 +547,39 @@ a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline
 .lede { font-size: 16px; }
 .hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 14px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
 .frequent { width: 100%; margin-top: 56px; animation: rise .5s .08s cubic-bezier(.2,.8,.2,1) both; }
-.frequent h2 { text-align: center; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.section-head { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 14px; }
+.section-head h2 { margin: 0; }
+.section-actions { display: flex; gap: 12px; }
+.section-action { font-size: 12.5px; color: var(--muted); border-radius: 6px; padding: 1px 4px; }
+.section-action:hover { color: var(--fg); text-decoration: underline; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 168px)); justify-content: center; gap: 12px; }
 .tile {
-  display: grid; justify-items: center; gap: 4px; padding: 18px 12px 14px;
-  border-radius: 16px; background: var(--card); box-shadow: var(--shadow);
-  transition: transform .16s ease, box-shadow .16s ease, background-color .16s ease;
+  position: relative; display: grid; border-radius: 16px; user-select: none; -webkit-user-drag: none; touch-action: none; background: var(--card); box-shadow: var(--shadow);
+  transition: transform .16s ease, box-shadow .16s ease, background-color .16s ease, opacity .16s ease;
 }
+.tile-link { -webkit-user-drag: none; }
+.tile-link, .tile.add { display: grid; justify-items: center; gap: 4px; padding: 18px 12px 14px; min-width: 0; border-radius: 16px; }
 .tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); background: var(--card-hover); }
+.tile.dragging { opacity: .85; z-index: 2; transition: none; box-shadow: var(--shadow-hover); cursor: grabbing; }
+.tile.drop-target { box-shadow: 0 0 0 2px var(--accent), var(--shadow-hover); }
 .tile .avatar { width: 40px; height: 40px; margin-bottom: 6px; font-size: 17px; border-radius: 12px; }
+.avatar.has-icon { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.avatar img { width: 24px; height: 24px; image-rendering: auto; }
+.tile .avatar.has-icon img { width: 28px; height: 28px; }
+.add-mark { color: var(--muted); background: color-mix(in srgb, var(--fg) 6%, transparent); font-size: 22px; font-weight: 500; }
+.tile.add { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
+.tile.add:hover { background: var(--card); }
+.tile-actions {
+  position: absolute; top: 4px; left: 4px; right: 4px; display: flex; justify-content: space-between; gap: 2px;
+  opacity: 0; transition: opacity .12s ease; pointer-events: none;
+}
+.tile:hover .tile-actions, .tile:focus-within .tile-actions { opacity: 1; pointer-events: auto; }
+.tile-action {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px;
+  font-size: 14px; line-height: 1; color: var(--muted); background: var(--card-hover);
+}
+.tile-move, .tile-edit { display: flex; gap: 2px; }
+.tile-action:hover, .tile-action:focus-visible { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, var(--card)); }
 .tile-title, .tile-host { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-title { font-size: 13px; font-weight: 600; }
 .tile-host { font-size: 12px; color: var(--muted); }
@@ -443,6 +629,26 @@ a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitter_core::new_tab::Site;
+
+    fn sites(rows: &[(String, String)]) -> Vec<Site> {
+        rows.iter()
+            .map(|(url, title)| Site {
+                url: url.clone(),
+                title: title.clone(),
+            })
+            .collect()
+    }
+
+    fn grid(look: &Look, rows: &[(String, String)], customized: bool) -> String {
+        new_tab(
+            look,
+            &NewTabView {
+                sites: &sites(rows),
+                customized,
+            },
+        )
+    }
 
     #[test]
     fn hostile_profile_values_are_escaped_and_not_linked() {
@@ -456,7 +662,7 @@ mod tests {
         ];
         for html in [
             list(&Look::default(), ListKind::History, &rows),
-            new_tab(&Look::default(), &rows),
+            grid(&Look::default(), &rows, false),
         ] {
             assert!(!html.contains("<img src=x"));
             assert!(!html.contains("<script>alert"));
@@ -473,7 +679,11 @@ mod tests {
     fn empty_lists_explain_how_to_fill_them() {
         assert!(list(&Look::default(), ListKind::Bookmarks, &[]).contains("Press Ctrl+D"));
         assert!(list(&Look::default(), ListKind::History, &[]).contains("No history yet"));
-        assert!(!new_tab(&Look::default(), &[]).contains("Frequently visited"));
+        crate::commands::set_changed(Default::default());
+        let empty = grid(&Look::default(), &[], false);
+        // An empty grid still offers to add a site.
+        assert!(empty.contains(r#"href="bitter://newtab/add""#));
+        assert!(!empty.contains(r#"class="tile" data-url"#));
     }
 
     #[test]
@@ -538,17 +748,50 @@ mod tests {
     }
 
     #[test]
-    fn new_tab_limits_frequent_sites_to_eight() {
+    fn the_new_tab_grid_has_a_limit_actions_and_current_shortcuts() {
+        crate::commands::set_changed(Default::default());
         let mut frequent = Vec::new();
-        for index in 0..10 {
+        for index in 0..14 {
             frequent.push((
                 format!("https://site{index}.test/"),
                 format!("Site {index}"),
             ));
         }
-        let html = new_tab(&Look::default(), &frequent);
-        assert!(html.contains("Site 7"));
-        assert!(!html.contains("Site 8"));
+        let html = grid(&Look::default(), &frequent, false);
+        assert!(html.contains("Site 11"));
+        assert!(!html.contains("Site 12"));
+        // A full grid has no Add link.
+        assert!(!html.contains("bitter://newtab/add"));
+        assert!(html.contains("Frequently visited"));
+        assert!(!html.contains("bitter://newtab/reset"));
+        // Each site can be edited, removed and moved; the first only later.
+        assert!(html.contains("bitter://newtab/remove?url=https%3A%2F%2Fsite0.test%2F"));
+        assert!(html.contains("bitter://newtab/edit?url=https%3A%2F%2Fsite0.test%2F"));
+        assert!(html.contains("bitter://newtab/move?url=https%3A%2F%2Fsite0.test%2F&amp;to=1"));
+        assert!(!html.contains("bitter://newtab/move?url=https%3A%2F%2Fsite0.test%2F&amp;to=0"));
+        assert!(html.contains(r#"data-favicon="https://site3.test/""#));
+        assert!(html.contains("<kbd>Ctrl</kbd><kbd>L</kbd> Address bar"));
+        let own = grid(&Look::default(), &frequent[..2], true);
+        assert!(own.contains("Your sites"));
+        assert!(own.contains("bitter://newtab/reset"));
+        assert!(own.contains("bitter://newtab/add"));
+
+        // The hints follow the person's shortcuts, and leave out a command
+        // that has none.
+        crate::commands::set_changed(
+            [
+                (
+                    "focus_omnibar".to_owned(),
+                    vec!["<Control><Alt>plus".to_owned()],
+                ),
+                ("palette".to_owned(), Vec::new()),
+            ]
+            .into(),
+        );
+        let html = grid(&Look::default(), &[], false);
+        assert!(html.contains("<kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>+</kbd> Address bar"));
+        assert!(!html.contains("Commands"));
+        crate::commands::set_changed(Default::default());
     }
 
     #[test]
@@ -612,7 +855,7 @@ mod tests {
         let look = Look::default();
         let rows = vec![("https://example.test/".to_owned(), "Example".to_owned())];
         let pages = [
-            new_tab(&look, &rows),
+            grid(&look, &rows, false),
             private_tab(&look),
             list(&look, ListKind::History, &rows),
             list(&look, ListKind::Bookmarks, &[]),

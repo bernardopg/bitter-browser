@@ -152,7 +152,7 @@ impl Browser {
     }
 
     /// Reloads open New Tab pages so their frequent sites stay current.
-    fn refresh_new_tab_pages(&self) {
+    pub(super) fn refresh_new_tab_pages(&self) {
         for group in self.workspaces.borrow().iter() {
             for tab in &group.tabs {
                 if tab.uri() == HOME_URI
@@ -237,6 +237,25 @@ impl Hooks for BrowserHooks {
         match self.0.upgrade() {
             Some(browser) => browser.import_backup(path),
             None => Err(CLOSED.into()),
+        }
+    }
+
+    fn start_address(&self) -> Option<String> {
+        self.0.upgrade().and_then(|browser| browser.start_address())
+    }
+
+    fn set_start_address(&self, address: Option<String>) -> Result<(), String> {
+        let browser = self.0.upgrade().ok_or(CLOSED)?;
+        let page = match address {
+            Some(address) => bitter_core::new_tab::StartPage::Address(address),
+            None => bitter_core::new_tab::StartPage::Builtin,
+        };
+        browser.set_start_page(page)
+    }
+
+    fn show_shortcuts(&self, parent: &adw::PreferencesDialog) {
+        if let Some(browser) = self.0.upgrade() {
+            browser.show_shortcuts(Some(parent.upcast_ref()));
         }
     }
 

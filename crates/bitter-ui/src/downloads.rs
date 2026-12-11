@@ -127,7 +127,7 @@ impl Downloads {
             .build();
         let button = gtk4::MenuButton::builder()
             .icon_name("folder-download-symbolic")
-            .tooltip_text("Downloads (Ctrl+J)")
+            .tooltip_text(crate::commands::tooltip("Downloads", "downloads"))
             .popover(&popover)
             .visible(false)
             .css_classes(["flat"])
@@ -238,6 +238,12 @@ impl Downloads {
                 )
             })
             .collect()
+    }
+
+    /// Shows the current shortcut in the tooltip.
+    pub fn refresh_tooltip(&self) {
+        self.button
+            .set_tooltip_text(Some(&crate::commands::tooltip("Downloads", "downloads")));
     }
 
     pub fn widget(&self) -> &gtk4::Widget {

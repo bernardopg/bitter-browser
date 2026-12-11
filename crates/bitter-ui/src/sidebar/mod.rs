@@ -29,7 +29,7 @@ impl Sidebar {
         let tab_list = tab_list::TabList::new();
 
         let new_tab_button = gtk4::Button::builder()
-            .tooltip_text("New Tab (Ctrl+T)")
+            .tooltip_text(crate::commands::tooltip("New Tab", "new_tab"))
             .child(
                 &adw::ButtonContent::builder()
                     .label("New Tab")

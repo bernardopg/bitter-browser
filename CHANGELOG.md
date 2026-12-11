@@ -9,6 +9,20 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Your own keyboard shortcuts.** **Preferences › General › Customize
+  Keyboard Shortcuts** (also Ctrl+? and the command palette) lists every
+  command with its keys. Click one and press new keys, or Backspace to
+  remove them. A shortcut another command uses is marked, and taking it
+  moves it from that command. Each change can be undone on its own, or all
+  at once with **Restore All**. The shortcuts belong to the profile, and
+  tooltips, the New Tab hints and the main menu show the ones in use.
+- **A New Tab page of your own.** Its sites show their icons. Hover a tile
+  to move, edit or remove it, drag it to another place, or add a site;
+  after the first change the grid is your own list, and **Use frequently
+  visited** goes back. **Preferences › General › New tabs open** can open
+  a web address of your choice (a search engine, GitHub, any page)
+  instead. History and Bookmarks show site icons too.
+
 - **`bitter-ui --debug-info`.** Prints the versions of the browser,
   WebKitGTK, GTK and libadwaita, as in the About dialog. The smoke
   test records them with each run and in the CI job summary.
@@ -157,6 +171,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   does not lose it in the middle of a call (AGT-17).
 
 ### Fixed
+
+- **The New Tab grid sat to the left** of wide windows. It is centered now.
+- **The palette's Reload had no shortcut** in the shortcuts list, which
+  showed the one without keys of the two commands with that name.
 
 - **Content blocking said it was ready too soon.** When both lists were
   updated, the status turned to ready as soon as the first one was

@@ -94,15 +94,22 @@ impl Omnibar {
     /// that cannot be bookmarked.
     pub fn set_bookmark(&self, bookmarked: Option<bool>) {
         let (icon, tooltip) = match bookmarked {
-            Some(true) => (Some("starred-symbolic"), Some("Remove bookmark (Ctrl+D)")),
+            Some(true) => (
+                Some("starred-symbolic"),
+                Some(crate::commands::tooltip("Remove bookmark", "bookmark_page")),
+            ),
             Some(false) => (
                 Some("non-starred-symbolic"),
-                Some("Bookmark this page (Ctrl+D)"),
+                Some(crate::commands::tooltip(
+                    "Bookmark this page",
+                    "bookmark_page",
+                )),
             ),
             None => (None, None),
         };
         self.entry.set_secondary_icon_name(icon);
-        self.entry.set_secondary_icon_tooltip_text(tooltip);
+        self.entry
+            .set_secondary_icon_tooltip_text(tooltip.as_deref());
         self.entry.set_secondary_icon_activatable(icon.is_some());
         if bookmarked == Some(true) {
             self.entry.add_css_class("bookmarked");
@@ -129,7 +136,6 @@ impl Omnibar {
         self.entry.has_css_class("private")
     }
 
-    #[cfg(test)]
     pub fn bookmark_state(&self) -> Option<bool> {
         self.entry
             .secondary_icon_name()
