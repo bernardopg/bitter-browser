@@ -1,0 +1,109 @@
+name: Repositories
+# Publishes the signed APT and RPM repositories at
+# https://browser.bebitterbebetter.com.br/packages/ from a published GitHub
+# release, then installs from them on each distribution. The Release workflow
+# calls it after the release is published; run it by hand to publish (or
+# republish) an existing release:
+#   gh workflow run repositories.yml -f tag=vX.Y.Z
+# The .deb and .rpm packages add these repositories, so every installed copy
+# updates from them. See docs/distribution.md#apt-and-rpm-repositories.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      REPOSITORY_GPG_PRIVATE_KEY:
+        required: true
+      REPOSITORY_GPG_FINGERPRINT:
+        required: true
+      REPOSITORY_GPG_PASSPHRASE:
+        required: true
+      SITE_SSH_PRIVATE_KEY:
+        required: true
+      SITE_SSH_KNOWN_HOSTS:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, for example v0.8.0
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: repositories
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Build, sign and upload the repositories
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Install the repository tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends apt-utils createrepo-c rpm gnupg rsync
+          shellcheck -s sh packaging/linux/publish-repositories.sh packaging/linux/build-update-repositories.sh
+      - name: Publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_GPG_PRIVATE_KEY: ${{ secrets.REPOSITORY_GPG_PRIVATE_KEY }}
+          REPOSITORY_GPG_FINGERPRINT: ${{ secrets.REPOSITORY_GPG_FINGERPRINT }}
+          REPOSITORY_GPG_PASSPHRASE: ${{ secrets.REPOSITORY_GPG_PASSPHRASE }}
+          SITE_SSH_HOST: ${{ vars.SITE_SSH_HOST }}
+          SITE_SSH_PORT: ${{ vars.SITE_SSH_PORT }}
+          SITE_SSH_USER: ${{ vars.SITE_SSH_USER }}
+          SITE_REMOTE_DIR: ${{ vars.SITE_REMOTE_DIR }}
+          SITE_SSH_PRIVATE_KEY: ${{ secrets.SITE_SSH_PRIVATE_KEY }}
+          SITE_SSH_KNOWN_HOSTS_LINE: ${{ secrets.SITE_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$SITE_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/site_key"
+          printf '%s\n' "$SITE_SSH_KNOWN_HOSTS_LINE" > "$RUNNER_TEMP/known_hosts"
+          SITE_SSH_KEY_PATH="$RUNNER_TEMP/site_key" SITE_SSH_KNOWN_HOSTS="$RUNNER_TEMP/known_hosts" \
+            sh packaging/linux/publish-repositories.sh "$VERSION"
+          rm -f "$RUNNER_TEMP/site_key"
+
+  verify:
+    name: Install from the ${{ matrix.method }} repository on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: publish
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'debian:trixie', method: apt-repo, arch: x86_64}
+          - {image: 'ubuntu:26.04', method: apt-repo, arch: x86_64}
+          - {image: 'fedora:44', method: dnf-repo, arch: x86_64}
+          - {image: 'debian:trixie', method: apt-repo, arch: aarch64}
+          - {image: 'fedora:44', method: dnf-repo, arch: aarch64}
+    container:
+      image: ${{ matrix.image }}
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
+      METHOD: ${{ matrix.method }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install from the repository
+        run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION"

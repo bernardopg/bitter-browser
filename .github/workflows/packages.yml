@@ -99,7 +99,7 @@ jobs:
           desktop-file-validate "crates/bitter-ui/data/$APP_ID.desktop"
           appstreamcli validate --no-net "crates/bitter-ui/data/$APP_ID.metainfo.xml"
           shellcheck -s sh scripts/install.sh scripts/render-icons.sh packaging/*/*.sh \
-            packaging/debian/postinst packaging/debian/prerm
+            packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
       - name: Create the source archive
         env:
           VERSION: ${{ steps.version.outputs.version }}

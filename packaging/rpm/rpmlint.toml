@@ -4,4 +4,7 @@ Filters = [
     "spelling-error",
     # The browser has no manual pages yet; --help documents both commands.
     "no-manual-page-for-binary",
+    # The repository key is replaced on upgrades when it is rotated, so it is
+    # not a configuration file.
+    "non-conffile-in-etc /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser",
 ]

@@ -92,15 +92,16 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh
 ```
 
-The installer picks the native package for your distribution and checks its
-SHA-256 checksum before installing. Or choose a channel:
+The installer picks the native package for your distribution, checks its
+SHA-256 checksum before installing, and sets up the signed repository, so
+the browser updates with the rest of the system. Or choose a channel:
 
 | System | Command |
 | --- | --- |
 | Arch Linux (AUR) | `yay -S bitter-browser` (source) or `yay -S bitter-browser-bin` (prebuilt) |
-| Arch Linux (pacman) | [add the signed repository](docs/distribution.md#arch-linux-pacman-repository), then `sudo pacman -S bitter-browser` |
-| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_0.8.0-1_amd64.deb` |
-| Fedora 43+ | `sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm` |
+| Arch Linux (pacman) | the installer above, or [add the signed repository](docs/distribution.md#arch-linux-pacman-repository) by hand |
+| Debian 13, Ubuntu 25.10+, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
+| Fedora 43+ | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
 | Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak` |
 | Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.8.0-linux-x86_64.tar.xz`, then `./install.sh` |
 

@@ -8,6 +8,9 @@ set -eu
 format=${1:?usage: test-install.sh FORMAT VERSION PKG_DIR}
 version=${2:?}
 pkgs=$(realpath "${3:?}")
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# Minimal images (Fedora Rawhide) have no cmp; coreutils is always there.
+same() { [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
 app_id=br.com.bebitterbebetter.browser.Bitter
 prefix=/usr
 machine=$(uname -m)
@@ -21,11 +24,17 @@ case $format in
         arch=$(dpkg --print-architecture)
         apt-get install -y --no-install-recommends "$pkgs/bitter-browser_${version}-1_${arch}.deb"
         update-alternatives --query x-www-browser | grep -Fx 'Value: /usr/bin/bitter-ui'
+        # The package adds its signed update repository for this architecture.
+        grep -Fx "URIs: https://browser.bebitterbebetter.com.br/packages/apt/$arch/" \
+            /etc/apt/sources.list.d/bitter-browser.sources
+        same /usr/share/keyrings/bitter-browser.gpg "$here/bitter-browser-repositories.gpg"
         ;;
     rpm)
         rpm=$(find "$pkgs" -name "bitter-browser-$version-1.*.$machine.rpm" | head -n 1)
         test -n "$rpm"
         dnf install -y "$rpm"
+        grep -Fx 'baseurl=https://browser.bebitterbebetter.com.br/packages/rpm/' /etc/yum.repos.d/bitter-browser.repo
+        same /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser "$here/bitter-browser-repositories.asc"
         ;;
     pacman)
         pacman -Syu --noconfirm
@@ -62,4 +71,7 @@ case $format in
     tarball) "/tmp/bitter-browser-$version-linux-$machine/install.sh" --uninstall ;;
 esac
 if test -e "$prefix/bin/bitter-ui"; then echo "bitter-ui is still installed" >&2; exit 1; fi
+for file in /etc/apt/sources.list.d/bitter-browser.sources /etc/yum.repos.d/bitter-browser.repo; do
+    if test -e "$file"; then echo "$file is still there" >&2; exit 1; fi
+done
 echo "Removed cleanly"
