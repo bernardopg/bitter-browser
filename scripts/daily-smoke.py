@@ -1345,17 +1345,28 @@ def untrusted_certificate(browser, base, directory):
             for attempt in ("navigation", "retry"):
                 # A busy runner can lose the typed address or the key, and
                 # no handshake comes (found on 2026-12-10): ask once more,
-                # and say which step it was if that fails too.
+                # and say which step it was if that fails too. A reload
+                # also went without a handshake twice on main (2026-12-11):
+                # the last try enters the address again, which tries the
+                # failed address anew just as well.
                 try:
-                    error = handshakes.get(timeout=12)
+                    error = handshakes.get(timeout=20)
                 except Empty:
                     print(f"No TLS handshake after the {attempt}; trying it again",
                           flush=True)
                     again(attempt)
                     try:
-                        error = handshakes.get(timeout=12)
+                        error = handshakes.get(timeout=20)
                     except Empty:
-                        raise AssertionError(f"No TLS handshake after the {attempt}") from None
+                        if attempt != "retry":
+                            raise AssertionError(f"No TLS handshake after the {attempt}") from None
+                        print("No TLS handshake after the reload; entering the address again",
+                              flush=True)
+                        browser.enter(uri)
+                        try:
+                            error = handshakes.get(timeout=20)
+                        except Empty:
+                            raise AssertionError(f"No TLS handshake after the {attempt}") from None
                 # TLS backends can send a certificate alert or reset the
                 # socket when cancelling a failed certificate handshake.
                 assert isinstance(error, ConnectionResetError) or (
