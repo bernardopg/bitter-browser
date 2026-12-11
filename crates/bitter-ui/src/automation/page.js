@@ -128,7 +128,11 @@ function frameToken(origin) {
 }
 
 // How long a frame may take to answer that it is there.
-const FRAME_WAIT = 2000;
+const FRAME_WAIT = 3000;
+// How often a frame that has not answered is greeted again: a greeting
+// sent before the frame's script listens is lost, and a busy frame starts
+// late.
+const GREET_EVERY = 200;
 // How long a frame that answered may take to run an operation.
 const CALL_WAIT = 10000;
 // How deep frames of other sites are followed into one another.
@@ -145,9 +149,9 @@ function isForeign(frame) {
 
 // Asks a frame of another site to run an operation. Resolves with the
 // frame's answer, or with nothing when it does not answer: the frame has
-// FRAME_WAIT to greet, and greeted is asked again once on the way, in
-// case it missed the first greeting while busy; then CALL_WAIT to run the
-// operation.
+// FRAME_WAIT to greet, and is greeted again every GREET_EVERY until it
+// answers, in case it missed a greeting while it started; then CALL_WAIT
+// to run the operation.
 function askFrame(frame, operation, input) {
   return new Promise((resolve) => {
     const inner = frame.contentWindow;
@@ -208,11 +212,13 @@ function askFrame(frame, operation, input) {
       }
     };
     greet();
-    setTimeout(() => {
-      if (!greeted && !done) {
+    const again = setInterval(() => {
+      if (greeted || done) {
+        clearInterval(again);
+      } else {
         greet();
       }
-    }, FRAME_WAIT / 4);
+    }, GREET_EVERY);
   });
 }
 

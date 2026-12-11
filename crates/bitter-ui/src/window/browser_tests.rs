@@ -1343,15 +1343,20 @@ impl Fixture {
             let tab = self.active();
             let loaded =
                 || tab.title() == title && tab.view().is_some_and(|view| !view.web.is_loading());
-            assert!(
-                wait_until(WAIT, || loaded() || failed(&tab)),
-                "{uri} did not load as {title:?}: {:?}",
-                tab.title()
-            );
+            // A load can also stall on a loaded machine without failing
+            // (found on 2026-12-11): it is stopped and tried again too.
+            let settled = wait_until(WAIT, || loaded() || failed(&tab));
             if loaded() {
                 return tab;
             }
-            eprintln!("{uri} failed to load (attempt {})", attempt + 1);
+            if !settled && let Some(view) = tab.view() {
+                view.web.stop_loading();
+            }
+            eprintln!(
+                "{uri} did not load as {title:?} (attempt {}): {:?}",
+                attempt + 1,
+                tab.title()
+            );
         }
         panic!("{uri} failed to load three times");
     }

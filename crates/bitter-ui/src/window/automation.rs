@@ -1378,13 +1378,24 @@ impl Browser {
                 .uri()
                 .is_some_and(|shown| only_fragment_differs(&shown, url));
         let headers = self.agent.net.extra_headers.borrow().clone();
+        let before = tab.uri();
         self.navigate_with(tab, &view, url, &headers);
         let start = if same_document {
             ACTION_START
         } else {
             LOAD_START
         };
+        let began = watch.started.clone();
         watch.wait(start, timeout_ms).await?;
+        // A load was asked for: when none began and the tab still shows
+        // the page it showed, nothing happened, and saying the page loaded
+        // would be wrong (seen on a loaded CI runner on 2026-12-11).
+        if !same_document && !began.get() && !view.failed.get() && tab.uri() == before {
+            return Err(failed(
+                ErrorKind::NavigationFailed,
+                format!("The page at {url} did not start loading."),
+            ));
+        }
         self.landed(tab, &view)
     }
 
@@ -3120,7 +3131,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
             port = server.port()
         );
         // The frame may still be loading when the page's load ends. Each
-        // frame gets two seconds to answer, so on a loaded runner the frame
+        // frame gets three seconds to answer, so on a loaded runner the frame
         // in the frame can miss a few snapshots (found on 2026-12-10 and
         // 2026-12-11 on main): allow it the time of several.
         let mut snapshot = String::new();
@@ -3222,7 +3233,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
             .iter()
             .map(|side| side.as_f64().unwrap())
             .collect();
-        // A frame gets two seconds to answer; on a loaded runner it can miss
+        // A frame gets three seconds to answer; on a loaded runner it can miss
         // one call (found on main on 2026-12-11), so ask a few times.
         let locate = || {
             let located = Rc::new(RefCell::new(None));
