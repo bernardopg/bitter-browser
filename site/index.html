@@ -96,8 +96,8 @@
         <div class="copy-col">
           <p class="eyebrow">Command palette</p>
           <h2>Everything, one <em>keystroke</em> away.</h2>
-          <p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> and type. Open, close and reorder tabs, find in the page, bookmark, zoom, clear data or change site permissions without reaching for the mouse.</p>
-          <ul class="chips"><li>Fuzzy search</li><li>Shortcuts shown inline</li><li>Keyboard first</li></ul>
+          <p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> and type. Open, close and reorder tabs, find in the page, bookmark, zoom, clear data or change site permissions without reaching for the mouse. Every shortcut can be changed, removed or restored, and each profile keeps its own.</p>
+          <ul class="chips"><li>Fuzzy search</li><li>Shortcuts shown inline</li><li>Your own shortcuts</li><li>Keyboard first</li></ul>
         </div>
         <img src="/assets/screens/palette-1600.webp" srcset="/assets/screens/palette-1600.webp 1600w, /assets/screens/palette-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The command palette over a documentation page, filtering tab commands with their keyboard shortcuts">
       </article>
@@ -136,13 +136,23 @@
         <div class="copy-col">
           <p class="eyebrow">Native to Linux</p>
           <h2>Feels at home on <em>your</em> desktop.</h2>
-          <p>GTK 4 and libadwaita, light and dark schemes, Wayland and X11. It starts fast, follows your system fonts and colors, and becomes your default browser with a single click. Tabs you leave alone are unloaded to save memory, compact layouts give the page more room, and Zen Mode (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Z</kbd>) hides the sidebar and the toolbar until you point at the window edge.</p>
-          <ul class="chips"><li>Memory saver</li><li>Zen Mode</li><li>GNOME</li><li>KDE Plasma</li><li>Xfce</li><li>Cinnamon</li><li>Hyprland</li></ul>
+          <p>GTK 4 and libadwaita, light and dark schemes, Wayland and X11. It starts fast, follows your system fonts and colors, and becomes your default browser with a single click. Tabs you leave alone are unloaded to save memory, compact layouts give the page more room, and Zen Mode (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Z</kbd>) hides the sidebar and the toolbar until you point at the window edge. New tabs show your sites with their icons, in the order you choose, or any page you prefer.</p>
+          <ul class="chips"><li>Your own New Tab</li><li>Memory saver</li><li>Zen Mode</li><li>GNOME</li><li>KDE Plasma</li><li>Xfce</li><li>Cinnamon</li><li>Hyprland</li></ul>
         </div>
         <img src="/assets/screens/newtab-1600.webp" srcset="/assets/screens/newtab-1600.webp 1600w, /assets/screens/newtab-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The New Tab page with keyboard hints and frequently visited sites in the light color scheme">
       </article>
 
       <article class="feature">
+        <div class="copy-col">
+          <p class="eyebrow">Developer tools</p>
+          <h2>Inspect it <em>in place.</em></h2>
+          <p>Press <kbd>F12</kbd> and WebKit's Web Inspector docks in the tab, under the page or beside it, at the size you left it. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> picks an element on the page, and the inspector moves to a window of its own when you want the room. Elements and styles, console, network, sources and storage, on the engine that draws the page.</p>
+          <ul class="chips"><li>Docked or in a window</li><li>Element picker</li><li>Remembered layout</li><li>Light and dark</li></ul>
+        </div>
+        <img src="/assets/screens/devtools-1600.webp" srcset="/assets/screens/devtools-1600.webp 1600w, /assets/screens/devtools-2400.webp 2400w" sizes="(min-width: 960px) 700px, 100vw" width="3168" height="2088" loading="lazy" alt="The Web Inspector docked under a documentation page, showing the page's elements, styles and box model, dark color scheme">
+      </article>
+
+      <article class="feature flip">
         <div class="copy-col">
           <p class="eyebrow">For scripts and AI agents</p>
           <h2>A browser your <em>agent</em> can drive.</h2>
@@ -195,18 +205,18 @@ Clicked the button “Go”.</code></pre>
       <div class="section-head">
         <p class="eyebrow">Install</p>
         <h2 id="install-title">Pick your Linux.</h2>
-        <p>Every release is built from source, installed on each of these systems and tested before it is published.</p>
+        <p>Every release is built from source, installed on each of these systems and tested before it is published. Installed packages then update with the rest of your system, from signed repositories.</p>
       </div>
       <div class="install">
         <div class="distro featured"><header><strong>Any distribution</strong><small>Detects your system and checks the download</small></header>
           <div class="command"><code id="c-any">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh</code><button class="copy" type="button" data-copy="c-any">Copy</button></div></div>
         <div class="distro"><header><strong>Arch Linux · AUR</strong><small>Manjaro, EndeavourOS, CachyOS</small></header>
           <div class="command"><code id="c-aur">yay -S bitter-browser-bin</code><button class="copy" type="button" data-copy="c-aur">Copy</button></div></div>
-        <div class="distro"><header><strong>Arch Linux · pacman</strong><small><a href="/docs/distribution/#arch-linux-pacman-repository">Add the signed repository</a></small></header>
-          <div class="command"><code id="c-pac">sudo pacman -S bitter-browser</code><button class="copy" type="button" data-copy="c-pac">Copy</button></div></div>
-        <div class="distro"><header><strong>Debian · Ubuntu · Mint</strong><small>Debian 13, Ubuntu 25.10+, Mint 23</small></header>
+        <div class="distro"><header><strong>Arch Linux · pacman</strong><small>Adds the <a href="/docs/distribution/#arch-linux-pacman-repository">signed repository</a></small></header>
+          <div class="command"><code id="c-pac">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method pacman</code><button class="copy" type="button" data-copy="c-pac">Copy</button></div></div>
+        <div class="distro"><header><strong>Debian · Ubuntu · Mint</strong><small>Debian 13, Ubuntu 25.10+, Mint 23 · updates with <code>apt</code></small></header>
           <div class="command"><code id="c-deb">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method deb</code><button class="copy" type="button" data-copy="c-deb">Copy</button></div></div>
-        <div class="distro"><header><strong>Fedora</strong><small>Fedora 43 and newer</small></header>
+        <div class="distro"><header><strong>Fedora</strong><small>Fedora 43 and newer · updates with <code>dnf</code></small></header>
           <div class="command"><code id="c-rpm">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method rpm</code><button class="copy" type="button" data-copy="c-rpm">Copy</button></div></div>
         <div class="distro"><header><strong>Flatpak</strong><small>Ubuntu 24.04, Mint 22 and everything else</small></header>
           <div class="command"><code id="c-flat">curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh -s -- --method flatpak</code><button class="copy" type="button" data-copy="c-flat">Copy</button></div></div>

@@ -115,6 +115,7 @@ def main():
         "newtab": ("newtab-light", False, None),
         "history": ("history-dark", True, None),
         "split": ("split-dark", True, None),
+        "devtools": ("devtools-dark", True, None),
     }
     for name, (front, dark, back) in compositions.items():
         save_web(framed(front, dark, back) if back else tight(front, dark), name)

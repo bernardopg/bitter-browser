@@ -80,6 +80,10 @@
       <caption>Local history with instant filtering</caption>
       <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/bernardopg/bitter-browser/main/docs/assets/screenshots/history-dark.png</image>
     </screenshot>
+    <screenshot>
+      <caption>The Web Inspector docked in the tab under a page</caption>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/bernardopg/bitter-browser/main/docs/assets/screenshots/devtools-dark.png</image>
+    </screenshot>
   </screenshots>
   <url type="homepage">https://browser.bebitterbebetter.com.br/</url>
   <url type="bugtracker">https://github.com/bernardopg/bitter-browser/issues</url>

@@ -270,6 +270,10 @@ def run(binary):
          second=everything + ["bitter://history"],
          actions=[lambda s: s.visit_tabs(len(everything) + 1), lambda s: s.key("ctrl+r"),
                   lambda s: time.sleep(2)])
+    # The Web Inspector docked under a documentation page.
+    shot("devtools-dark", "dark", "main", 1, 0,
+         actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("F12"),
+                  lambda s: time.sleep(6)])
     # Two tabs side by side; the left pane is the one in use.
     shot("split-dark", "dark", "main", 0, 0, split=(0, 1))
     # The Privacy page of Preferences: its tab is the third in the dialog header.

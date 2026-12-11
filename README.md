@@ -52,6 +52,8 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 | **Smart address bar** | Suggestions from local history, bookmarks and open tabs, queried off the UI thread. |
 | **Navigation feedback** | Loading progress, Stop, and native error pages with *Try Again*. |
 | **Tab control** | Reopen closed tabs, reorder from the keyboard, open links in the background, site icons. |
+| **New Tab page** | Your sites with their icons, in the order you choose (drag, move, edit, remove, add), or the most visited; or any web address instead. |
+| **Your own shortcuts** | Change, remove or restore every keyboard shortcut; conflicts are shown, and each profile keeps its own. |
 | **Split view** | Two tabs side by side with a divider you can drag (Ctrl+Alt+S, or **Open in Split View** in a tab's menu); the pane in use drives the toolbar, and the pair is restored with the session. |
 | **Automation** | Scripts and AI agents drive a separate `Agent` profile, beside your own browser, through `bitter-cli agent`: tabs, page snapshots with element references, Markdown, values by schema, input, the console and the network, mocked, redirected and rewritten requests, screenshots, PDF, traces, named sessions, a headless mode and an MCP server over standard input and output or HTTP. Your own window is controlled only after you allow it in the window ([guide](docs/agents.md), [tools](docs/agent-tools.md)). |
 | **Memory saver** | Unload tabs by hand or after an idle time you choose; they load again with their history, and pages with typed text, sound or calls stay loaded. |
@@ -64,7 +66,7 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 | **HTTPS-only mode** | Loads sites over HTTPS and asks before opening a site that has no secure version. |
 | **Privacy controls** | Cross-site tracking prevention, third-party cookie blocking and clearing history, cookies, cache and downloads by time range, or single pages from the History page. |
 | **Context menu** | Open links and images in a new or background tab, and search the selected text. Hovered links show their address. |
-| **Developer tools** | Web Inspector with F12 or Ctrl+Shift+I; Ctrl+Shift+C picks an element. |
+| **Developer tools** | WebKit's Web Inspector with F12 or Ctrl+Shift+I, docked in the tab under the page or beside it, or in a window of its own, at the size you left it; Ctrl+Shift+C picks an element. |
 | **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals, with shell completions and a manual page. |
 | **Native preferences** | General, appearance, privacy, permissions and advanced pages, saved immediately and atomically. |
 | **Local data** | History, bookmarks, settings and the session in SQLCipher-encrypted databases with versioned migrations, in a locked XDG profile; bookmarks and history can be exported and imported. |
@@ -79,10 +81,12 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
     <td align="center"><sub>Privacy on by default</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="site/assets/screens/split-1600.webp" alt="Two tabs side by side in the split view, dark color scheme"></td>
+    <td width="50%"><img src="site/assets/screens/split-1600.webp" alt="Two tabs side by side in the split view, dark color scheme"></td>
+    <td width="50%"><img src="site/assets/screens/devtools-1600.webp" alt="The Web Inspector docked under a documentation page, dark color scheme"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Split view · Ctrl+Alt+S</sub></td>
+    <td align="center"><sub>Split view · Ctrl+Alt+S</sub></td>
+    <td align="center"><sub>Web Inspector in the tab · F12</sub></td>
   </tr>
 </table>
 
