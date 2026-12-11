@@ -100,6 +100,21 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.0" date="2026-12-11">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.0</url>
+      <description>
+        <p>A Web Inspector that docks in the tab, your own shortcuts and New Tab page, and updates through the package manager.</p>
+        <ul>
+          <li>The Web Inspector opens in the tab, under the page or beside it, and keeps its side and size</li>
+          <li>Ctrl+Shift+C picks an element on the page to inspect</li>
+          <li>Every keyboard shortcut can be changed in Preferences</li>
+          <li>The New Tab page shows site icons, and its sites can be moved, edited, removed and added</li>
+          <li>New tabs can open a web address of your choice</li>
+          <li>The Debian, Ubuntu and Fedora packages add signed repositories, so the system updates the browser</li>
+          <li>Sign-ins are kept after the browser closes</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-07">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.8.0</url>
       <description>

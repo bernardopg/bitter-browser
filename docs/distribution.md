@@ -75,7 +75,7 @@ Linux, the key.
 
 ```sh
 sh install.sh --method flatpak          # deb, rpm, pacman, tarball or flatpak
-sh install.sh --version 0.8.0           # a specific release
+sh install.sh --version 0.9.0           # a specific release
 sh install.sh --method tarball --uninstall
 sh install.sh --dry-run                 # fetch release metadata and print the commands
 ```
@@ -126,7 +126,7 @@ sudo apt install bitter-browser
 Or install a downloaded package:
 
 ```sh
-sudo apt install ./bitter-browser_0.8.0-1_amd64.deb
+sudo apt install ./bitter-browser_0.9.0-1_amd64.deb
 ```
 
 From 0.9.0 on, the package adds the same repository when it is installed:
@@ -162,7 +162,7 @@ the one under [Debian, Ubuntu and Linux Mint](#debian-ubuntu-and-linux-mint).
 Or install a downloaded package:
 
 ```sh
-sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm
+sudo dnf install ./bitter-browser-0.9.0-1.fc44.x86_64.rpm
 ```
 
 From 0.9.0 on, the package adds the same repository
@@ -180,7 +180,7 @@ the crates pinned in `Cargo.lock`).
 ### Flatpak
 
 ```sh
-flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak
+flatpak install --user ./bitter-browser-0.9.0-x86_64.flatpak
 flatpak run br.com.bebitterbebetter.browser.Bitter
 ```
 
@@ -190,9 +190,9 @@ Flathub yet; see [Flathub](#flathub).
 ### Portable archive
 
 ```sh
-tar -xJf bitter-browser-0.8.0-linux-x86_64.tar.xz
-./bitter-browser-0.8.0-linux-x86_64/install.sh          # ~/.local
-sudo ./bitter-browser-0.8.0-linux-x86_64/install.sh     # /usr/local
+tar -xJf bitter-browser-0.9.0-linux-x86_64.tar.xz
+./bitter-browser-0.9.0-linux-x86_64/install.sh          # ~/.local
+sudo ./bitter-browser-0.9.0-linux-x86_64/install.sh     # /usr/local
 ```
 
 `install.sh` stops and names the packages to install when a library is
@@ -201,8 +201,8 @@ missing. `--uninstall` removes the files it installed.
 ### Verify a download
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.8.0-sha256.txt
-gh attestation verify bitter-browser_0.8.0-1_amd64.deb --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.9.0-sha256.txt
+gh attestation verify bitter-browser_0.9.0-1_amd64.deb --repo bernardopg/bitter-browser
 ```
 
 ## Desktop integration
@@ -291,7 +291,7 @@ them. The *Release* workflow calls it after the GitHub release is published,
 and it can republish a release by hand:
 
 ```sh
-gh workflow run repositories.yml -f tag=v0.8.0
+gh workflow run repositories.yml -f tag=v0.9.0
 ```
 
 It runs `packaging/linux/publish-repositories.sh`, which:
@@ -318,12 +318,12 @@ To publish from a workstation, run the script on Debian or Ubuntu with
 and the website settings from `.env`:
 
 ```sh
-sh packaging/linux/publish-repositories.sh 0.8.0                 # download, build, upload
-sh packaging/linux/publish-repositories.sh 0.8.0 --no-upload --output /tmp/packages
+sh packaging/linux/publish-repositories.sh 0.9.0                 # download, build, upload
+sh packaging/linux/publish-repositories.sh 0.9.0 --no-upload --output /tmp/packages
 ```
 
 To roll back, copy a snapshot over the live tree on the server, for example
-`rsync -a --delete --exclude=/snapshots/ packages/snapshots/0.8.0/ packages/`.
+`rsync -a --delete --exclude=/snapshots/ packages/snapshots/0.9.0/ packages/`.
 
 The packages trust the key in `packaging/linux/`: `build-deb.sh` puts it in
 the `.deb` with a source list that `postinst` copies to
@@ -401,7 +401,7 @@ Building locally needs Docker; for example, the `.deb`:
 docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" debian:trixie sh -c '
   cp -a /src /work && cd /work && sh packaging/linux/install-build-deps.sh &&
   . /root/.cargo/env && sh packaging/linux/build-stage.sh /out/stage &&
-  sh packaging/debian/build-deb.sh 0.8.0 /out/stage /out'
+  sh packaging/debian/build-deb.sh 0.9.0 /out/stage /out'
 ```
 
 ### Secrets

@@ -1013,7 +1013,7 @@ from the same directory:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"token":"…","client":"my-script","protocol":1}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.8.0","profile":"Agent","headless":true}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"browser":"0.9.0","profile":"Agent","headless":true}}
 ```
 
 `session.hello` also takes `exclusive` (true to be the only client) and

@@ -106,8 +106,8 @@ the browser updates with the rest of the system. Or choose a channel:
 | Arch Linux (pacman) | the installer above, or [add the signed repository](docs/distribution.md#arch-linux-pacman-repository) by hand |
 | Debian 13, Ubuntu 25.10+, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
 | Fedora 43+ | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
-| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.8.0-x86_64.flatpak` |
-| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.8.0-linux-x86_64.tar.xz`, then `./install.sh` |
+| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.0-x86_64.flatpak` |
+| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.0-linux-x86_64.tar.xz`, then `./install.sh` |
 
 The `.deb`, the `.rpm`, the Flatpak bundle and the portable archive are also
 built for 64-bit ARM (`aarch64`); the installer picks the one for your
@@ -117,8 +117,8 @@ Packages are on every [release](https://github.com/bernardopg/bitter-browser/rel
 with a checksum file, an SPDX SBOM and GitHub build provenance attestations:
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.8.0-sha256.txt
-gh attestation verify bitter-browser-0.8.0-x86_64.flatpak --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.9.0-sha256.txt
+gh attestation verify bitter-browser-0.9.0-x86_64.flatpak --repo bernardopg/bitter-browser
 ```
 
 To make Bitter Browser your default browser, open **Preferences > General >
@@ -170,6 +170,7 @@ where it loses are in the [benchmark](docs/agent-benchmark.md).
 | History · bookmarks · bookmark page | <kbd>Ctrl</kbd>+<kbd>H</kbd> · <kbd>Ctrl</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>D</kbd> |
 | Split view · other pane · Zen Mode | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Ctrl</kbd>+<kbd>F6</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd> |
 | Private tab · quick-access pin · mute tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>M</kbd> |
+| Web Inspector · pick an element | <kbd>F12</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | Preferences · quit | <kbd>Ctrl</kbd>+<kbd>,</kbd> · <kbd>Ctrl</kbd>+<kbd>Q</kbd> |
 
 Every shortcut can be changed, removed or restored in the browser
@@ -220,7 +221,7 @@ The usage guides are also on the website:
 
 | Guide | Covers |
 | --- | --- |
-| [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy and the command line |
+| [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, the Web Inspector and the command line |
 | [Profiles and local data](docs/profile.md) | Profiles, encrypted databases, key protection, file locations, migration and recovery |
 | [Architecture](docs/architecture.md) | Crate layout and current scope |
 | [Component inventory](docs/components.md) | Ownership, runtime dependencies, local state and entry points |
@@ -239,6 +240,7 @@ The usage guides are also on the website:
 | [ADR 0001](docs/adr/0001-automation-interface.md) | Why the browser has its own control interface, with what WebDriver and the remote inspector can do on WebKitGTK |
 | [Threat model](docs/threat-model.md) | Trust boundaries, threats and what is verified |
 | [Web compatibility](docs/web-compatibility.md) | What was checked on local fixtures and real sites |
+| [Web Inspector reports](docs/upstream/webkit-inspector.md) | Limits of WebKitGTK's inspector, drafted as reports for the WebKit project |
 | [Release gates](docs/release-gates.md) | What a production release must show |
 | [Coverage policy](docs/coverage.md) | How coverage is measured, the floors per crate and the exclusions |
 | [Logging and telemetry](docs/security-logging.md) | What the browser logs, and that it collects nothing |
