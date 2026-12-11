@@ -102,7 +102,7 @@ pub fn start(program: &str, scale: u32) -> Result<(Display, String), StartError>
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     stop_with_the_browser(&mut command);
-    let mut child = command.spawn().map_err(|error| {
+    let mut child = spawn(&mut command).map_err(|error| {
         let message = format!(
             "Headless mode needs the Xvfb display server, and {program} could not be started: \
              {error}. Install the package xorg-server-xvfb (Arch), xvfb (Debian, Ubuntu) or \
@@ -153,6 +153,23 @@ fn broadway_dir() -> Option<PathBuf> {
 /// How long the Broadway daemon may take to open its socket.
 const BROADWAY_WAIT: Duration = Duration::from_secs(10);
 
+/// Starts a program. A program that another process still holds open for
+/// writing cannot run (`ETXTBSY`), for example a file written just before
+/// while another thread starts a process that inherited the open file: the
+/// start is tried again for a moment.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Starts `program` as a Broadway display daemon on a free display
 /// number of `directory` and returns it with the display's name.
 ///
@@ -187,7 +204,7 @@ pub fn start_broadway(program: &str, directory: &Path) -> Result<(Display, Strin
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     stop_with_the_browser(&mut command);
-    let child = command.spawn().map_err(|error| {
+    let child = spawn(&mut command).map_err(|error| {
         let _ = std::fs::remove_dir_all(&private);
         let message = format!("{program} could not be started: {error}.");
         if error.kind() == std::io::ErrorKind::NotFound {
@@ -327,7 +344,8 @@ mod tests {
         for body in ["exit 1", "echo nonsense\nexit 1"] {
             let error = start(&script(folder.path(), body), 1).err().unwrap();
             assert!(matches!(&error, StartError::Failed(_)), "{error:?}");
-            assert!(error.into_message().contains("did not start"));
+            let message = error.into_message();
+            assert!(message.contains("did not start"), "{message}");
         }
     }
 
@@ -376,10 +394,10 @@ mod tests {
         let failing = script(folder.path(), "exit 3");
         let error = start_broadway(&failing, &runtime).err().unwrap();
         assert!(matches!(&error, StartError::Failed(_)), "{error:?}");
+        let message = error.into_message();
         assert!(
-            error
-                .into_message()
-                .contains("did not start (exit status: 3)")
+            message.contains("did not start (exit status: 3)"),
+            "{message}"
         );
         assert!(!private.exists());
     }
