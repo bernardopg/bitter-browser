@@ -9,6 +9,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Ctrl+Shift+C picks an element to inspect**, as in other browsers:
+  pressed on a page, it starts the Web Inspector's element picker (with
+  the inspector closed, the first press opens it). **Inspect Element** is
+  also in the command palette, and its shortcut can be changed.
 - **Updates through the package manager on Debian, Ubuntu and Fedora.**
   Signed APT and RPM repositories at
   `https://browser.bebitterbebetter.com.br/packages/` carry every release.
@@ -179,6 +183,15 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Windows carried the program name instead of the application ID.**
+  Their X11 class was `bitter-ui`, not the
+  `br.com.bebitterbebetter.browser.Bitter` the desktop file names, so X11
+  desktops could not match the window to its launcher. The Web
+  Inspector's own window had no application ID on Wayland and was called
+  `bitter-ui` in window lists; it is now "Web Inspector — " and the site.
+- **Sites opened by their address (`127.0.0.1`) showed a digit** as their
+  New Tab, History and Bookmarks icon. They show the initial of their
+  title.
 - **The New Tab grid sat to the left** of wide windows. It is centered now.
 - **The palette's Reload had no shortcut** in the shortcuts list, which
   showed the one without keys of the two commands with that name.

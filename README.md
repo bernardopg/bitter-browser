@@ -64,7 +64,7 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 | **HTTPS-only mode** | Loads sites over HTTPS and asks before opening a site that has no secure version. |
 | **Privacy controls** | Cross-site tracking prevention, third-party cookie blocking and clearing history, cookies, cache and downloads by time range, or single pages from the History page. |
 | **Context menu** | Open links and images in a new or background tab, and search the selected text. Hovered links show their address. |
-| **Developer tools** | Web Inspector with F12, Ctrl+Shift+I or Inspect Element. |
+| **Developer tools** | Web Inspector with F12 or Ctrl+Shift+I; Ctrl+Shift+C picks an element. |
 | **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals, with shell completions and a manual page. |
 | **Native preferences** | General, appearance, privacy, permissions and advanced pages, saved immediately and atomically. |
 | **Local data** | History, bookmarks, settings and the session in SQLCipher-encrypted databases with versioned migrations, in a locked XDG profile; bookmarks and history can be exported and imported. |

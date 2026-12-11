@@ -161,7 +161,7 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
             tiles,
             r#"<div class="tile" data-url="{url}" data-index="{index}"><a class="tile-link" href="{href}">{avatar}<span class="tile-title">{label}</span><span class="tile-host">{host}</span></a><div class="tile-actions"><span class="tile-move">{earlier}{later}</span><span class="tile-edit"><a class="tile-action" href="bitter://newtab/edit?url={url}" title="Edit" aria-label="Edit">&#x270e;</a><a class="tile-action" href="bitter://newtab/remove?url={url}" title="Remove" aria-label="Remove">&#xd7;</a></span></div></div>"#,
             href = escape_html(&site.url),
-            avatar = avatar_for(&site.url, &host),
+            avatar = avatar_for(&site.url, &host, label),
             label = escape_html(label),
             host = escape_html(&host),
         );
@@ -315,7 +315,7 @@ pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
         let search = format!("{label} {url}").to_lowercase();
         let inner = format!(
             r#"{avatar}<span class="text"><span class="title">{label}</span><span class="url">{url}</span></span>"#,
-            avatar = avatar_for(url, &host),
+            avatar = avatar_for(url, &host, label),
             label = escape_html(label),
             url = escape_html(url),
         );
@@ -391,6 +391,10 @@ fn linkable(url: &str) -> bool {
 
 /// The registrable part of a host, roughly: `docs.flatpak.org` -> `flatpak`.
 fn site_name(host: &str) -> &str {
+    // An address names no site: 127.0.0.1 would give "0".
+    if is_address(host) {
+        return host;
+    }
     let labels: Vec<&str> = host.split('.').filter(|label| !label.is_empty()).collect();
     match labels.as_slice() {
         [.., name, _tld] => name,
@@ -409,8 +413,14 @@ fn display_host(url: &str) -> String {
 
 /// A site's initial, which the browser replaces with the site's icon once
 /// it has one for `url`.
-fn avatar_for(url: &str, host: &str) -> String {
-    avatar(host).replacen(
+fn is_address(host: &str) -> bool {
+    host.trim_matches(['[', ']'])
+        .parse::<std::net::IpAddr>()
+        .is_ok()
+}
+
+fn avatar_for(url: &str, host: &str, label: &str) -> String {
+    avatar(host, label).replacen(
         "<span class=\"avatar\"",
         &format!(
             "<span class=\"avatar\" data-favicon=\"{}\"",
@@ -421,9 +431,15 @@ fn avatar_for(url: &str, host: &str) -> String {
 }
 
 /// A colored initial derived from the host, standing in for a site icon.
-fn avatar(host: &str) -> String {
+/// A site reached by its address takes the initial of its title.
+fn avatar(host: &str, label: &str) -> String {
+    let named = if is_address(host) {
+        label
+    } else {
+        site_name(host)
+    };
     let host = site_name(host);
-    let initial = host
+    let initial = named
         .chars()
         .find(|ch| ch.is_alphanumeric())
         .map(|ch| ch.to_uppercase().collect::<String>())
@@ -692,11 +708,14 @@ mod tests {
             display_host("https://www.Rust-lang.org/learn"),
             "rust-lang.org"
         );
-        assert_eq!(avatar("rust-lang.org"), avatar("rust-lang.org"));
-        assert!(avatar("rust-lang.org").contains(">R<"));
-        assert!(avatar("---").contains(">•<"));
-        assert!(avatar("docs.flatpak.org").contains(">F<"));
-        assert_eq!(avatar("docs.flatpak.org"), avatar("flatpak.org"));
+        assert_eq!(avatar("rust-lang.org", ""), avatar("rust-lang.org", ""));
+        assert!(avatar("rust-lang.org", "").contains(">R<"));
+        assert!(avatar("---", "").contains(">•<"));
+        assert_eq!(site_name("127.0.0.1"), "127.0.0.1");
+        assert!(avatar("127.0.0.1", "Inspector test").contains(">I<"));
+        assert!(avatar("[::1]", "").contains(">•<"));
+        assert!(avatar("docs.flatpak.org", "").contains(">F<"));
+        assert_eq!(avatar("docs.flatpak.org", ""), avatar("flatpak.org", ""));
         assert_eq!(site_name("localhost"), "localhost");
     }
 

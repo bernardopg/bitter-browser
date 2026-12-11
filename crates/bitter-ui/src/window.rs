@@ -36,6 +36,7 @@ use webkit6::prelude::*;
 
 mod customize;
 mod hooks;
+mod inspector;
 mod organize;
 use organize::{display_order, sidebar_rows};
 mod automation;
@@ -516,6 +517,7 @@ impl BitterWindow {
 
 impl Browser {
     fn connect(self: &Rc<Self>, app: &adw::Application, window: &adw::ApplicationWindow) {
+        self.install_inspector_keys(window);
         let weak = Rc::downgrade(self);
         self.sidebar.tab_list().connect_selected(move |id| {
             if let Some(browser) = weak.upgrade()
@@ -902,26 +904,8 @@ impl Browser {
                 print.connect_failed(|_, error| tracing::warn!("Printing failed: {error}"));
                 print.run_dialog(self.window.upgrade().as_ref());
             }),
-            "devtools" => {
-                if !preferences::current(&self.preferences).developer_tools {
-                    self.feedback.add_toast(
-                        adw::Toast::builder()
-                            .title("Developer tools are off")
-                            .button_label("Settings")
-                            .action_name("win.preferences")
-                            .build(),
-                    );
-                } else if let Some(inspector) = self
-                    .active()
-                    .and_then(|tab| tab.view().and_then(|view| view.web.inspector()))
-                {
-                    if inspector.web_view().is_some_and(|view| view.is_visible()) {
-                        inspector.close();
-                    } else {
-                        inspector.show();
-                    }
-                }
-            }
+            "devtools" => self.toggle_inspector(),
+            "inspect_element" => self.inspect_element(),
             "clear_data" => {
                 if let Some(window) = self.window.upgrade() {
                     let weak = Rc::downgrade(self);
@@ -2321,6 +2305,7 @@ impl Browser {
             false
         });
         self.connect_web_features(tab, view);
+        self.connect_inspector(view);
     }
 
     /// Asks before handing an address such as `mailto:` to another

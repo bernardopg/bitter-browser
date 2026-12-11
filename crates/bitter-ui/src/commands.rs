@@ -359,6 +359,14 @@ pub const COMMANDS: &[Command] = &[
         Group::Page,
     ),
     command(
+        "inspect_element",
+        "Inspect Element",
+        "find-location-symbolic",
+        &["<Control><Shift>c"],
+        &["inspector", "picker", "select element", "devtools"],
+        Group::Page,
+    ),
+    command(
         "history",
         "Open History",
         "document-open-recent-symbolic",

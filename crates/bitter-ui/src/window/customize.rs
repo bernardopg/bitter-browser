@@ -108,6 +108,11 @@ impl Browser {
     /// Gives every window action the shortcuts in use.
     pub(super) fn apply_shortcuts(&self, app: &adw::Application) {
         for command in commands::COMMANDS {
+            // The picker's key presses go to the inspector instead.
+            if command.id == inspector::PICK {
+                app.set_accels_for_action(&format!("win.{}", command.id), &[]);
+                continue;
+            }
             let accels = command.accels();
             let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
             app.set_accels_for_action(&format!("win.{}", command.id), &accels);
