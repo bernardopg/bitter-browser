@@ -934,8 +934,18 @@ def agent_automation(binary, directory, base, launcher):
             sessions = json.loads(agent("sessions", "--json"))["sessions"]
             assert [entry["session"] for entry in sessions] == [None, "side"], sessions
             agent("--session", "side", "stop")
-            eventually(lambda: not list(directory.rglob("automation/temporary/*")),
-                       "The temporary profile was not removed")
+            try:
+                eventually(lambda: not list(directory.rglob("automation/temporary/*")),
+                           "The temporary profile was not removed", timeout=30)
+            except AssertionError:
+                # Seen once on 2026-12-11 and not reproduced in 55 runs:
+                # name what was left, and whether its browser still runs.
+                left = sorted(str(path.relative_to(directory))
+                              for path in directory.rglob("automation/temporary/**/*"))
+                alive = [path.name for path in directory.rglob("automation/temporary/*")
+                         if path.name.isdigit() and Path(f"/proc/{path.name}").exists()]
+                raise AssertionError(f"The temporary profile was not removed: {left[:40]}, "
+                                     f"browsers still running: {alive}") from None
             results["sessions_and_storage_state"] = True
 
             # A browser whose owner ended stays while a client is still
