@@ -77,7 +77,11 @@ ev("cookie", document.cookie.includes("visited=1") ? "kept" : "none");
 document.cookie = "visited=1; max-age=86400; path=/";
 navigator.permissions.query({name: "notifications"}).then(state => ev("query", state.state));
 let height = 0;
-setInterval(() => { if (innerHeight !== height) { height = innerHeight; ev("height", height); } }, 100);
+let width = 0;
+setInterval(() => {
+  if (innerHeight !== height) { height = innerHeight; ev("height", height); }
+  if (innerWidth !== width) { width = innerWidth; ev("width", width); }
+}, 100);
 setTimeout(() => ev("ad", getComputedStyle(document.querySelector(".adsbygoogle")).display), 300);
 </script>"""
 POPUP_CHILD = """<p>Pop-up</p><script>
@@ -1490,6 +1494,7 @@ def web_platform(binary, directory, base, screenshots):
             browser.plain_key(F5)
         assert hidden == "none", f"Element hiding did not apply: display {hidden}"
         start_height = int(event("height", 0))
+        start_width = int(event("width", 0))
 
         since = Fixture.event_mark()
         browser.click(left + 40, top + 25)
@@ -1568,12 +1573,32 @@ def web_platform(binary, directory, base, screenshots):
         browser.key("ctrl+w")
         eventually(lambda: main_tabs() == [page], f"Could not close the linked tab: {main_tabs()}")
 
+        # The inspector docks in the tab, under the page, at 38% of it.
         since = Fixture.event_mark()
         browser.plain_key(F12)
-        eventually(lambda: (value := Fixture.event("height", since)) and int(value) < start_height - 100,
-                   "F12 did not open the Web Inspector")
+        eventually(lambda: (value := Fixture.event("height", since)) and int(value) < start_height * 0.7,
+                   "F12 did not dock the Web Inspector under the page")
         time.sleep(1)
         browser.frame("devtools")
+        # The palette moves it beside the page.
+        since = Fixture.event_mark()
+        browser.key("ctrl+k")
+        time.sleep(0.5)
+        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Move Inspector")
+        time.sleep(0.4)
+        browser.key("Return")
+        eventually(lambda: (value := Fixture.event("width", since)) and int(value) < start_width * 0.7
+                   and int(Fixture.event("height", 0)) == start_height,
+                   "The inspector did not move beside the page")
+        browser.frame("devtools-side")
+        # Back under the page, so the next run starts the same way.
+        browser.key("ctrl+k")
+        time.sleep(0.5)
+        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Move Inspector")
+        time.sleep(0.4)
+        browser.key("Return")
+        eventually(lambda: int(Fixture.event("width", 0)) == start_width,
+                   "The inspector did not move back under the page")
         since = Fixture.event_mark()
         browser.plain_key(F12)
         eventually(lambda: (value := Fixture.event("height", since)) and int(value) == start_height,

@@ -219,6 +219,14 @@ window.automated {
   min-width: 1px;
 }
 
+/* The docked Web Inspector: a hairline like the split view's, with room
+   to grab it. */
+.inspector-dock > separator {
+  background-color: alpha(currentColor, 0.14);
+  min-width: 1px;
+  min-height: 1px;
+}
+
 .tab-item .tab-close {
   min-width: 24px;
   min-height: 24px;
