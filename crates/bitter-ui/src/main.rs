@@ -42,8 +42,17 @@ pub(crate) fn startup_step(step: &str) {
     tracing::debug!("Startup: {step} after {} ms", elapsed.as_millis());
 }
 
+/// The application ID: the desktop file, the icon and the window class.
+pub const APP_ID: &str = "br.com.bebitterbebetter.browser.Bitter";
+
 fn main() -> gtk4::glib::ExitCode {
     STARTED.get_or_init(std::time::Instant::now);
+    // Every window, also the ones WebKit makes (the Web Inspector's), gets
+    // the application ID as its X11 class and Wayland app ID, so the
+    // desktop shows them with the browser's name and icon; the desktop file
+    // names this class (StartupWMClass).
+    gtk4::glib::set_prgname(Some(APP_ID));
+    gtk4::glib::set_application_name("Bitter Browser");
     tracing_subscriber::fmt::init();
 
     // The time zone of an automated browser, before anything reads the
