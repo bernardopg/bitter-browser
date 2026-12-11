@@ -1683,14 +1683,25 @@ def network_blocking(binary, directory, base, screenshots):
     def switch_blocking(name, exceptions):
         # The site panel opens under the address icon. Its first row is
         # the blocking switch, before any stored permission decisions.
-        browser.click(406, 29)
-        time.sleep(0.25)
-        browser.frame(name)
-        browser.click(632, 165)
-        eventually(
-            lambda: (browser.document("site-settings") or {}).get("unblocked") == exceptions,
-            f"Site exception did not change to {exceptions}",
-        )
+        # Right after a load the panel can still be opening when the
+        # click comes; the click is repeated only when nothing changed,
+        # so the switch is never turned twice.
+        changed = lambda: (browser.document("site-settings") or {}).get("unblocked") == exceptions
+        for attempt in range(3):
+            browser.click(406, 29)
+            time.sleep(0.25 + 0.5 * attempt)
+            browser.frame(name if attempt == 0 else f"{name}-{attempt}")
+            browser.click(632, 165)
+            try:
+                eventually(changed, f"Site exception did not change to {exceptions}", timeout=6)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                browser.key("Escape")
+                time.sleep(0.5)
+                if changed():
+                    return
         browser.key("Escape")
 
     try:
