@@ -40,10 +40,35 @@ struct Unloaded {
     muted: bool,
 }
 
+/// The window the Web Inspector of a tab shows in when it is not docked.
+pub struct InspectorWindow {
+    pub window: adw::Window,
+    pub title: adw::WindowTitle,
+}
+
+impl Drop for InspectorWindow {
+    /// The window goes with its tab: GTK would keep an open window alive.
+    /// The inspector's view leaves it first, so WebKit can place it again.
+    fn drop(&mut self) {
+        if let Some(content) =
+            adw::prelude::AdwWindowExt::content(&self.window).and_downcast::<adw::ToolbarView>()
+        {
+            content.set_content(None::<&gtk4::Widget>);
+        }
+        self.window.destroy();
+    }
+}
+
 pub struct TabView {
     /// The widget shown in the browser's page stack.
     pub root: gtk4::Overlay,
     pages: gtk4::Stack,
+    /// The page and, when it is docked, the Web Inspector.
+    pub dock: gtk4::Paned,
+    /// The browser's window of the Web Inspector, when it is not docked.
+    pub inspector_window: RefCell<Option<InspectorWindow>>,
+    /// The browser is moving the dock's handle: not the person's size.
+    pub placing_inspector: Rc<Cell<bool>>,
     pub web: WebView,
     /// This page's content filters, so blocking can differ per site.
     pub content: UserContentManager,
@@ -236,7 +261,18 @@ impl TabView {
         let permissions = PermissionBar::new();
         let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         column.append(&permissions.revealer);
-        column.append(&pages);
+        let dock = gtk4::Paned::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .start_child(&pages)
+            .resize_start_child(true)
+            .shrink_start_child(false)
+            .resize_end_child(false)
+            .shrink_end_child(false)
+            .wide_handle(false)
+            .vexpand(true)
+            .css_classes(["inspector-dock"])
+            .build();
+        column.append(&dock);
         let link_status = gtk4::Label::builder()
             .halign(gtk4::Align::Start)
             .valign(gtk4::Align::End)
@@ -260,6 +296,9 @@ impl TabView {
         Self {
             root,
             pages,
+            dock,
+            inspector_window: RefCell::default(),
+            placing_inspector: Rc::default(),
             web,
             content,
             permissions,

@@ -16,6 +16,7 @@ use crate::webview::context_menu::{self, MenuActions};
 use crate::webview::permissions::{self, Prompt, Request};
 use crate::webview::tab::{Engine, Tab, TabView};
 use bitter_core::config::Preferences;
+use bitter_core::inspector_layout::InspectorLayout;
 use bitter_core::keybindings::KeyBindings;
 use bitter_core::new_tab::NewTabPage;
 use bitter_core::records::{Permission, SiteSettings, ZoomLevels, site_origin};
@@ -117,6 +118,10 @@ struct Browser {
     key_bindings: RefCell<KeyBindings>,
     /// What a new tab shows.
     new_tab_page: RefCell<NewTabPage>,
+    /// Where the Web Inspector docks and how much room it takes.
+    inspector_layout: RefCell<InspectorLayout>,
+    /// The pending save of the inspector's size while its handle moves.
+    inspector_save: Cell<Option<glib::SourceId>>,
     /// Site icons as `data:` addresses for internal pages, by page address.
     favicons: RefCell<HashMap<String, String>>,
     history: History,
@@ -180,6 +185,11 @@ impl BitterWindow {
         let (new_tab_page, new_tab_error) = NewTabPage::open(profile.store("new-tab.json"));
         if let Some(error) = new_tab_error {
             tracing::warn!("Could not read the New Tab settings: {error}");
+        }
+        let (inspector_layout, layout_error) =
+            InspectorLayout::open(profile.store("inspector.json"));
+        if let Some(error) = layout_error {
+            tracing::warn!("Could not read the inspector layout: {error}");
         }
         let sidebar = Sidebar::new();
         let toolbar = Toolbar::new();
@@ -308,6 +318,8 @@ impl BitterWindow {
             zoom_levels: RefCell::new(zoom_levels),
             key_bindings: RefCell::new(key_bindings),
             new_tab_page: RefCell::new(new_tab_page),
+            inspector_layout: RefCell::new(inspector_layout),
+            inspector_save: Cell::default(),
             favicons: Default::default(),
             history,
             bookmarks,
@@ -906,6 +918,7 @@ impl Browser {
             }),
             "devtools" => self.toggle_inspector(),
             "inspect_element" => self.inspect_element(),
+            "inspector_side" => self.switch_inspector_side(),
             "clear_data" => {
                 if let Some(window) = self.window.upgrade() {
                     let weak = Rc::downgrade(self);
@@ -2305,7 +2318,9 @@ impl Browser {
             false
         });
         self.connect_web_features(tab, view);
-        self.connect_inspector(view);
+        if let Some(view) = tab.view() {
+            self.connect_inspector(&view);
+        }
     }
 
     /// Asks before handing an address such as `mailto:` to another

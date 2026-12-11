@@ -367,6 +367,14 @@ pub const COMMANDS: &[Command] = &[
         Group::Page,
     ),
     command(
+        "inspector_side",
+        "Move Inspector to the Other Side",
+        "sidebar-show-right-symbolic",
+        &[],
+        &["inspector", "dock", "devtools", "bottom", "right"],
+        Group::Page,
+    ),
+    command(
         "history",
         "Open History",
         "document-open-recent-symbolic",

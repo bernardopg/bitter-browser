@@ -426,6 +426,7 @@ impl Browser {
     /// is hidden until the page leaves full screen.
     pub(super) fn set_page_fullscreen(&self, fullscreen: bool) {
         self.page_fullscreen.set(fullscreen);
+        self.hide_inspector_for_fullscreen(fullscreen);
         let split = self.visible_split();
         if !fullscreen {
             self.stack.set_visible(true);

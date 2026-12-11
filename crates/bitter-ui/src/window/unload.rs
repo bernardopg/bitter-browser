@@ -154,6 +154,7 @@ impl Browser {
             && web.microphone_capture_state() == off
             && web.display_capture_state() == off
             && !self.joined_by_opener(tab)
+            && !super::inspector::inspector_open(view)
     }
 
     /// Whether the tab opened another open page with `window.open`, or was

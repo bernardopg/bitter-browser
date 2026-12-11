@@ -9,6 +9,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **The Web Inspector docks in the browser.** It opens in the tab, under
+  the page or beside it, with a handle to resize it; the side and the
+  size are kept in the profile and come back after closing it or
+  restarting. **Move Inspector to the Other Side** in the command palette
+  switches sides. Its own window is the browser's: a header bar with the
+  site and buttons to dock it again, a remembered size, and the app's
+  name and icon. A tab with its inspector open is not unloaded, and a
+  page in full screen hides the docked inspector.
 - **Ctrl+Shift+C picks an element to inspect**, as in other browsers:
   pressed on a page, it starts the Web Inspector's element picker (with
   the inspector closed, the first press opens it). **Inspect Element** is

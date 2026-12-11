@@ -273,10 +273,19 @@ stays open while you switch to other tabs.
 - **Pick an element**: Ctrl+Shift+C on the page, then click the element.
   The first press opens the inspector when it is closed; press it again to
   pick. The crosshair button of the inspector does the same.
-- **Dock**: the inspector opens under the page. Drag its top edge to give
-  it more room, or use the buttons at its top left to dock it at the side
-  or move it to a window of its own, which is named after the inspected
-  site.
+- **Dock**: the inspector opens in the tab, under the page or beside it.
+  Drag the line between them to give it more room. The side and the size
+  are kept in the profile and used for every tab, also after a restart.
+  The dock buttons at the inspector's top left, or **Move Inspector to the
+  Other Side** in the command palette, switch between under and beside the
+  page; its left and right buttons both dock it on the right.
+- **Window**: the window button at its top left moves the inspector to a
+  window of its own, named after the inspected site, with buttons to dock
+  it again. The window keeps its size; closing it closes the inspector.
+  When the page is too small to share the tab, the inspector opens in its
+  window.
+- The memory saver never unloads a tab whose inspector is open, and a page
+  in full screen hides the docked inspector until it leaves full screen.
 
 The inspector follows the light or dark style of the browser. Its own
 words follow the system language. **Preferences › Advanced › Developer
