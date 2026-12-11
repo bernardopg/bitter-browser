@@ -8,6 +8,9 @@ set -eu
 format=${1:?usage: test-install.sh FORMAT VERSION PKG_DIR}
 version=${2:?}
 pkgs=$(realpath "${3:?}")
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# Minimal images (Fedora Rawhide) have no cmp; coreutils is always there.
+same() { [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
 app_id=br.com.bebitterbebetter.browser.Bitter
 prefix=/usr
 machine=$(uname -m)
@@ -24,14 +27,14 @@ case $format in
         # The package adds its signed update repository for this architecture.
         grep -Fx "URIs: https://browser.bebitterbebetter.com.br/packages/apt/$arch/" \
             /etc/apt/sources.list.d/bitter-browser.sources
-        cmp /usr/share/keyrings/bitter-browser.gpg "$(dirname -- "$0")/bitter-browser-repositories.gpg"
+        same /usr/share/keyrings/bitter-browser.gpg "$here/bitter-browser-repositories.gpg"
         ;;
     rpm)
         rpm=$(find "$pkgs" -name "bitter-browser-$version-1.*.$machine.rpm" | head -n 1)
         test -n "$rpm"
         dnf install -y "$rpm"
         grep -Fx 'baseurl=https://browser.bebitterbebetter.com.br/packages/rpm/' /etc/yum.repos.d/bitter-browser.repo
-        cmp /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser "$(dirname -- "$0")/bitter-browser-repositories.asc"
+        same /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser "$here/bitter-browser-repositories.asc"
         ;;
     pacman)
         pacman -Syu --noconfirm
