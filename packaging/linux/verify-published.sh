@@ -2,7 +2,12 @@
 # Installs a published release the way users do and checks the result.
 # Run as root in a container of the target distribution.
 #
-# Usage: packaging/linux/verify-published.sh deb|rpm|pacman|tarball|pacman-repo VERSION
+# Usage: packaging/linux/verify-published.sh METHOD VERSION
+#
+# deb, rpm, pacman, tarball: the one-line installer, then (for the native
+#   packages) an update check through the repository the package set up.
+# apt-repo, dnf-repo, pacman-repo: the repository alone, set up by hand as
+#   docs/distribution.md describes.
 set -eu
 
 method=${1:?usage: verify-published.sh METHOD VERSION}
@@ -12,8 +17,8 @@ base=https://github.com/$repo/releases/download/v$version
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 case $method in
-    deb) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates ;;
-    rpm) dnf install -y curl ;;
+    deb|apt-repo) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates ;;
+    rpm|dnf-repo) dnf install -y curl ;;
     pacman|pacman-repo) pacman -Syu --noconfirm --needed curl ;;
     tarball) zypper --non-interactive install curl tar xz findutils libwebkitgtk-6_0-4 libadwaita-1-0 glib2-tools ;;
 esac
@@ -28,6 +33,18 @@ if [ "$method" = pacman-repo ]; then
     pacman-key --lsign-key "$fingerprint"
     printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/%s/releases/latest/download\n' "$repo" >> /etc/pacman.conf
     pacman -Syu --noconfirm bitter-browser
+    bin=/usr/bin
+elif [ "$method" = apt-repo ]; then
+    install -Dm644 "$here/bitter-browser-repositories.gpg" /usr/share/keyrings/bitter-browser.gpg
+    sed "s/@ARCH@/$(dpkg --print-architecture)/" "$here/bitter-browser.sources.in" \
+        > /etc/apt/sources.list.d/bitter-browser.sources
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "bitter-browser=$version-1"
+    bin=/usr/bin
+elif [ "$method" = dnf-repo ]; then
+    install -Dm644 "$here/bitter-browser-repositories.asc" /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
+    install -Dm644 "$here/bitter-browser.repo" /etc/yum.repos.d/bitter-browser.repo
+    dnf install -y "bitter-browser-$version"
     bin=/usr/bin
 else
     curl -fsSL "$base/install.sh" -o /tmp/install.sh
@@ -45,7 +62,30 @@ test "$("$bin/bitter-ui" --version)" = "Bitter Browser $version"
 test "$("$bin/bitter-cli" --version)" = "Bitter Browser $version"
 echo "Published release $version installs with $method"
 
-if [ "$method" != pacman-repo ]; then
+# The native packages update through their signed repository.
+case $method in
+    deb)
+        test -f /etc/apt/sources.list.d/bitter-browser.sources
+        apt-get update
+        apt-cache policy bitter-browser | grep -F "https://browser.bebitterbebetter.com.br/packages/apt/"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall bitter-browser
+        ;;
+    rpm)
+        test -f /etc/yum.repos.d/bitter-browser.repo
+        # The installer trusted the key: nothing may ask for it.
+        dnf --refresh --repo=bitter-browser -y reinstall bitter-browser < /dev/null
+        ;;
+    pacman)
+        pacman -Sy
+        pacman -Sl bitter-browser | grep -F "bitter-browser $version-1"
+        ;;
+esac
+
+case $method in
+    deb|rpm|pacman|tarball|flatpak)
     sh /tmp/install.sh --method "$method" --uninstall
     test ! -e "$bin/bitter-ui"
-fi
+    test ! -e /etc/apt/sources.list.d/bitter-browser.sources
+    ! grep -q '^\[bitter-browser\]$' /etc/pacman.conf 2>/dev/null
+    ;;
+esac

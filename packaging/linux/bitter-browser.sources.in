@@ -1,0 +1,7 @@
+# Updates for Bitter Browser, added by the bitter-browser package and
+# removed with it. Add the line "Enabled: no" to turn them off: package
+# upgrades leave this file as it is.
+Types: deb
+URIs: https://browser.bebitterbebetter.com.br/packages/apt/@ARCH@/
+Suites: ./
+Signed-By: /usr/share/keyrings/bitter-browser.gpg

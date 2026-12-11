@@ -12,12 +12,18 @@
 #
 # auto picks the native package for Debian/Ubuntu (.deb), Fedora (.rpm) and
 # Arch Linux (pacman), and the portable archive in ~/.local elsewhere.
+# The native packages then update with the system: the .deb and the .rpm add
+# the signed Bitter Browser repository, and on Arch Linux this script adds
+# the signed pacman repository and trusts its key.
 # Every download is checked against the release's SHA-256 checksum file
 # before anything is installed. Read this script before piping it to sh.
 set -eu
 
 repo=bernardopg/bitter-browser
 app_id=br.com.bebitterbebetter.browser.Bitter
+# The key that signs the pacman repository (packaging/arch/bitter-browser-packages.asc).
+pacman_key=A22AFBDCDAA14B6958228038CAEA87029C2D9818
+pacman_conf=/etc/pacman.conf
 method=auto
 version=
 uninstall=0
@@ -87,7 +93,13 @@ if [ "$uninstall" = 1 ]; then
             if need dnf; then as_root dnf remove -y bitter-browser
             elif need zypper; then as_root zypper --non-interactive remove bitter-browser
             else die "dnf or zypper is required"; fi ;;
-        pacman) as_root pacman -R --noconfirm bitter-browser ;;
+        pacman)
+            as_root pacman -R --noconfirm bitter-browser
+            if grep -q '^\[bitter-browser\]$' "$pacman_conf" 2>/dev/null; then
+                as_root sed -i '/^\[bitter-browser\]$/,/^Server = .*bitter-browser.*$/d' "$pacman_conf"
+            fi
+            as_root pacman-key --delete "$pacman_key" 2>/dev/null || true
+            ;;
         flatpak) run flatpak uninstall --user -y "$app_id" ;;
         tarball)
             if [ -x "$portable_installer" ]; then
@@ -157,7 +169,10 @@ case $method in
         [ "$(wc -l < "$tmp/rpm")" -eq 1 ] || die "expected one $machine RPM in release v$version"
         file=$(cat "$tmp/rpm")
         fetch "$file"
-        if need dnf; then as_root dnf install -y "$tmp/$file"
+        if need dnf; then
+            as_root dnf install -y "$tmp/$file"
+            # Trust the repository key now, so the first update asks nothing.
+            as_root rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
         elif need zypper; then as_root zypper --non-interactive install --allow-unsigned-rpm "$tmp/$file"
         elif [ "$dry_run" = 1 ]; then as_root dnf install -y "$tmp/$file"
         else die "dnf or zypper is required"; fi
@@ -165,6 +180,23 @@ case $method in
     pacman)
         file=bitter-browser-$version-1-x86_64.pkg.tar.zst
         fetch "$file"
+        fetch bitter-browser-packages.asc
+        if [ "$dry_run" = 0 ]; then
+            need gpg || die "gpg (gnupg) is required."
+            mkdir -m700 "$tmp/gnupg"
+            found=$(gpg --homedir "$tmp/gnupg" --batch --show-keys --with-colons "$tmp/bitter-browser-packages.asc" |
+                awk -F: '/^fpr/ {print $10; exit}')
+            [ "$found" = "$pacman_key" ] || die "the release signing key is not $pacman_key; nothing was installed"
+        fi
+        # Trust the key for this repository only, then add the repository, so
+        # pacman -Syu updates the browser with the rest of the system.
+        # Makes the local signing key that --lsign-key needs, if there is none.
+        as_root pacman-key --init
+        as_root pacman-key --add "$tmp/bitter-browser-packages.asc"
+        as_root pacman-key --lsign-key "$pacman_key"
+        if ! grep -q '^\[bitter-browser\]$' "$pacman_conf" 2>/dev/null; then
+            as_root sh -c "printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/$repo/releases/latest/download\n' >> $pacman_conf"
+        fi
         as_root pacman -U --noconfirm "$tmp/$file"
         ;;
     flatpak)
@@ -191,5 +223,12 @@ if [ "$dry_run" = 1 ]; then
 fi
 say ""
 say "Bitter Browser $version is installed."
+case $method in
+    deb) say "Updates come with the system: sudo apt update && sudo apt upgrade." ;;
+    rpm) if need dnf; then say "Updates come with the system: sudo dnf upgrade."; fi ;;
+    pacman) say "Updates come with the system: sudo pacman -Syu." ;;
+    flatpak) say "Run this script again to update; the bundle does not update itself." ;;
+    tarball) say "Run this script again to update." ;;
+esac
 say "Make it your default browser in Preferences > General > Default browser,"
 say "or run: xdg-settings set default-web-browser $app_id.desktop"

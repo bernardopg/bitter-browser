@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# The repository key leaves with the package, so its source list goes too.
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -f /etc/apt/sources.list.d/bitter-browser.sources
+fi
+exit 0

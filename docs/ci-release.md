@@ -4,7 +4,7 @@ CI runs on pull requests and main using a GitHub-hosted Ubuntu runner. It instal
 
 CodeQL analyzes Rust and GitHub Actions without a build. Dependabot checks Cargo and GitHub Actions weekly; it does not track Flatpak runtimes or system packages, which maintainers must review separately. Actions are pinned to commit SHAs and Dependabot can update them. Labeling uses a metadata-only `pull_request_target` workflow: never add checkout or execution of PR code to that workflow.
 
-Workflows use the automatically supplied, scoped `GITHUB_TOKEN`; no personal access token or third-party coverage service is required. Only the *Release* workflow reads repository secrets: the AUR account and SSH key and the pacman signing key, listed in [Distribution](distribution.md#secrets). Pull requests never receive them. Fork PR tokens are restricted. Local hooks are optional and must not be treated as security enforcement.
+Workflows use the automatically supplied, scoped `GITHUB_TOKEN`; no personal access token or third-party coverage service is required. Only the *Release* workflow and the *Repositories*, *AUR* and *Website* workflows it shares secrets with read repository secrets: the AUR account and SSH key, the pacman and repository signing keys and the website SSH key, listed in [Distribution](distribution.md#secrets). Pull requests never receive them. Fork PR tokens are restricted. Local hooks are optional and must not be treated as security enforcement.
 
 Pull requests into `main` opened by the repository owner from a branch of this repository get auto-merge enabled with a merge commit. Pull requests stacked on another branch do not, because that branch has no required checks and would merge them at once. GitHub merges them only after all required checks pass and the branch is up to date with `main`; draft pull requests, forks and Dependabot are excluded. Disable it for one pull request with `gh pr merge --disable-auto`. Merges made with `GITHUB_TOKEN` start no workflows: GitHub sends no `closed` or `push` event for them, and repository auto-delete skips them. The hourly *Branch cleanup and main verification* workflow (`maintenance.yml`, also runnable with `gh workflow run maintenance.yml`) covers both gaps. It deletes the head branch of every merged pull request whose tip is already on `main` and that no open pull request uses, and it starts CI, CodeQL and the *Website* deploy for a `main` commit that has no run yet. Merged branches are always deleted, on GitHub and locally; see [AGENTS.md](../AGENTS.md#cleaning-up-merged-branches-project-default).
 
@@ -50,9 +50,13 @@ required check for `main`. See
    *publish* generates an SPDX SBOM and a checksum file, attests build
    provenance for every asset and publishes the release with the notes from
    `CHANGELOG.md` and `packaging/release-install-notes.md`, then verifies the
-   published checksums and attestations. *verify* installs the published
-   release with `install.sh` and the pacman repository on Debian, Ubuntu,
-   Fedora, Arch and openSUSE. *aur* then pushes `bitter-browser`,
+   published checksums and attestations. *repositories* (the
+   *Repositories* workflow) signs the APT and RPM repositories with the
+   release's packages, uploads them to the website and installs from them
+   on Debian, Ubuntu and Fedora. *verify* installs the published release
+   with `install.sh` and the pacman repository on Debian, Ubuntu, Fedora,
+   Arch and openSUSE, and checks that the native packages update from their
+   repository. *aur* then pushes `bitter-browser`,
    `bitter-browser-bin` and `bitter-browser-git` to the AUR and checks the
    versions the AUR reports.
 4. The workflow already verifies the assets; spot-check one download with

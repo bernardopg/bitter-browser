@@ -54,6 +54,11 @@ restores sessions, and blocks ads and trackers.
 %install
 %meson_install
 strip --strip-unneeded %{buildroot}%{_bindir}/bitter-ui %{buildroot}%{_bindir}/bitter-cli
+# Updates through the signed RPM repository. DNF asks to trust the key on
+# the first update; scripts/install.sh imports it at once.
+install -Dpm644 packaging/linux/bitter-browser.repo %{buildroot}%{_sysconfdir}/yum.repos.d/bitter-browser.repo
+install -Dpm644 packaging/linux/bitter-browser-repositories.asc \
+    %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
@@ -65,6 +70,8 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %doc README.md CHANGELOG.md
 %{_bindir}/bitter-ui
 %{_bindir}/bitter-cli
+%config(noreplace) %{_sysconfdir}/yum.repos.d/bitter-browser.repo
+%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
 %{_datadir}/applications/%{app_id}.desktop
 %{_metainfodir}/%{app_id}.metainfo.xml
 %{_datadir}/glib-2.0/schemas/%{app_id}.gschema.xml

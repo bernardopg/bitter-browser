@@ -257,9 +257,10 @@ The full guide is [docs/distribution.md](docs/distribution.md).
   the *Website* workflow publishes it on pushes to `main`
   (`scripts/deploy-site.sh` by hand, reading `.env`). The site must not load
   anything from third parties; the workflow checks it.
-- Release secrets (AUR account and SSH key, pacman signing key) are GitHub
-  Actions secrets. The owner keeps the values in `.env` (ignored by git;
-  `.env.example` lists the names). Never commit `.env`, print its values or
+- Release secrets (AUR account and SSH key, pacman signing key, APT/RPM
+  repository signing key and its passphrase) are GitHub Actions secrets.
+  The owner keeps the values in `.env` (ignored by git; `.env.example`
+  lists the names) and in the password manager. Never commit `.env`, print its values or
   copy them into logs, issues or memories.
 - Flathub forbids AI-written Flathub manifests and AI-opened or automated
   submission pull requests. Agents prepare the upstream metadata only; the

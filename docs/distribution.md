@@ -13,11 +13,13 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 
 | Channel | Package | Built on | Updates |
 | --- | --- | --- | --- |
-| One-line installer | picks the native package below | — | run it again |
+| One-line installer | picks the native package below and sets up its repository | — | with the system, as below |
 | AUR | `bitter-browser` (from source), `bitter-browser-bin` (prebuilt), `bitter-browser-git` (main) | Arch Linux | AUR helper (`yay`, `paru`) |
 | pacman repository | `bitter-browser`, signed | Arch Linux | `pacman -Syu` |
-| `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | download the new release |
-| `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm`, `….aarch64.rpm` and `.src.rpm` | Fedora 44 | download the new release |
+| APT repository | `bitter-browser` for `amd64` and `arm64`, signed | Debian 13 | `apt upgrade` |
+| RPM repository | `bitter-browser` for `x86_64` and `aarch64`, signed | Fedora 44 | `dnf upgrade` |
+| `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | `apt upgrade`: the package adds the APT repository |
+| `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm`, `….aarch64.rpm` and `.src.rpm` | Fedora 44 | `dnf upgrade`: the package adds the RPM repository |
 | Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | download the new release |
 | Portable archive | `bitter-browser-X.Y.Z-linux-x86_64.tar.xz`, `…-linux-aarch64.tar.xz` | Debian 13 | download the new release |
 | Source | `bitter-browser-X.Y.Z.tar.gz` | — | — |
@@ -37,10 +39,10 @@ ARM (aarch64). The Arch Linux packages and the pacman repository are x86-64.
 | Distribution | Recommended channel | Notes |
 | --- | --- | --- |
 | Arch Linux, EndeavourOS, Manjaro, CachyOS | AUR or pacman repository | Tested on Arch in CI on every release. |
-| Debian 13 (trixie) and newer | `.deb` | Tested in CI. |
-| Ubuntu 25.10, 26.04 LTS and newer | `.deb` | Tested on 26.04 in CI, including a full browser smoke test. |
-| Linux Mint 23, Pop!_OS and other Ubuntu 26.04 derivatives | `.deb` | Mint 23 install is tested in CI. |
-| Fedora 43, 44 and newer | `.rpm` | Tested on 44 and Rawhide in CI. |
+| Debian 13 (trixie) and newer | APT repository | Tested in CI. |
+| Ubuntu 25.10, 26.04 LTS and newer | APT repository | Tested on 26.04 in CI, including a full browser smoke test. |
+| Linux Mint 23, Pop!_OS and other Ubuntu 26.04 derivatives | APT repository | Mint 23 install is tested in CI. |
+| Fedora 43, 44 and newer | RPM repository | Tested on 44 and Rawhide in CI. |
 | openSUSE Tumbleweed | portable archive or Flatpak | Tested in CI. |
 | Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages. |
 | Anything else with Flatpak | Flatpak | Brings its own libraries. |
@@ -58,6 +60,18 @@ detects Debian/Ubuntu, Fedora and Arch and installs the native package; on
 other systems it installs the portable archive into `~/.local`. It downloads
 from the GitHub release and checks each file against the release checksum
 file before it installs anything.
+
+After that, the browser updates with the rest of the system:
+
+- **Debian and Ubuntu**: the `.deb` adds the [APT repository](#debian-ubuntu-and-linux-mint).
+- **Fedora**: the `.rpm` adds the [RPM repository](#fedora), and the
+  installer trusts its key, so the first update asks nothing.
+- **Arch Linux**: the installer checks the fingerprint of the
+  [pacman signing key](#arch-linux-pacman-repository), trusts it, and adds
+  the repository to `/etc/pacman.conf`.
+
+`--uninstall` removes the package together with its repository and, on Arch
+Linux, the key.
 
 ```sh
 sh install.sh --method flatpak          # deb, rpm, pacman, tarball or flatpak
@@ -79,8 +93,8 @@ conflict with each other.
 
 ### Arch Linux: pacman repository
 
-The release workflow signs the package and the repository database with the
-*Bitter Browser Packages* key
+The one-line installer sets this up. By hand: the release workflow signs the
+package and the repository database with the *Bitter Browser Packages* key
 (`A22A FBDC DAA1 4B69 5822  8038 CAEA 8702 9C2D 9818`, also in
 `packaging/arch/bitter-browser-packages.asc`).
 
@@ -98,9 +112,33 @@ the key.
 
 ### Debian, Ubuntu and Linux Mint
 
+The signed APT repository has the latest release for `amd64` and `arm64`:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/bitter-browser.gpg \
+  https://browser.bebitterbebetter.com.br/packages/bitter-browser-repositories.gpg
+printf 'Types: deb\nURIs: https://browser.bebitterbebetter.com.br/packages/apt/%s/\nSuites: ./\nSigned-By: /usr/share/keyrings/bitter-browser.gpg\n' \
+  "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/bitter-browser.sources
+sudo apt update
+sudo apt install bitter-browser
+```
+
+Or install a downloaded package:
+
 ```sh
 sudo apt install ./bitter-browser_0.8.0-1_amd64.deb
 ```
+
+From 0.9.0 on, the package adds the same repository when it is installed:
+it puts the key in `/usr/share/keyrings/bitter-browser.gpg` and the source in
+`/etc/apt/sources.list.d/bitter-browser.sources`, so `apt upgrade` updates
+the browser. Removing the package removes both. To keep the package without
+updates, add the line `Enabled: no` to the source file; upgrades leave the
+file as it is.
+
+The key is *Bitter Browser Repositories*
+(`5F0A ED1C 11FD 7036 45D9  7EFE AB96 D0B8 9DFC 79E5`, also in
+`packaging/linux/bitter-browser-repositories.asc`).
 
 APT installs the library dependencies. The package registers the browser for
 the `x-www-browser` and `gnome-www-browser` alternatives with priority 40, so
@@ -109,9 +147,31 @@ it does not replace a browser you already chose:
 
 ### Fedora
 
+The signed RPM repository has the latest release for `x86_64` and `aarch64`:
+
+```sh
+sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser \
+  https://browser.bebitterbebetter.com.br/packages/bitter-browser-repositories.asc
+printf '[bitter-browser]\nname=Bitter Browser\nbaseurl=https://browser.bebitterbebetter.com.br/packages/rpm/\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser\n' \
+  | sudo tee /etc/yum.repos.d/bitter-browser.repo
+sudo dnf install bitter-browser
+```
+
+DNF shows the key's fingerprint and asks to trust it once; compare it with
+the one under [Debian, Ubuntu and Linux Mint](#debian-ubuntu-and-linux-mint).
+Or install a downloaded package:
+
 ```sh
 sudo dnf install ./bitter-browser-0.8.0-1.fc44.x86_64.rpm
 ```
+
+From 0.9.0 on, the package adds the same repository
+(`/etc/yum.repos.d/bitter-browser.repo` and the key in
+`/etc/pki/rpm-gpg/`), so `dnf upgrade` updates the browser; the first update
+asks to trust the key, unless the one-line installer already did. Set
+`enabled=0` in the repository file to turn the updates off; upgrades keep
+the change. The packages in the repository are signed; the ones attached to
+the GitHub release are not, and have a different checksum.
 
 `packaging/rpm/bitter-browser.spec` builds the same package from source with
 `rpmbuild` or in COPR (enable network access for the build: Cargo downloads
@@ -214,69 +274,62 @@ centers treat the new ID as its successor.
 
 ## Maintainer guide
 
-### Signed APT and RPM updates
+### APT and RPM repositories
 
-`packaging/linux/build-update-repositories.sh` creates a flat APT repository
-for each available Debian architecture and one RPM repository. It checks
-the input packages against the release checksums. APT verifies the signed
-index and the package checksums. DNF and Zypper verify both repository
-metadata and RPM signatures. RPM files in the repository are signed copies,
-with a different checksum from the GitHub assets.
+The APT and RPM repositories live on the website, under
+`https://browser.bebitterbebetter.com.br/packages/`:
 
-Use a dedicated OpenPGP signing key and verify the release attestations
-before giving the generator access to the key:
+| Path | Content |
+| --- | --- |
+| `apt/amd64/`, `apt/arm64/` | Flat APT repositories (`Suites: ./`): `InRelease`, `Release`, `Release.gpg`, `Packages` and the `.deb` in `pool/` |
+| `rpm/` | One RPM repository for `x86_64` and `aarch64`, with signed packages and a signed `repodata/repomd.xml` |
+| `bitter-browser-repositories.asc`, `.gpg` | The public key, armored and binary |
+| `snapshots/X.Y.Z/` | The same tree for each of the last three releases, to roll back to |
 
-```sh
-version=0.7.0
-gh release download "v$version" --repo bernardopg/bitter-browser --dir "release-$version"
-for package in "release-$version"/*.deb "release-$version"/*.x86_64.rpm "release-$version"/*.aarch64.rpm; do
-  [ -f "$package" ] || continue
-  gh attestation verify "$package" --repo bernardopg/bitter-browser || exit 1
-done
-packaging/linux/build-update-repositories.sh "$version" "release-$version" \
-  "repositories-$version" "$REPOSITORY_SIGNING_FINGERPRINT"
-```
-
-The generator needs GnuPG, `apt-ftparchive` (from `apt-utils`), `dpkg-deb`,
-`createrepo_c`, RPM and `rpmsign`. It stages the entire tree before renaming
-it to its output path. Keep the same key across updates and publish its full
-fingerprint through an independent project channel.
-
-Stage the tree on the static host at a versioned URL. Verify installs at
-that URL, then atomically switch the stable repository URL to the snapshot.
-Keep the previous snapshot for rollback. The website upload preserves the
-`/packages/` subtree so it can hold the repositories. The production
-signing key and stable URL still need to be provisioned.
-
-For APT, put the verified `bitter-browser-repositories.gpg` key at
-`/usr/share/keyrings/bitter-browser.gpg` and set `REPOSITORY_URL` to
-the stable HTTPS base URL:
+The *Repositories* workflow (`.github/workflows/repositories.yml`) publishes
+them. The *Release* workflow calls it after the GitHub release is published,
+and it can republish a release by hand:
 
 ```sh
-arch=$(dpkg --print-architecture)
-printf 'deb [arch=%s signed-by=/usr/share/keyrings/bitter-browser.gpg] %s/apt/%s/ ./\n' \
-  "$arch" "$REPOSITORY_URL" "$arch" | sudo tee /etc/apt/sources.list.d/bitter-browser.list
-sudo apt update
-sudo apt install bitter-browser
+gh workflow run repositories.yml -f tag=v0.8.0
 ```
 
-For DNF, add `/etc/yum.repos.d/bitter-browser.repo` with the following
-settings, replacing `REPOSITORY_URL` with the stable HTTPS base URL.
-Compare the fingerprint shown during key import with the published value.
+It runs `packaging/linux/publish-repositories.sh`, which:
 
-```ini
-[bitter-browser]
-name=Bitter Browser
-baseurl=REPOSITORY_URL/rpm/
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=REPOSITORY_URL/bitter-browser-repositories.asc
+1. downloads the `.deb` and `.rpm` assets and checks their attestations;
+2. checks that the signing key is the one in
+   `packaging/linux/bitter-browser-repositories.asc`, the key the packages
+   trust;
+3. builds the tree with `packaging/linux/build-update-repositories.sh`,
+   which checks each package against the release checksums and signs the
+   indexes and the RPMs;
+4. checks every signature with `gpgv`;
+5. uploads the tree to `snapshots/X.Y.Z/` and to `packages/` with
+   `rsync --delay-updates`, so new indexes appear only after all the files
+   they name;
+6. compares what the website serves with what it built.
+
+The workflow then installs from the repositories on Debian 13, Ubuntu 26.04
+and Fedora 44 (`packaging/linux/verify-published.sh apt-repo|dnf-repo`).
+The website deploy (`scripts/deploy-site.sh`) never touches `packages/`.
+
+To publish from a workstation, run the script on Debian or Ubuntu with
+`apt-utils`, `createrepo-c`, `rpm`, `gnupg` and `rsync`. It reads the key
+and the website settings from `.env`:
+
+```sh
+sh packaging/linux/publish-repositories.sh 0.8.0                 # download, build, upload
+sh packaging/linux/publish-repositories.sh 0.8.0 --no-upload --output /tmp/packages
 ```
 
-Run `sudo dnf install bitter-browser`. On openSUSE, import the verified
-armored key with `sudo rpm --import`, then use
-`sudo zypper addrepo --refresh --gpgcheck "$REPOSITORY_URL/rpm/" bitter-browser`
-and `sudo zypper install --from bitter-browser bitter-browser`.
+To roll back, copy a snapshot over the live tree on the server, for example
+`rsync -a --delete --exclude=/snapshots/ packages/snapshots/0.8.0/ packages/`.
+
+The packages trust the key in `packaging/linux/`: `build-deb.sh` puts it in
+the `.deb` with a source list that `postinst` copies to
+`/etc/apt/sources.list.d/` and `postrm` removes, and the RPM spec installs
+`/etc/yum.repos.d/bitter-browser.repo` and the key in `/etc/pki/rpm-gpg/`.
+`packaging/linux/test-install.sh` checks these files in every install test.
 
 ### aarch64 packaging
 
@@ -364,16 +417,30 @@ root, which git ignores; `.env.example` lists the names.
 | `AUR_SSH_PRIVATE_KEY` | Private SSH key registered on the AUR account | AUR job |
 | `PACMAN_GPG_PRIVATE_KEY` | Armored secret key of *Bitter Browser Packages* | arch job (`make-repo.sh`) |
 | `PACMAN_GPG_FINGERPRINT` | `A22AFBDCDAA14B6958228038CAEA87029C2D9818` | arch job |
-| `SITE_SSH_PRIVATE_KEY`, `SITE_SSH_KNOWN_HOSTS` | Hostinger SSH key and the server's host keys | *Website* workflow |
+| `REPOSITORY_GPG_PRIVATE_KEY` | Armored secret key of *Bitter Browser Repositories* | *Repositories* workflow |
+| `REPOSITORY_GPG_FINGERPRINT` | `5F0AED1C11FD703645D97EFEAB96D0B89DFC79E5` | *Repositories* workflow |
+| `REPOSITORY_GPG_PASSPHRASE` | Passphrase of that key | *Repositories* workflow |
+| `SITE_SSH_PRIVATE_KEY`, `SITE_SSH_KNOWN_HOSTS` | Hostinger SSH key and the server's host keys | *Website* and *Repositories* workflows |
 
-The *Website* workflow also reads the repository variables `SITE_SSH_HOST`,
+The *Website* and *Repositories* workflows also read the repository variables `SITE_SSH_HOST`,
 `SITE_SSH_PORT`, `SITE_SSH_USER` and `SITE_REMOTE_DIR`.
 
-The signing key expires on 2029-11-23. To rotate it, generate a new ed25519
+The owner keeps both signing keys, their passphrase and their revocation
+certificates in `.env` and in the password manager as well.
+
+The pacman key expires on 2029-11-23. To rotate it, generate a new ed25519
 signing key, replace `packaging/arch/bitter-browser-packages.asc`, update both
 secrets and `.env`, and announce the new fingerprint in the release notes. If
 the key leaks, import the revocation certificate kept in `.env`, publish the
 revoked public key, and rotate.
+
+The repository key expires on 2029-12-10. Rotate it before then, in two
+releases, so installed copies never meet an index signed by a key they do
+not trust: first ship packages that trust both keys (both in
+`/usr/share/keyrings/bitter-browser.gpg` and in the RPM key file), then
+switch the repository to the new key once that release is out. Extending the
+expiry date (`gpg --quick-set-expire`) and shipping the refreshed public key
+in a release is simpler while the key is safe.
 
 ### Version bump
 
@@ -393,6 +460,7 @@ AI-opened submissions, so the owner submits the app by hand following
 | --- | --- |
 | AppImage | Blocked. WebKitGTK 6.0 starts its helper processes from a path compiled into the library and always confines them with bubblewrap. A relocatable AppImage needs a private mount namespace (host `bwrap`) to keep that sandbox, which Ubuntu 24.04+ restricts with AppArmor. Shipping it with the sandbox off is not acceptable for a browser. |
 | Flathub | Owner submission (above). |
-| APT and DNF repositories, COPR, openSUSE Build Service, Launchpad PPA | Planned: they give automatic updates on Debian, Ubuntu, Fedora and openSUSE. |
+| COPR, openSUSE Build Service, Launchpad PPA | Not planned: the APT and RPM repositories above already update Debian, Ubuntu and Fedora. |
+| Flatpak repository | Planned: a signed OSTree repository with a `.flatpakref`, so the Flatpak updates until the app is on Flathub. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |
 | Arch Linux on aarch64 | The AUR recipes and the pacman repository are x86-64. Debian, RPM, portable and Flatpak packages for aarch64 ship since 0.8.0. |

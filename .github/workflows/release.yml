@@ -2,8 +2,10 @@ name: Release
 # Runs when a signed vX.Y.Z tag is pushed. The jobs run in a chain and each one
 # needs the previous one to succeed:
 #   check -> packages (build and test every format) -> publish (GitHub release)
+#   -> repositories (signed APT and RPM repositories on the website)
 #   -> verify (install the published release on each distribution) -> aur
-# The AUR job is aur.yml, which also republishes an existing release by hand.
+# The repositories job is repositories.yml and the AUR job is aur.yml; both
+# also republish an existing release by hand.
 # Nothing is published before every package is built and tested, and the AUR
 # is updated only after the published release installs everywhere.
 # See docs/distribution.md and docs/ci-release.md.
@@ -142,9 +144,25 @@ jobs:
           curl -fsSL "$source_url" -o source.tar.gz
           echo "$expected  source.tar.gz" | sha256sum -c
 
+  repositories:
+    name: Repositories
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repositories.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      REPOSITORY_GPG_PRIVATE_KEY: ${{ secrets.REPOSITORY_GPG_PRIVATE_KEY }}
+      REPOSITORY_GPG_FINGERPRINT: ${{ secrets.REPOSITORY_GPG_FINGERPRINT }}
+      REPOSITORY_GPG_PASSPHRASE: ${{ secrets.REPOSITORY_GPG_PASSPHRASE }}
+      SITE_SSH_PRIVATE_KEY: ${{ secrets.SITE_SSH_PRIVATE_KEY }}
+      SITE_SSH_KNOWN_HOSTS: ${{ secrets.SITE_SSH_KNOWN_HOSTS }}
+
   verify:
     name: Install the published release on ${{ matrix.image }} (${{ matrix.method }}, ${{ matrix.arch }})
-    needs: [check, publish]
+    # The native packages are checked to update from the repositories.
+    needs: [check, repositories]
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     permissions:

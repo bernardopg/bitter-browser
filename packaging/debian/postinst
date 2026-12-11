@@ -6,5 +6,11 @@ set -e
 if [ "$1" = configure ]; then
     update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/bitter-ui 40
     update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/bitter-ui 40
+    # Updates come from the signed Bitter Browser repository. An existing
+    # file is left as it is: "Enabled: no" in it turns the updates off.
+    sources=/etc/apt/sources.list.d/bitter-browser.sources
+    if [ ! -e "$sources" ] && [ -d /etc/apt/sources.list.d ]; then
+        install -m644 /usr/share/bitter-browser/bitter-browser.sources "$sources"
+    fi
 fi
 exit 0

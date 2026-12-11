@@ -9,6 +9,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Updates through the package manager on Debian, Ubuntu and Fedora.**
+  Signed APT and RPM repositories at
+  `https://browser.bebitterbebetter.com.br/packages/` carry every release.
+  The `.deb` and the `.rpm` add them when they are installed, so
+  `apt upgrade` and `dnf upgrade` update the browser, and remove them with
+  the package. The one-line installer also adds the signed pacman
+  repository on Arch Linux and trusts its key, so no step is left by hand.
 - **Your own keyboard shortcuts.** **Preferences › General › Customize
   Keyboard Shortcuts** (also Ctrl+? and the command palette) lists every
   command with its keys. Click one and press new keys, or Backspace to
@@ -287,7 +294,7 @@ All notable changes to Bitter Browser are documented here. The format follows
   and checks that the release and its asset exist with `--dry-run`.
 - `packaging/linux/build-update-repositories.sh` builds signed APT and RPM
   repositories from the assets of a release
-  ([docs/distribution.md](docs/distribution.md#signed-apt-and-rpm-updates)).
+  ([docs/distribution.md](docs/distribution.md#apt-and-rpm-repositories)).
   The project does not publish them yet.
 - The usage guides are published on the website, under
   `https://browser.bebitterbebetter.com.br/docs/`.
