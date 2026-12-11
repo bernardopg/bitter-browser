@@ -8,6 +8,9 @@
 set -eu
 
 out=${1:?usage: build-site.sh OUT_DIR}
+case $out in
+  -*) echo "usage: build-site.sh OUT_DIR" >&2; exit 2 ;;
+esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 rm -rf "$out"
 mkdir -p "$out"

@@ -7,6 +7,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
 ### Added
 
 - **The Web Inspector docks in the browser.** It opens in the tab, under
@@ -41,7 +43,6 @@ All notable changes to Bitter Browser are documented here. The format follows
   visited** goes back. **Preferences › General › New tabs open** can open
   a web address of your choice (a search engine, GitHub, any page)
   instead. History and Bookmarks show site icons too.
-
 - **`bitter-ui --debug-info`.** Prints the versions of the browser,
   WebKitGTK, GTK and libadwaita, as in the About dialog. The smoke
   test records them with each run and in the CI job summary.
@@ -203,16 +204,17 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **The New Tab grid sat to the left** of wide windows. It is centered now.
 - **The palette's Reload had no shortcut** in the shortcuts list, which
   showed the one without keys of the two commands with that name.
-
 - **Content blocking said it was ready too soon.** When both lists were
   updated, the status turned to ready as soon as the first one was
   compiled, while the other still blocked with its old rules. It now
   waits for every list.
 - **Frames of other sites that answer late.** A frame that missed the
-  first greeting while busy is greeted again, and the operation it runs
-  has a time of its own; a frame that does not answer is reported as
-  such, not as a script error.
-
+  first greeting while busy is greeted again until it answers, for up to
+  three seconds, and the operation it runs has a time of its own; a frame
+  that does not answer is reported as such, not as a script error.
+- **`navigate` to an address that never starts loading** reported
+  success with the address of the page before. It now fails with
+  `NavigationFailed`: "The page at … did not start loading."
 - **The address bar after a tab stops responding.** When a page's
   process ended, the address bar went blank, or kept showing where the
   page was going, such as a refused redirect target. It now shows the
@@ -711,6 +713,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.9.0]: https://github.com/bernardopg/bitter-browser/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bernardopg/bitter-browser/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/bernardopg/bitter-browser/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/bernardopg/bitter-browser/compare/v0.6.1...v0.6.2
