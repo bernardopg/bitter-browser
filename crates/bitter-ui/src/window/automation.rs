@@ -3119,10 +3119,13 @@ document.getElementById("slow").addEventListener("click", (event) => {
              - paragraph: After the frame",
             port = server.port()
         );
-        // The frame may still be loading when the page's load ends.
+        // The frame may still be loading when the page's load ends. Each
+        // frame gets two seconds to answer, so on a loaded runner the frame
+        // in the frame can miss a few snapshots (found on 2026-12-10 and
+        // 2026-12-11 on main): allow it the time of several.
         let mut snapshot = String::new();
         assert!(
-            crate::test_support::wait_until(Duration::from_secs(10), || {
+            crate::test_support::wait_until(Duration::from_secs(40), || {
                 snapshot = text(&ok(&f, "page.snapshot", json!({}))["snapshot"]).to_owned();
                 snapshot == wanted
             }),
