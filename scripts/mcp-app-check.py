@@ -60,8 +60,9 @@ async def check(root, inline):
     (root / "index.html").write_text(
         '<title>Ready</title><button id="go">Go</button><script src="app.js"></script>'
     )
-    (root / "app.ts").write_text("""function launch(n: number) {
-  const x = n + 1;
+    (root / "app.ts").write_text("""type Identifier = number;
+function launch(n: number) {
+  const x: Identifier = n + 1;
   document.title = String(x);
 }
 document.querySelector("button")!.onclick = () => launch(41);
@@ -111,10 +112,15 @@ http.server.ThreadingHTTPServer(('127.0.0.1',8156), Site).serve_forever()
         source = "app.js::app.ts"
         assert source in (await call("js_sources"))["sources"]
         assert (
-            "n: number" in (await call("js_source", source=source))["lines"][0]["text"]
+            "n: number" in (await call("js_source", source=source))["lines"][1]["text"]
         )
         first = (await call("js_tabs"))["tabs"][0]["id"]
-        await call("js_breakpoint", source=source, line=3)
+        assert (
+            await client.call_tool("js_breakpoint", {"source": source, "line": 1})
+        ).isError
+        point = await call("js_breakpoint", source=source, line=4)
+        assert point["generated"][:2] == ["app.js", 3]
+        assert (await client.call_tool("js_tabs", {"open_path": "../unknown"})).isError
         tabs = (await call("js_tabs", open_path="/"))["tabs"]
         second = next(t["id"] for t in tabs if t["id"] != first)
         await call("js_evaluate", expression="document.title='Second'")
@@ -128,7 +134,9 @@ http.server.ThreadingHTTPServer(('127.0.0.1',8156), Site).serve_forever()
             expression="void setTimeout(()=>document.querySelector('button').click(),0)",
         )
         frame = (await call("js_stack"))["frames"][0]
-        assert frame["source"] == source and frame["line"] == 3
+        assert frame["source"] == source and frame["line"] == 4
+        assert frame["generated"]["line"] == 3
+        assert (await client.call_tool("js_tabs", {"select": second})).isError
         assert (await call("js_evaluate", expression="x"))["value"] == 42
         await call("js_continue")
         assert (await call("js_evaluate", expression="document.title"))["value"] == "42"

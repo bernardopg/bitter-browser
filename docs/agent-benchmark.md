@@ -54,7 +54,7 @@ exercise WebKit, independently of the Claude navigation test.
 The [application check](../scripts/mcp-app-check.py) compiled a TypeScript
 5.9.3 fixture twice. An external map served with a static build and an
 inline map served by a local backend both resolved the breakpoint to
-`app.ts` line 3. In each case the test switched between two tabs, reloaded
+`app.ts` line 4 from `app.js` line 3. In each case the test switched between two tabs, reloaded
 the first, paused in `launch`, read `x = 42` and resumed to the title
 `42`. The backend also answered a POST with HTTP 201 and the page
 received the expected text. The tests inspected DOM, changed and
