@@ -1,13 +1,59 @@
 """Compile TypeScript, then debug it through Bitter's real stdio server."""
 
 import asyncio
+import json
+import runpy
+import statistics
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+
+async def benchmark(client, folder):
+    """Time validated calls on the warm static application, including stdio."""
+    probes = {
+        "Elements": ("js_inspect", {"panel": "Elements", "selector": "#go"}, "BUTTON"),
+        "Storage": ("js_inspect", {"panel": "Storage"}, "local"),
+        "Performance": ("js_inspect", {"panel": "Performance"}, "app.js"),
+        "Console": ("js_log", {"panel": "Console"}, "messages"),
+        "Network": ("js_log", {"panel": "Network"}, "app.js"),
+        "Tabs": ("js_tabs", {}, "index.html"),
+    }
+    samples = {name: [] for name in probes}
+    for _ in range(20):
+        for name, (tool, args, marker) in probes.items():
+            start = time.perf_counter()
+            result = await client.call_tool(tool, args)
+            elapsed = (time.perf_counter() - start) * 1000
+            assert not result.isError and marker in str(result.structuredContent)
+            samples[name].append(round(elapsed, 3))
+    folder.mkdir(exist_ok=True, parents=True)
+    (folder / "devtools.json").write_text(json.dumps(samples, indent=2) + "\n")
+    chart = runpy.run_path(str(Path(__file__).with_name("benchmark-report.py")))[
+        "svg_chart"
+    ]
+    panels = [
+        (label, {k: measure(v) for k, v in samples.items()})
+        for label, measure in [
+            ("Median", statistics.median),
+            ("95th percentile", lambda v: sorted(v)[18]),
+        ]
+    ]
+    svg = chart(
+        "Bitter DevTools · MCP round trips",
+        "20 calls per operation · warm local page · x86-64 Linux · independent scales",
+        panels,
+        list(samples),
+        {k: k for k in samples},
+        "ms",
+        {k: ("#2463b8", "#82b9ff") for k in samples},
+    )
+    (folder / "devtools.svg").write_text(svg)
 
 
 async def check(root, inline):
@@ -130,6 +176,8 @@ http.server.ThreadingHTTPServer(('127.0.0.1',8156), Site).serve_forever()
                 and r["url"].endswith("/api")
                 for r in log["requests"]
             )
+        if not inline and len(sys.argv) > 2:
+            await benchmark(client, Path(sys.argv[2]))
         print("PASS", "inline" if inline else "external")
 
 
