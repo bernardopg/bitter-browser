@@ -4,7 +4,10 @@ Run inside the headless session, with tsc on PATH:
 
     scripts/headless-session.sh --screen 1440x1000x24 -- \
         target/mcp-js-env/bin/python scripts/mcp-attached-check.py \
-        target/debug/bitter-ui target/debug/bitter-cli
+        target/debug/bitter-ui target/debug/bitter-cli [VITE_BIN]
+
+With VITE_BIN (node_modules/.bin/vite), the tab also loads a Vite dev
+server and follows a module that HMR replaces.
 
 The window asks first; Enter refuses. After the person allows it, the
 debugger reads the tab's scripts and source maps, follows a rebuilt script
@@ -17,6 +20,7 @@ import functools
 import json
 import os
 import runpy
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,6 +35,8 @@ HERE = Path(__file__).resolve().parent
 smoke = runpy.run_path(str(HERE / "daily-smoke.py"), run_name="daily_smoke")
 Browser, eventually = smoke["Browser"], smoke["eventually"]
 TAB, RETURN = smoke["TAB"], smoke["RETURN"]
+vite_check = runpy.run_path(str(HERE / "mcp-vite-check.py"), run_name="vite_check")
+CONTROL, SHIFT, KEY_N, KEY_W = 0xFFE3, 0xFFE1, 0x006E, 0x0077
 
 SOURCE = """type Identifier = number;
 function launch(n: number) {
@@ -84,7 +90,130 @@ def listening(pid):
     return ports
 
 
-async def check(binary, cli, directory, base):
+def raw(cli, env, *args):
+    """The control socket itself, without the MCP server's filter."""
+    done = subprocess.run(
+        [str(cli), "agent", "--attached", *args, "--json"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return done.returncode, json.loads(done.stdout or "{}")
+
+
+async def private_tab(call, client, browser, cli, base, page):
+    """A private tab is neither listed nor selectable, even on screen."""
+    before = (await call("js_tabs"))["tabs"]
+    secret = f"{base}/index.html?secret=private"
+    await asyncio.to_thread(browser.plain_key, KEY_N, CONTROL, SHIFT)
+    await asyncio.sleep(1.0)
+    await asyncio.to_thread(browser.enter, secret)
+
+    def opened():
+        code, listed = raw(cli, browser.env, "tabs")
+        hidden = [t for t in listed.get("tabs", []) if t.get("private")]
+        return hidden if code == 0 and hidden and hidden[0]["url"] == secret else None
+
+    hidden = await asyncio.to_thread(eventually, opened, "No private tab")
+    assert hidden[0]["active"], hidden
+    after = (await call("js_tabs"))["tabs"]
+    assert after == before, (before, after)
+    assert secret not in json.dumps(after)
+    refused = await client.call_tool("js_tabs", {"select": hidden[0]["id"]})
+    assert refused.isError and "private" in str(refused.content), refused.content
+    url = await call("js_evaluate", expression="document.URL")
+    assert url["value"] == page, url
+    assert (await call("js_sources"))["page"] == page
+    logged = await call("js_log", panel="Network")
+    assert "secret=private" not in json.dumps(logged)
+    # The browser itself lets the attached program reach every tab, as its
+    # question says; only this MCP server leaves private tabs out.
+    code, reached = raw(
+        cli, browser.env, "eval", "document.URL", "--tab", hidden[0]["id"]
+    )
+    print("NOTE control socket on the private tab:", code, json.dumps(reached)[:300])
+    await asyncio.to_thread(browser.key, "ctrl+w")
+
+    def closed():
+        code, listed = raw(cli, browser.env, "tabs")
+        return code == 0 and not any(t.get("private") for t in listed["tabs"])
+
+    await asyncio.to_thread(eventually, closed, "The private tab stayed open")
+    print("PASS private tab neither listed, selected nor read")
+
+
+async def vite_hmr(call, vite, directory):
+    """Follow a module that Vite's HMR replaces in the person's tab."""
+    root = directory / "vite"
+    root.mkdir()
+    vite_check["write_app"](root)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    server = await asyncio.to_thread(
+        subprocess.Popen,
+        [vite, str(root), "--port", port, "--strictPort", "--host", "127.0.0.1"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        url = f"http://127.0.0.1:{port}/"
+        counter = "src/counter.ts::src/counter.ts"
+        main = "src/main.ts::src/main.ts"
+        for _ in range(100):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", int(port))) == 0:
+                    break
+            await asyncio.sleep(0.1)
+        await call(
+            "js_evaluate", expression=f"void (location.href = {json.dumps(url)})"
+        )
+        for _ in range(100):
+            listed = await call("js_sources")
+            if listed["page"] == url and counter in listed["sources"]:
+                break
+            await asyncio.sleep(0.2)
+        else:
+            raise AssertionError(f"Vite modules not read: {listed}")
+        assert main in listed["sources"], listed
+        lines = (await call("js_source", source=counter))["lines"]
+        assert "n + 1" in lines[2]["text"], lines
+        logged = await call("js_log", panel="Console")
+        ready = next(m for m in logged["messages"] if m["text"] == "main ready")
+        assert ready["original"]["source"] == main, ready
+        assert ready["original"]["line"] == 5, ready
+
+        click = "document.querySelector('#go').click()"
+        await call("js_evaluate", expression="window.marker = 'kept'")
+        await call("js_evaluate", expression=click)
+        assert (await call("js_evaluate", expression="document.title"))["value"] == "42"
+        before = listed["generation"]
+        (root / "src/counter.ts").write_text(vite_check["UPDATED"])
+        for _ in range(100):
+            listed = await call("js_sources")
+            lines = (await call("js_source", source=counter))["lines"]
+            if listed["generation"] > before and "n + 2" in lines[2]["text"]:
+                break
+            await asyncio.sleep(0.2)
+        else:
+            raise AssertionError("HMR never reached the debugger")
+        await call("js_evaluate", expression=click)
+        state = await call(
+            "js_evaluate",
+            expression="[window.persisted, window.marker, document.title]",
+        )
+        assert state["value"] == [17, "kept", "43"], state
+        print("PASS Vite HMR in a personal tab")
+    finally:
+        os.killpg(server.pid, 15)
+        await asyncio.to_thread(server.wait, 10)
+
+
+async def check(binary, cli, directory, base, vite=None):
     browser = Browser(binary, directory, None)
     browser.env["BITTER_AGENT_DIR"] = str(directory / "control")
     browser.env["PATH"] = os.environ["PATH"]
@@ -185,6 +314,10 @@ async def check(binary, cli, directory, base):
             assert state["value"] == [17, "43"], state
             print("PASS live source map after a rebuild")
 
+            await private_tab(call, client, browser, cli, base, page)
+            if vite:
+                await vite_hmr(call, vite, directory)
+
             refused = await client.call_tool(
                 "js_evaluate", {"expression": "1", "frame": 1}
             )
@@ -211,6 +344,7 @@ async def check(binary, cli, directory, base):
 
 def main():
     binary, cli = (Path(a).resolve() for a in sys.argv[1:3])
+    vite = str(Path(sys.argv[3]).resolve()) if len(sys.argv) > 3 else None
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         site = directory / "site"
@@ -224,7 +358,7 @@ def main():
             threading.Thread(target=server.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{server.server_port}"
             try:
-                asyncio.run(check(binary, cli, directory, base))
+                asyncio.run(check(binary, cli, directory, base, vite))
             finally:
                 server.shutdown()
     print("PASS attached")

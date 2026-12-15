@@ -973,7 +973,18 @@ which files are exposed. The static server's exclusions do not apply.
 scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist"
 # Alternative for a local project whose server accepts PORT
 scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist" --server 8156 env PORT=8156 node server.js
+# A Vite dev server: the project folder, which holds index.html
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD" --server 5173 \
+  "$PWD/node_modules/.bin/vite" "$PWD" --port 5173 --strictPort --host 127.0.0.1
 ```
+
+The debugger reads each script of the application's origin as the page
+runs it, together with the external map it names, and lists it under
+its URL path. Files of the folder that the page did not run stay listed
+as they are on disk. A dev server that serves TypeScript as JavaScript
+under `.ts` paths, as Vite does, gives names like
+`src/counter.ts::src/counter.ts`: the served code, then the original.
+A module appears with its original once the page has loaded it.
 
 1. Compile with a flat version 3 source map, external or inline. Include
    `sourcesContent` (TypeScript `--inlineSources`) for originals outside
@@ -995,13 +1006,18 @@ scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist" --server 8156
    breakpoint to the generated position of the same original line. The
    page keeps its state. A map that does not parse yet leaves the
    breakpoint where it was and shows a warning in `js_sources` until the
-   next build.
+   next build. Vite's HMR works the same way: it loads the changed
+   module again as `counter.ts?t=...`, and the breakpoint follows the
+   original line into the new module.
 
 This launcher expects the entry URL to stay stable during attachment.
-It does not attach to an existing host server. Indexed maps and remote
-map downloads are outside this workflow. Hot reload is tested with a
-classic script replaced under a new query. Module graphs replaced by a
-bundler's own HMR runtime are not tested.
+It does not attach to an existing host server. Indexed maps and maps on
+another origin are outside this workflow. Hot reload is tested with a
+classic script replaced under a new query and with Vite 8.4 replacing a
+TypeScript module through `import.meta.hot.accept`
+(`scripts/mcp-vite-check.py BITTER_CLI VITE_BIN`). A change that no module
+accepts makes Vite reload the whole page instead, which is not part of
+the check. Other bundlers' HMR runtimes are not tested.
 
 #### Your own tabs
 
@@ -1018,13 +1034,20 @@ returns after 20 seconds while nobody answered, and the next call waits
 again for the same question. After you allow it, the tools act on the
 tab on screen; `js_tabs` with `select` chooses another one without
 putting it on screen. Private tabs are not listed and cannot be
-selected. `js_tabs` cannot open or close your tabs.
+selected, also while one is on screen: the tools keep working on the
+tab chosen before. `js_tabs` cannot open or close your tabs. This is a
+rule of the MCP server only. The control socket that `attach` opens
+reaches every tab, as the question in the window says, so a program
+that calls `bitter-cli agent --attached` itself can list and use
+private tabs too.
 
 - `js_sources` and `js_source` read the scripts of the tab's own origin
   and the source maps they name, through the page's network session
   with its cookies, in an isolated script world. Scripts of other
   origins are listed as warnings and not read. A tab gives at most 200
-  files and 16 MiB.
+  files and 16 MiB. Modules that scripts import are read too, also
+  those that Vite's HMR loads again at a new address; `js_sources`
+  then shows a new `generation`.
 - `js_evaluate`, `js_inspect` and `js_log` work as in a debug tab.
   Console and network history begins with the first load after you
   allowed the control: call `js_run` to reload the tab.
@@ -1042,19 +1065,23 @@ client reads comes from your session: sources, page values, console
 messages and request headers. Request headers that sign you in show only
 their length.
 
-To check it, with `tsc` on `PATH`:
+To check it, with `tsc` on `PATH`, and optionally a Vite executable:
 
 ```sh
 cargo build --locked -p bitter-ui -p bitter-cli
 scripts/headless-session.sh --screen 1440x1000x24 -- \
   target/mcp-js-env/bin/python scripts/mcp-attached-check.py \
-  target/debug/bitter-ui target/debug/bitter-cli
+  target/debug/bitter-ui target/debug/bitter-cli [path/to/node_modules/.bin/vite]
 ```
 
 The check refuses with Enter, allows with Tab and Enter, confirms that
 the browser listens on no TCP port, reads the TypeScript source through
-its map, follows a rebuilt script without navigation and confirms that
-the control ends with the server while the window stays open.
+its map and follows a rebuilt script without navigation. It opens a
+private tab with Ctrl+Shift+N and confirms that the tools neither list,
+select nor read it while it is on screen. With Vite it loads a dev
+server in the tab and follows a module that HMR replaces, with the
+page's state kept. Last, it confirms that the control ends with the
+server while the window stays open.
 
 ## Headless mode
 

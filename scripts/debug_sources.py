@@ -17,6 +17,7 @@ class Sources:
         self.app = path.is_dir()
         self.files = {}
         self.stats = {}
+        self.scripts = frozenset()
         if self.app:
             # Reopen relative to directory descriptors on every rebuild.
             # An editor can atomically replace files or directories with links.
@@ -73,12 +74,16 @@ class Sources:
         self.index()
 
     @classmethod
-    def of(cls, files):
-        """Index files fetched from a page, keyed by their URL paths."""
+    def of(cls, files, scripts=()):
+        """Index files fetched from a page, keyed by their URL paths.
+
+        `scripts` names files the page ran as JavaScript whatever their
+        extension: a dev server such as Vite serves `main.ts` as code."""
         self = cls.__new__(cls)
         self.app = True
         self.files = files
         self.stats = {}
+        self.scripts = frozenset(scripts)
         self.index()
         return self
 
@@ -88,11 +93,12 @@ class Sources:
         self.positions = {}
         self.warnings = []
         for name, data in self.files.items():
-            if name.endswith((".js", ".mjs", ".ts", ".tsx", ".jsx", ".html")):
+            code = name in self.scripts or name.endswith((".js", ".mjs"))
+            if code or name.endswith((".ts", ".tsx", ".jsx", ".html")):
                 self.lines[name] = data.decode(
                     "utf-8-sig", errors="replace"
                 ).splitlines()
-            if name.endswith((".js", ".mjs")):
+            if code:
                 refs = re.findall(rb"//[#@]\s*sourceMappingURL=([^\s]+)", data)
                 if refs:
                     try:

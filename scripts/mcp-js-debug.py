@@ -20,7 +20,7 @@ from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from debug_sources import Sources
 from mcp.server.fastmcp import FastMCP
@@ -31,6 +31,7 @@ mcp = FastMCP("Bitter JS debugger", log_level="WARNING")
 
 
 build_lock = threading.Lock()
+PAGE_LIMIT = 16 << 20
 
 
 def build():
@@ -57,10 +58,14 @@ COLLECT = """(async () => {
     latest.set(decodeURIComponent(url.pathname).replace(/^\\/+/, ""), url.href);
   };
   for (const script of document.scripts) if (script.src) remember(script.src);
+  // Modules a script imports, and those HMR loads again at a new address.
   for (const entry of performance.getEntriesByType("resource")) {
-    if (entry.initiatorType === "script") remember(entry.name);
+    if (entry.initiatorType === "script" || entry.initiatorType === "other") {
+      if (new URL(entry.name).origin === origin) remember(entry.name);
+    }
   }
   let total = 0;
+  const scripts = [...latest.keys()];
   const read = async (key, href) => {
     if (key in files) return true;
     if (Object.keys(files).length >= 200) {
@@ -95,7 +100,7 @@ COLLECT = """(async () => {
     }
     await read(decodeURIComponent(map.pathname).replace(/^\\/+/, ""), map.href);
   }
-  return { page: location.href, files, warnings };
+  return { page: location.href, files, scripts, warnings };
 })()"""
 
 NO_PAUSE = (
@@ -192,7 +197,7 @@ class Personal:
         if found["page"] != self.page or files != self.files:
             self.page = found["page"]
             self.files = files
-            self.sources = Sources.of(files)
+            self.sources = Sources.of(files, found["scripts"])
             self.version += 1
         self.warnings = found["warnings"]
 
@@ -237,6 +242,9 @@ class Inspector:
         self.changed = {}
         self.conditions = {}
         self.pending = {}
+        self.page = {}
+        self.ran = set()
+        self.retry = {}
         self.version = 0
         self.stopped = threading.Event()
         event = json.loads(ws.recv(timeout=5))
@@ -287,23 +295,61 @@ class Inspector:
         )
         self.breakpoints[key] = reply["breakpointId"]
 
+    def fetch(self, url):
+        """A file of the application's own server, such as a source map."""
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=5) as response:
+            data = response.read(PAGE_LIMIT + 1)
+        if len(data) > PAGE_LIMIT:
+            raise ValueError("A source map exceeds 16 MiB")
+        return data
+
+    def read_script(self, name, url, script):
+        """Keep the code the page runs, and the external map it names."""
+        text = self.request("Debugger.getScriptSource", scriptId=script)
+        data = text["scriptSource"].encode()
+        refs = re.findall(rb"//[#@]\s*sourceMappingURL=([^\s]+)", data)
+        found = {name: data}
+        if refs and not refs[-1].startswith(b"data:"):
+            link = urljoin(url, refs[-1].decode())
+            if link.startswith(self.url):
+                key = unquote(urlsplit(link).path).lstrip("/")
+                found[key] = self.fetch(link)
+        page = {k: v for k, v in self.page.items() if k not in found} | found
+        if len(page) > 400 or sum(map(len, page.values())) > PAGE_LIMIT:
+            raise ValueError("The page runs more than 400 files or 16 MiB of code")
+        self.page = page
+        self.ran.add(name)
+
     def refresh(self):
         if not self.changed:
             return
-        fresh = build()
-        for name, url in list(self.changed.items()):
-            if name not in fresh.files:
-                del self.changed[name]
-                continue
+        # Read what the page runs: a dev server such as Vite serves code
+        # that is not on disk, and HMR loads it again at a new address.
+        now = time.monotonic()
+        batch = {n: v for n, v in self.changed.items() if self.retry.get(n, 0) <= now}
+        for name in batch:
+            del self.changed[name]
+        for name, (url, script) in list(batch.items()):
+            try:
+                self.read_script(name, url, script)
+            except (RuntimeError, OSError, ValueError) as exc:
+                self.pending[name] = f"{name}: {exc}"
+                del batch[name]
+        disk = build()
+        fresh = Sources.of(disk.files | self.page, disk.scripts | self.ran)
+        for name, (url, script) in batch.items():
             if any(w.startswith(name + ":") for w in fresh.warnings):
                 self.pending[name] = "Waiting for a valid source map"
+                self.changed.setdefault(name, (url, script))
+                self.retry[name] = now + 0.5
                 continue
+            self.retry.pop(name, None)
             self.pending.pop(name, None)
             self.pending.pop("reload", None)
             self.urls[name] = url
             self.sources = fresh
             self.version += 1
-            del self.changed[name]
             for key in list(self.conditions):
                 if key[0].split("::", 1)[0] != name:
                     continue
@@ -342,12 +388,15 @@ class Inspector:
             url = script.get("url", "")
             name = unquote(urlsplit(url).path).lstrip("/")
             self.scripts[script["scriptId"]] = name
+            inline = script.get("startLine") or script.get("startColumn")
             if (
                 self.sources.app
                 and url.startswith(self.url)
-                and name.endswith((".js", ".mjs"))
+                and name
+                and not inline
+                and not name.endswith((".html", ".htm"))
             ):
-                self.changed[name] = url
+                self.changed[name] = (url, script["scriptId"])
         if event.get("method") == "Debugger.paused":
             self.frames = event["params"]["callFrames"]
             self.reason = event["params"]["reason"]
