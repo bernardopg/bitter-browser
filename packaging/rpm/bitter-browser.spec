@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.9.0
+Version:        0.9.1
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -89,6 +89,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Wed Dec 16 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.1-1
+- Page sandbox kept on, Bitter DevTools panels and MCP fixes for Codex and Claude
+
 * Fri Dec 11 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.0-1
 - Docked Web Inspector, element picker, custom shortcuts, own New Tab page and signed repositories
 

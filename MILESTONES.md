@@ -12,8 +12,9 @@ when it ships.
 | Milestone | Outcome | Release | Sprints | State |
 | --- | --- | --- | --- | --- |
 | M1 — Hosted inspector | The Web Inspector lives in the browser's dock and window | 0.9.0 | — | Closed 2026-12-11 |
-| [M2 — Security boundaries](#m2--security-boundaries) | Sandbox and transport security verified per configuration | 0.9.1 | 1, 2 | Next |
-| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.2 | 3, 4 | Planned |
+| — (no milestone) | Sandbox fixes, MCP fixes, the MCP JavaScript debugger and a first version of Bitter DevTools ([decision](ROADMAP.md#decision-log)) | 0.9.1 | 1 | Releasing |
+| [M2 — Security boundaries](#m2--security-boundaries) | Sandbox and transport security verified per configuration | 0.9.2 | 1, 2 | Next |
+| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.3 | 3, 4 | Planned |
 | [M4 — Display and people](#m4--display-and-people) | Wayland tests, high contrast, scaling, translatable strings | 0.10.0 | 5 to 7 | Planned |
 | [M5 — Operations and candidate](#m5--operations-and-candidate) | Policies written, a candidate run through every gate | 0.11.0 | 8, 9 | Planned |
 | [M6 — DevTools: Console and Network](#m6--devtools-console-and-network) | Two native panels in the dock | 0.12.0 | 10 to 13 | Planned |
@@ -42,7 +43,7 @@ documents no longer describe the browser of version 0.4.
   trusted test authority, and covers mixed content and a downgrade.
 - `docs/support.md`, `docs/threat-model.md` and `docs/architecture.md`
   describe version 0.9 (DOC-01).
-- The release workflow of 0.9.1 shows a package updating from 0.9.0
+- The release workflow of 0.9.1 or later shows a package updating from 0.9.0
   through its repository on Debian, Ubuntu and Fedora.
 
 **Not in this milestone.** The independent review of the threat model

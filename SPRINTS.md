@@ -40,6 +40,9 @@ browser on the development machine and in every native package.
   the variables that loosen the sandbox are dropped, and web processes no
   longer get the whole cache directory.
 - [ ] DOC-01.1 — One support matrix.
+- [ ] Release 0.9.1 (added on 2026-12-15, see the decision log of the
+  roadmap); DIST-06.1 — the first update through `apt` and `dnf`
+  recorded by its release workflow.
 
 ## Planned
 
@@ -56,8 +59,7 @@ browser on the development machine and in every native package.
 - [ ] DOC-01.2 — Threat model up to date.
 - [ ] DOC-01.3 — Architecture.
 - [ ] DOC-01.4 — Drafts marked.
-- [ ] Release 0.9.1; DIST-06.1 — the first update through `apt` and `dnf`
-  recorded. M2 review.
+- [ ] Release 0.9.2. M2 review.
 
 **Sprint 3 — 2026-12-28 to 2027-01-03 — M3: drive the Flatpak.**
 
@@ -79,7 +81,7 @@ browser on the development machine and in every native package.
 - [ ] DIST-07.1 — Arch Linux ARM.
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
   full).
-- [ ] Release 0.9.2. M3 review.
+- [ ] Release 0.9.3. M3 review.
 
 **Sprint 5 — 2027-01-11 to 2027-01-17 — M4: Wayland and the localization
 design.**
@@ -178,4 +180,5 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| 1 | 2026-12-15 | Pull request #151 merged the branches of AGT-08, AGT-11, AGT-14, TEST-07.3, the MCP debugger and the first Bitter DevTools panels with SEC-01. | Release 0.9.1 added to this sprint by the owner; M2 moves to 0.9.2 and M3 to 0.9.3. |
 | — | 2026-12-12 | Plan rewritten. Sprints 1 to 3 of the earlier plan (DEV-02, hosted inspector) had closed with v0.9.0 on 2026-12-11, before their window. | Sprints 4 to 12 of the earlier plan (native developer tools) became M6 and M7, after the P0 work. |
