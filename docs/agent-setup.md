@@ -1,5 +1,10 @@
 # Set up Bitter Browser for AI agents
 
+Check the [installed package results](agent-benchmark.md#installed-package-check)
+for tested versions and known failures. The configuration examples show
+how to register the server. Verify a tool call in your client before
+depending on it.
+
 This guide connects Bitter Browser to the agent tools you use: Claude
 Code, Codex, Gemini CLI, pi, Cursor, VS Code, Zed, OpenCode, Amp, Crush
 and others. Every one of them starts the same MCP server,
@@ -121,6 +126,12 @@ on it:
 Check it with `claude mcp list`.
 
 ### Codex (OpenAI)
+
+**Compatibility warning.** With Codex CLI 0.177.4 and Bitter Browser
+0.9.0, registration succeeded but discovery failed. An enabled entry in
+`codex mcp list` can still have zero tools. See the
+[client checks](agent-benchmark.md#client-compatibility). ChatGPT uses
+a separate remote connection.
 
 ```sh
 codex mcp add bitter-browser -- bitter-cli agent mcp --headless --prewarm

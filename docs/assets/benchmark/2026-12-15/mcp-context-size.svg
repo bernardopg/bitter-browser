@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 202" width="464" height="202" role="img" aria-label="Bitter Browser · Snapshot size">
+<style>
+.surface{fill:#ffffff}.title{fill:#191919;font:600 15px system-ui,sans-serif}
+.panel{fill:#191919;font:600 12px system-ui,sans-serif}.label{fill:#4d4d4d;font:12px system-ui,sans-serif}
+.value{fill:#191919;font:12px system-ui,sans-serif}.note{fill:#666666;font:11px system-ui,sans-serif}
+.axis{stroke:#d9d9d9;stroke-width:1}
+.s-form{fill:#257de0}.s-article{fill:#257de0}.s-table{fill:#257de0}
+@media (prefers-color-scheme: dark){
+.surface{fill:#191919}.title,.panel,.value{fill:#efefef}.label{fill:#c4c4c4}.note{fill:#9c9c9c}
+.axis{stroke:#3d3d3d}
+.s-form{fill:#338ced}.s-article{fill:#338ced}.s-table{fill:#338ced}
+}
+</style>
+<rect class="surface" width="464" height="202" rx="8"/>
+<text class="title" x="16" y="28">Bitter Browser · Snapshot size</text>
+<text class="note" x="16" y="46">2026-12-15 · Median characters per page.</text>
+<text class="panel" x="16" y="74">Characters</text>
+<line class="axis" x1="152" x2="152" y1="82" y2="158"/>
+<text class="label" x="144" y="99" text-anchor="end">Form</text>
+<rect class="s-form" x="152" y="86" width="2.0" height="18" rx="4"><title>Form: 432 </title></rect>
+<text class="value" x="160.0" y="99">432</text>
+<text class="label" x="144" y="123" text-anchor="end">Article</text>
+<rect class="s-article" x="152" y="110" width="29.6" height="18" rx="4"><title>Article: 27,706 </title></rect>
+<text class="value" x="187.6" y="123">27,706</text>
+<text class="label" x="144" y="147" text-anchor="end">Table of 1500 rows</text>
+<rect class="s-table" x="152" y="134" width="190.0" height="18" rx="4"><title>Table of 1500 rows: 177,686 </title></rect>
+<text class="value" x="348.0" y="147">177,686</text>
+</svg>

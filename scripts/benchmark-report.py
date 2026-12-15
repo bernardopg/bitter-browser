@@ -169,18 +169,18 @@ STYLE = """<style>
 </style>"""
 
 
-def svg_chart(title, note, panels, names, labels, units):
+def svg_chart(title, note, panels, names, labels, units, colors=None, columns=2):
     """Small multiples: one panel per measure, one bar per server."""
-    columns = 2
     panel_width, bar, gap = 440, 18, 6
     panel_height = 34 + len(names) * (bar + gap)
     rows = math.ceil(len(panels) / columns)
     width = columns * panel_width + 24
     height = 56 + rows * (panel_height + 16) + 24
-    light = "".join(f".s-{name}{{fill:{COLORS[name][0]}}}" for name in names)
-    dark = "".join(f".s-{name}{{fill:{COLORS[name][1]}}}" for name in names)
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
-             f'height="{height}" role="img" aria-label="{html.escape(title)}">',
+    colors = colors or COLORS
+    light = "".join(f".s-{name}{{fill:{colors[name][0]}}}" for name in names)
+    dark = "".join(f".s-{name}{{fill:{colors[name][1]}}}" for name in names)
+    parts = [(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
+             f'height="{height}" role="img" aria-label="{html.escape(title)}">'),
              STYLE.replace("%LIGHT%", light).replace("%DARK%", dark),
              f'<rect class="surface" width="{width}" height="{height}" rx="8"/>',
              f'<text class="title" x="16" y="28">{html.escape(title)}</text>',
@@ -221,6 +221,23 @@ def charts(results, summaries, directory):
     machine = results["machine"]
     note = (f"Median of {results['settings']['runs']} starts × {results['settings']['rounds']} rounds, "
             f"{results['date']}, {machine['cpu']}. Shorter is better.")
+    if len(names) == 1:
+        name = names[0]
+        series = ["median", "p95"]
+        speed = summaries[name]["speed"]
+        panels = [(label, dict(zip(series, speed[step][:2])))
+                  for step, label, _ in SPEED if step in speed]
+        sizes = {key[1:]: value for key, value in summaries[name]["snapshot_chars"].items()}
+        if all(sizes.values()):
+            (directory / "context-size.svg").write_text(
+                svg_chart(f"{labels[name]} · Snapshot size",
+                          f"{results['date']} · Median characters per page.",
+                          [("Characters", sizes)], list(sizes), {key[1:]: label for key, label in PAGES}, "",
+                          colors={page: COLORS[name] for page in sizes}, columns=1))
+        (directory / "latency.svg").write_text(
+            svg_chart(f"{labels[name]} · Latency", f"{results['date']} · Each panel has its own scale.",
+                      panels, series, {"median": "Median", "p95": "95th percentile"}, "ms",
+                      colors={"median": ("#257de0", "#338ced"), "p95": ("#da641d", "#f47230")}))
     panels = [(label, {name: summaries[name]["speed"].get(step, (None,))[0] for name in names})
               for step, label, _ in SPEED]
     (directory / "benchmark-speed.svg").write_text(

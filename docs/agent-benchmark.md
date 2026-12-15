@@ -1,11 +1,120 @@
 # Automation benchmark
 
+## Installed package check
+
+**15 December 2026 · Arch Linux x86-64 · Bitter Browser 0.9.0-1.**
+The installed server completed 50 of 50 local form submissions. Two
+problems affect development work. Codex 0.177.4 could register the
+server but could not start a tool session. In a separate test the
+browser saw both HTTP responses, but the body tool returned a NUL byte
+for each. Start with these checks before relying on the server to
+diagnose an application.
+
+**Next priority for MCP development.** Restore direct Codex discovery
+and verify navigation and evaluation from the installed package. Then
+require exact response text for both success and failure cases. Run both
+checks alongside the Inspector before claiming client compatibility.
+
+### Client compatibility
+
+| Client | What ran | Outcome |
+| --- | --- | --- |
+| Codex CLI 0.177.4 | Temporary registration, app-server, ephemeral thread, tool discovery and navigation | **Blocked**. Zero tools. Codex read the reply to `server/discover` as a tool result and expected initialization. |
+| Codex with a diagnostic relay | The relay answered only discovery with JSON-RPC −32601. Codex then sent `initialize`. | 50 tools, local page title verified, `browser_eval` returned 42 for `6*7`. The packaged server needs to pass without the relay. |
+| Claude Code 2.1.347 | Temporary user configuration, `claude mcp list` in a trusted test folder | Connected. No Claude model turn or tool execution tested. |
+| MCP Inspector 2.18.0 | List and call tools over stdio and HTTP, list and read resources and list and get prompts over stdio | 8 of 8 passed. The tool call read tabs. |
+| ChatGPT | No live connection | [OpenAI's setup guide](https://help.openai.com/en/articles/12584461) describes remote MCP and Secure MCP Tunnel. Registering a local command in Codex does not connect ChatGPT. |
+
+The timing client sends `initialize` with MCP 2025-06-18. Codex first
+sent `server/discover` with 2026-07-28. The relay narrows the problem
+to negotiation. It does not establish which implementation needs a fix.
+No Flatpak, other operating system or signed-in site was tested.
+
+### Debugging a failed request
+
+A local page fetched two 15-byte plain-text responses, one HTTP 200
+and one HTTP 503. It put both texts into the title, logged an error and
+threw inside a promise. After the title matched and the network went
+idle, the check looked up each request by URL and status and read its
+body by ID. Three separate browser starts gave the same results.
+
+| Evidence | Passed |
+| --- | ---: |
+| Explicit console error | 3/3 |
+| Unhandled promise rejection | 3/3 |
+| Request URL and HTTP status | 6/6 |
+| Exact response text from `browser_body` | **0/6** |
+
+The expected text was `fixture-offline`. The tool returned a single
+NUL byte inside the page-content markers. A successful MCP response
+alone would have missed the error. The 50 advertised tools include
+console, network, evaluation and snapshots. For breakpoints and stepping
+through JavaScript, use Web Inspector.
+
+### How long calls took
+
+On a Core i7-1255U with WebKitGTK 2.54.5, the median time to the first
+page was **789 ms** including startup. After a separate prewarm, the
+median wait for the first page was **422 ms** across five starts, with
+a median **536 ms** to open the socket beforehand. These intervals
+start at different points. Median peak process-tree PSS was 532 MiB.
+
+![Median and 95th percentile in milliseconds for nine operations](assets/benchmark/2026-12-15/mcp-latency.svg)
+
+| Operation | Samples | Median (ms) | p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First page with startup | 10 | 789 | 899 |
+| Navigation | 260 | 65.1 | 224 |
+| Snapshot | 250 | 5.4 | 81.5 |
+| Evaluate JavaScript | 250 | 1.2 | 15.2 |
+| Screenshot | 160 | 40.4 | 81.0 |
+| Fill | 50 | 30.0 | 41.9 |
+| Button click | 50 | 124 | 139 |
+| Follow link | 50 | 109 | 118 |
+| Complete form and verify title | 50 | 233 | 348 |
+
+![Median snapshot sizes for the form, article and large table](assets/benchmark/2026-12-15/mcp-context-size.svg)
+
+The form took 432 characters, the article 27,706 and the 1,500-row
+table 177,686. Scope large reads to the elements you need. These are
+characters measured with a raised snapshot limit of two million.
+Token counts depend on the model.
+
+### Reproduce the package check
+
+Run from the source tree. The tests use temporary profiles and loopback
+pages. The [raw samples](assets/benchmark/2026-12-15/samples.json) cover
+the timed run only. After one warm-up, the runner started ten servers
+with five rounds each. Percentiles interpolate sorted samples pooled
+across runs. Calls within a run share a process. The small startup
+sample makes its p95 approximate. No model or internet latency is included.
+The older comparison below used a different run.
+
+```sh
+cli=/usr/bin/bitter-cli
+scripts/headless-session.sh -- python3 scripts/agent-benchmark.py \
+  --server bitter --launcher "$cli" --runs 10 --rounds 5 --prewarm-runs 5 --output samples.json
+python3 scripts/benchmark-report.py samples.json --charts charts
+scripts/headless-session.sh -- scripts/mcp-inspector-check.sh "$cli"
+```
+
+Run each check below separately. On this version the first two exit
+nonzero. The last command tests the fallback in an isolated Codex
+configuration. It does not install a workaround.
+
+```sh
+scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-debug-check.py "$cli"
+scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-codex-check.py "$cli"
+scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-codex-check.py "$cli" --legacy
+```
+
+## Four-server comparison · 10 December 2026
+
 How the MCP server of Bitter Browser compares with three other browser
 servers for AI agents, on the same pages and the same steps:
 [Playwright MCP](https://github.com/microsoft/playwright-mcp),
 [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-and [Lightpanda](https://github.com/lightpanda-io/browser). Every number
-here comes from `scripts/agent-benchmark.py`. Run it yourself before you
+and [Lightpanda](https://github.com/lightpanda-io/browser). Every number in this comparison comes from `scripts/agent-benchmark.py`. Run it yourself before you
 quote one, and read [What the numbers do not say](#what-the-numbers-do-not-say).
 
 ## In short
