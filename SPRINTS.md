@@ -31,10 +31,9 @@ browser on the development machine and in every native package.
   build. Done on 2026-12-12 (branch `sec/sec-01-sandbox`).
 - [x] SEC-01.2 — Hostile local page: browser test and smoke scenario.
   Done on 2026-12-12 (same branch).
-- [ ] SEC-01.3 — The probe in the *Packages* workflow for every native
-  package. Written (`probe-in-container.sh`, job *sandbox*) and run by
-  hand on x86-64; waits for the first run of the workflow (aarch64,
-  Fedora Rawhide, the Ubuntu runner).
+- [x] SEC-01.3 — The probe in the *Packages* workflow for every native
+  package. Done on 2026-12-15 in pull request #151: all eleven *sandbox*
+  jobs passed (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022).
 - [x] SEC-01.6 — What the browser does when the sandbox cannot start.
   Done on 2026-12-12 (same branch), with the two fixes the probe led to:
   the variables that loosen the sandbox are dropped, and web processes no

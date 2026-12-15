@@ -134,7 +134,7 @@ way, each in the document's [Findings](docs/sandbox.md#findings):
   on the development machine. What the engine allows a local page: a
   script from any file runs, any file can be shown in a frame or in the
   tab without being read, and requests to loopback are sent.
-- [ ] **SEC-01.3 — Every native package.** Run the probe on the installed
+- [x] **SEC-01.3 — Every native package.** Run the probe on the installed
   `.deb`, `.rpm`, pacman and portable packages, x86-64 and aarch64, in the
   *Packages* workflow. The install jobs run in containers, where the
   sandbox needs the two options above: decide per job between those
@@ -156,6 +156,16 @@ way, each in the document's [Findings](docs/sandbox.md#findings):
   Fedora Rawhide, and a real Ubuntu kernel, whose AppArmor limits on user
   namespaces may also stop bubblewrap inside a container on the runner;
   the first run shows it.
+  *Evidence (2026-12-15):* the *Packages* run of pull request #151
+  (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022) passed the *sandbox* job for all eleven packages and
+  distributions, x86-64 and aarch64, including Fedora Rawhide and Ubuntu
+  26.04 and 24.04 runners, each with its report uploaded as an artifact.
+  The run before it failed on every job with `bwrap: Failed to make /
+  slave: Permission denied`: the probe fails when a sandbox cannot be
+  made. That came from Docker's AppArmor profile on the Ubuntu runners;
+  the container now runs with `apparmor=unconfined`, still as a user that
+  is not root, and the runner lifts Ubuntu's limit on unprivileged user
+  namespaces (see [docs/sandbox.md](docs/sandbox.md#running-the-checks)).
   *Pitfall found:* the first form ran the install as root with
   `systempaths=unconfined` and the packages' scripts changed kernel
   settings of the host; see the warning in
