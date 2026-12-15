@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
@@ -343,6 +344,46 @@ def js_tabs(
 
 
 @contextmanager
+def development_site(handler, args):
+    """Run only the command selected by the launcher in this network namespace."""
+    if not args:
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            try:
+                yield site.server_port
+            finally:
+                site.shutdown()
+        return
+    if len(args) < 3 or args[0] != "--server" or not sources.app:
+        raise ValueError("Expected BUILD_DIR --server PORT COMMAND [ARG...]")
+    port = int(args[1])
+    if not 1024 <= port <= 65535:
+        raise ValueError("Choose an unprivileged TCP port")
+    # The child cannot read the MCP channel or inject stdio messages.
+    with subprocess.Popen(
+        args[2:], stdin=subprocess.DEVNULL, stdout=sys.stderr, start_new_session=True
+    ) as process:
+        try:
+            deadline = time.monotonic() + 20
+            while process.poll() is None and time.monotonic() < deadline:
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("The application did not start on loopback")
+            yield port
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+
+
+@contextmanager
 def session(cli):
     global agent, attach
 
@@ -362,10 +403,9 @@ def session(cli):
 
     with (
         tempfile.TemporaryDirectory() as tmp,
-        ThreadingHTTPServer(("127.0.0.1", 0), Handler) as site,
+        development_site(Handler, sys.argv[3:]) as port,
     ):
-        threading.Thread(target=site.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{site.server_port}/"
+        url = f"http://127.0.0.1:{port}/"
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             addr = f"127.0.0.1:{sock.getsockname()[1]}"
@@ -424,7 +464,6 @@ def session(cli):
         finally:
             for tab in tabs.values():
                 tab.ws.close()
-            site.shutdown()
             agent("stop")
 
 

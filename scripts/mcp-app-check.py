@@ -34,9 +34,24 @@ document.querySelector("button")!.onclick = () => launch(41);
         check=True,
     )
     (root / "app.ts").unlink()
+    args = [str(Path(sys.argv[1]).resolve()), str(root)]
+    if inline:
+        server = """import http.server,os,sys
+os.chdir(sys.argv[1])
+class Site(http.server.SimpleHTTPRequestHandler):
+    def do_POST(self):
+        if self.path!='/api':
+            self.send_error(404)
+            return
+        self.send_response(201)
+        self.end_headers()
+        self.wfile.write(b'from backend')
+http.server.ThreadingHTTPServer(('127.0.0.1',8156), Site).serve_forever()
+"""
+        args.extend(["--server", "8156", sys.executable, "-c", server, str(root)])
     params = StdioServerParameters(
         command=str(Path(__file__).resolve().with_name("mcp-js-debug.sh")),
-        args=[str(Path(sys.argv[1]).resolve()), str(root)],
+        args=args,
     )
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
@@ -95,6 +110,26 @@ document.querySelector("button")!.onclick = () => launch(41);
         assert "probe" in str(await call("js_log", panel="Console", clear=True))
         assert "probe" not in str(await call("js_log", panel="Console"))
         assert "app.js" in str(await call("js_log", panel="Network"))
+        if inline:
+            await call(
+                "js_evaluate",
+                expression="""void fetch('/api',{method:'POST'}).then(r=>r.text()).then(t=>document.title=t)""",
+            )
+            for _ in range(15):
+                if (await call("js_evaluate", expression="document.title"))[
+                    "value"
+                ] == "from backend":
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise AssertionError("Missing API response")
+            log = await call("js_log", panel="Network")
+            assert any(
+                r["method"] == "POST"
+                and r["status"] == 201
+                and r["url"].endswith("/api")
+                for r in log["requests"]
+            )
         print("PASS", "inline" if inline else "external")
 
 
