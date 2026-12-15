@@ -133,6 +133,75 @@ impl Default for AgentLog {
 }
 
 impl AgentLog {
+    /// The page may report the response of its own fetch or XHR. Never
+    /// invent a request or replace a usable engine body with page data.
+    pub fn record_response(&self, response: &serde_json::Value) {
+        let (Some(url), Some(method), Some(status), Some(data)) = (
+            response["url"].as_str(),
+            response["method"].as_str(),
+            response["status"].as_u64(),
+            response["data"].as_str(),
+        ) else {
+            return;
+        };
+        if data.len() > KEPT_BODY_BYTES.div_ceil(3) * 4 || status == 0 {
+            return;
+        }
+        let (requests, _) = self.network.list(false);
+        let Some(entry) = requests.iter().rev().find(|entry| {
+            let row = entry.borrow();
+            row.url == url && row.method == method
+        }) else {
+            return;
+        };
+        {
+            let row = entry.borrow();
+            let actual = if row.status != 0 {
+                row.status
+            } else {
+                row.resource
+                    .as_ref()
+                    .and_then(webkit6::WebResource::response)
+                    .map_or(0, |response| response.status_code())
+            };
+            if u64::from(actual) != status || row.error.is_some() {
+                return;
+            }
+        }
+        if let Some(bytes) = bitter_agent::base64::decode(data) {
+            self.keep_body(entry, bytes, true);
+        }
+    }
+
+    pub fn keep_body(&self, entry: &RefCell<Request>, bytes: Vec<u8>, page: bool) {
+        if bytes.len() > KEPT_BODY_BYTES {
+            return;
+        }
+        {
+            let mut row = entry.borrow_mut();
+            // WebKitGTK returns a single NUL for discarded subresources.
+            // If both sources saw a single NUL it remains intact.
+            let missing = |data: &[u8]| data == [0];
+            if let Some(old) = &row.kept
+                && (if page { !missing(old) } else { missing(&bytes) })
+            {
+                return;
+            }
+            row.kept = Some(glib::Bytes::from_owned(bytes));
+        }
+        let (requests, _) = self.network.list(false);
+        let mut total = 0;
+        for request in requests.iter().rev() {
+            let mut request = request.borrow_mut();
+            let size = request.kept.as_ref().map_or(0, |kept| kept.len());
+            if total + size > KEPT_BODIES_BYTES {
+                request.kept = None;
+            } else {
+                total += size;
+            }
+        }
+    }
+
     /// The number of the next request.
     pub fn next_id(&self) -> u64 {
         self.next_id.replace(self.next_id.get() + 1)
@@ -171,6 +240,40 @@ pub fn clip(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discarded_resource_data_can_arrive_before_or_after_the_page_copy() {
+        let log = AgentLog::default();
+        let row = Rc::new(RefCell::new(Request {
+            method: "GET".into(),
+            url: "https://test.invalid/data".into(),
+            status: 503,
+            ..Request::default()
+        }));
+        log.network.push(row.clone());
+        let mut report = serde_json::json!({
+            "method": "GET", "url": "https://test.invalid/data", "status": 200, "data": "YWJj"
+        });
+        log.record_response(&report);
+        assert!(row.borrow().kept.is_none());
+        report["status"] = serde_json::json!(503);
+        for before in [false, true] {
+            row.borrow_mut().kept = None;
+            if before {
+                log.keep_body(&row, vec![0], false);
+            }
+            log.record_response(&report);
+            log.keep_body(&row, vec![0], false);
+            assert_eq!(row.borrow().kept.as_deref(), Some(b"abc".as_slice()));
+        }
+        log.keep_body(&row, b"native".to_vec(), false);
+        log.record_response(&report);
+        assert_eq!(row.borrow().kept.as_deref(), Some(b"native".as_slice()));
+        log.network.list(true);
+        row.borrow_mut().kept = None;
+        log.record_response(&report);
+        assert!(row.borrow().kept.is_none());
+    }
 
     #[test]
     fn a_buffer_keeps_the_newest_entries_and_counts_the_rest() {

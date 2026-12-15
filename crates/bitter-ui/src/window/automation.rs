@@ -845,6 +845,10 @@ impl Browser {
                     }
                     return;
                 }
+                if let Some(response) = message.get("response") {
+                    console.record_response(response);
+                    return;
+                }
                 // A request's body, not a console line.
                 if let Some(request) = message.get("request") {
                     let word = |name: &str| request[name].as_str().unwrap_or("").to_owned();
@@ -940,21 +944,7 @@ impl Browser {
                         else {
                             return;
                         };
-                        if bytes.len() > crate::webview::agent_log::KEPT_BODY_BYTES {
-                            return;
-                        }
-                        entry.borrow_mut().kept = Some(glib::Bytes::from_owned(bytes));
-                        let (requests, _) = log.network.list(false);
-                        let mut total = 0;
-                        for request in requests.iter().rev() {
-                            let mut request = request.borrow_mut();
-                            let size = request.kept.as_ref().map_or(0, |kept| kept.len());
-                            if total + size > crate::webview::agent_log::KEPT_BODIES_BYTES {
-                                request.kept = None;
-                            } else {
-                                total += size;
-                            }
-                        }
+                        log.keep_body(&entry, bytes, false);
                     });
                 });
                 let failing = Rc::downgrade(&entry);
@@ -5534,6 +5524,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
             (&json!("GET"), &json!(200), &json!("text/html"))
         );
         assert_eq!(find("/data.json")["mime"], "application/json");
+        ok(&f, "page.wait", json!({"network_idle": true}));
+        let fetched = ok(&f, "page.body", json!({"id": find("/data.json")["id"]}));
+        assert_eq!(fetched["text"], "{}");
+        assert_eq!(fetched["base64"], "e30=");
         ok(&f, "page.network", json!({ "clear": true }));
         assert_eq!(ok(&f, "page.network", json!({}))["requests"], json!([]));
 
