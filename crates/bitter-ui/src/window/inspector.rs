@@ -63,6 +63,17 @@ impl Browser {
             let Some(browser) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            if key.to_lower() == gtk4::gdk::Key::j
+                && modifiers & gtk4::accelerator_get_default_mod_mask()
+                    == (gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::SHIFT_MASK)
+            {
+                if browser.active_inspector().is_some()
+                    && let Some(view) = browser.active().and_then(|tab| tab.view())
+                {
+                    browser.show_panels(&view);
+                }
+                return glib::Propagation::Stop;
+            }
             if !is_pick_shortcut(key, modifiers) {
                 return glib::Propagation::Proceed;
             }
@@ -368,7 +379,9 @@ impl Browser {
 /// Whether a tab view's inspector shows, docked or in a window: the memory
 /// saver keeps such tabs loaded.
 pub(super) fn inspector_open(view: &TabView) -> bool {
-    view.dock.end_child().is_some() || view.inspector_window.borrow().is_some()
+    view.panels.borrow().is_some()
+        || view.dock.end_child().is_some()
+        || view.inspector_window.borrow().is_some()
 }
 
 fn dock_side(dock: &gtk4::Paned) -> Side {

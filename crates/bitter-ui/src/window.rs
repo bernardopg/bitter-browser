@@ -39,6 +39,7 @@ mod customize;
 mod hooks;
 mod inspector;
 mod organize;
+mod panels;
 use organize::{display_order, sidebar_rows};
 mod automation;
 mod automation_capture;

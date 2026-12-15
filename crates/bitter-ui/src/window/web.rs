@@ -454,6 +454,12 @@ impl Browser {
         self.blocker.set_enabled(preferences.block_ads);
         for tab in self.loaded_tabs() {
             if let Some(view) = tab.view() {
+                if !preferences.developer_tools {
+                    let panel = view.panels.borrow().clone();
+                    if let Some(panel) = panel {
+                        panel.close();
+                    }
+                }
                 view.web.set_zoom_level(self.saved_zoom(&tab.uri()));
             }
         }
