@@ -8,6 +8,12 @@ Workflows use the automatically supplied, scoped `GITHUB_TOKEN`; no personal acc
 
 Pull requests into `main` opened by the repository owner from a branch of this repository get auto-merge enabled with a merge commit. Pull requests stacked on another branch do not, because that branch has no required checks and would merge them at once. GitHub merges them only after all required checks pass and the branch is up to date with `main`; draft pull requests, forks and Dependabot are excluded. Disable it for one pull request with `gh pr merge --disable-auto`. Merges made with `GITHUB_TOKEN` start no workflows: GitHub sends no `closed` or `push` event for them, and repository auto-delete skips them. The hourly *Branch cleanup and main verification* workflow (`maintenance.yml`, also runnable with `gh workflow run maintenance.yml`) covers both gaps. It deletes the head branch of every merged pull request whose tip is already on `main` and that no open pull request uses, and it starts CI, CodeQL and the *Website* deploy for a `main` commit that has no run yet. Merged branches are always deleted, on GitHub and locally; see [AGENTS.md](../AGENTS.md#cleaning-up-merged-branches-project-default).
 
+The Rust job checks console errors and exact response bodies on a loopback
+page with the compiled MCP server. The optional MCP Inspector job also
+checks Claude Code connectivity and calls tools through Codex app-server
+using pinned clients in temporary configurations. It needs npm access.
+Neither client submits a model turn.
+
 ## Packaging
 
 The Flatpak manifest builds without network access. `flatpak/cargo-sources.json`

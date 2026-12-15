@@ -63,6 +63,8 @@ jobs:
         run: |
           cargo build -p bitter-ui -p bitter-cli --locked
           scripts/headless-session.sh --screen 1440x1000x24 -- timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui --launcher target/debug/bitter-cli
+      - name: Read console errors and exact fetch and XHR response bodies
+        run: scripts/headless-session.sh -- timeout 90s python3 scripts/mcp-debug-check.py target/debug/bitter-cli
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -93,6 +95,14 @@ jobs:
         run: cargo build -p bitter-ui -p bitter-cli --locked
       - name: Run the MCP Inspector against the server
         run: scripts/headless-session.sh -- timeout 600s scripts/mcp-inspector-check.sh target/debug/bitter-cli
+
+      - name: Check Claude Code connectivity and exercise Codex tools without a model turn
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mcp-client" --no-audit --no-fund --ignore-scripts \
+            @openai/codex@0.177.4 @anthropic-ai/claude-code-linux-x64@2.1.347
+          export PATH="$RUNNER_TEMP/mcp-client/node_modules/@anthropic-ai/claude-code-linux-x64:$RUNNER_TEMP/mcp-client/node_modules/.bin:$PATH"
+          scripts/headless-session.sh -- timeout 90s scripts/mcp-claude-check.sh target/debug/bitter-cli
+          scripts/headless-session.sh -- timeout 90s python3 scripts/mcp-codex-check.py target/debug/bitter-cli
 
   flatpak-sources:
     name: Flatpak sources

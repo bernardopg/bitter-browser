@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,13 +56,8 @@ def probe(process, url):
     servers = rpc(3, "mcpServerStatus/list")["data"]
     server = next(item for item in servers if item["name"] == "bitter-browser")
     print(len(server["tools"]), "tools")
-    for index, (tool, args, expected) in enumerate(
-        [
-            ("browser_goto", {"url": url}, "Local fixture"),
-            ("browser_eval", {"script": "6*7"}, "\n42\n"),
-        ],
-        4,
-    ):
+
+    def call(index, tool, args):
         result = rpc(
             index,
             "mcpServer/tool/call",
@@ -70,9 +66,30 @@ def probe(process, url):
             tool=tool,
             arguments=args,
         )
-        if result.get("isError") or expected not in result["content"][0]["text"]:
+        if result.get("isError"):
             raise RuntimeError(f"{tool} failed")
+        return result["content"][0]["text"]
+
+    for index, (tool, args, expected) in enumerate(
+        [
+            ("browser_goto", {"url": url}, "Local fixture"),
+            ("browser_eval", {"script": "6*7"}, "\n42\n"),
+        ],
+        4,
+    ):
+        if expected not in call(index, tool, args):
+            raise RuntimeError(f"{tool} returned unexpected content")
         print("PASS", tool)
+    call(6, "browser_wait", {"network_idle": True, "timeout_ms": 10000})
+    network = call(7, "browser_network", {})
+    match = re.search(
+        rf"^#(\d+) GET {re.escape(url)}payload\s+200\b", network, re.MULTILINE
+    )
+    if not match or "\nhello-codex\n" not in call(
+        8, "browser_body", {"id": int(match[1])}
+    ):
+        raise RuntimeError("Codex did not receive the expected fetch body")
+    print("PASS browser_network and browser_body")
 
 
 def main():
@@ -110,7 +127,10 @@ def main():
         )
         site = root / "site"
         site.mkdir()
-        (site / "index.html").write_text("<title>Local fixture</title>")
+        (site / "index.html").write_text(
+            "<title>Local fixture</title><script>fetch('/payload').then(r => r.text())</script>"
+        )
+        (site / "payload").write_text("hello-codex")
         with ThreadingHTTPServer(
             ("127.0.0.1", 0), lambda *a: SimpleHTTPRequestHandler(*a, directory=site)
         ) as http:
