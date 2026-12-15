@@ -3,7 +3,7 @@
 Drafts of four reports for the WebKit bug tracker
 (<https://bugs.webkit.org>, component *Web Inspector* or *WebKitGTK*),
 found while hosting the Web Inspector in Bitter Browser (DEV-02 in
-[TASKS.md](../../TASKS.md)). The owner files them; each has a reduced case
+[completed tasks](../completed-tasks.md)). The owner files them; each has a reduced case
 that needs no Bitter Browser code.
 
 Seen with WebKitGTK 2.54.4, GTK 4.24.2 and libadwaita 1.10.0 on Arch Linux,

@@ -6,7 +6,7 @@ pages, reads them, clicks, types and takes screenshots in a real browser
 window, or in a browser without a window (headless).
 
 This guide covers the whole automation roadmap (AGT-01 to AGT-14 in
-[TASKS.md](../TASKS.md)), available since version 0.8.0. What the engine
+[completed tasks](completed-tasks.md)), available since version 0.8.0. What the engine
 does not allow is listed in [Limits](#limits). The
 [tool reference](agent-tools.md) lists every tool with its parameters.
 
@@ -1165,7 +1165,11 @@ Without the first option the browser ends at its first page and its log
 (`agent.log` in the control directory) says `bwrap: No permissions to
 create a new namespace`; without the second, `bwrap: Can't mount proc on
 /proc: Operation not permitted`. `--privileged` works too and allows far
-more than is needed. Both options weaken the container's own confinement:
+more than is needed. [Sandbox and page boundaries](sandbox.md) lists what
+the sandbox is made of and how it is checked in a container. Run the
+browser there as a user that is not root, and nothing else as root: with
+`systempaths=unconfined`, root in the container can change kernel settings
+of the host (`/proc/sys`). Both options weaken the container's own confinement:
 give them to a container that runs the browser, not to one that also
 holds something else worth protecting.
 

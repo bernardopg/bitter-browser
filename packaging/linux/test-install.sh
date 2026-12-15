@@ -3,6 +3,11 @@
 # files and the version, then removes it again. Run as root in a container.
 #
 # Usage: packaging/linux/test-install.sh deb|rpm|pacman|tarball VERSION PKG_DIR
+#
+# With BITTER_KEEP_FOR_PROBE=1 it stops after the checks, leaves the package
+# installed and adds what the sandbox probe needs: a display without a
+# screen, a session bus and a user that is not root, `probe`.
+# packaging/linux/probe-in-container.sh uses this as its first step.
 set -eu
 
 format=${1:?usage: test-install.sh FORMAT VERSION PKG_DIR}
@@ -43,6 +48,15 @@ case $format in
     tarball)
         zypper --non-interactive install libwebkitgtk-6_0-4 libadwaita-1-0 tar xz findutils glib2-tools
         tar -xJf "$pkgs/bitter-browser-$version-linux-$machine.tar.xz" -C /tmp
+        # This image has no font: the installer must say so and stop, and
+        # install once there is one.
+        if [ -z "$(fc-list : family 2>/dev/null)" ]; then
+            if "/tmp/bitter-browser-$version-linux-$machine/install.sh" 2> /tmp/no-font; then
+                echo "install.sh installed on a system without a font" >&2; exit 1
+            fi
+            grep -q '^No font is installed' /tmp/no-font
+            zypper --non-interactive install dejavu-fonts
+        fi
         "/tmp/bitter-browser-$version-linux-$machine/install.sh"
         prefix=/usr/local
         ;;
@@ -63,6 +77,20 @@ do
 done
 grep -q '^MimeType=.*x-scheme-handler/https;' "$prefix/share/applications/$app_id.desktop"
 echo "Bitter Browser $version installed correctly as $format"
+
+if [ "${BITTER_KEEP_FOR_PROBE:-0}" = 1 ]; then
+    # Each distribution names these packages its own way. `gapplication`
+    # (GLib) ends the browser.
+    case $format in
+        deb) apt-get install -y --no-install-recommends python3 xvfb xauth dbus-daemon libglib2.0-bin ;;
+        rpm) dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils ;;
+        pacman) pacman -S --noconfirm --needed python xorg-server-xvfb xorg-xauth dbus glib2 ;;
+        tarball) zypper --non-interactive install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow ;;
+    esac
+    id probe >/dev/null 2>&1 || useradd --create-home probe
+    echo "Left installed for the sandbox probe, with the user probe"
+    exit 0
+fi
 
 case $format in
     deb) apt-get remove -y bitter-browser ;;

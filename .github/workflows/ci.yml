@@ -65,12 +65,31 @@ jobs:
           scripts/headless-session.sh --screen 1440x1000x24 -- timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui --launcher target/debug/bitter-cli
       - name: Read console errors and exact fetch and XHR response bodies
         run: scripts/headless-session.sh -- timeout 90s python3 scripts/mcp-debug-check.py target/debug/bitter-cli
+      - name: Probe the web process sandbox
+        # SEC-01: every web process of the build under test must be confined
+        # by each layer the probe knows. See docs/sandbox.md.
+        run: |
+          python3 scripts/sandbox-probe.py --self-test
+          scripts/headless-session.sh -- python3 scripts/sandbox-probe.py target/debug/bitter-ui \
+            --label "development build on the Ubuntu 26.04 runner" --json sandbox-probe.json
+          # The variable WebKit reads to turn its sandbox off must change
+          # nothing: the browser drops it at start.
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 scripts/headless-session.sh -- \
+            python3 scripts/sandbox-probe.py target/debug/bitter-ui --label "with WebKit's switch set"
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
           path: lcov.info
           if-no-files-found: error
+          retention-days: 14
+      - name: Upload the sandbox report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-probe-development
+          path: sandbox-probe.json
+          if-no-files-found: warn
           retention-days: 14
 
   mcp-inspector:

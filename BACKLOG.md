@@ -1,0 +1,133 @@
+# Backlog
+
+Work that is known and not scheduled, and what the engine does not allow.
+Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
+
+## Rules
+
+- **Recording an idea is cheap.** One line: what, and why someone wanted
+  it. No acceptance criteria yet.
+- **Promotion.** An item becomes a task when a milestone needs it or the
+  owner asks for it. Give it the next free ID of its area in `TASKS.md`,
+  write its acceptance, put it in a sprint, and remove it from here, in
+  one pull request. Changing priorities also needs a line in the decision
+  log of [ROADMAP.md](ROADMAP.md).
+- **Dropping.** Remove the line and say why in the pull request.
+- **Engine limits are not tasks.** They move only when WebKitGTK changes;
+  check them again at each new WebKitGTK minor version.
+
+## Browser
+
+- A second window for a profile (moving a tab to a new window). Left out
+  of UI-02 on 2026-12-12: the product has one window per profile.
+- Private windows. The support contract excludes them; private tabs cover
+  the use.
+- Localization beyond English and Brazilian Portuguese, and a way for
+  translators to contribute, after UI-06.
+- Extensions, a password manager, sync and accounts: waiting for EXT-01,
+  recommended "not in version 1".
+- A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
+  system resolver.
+
+## Distribution
+
+- Snap Store: not before Flathub; the GNOME snap extension would need its
+  own WebKitGTK 6.0.
+- COPR, openSUSE Build Service, Launchpad PPA: not planned while the
+  project's own APT and RPM repositories update Debian, Ubuntu and Fedora.
+- AppImage: blocked, not planned. WebKitGTK confines its helpers with
+  bubblewrap at a compiled-in path; a relocatable AppImage would need a
+  private mount namespace, which Ubuntu 24.04 and later restrict, and the
+  project ships no browser with the sandbox off
+  ([docs/distribution.md](docs/distribution.md#not-shipped-yet)).
+- The GitHub social preview image, uploaded by hand in the repository
+  settings (owner).
+
+## Developer tools
+
+Left out of M6 and M7 on 2026-12-12, or never scheduled:
+
+- **Page panel** (was DEV-07): site information, navigation timing and
+  Core Web Vitals, memory, emulation for the tab, a screenshot to a file.
+  The site panel and the `perf`, `memory`, `emulate` and `screenshot`
+  tools already give these; the cheap part would be commands in the
+  palette (*Take Screenshot*, *Emulate Device*).
+- **IndexedDB** in the Storage panel (was DEV-06.3), read only: databases,
+  stores and records. The Web Inspector shows it.
+- Highlight an element in the page from the native panels, and an element
+  picker of the browser's own that opens the Web Inspector on the chosen
+  element.
+- A *Sources* list of the page's scripts and styles, read only, with a
+  search across them.
+- Console messages of service workers and other workers, if the engine
+  reports them.
+- Network: replay a request, edit and resend, blocking rules kept per
+  site.
+- Storage: Cache Storage and service worker registrations.
+- A frame timeline and CPU profiles, if a future WebKitGTK exposes them.
+- Remote inspection of a page in another profile or a headless session.
+- Adopting the upstream API proposals of DEV-02.11 when they land (a
+  setter for the docked height, a call that starts the element picker).
+
+## Automation
+
+Follow-ups after AGT-01 to AGT-19. Each is described under
+[Limits](docs/agents.md#limits).
+
+- Input in a person's window is made by script (`event.isTrusted` is
+  false), and a window let in with `attach` has no real input, no network
+  rules for the engine's own requests and no grants. Both follow from
+  driving a window on the person's own display.
+- A mocked document's `location` still says `bitter-mock:`, and a site
+  with a strict `connect-src` can refuse a mocked answer.
+- A drag by script stays inside one document (real input crosses frames);
+  throttling slows connections, not single requests on a kept-open
+  connection.
+- Headless mode without Xvfb (Broadway) has no real input.
+- IndexedDB in the storage state.
+- A time zone that changes during a session.
+- Resource subscriptions over HTTP (a stream the MCP server opens without
+  a request).
+- Tests that fail only on a loaded machine or CI runner. A full
+  `bitter-ui` test run kept every page's web process: 177 processes and
+  about 11 GB at once. Since #133 fixtures end them (60 processes,
+  3.3 GB); views created outside the fixtures still keep theirs.
+
+- Tests that wait for a loopback page failed now and then on 2026-12-12
+  while the machine was busy with other work (containers, a backup), and
+  passed in the next run:
+  `window::automation::tests::tabs_are_listed_opened_selected_navigated_and_closed`
+  and `what_the_person_grants_decides_what_a_client_may_do` (the page "did
+  not load", with "WebKit encountered an internal error" from
+  `WebLoaderStrategy::internallyFailedLoadTimerFired`),
+  `window::customize::tests::the_new_tab_grid_is_arranged_kept_in_the_profile_and_can_be_another_page`
+  and `window::browser_tests::server_redirects_cannot_reach_files_browser_pages_or_other_applications`.
+  Not looked into further.
+- WebKit's network process ends with a segmentation fault now and then
+  during the test suite (16 times on 2026-12-11 and 2026-12-12 in the
+  system's crash records), in `WTF::String::isolatedCopy` called from a
+  GIO signal handler of WebKitGTK 2.54.4. The tests pass all the same. A
+  reduced case and a report upstream are missing.
+
+Scheduled, so no longer here: a headless run of the published Flatpak and
+reaching a browser inside Flatpak from outside (TEST-07).
+
+## Engine limits
+
+What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
+engine's minor version changes.
+
+- No CPU profile, flame chart, CPU throttling or heap snapshot.
+- No layout shift or interaction-to-next-paint report as Chrome's trace
+  has them.
+- No video recording of a session.
+- A request's method and body cannot be changed by the engine's request
+  hook; the browser rewrites them in page scripts instead (#115).
+- The Web Inspector's page cannot be styled, sized or translated from
+  outside, and its public API has no setter for the docked height and no
+  call to start the element picker (reports drafted in
+  [docs/upstream/webkit-inspector.md](docs/upstream/webkit-inspector.md)).
+- Cookies cannot be selected by age, so a ranged clear removes the cookies
+  of sites visited in the range.
+- Branch coverage needs a nightly Rust toolchain and is not measured
+  ([docs/coverage.md](docs/coverage.md)).

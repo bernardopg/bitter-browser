@@ -49,8 +49,11 @@ struct Panel {
     motion: gtk4::EventControllerMotion,
     floating: Cell<bool>,
     /// Keeps the floating panel out while the pointer is elsewhere: it was
-    /// opened from the keyboard, or its address bar has the focus.
+    /// opened from the keyboard. The pointer takes over when it enters.
     held: Cell<bool>,
+    /// The keyboard focus is in the panel (the address bar): it stays out
+    /// until the focus leaves, wherever the pointer goes meanwhile.
+    focused: Cell<bool>,
     hide: RefCell<Option<glib::SourceId>>,
 }
 
@@ -83,6 +86,7 @@ impl Panel {
             motion,
             floating: Cell::new(false),
             held: Cell::new(false),
+            focused: Cell::new(false),
             hide: RefCell::default(),
         }
     }
@@ -102,15 +106,18 @@ impl Panel {
     fn conceal(&self) {
         self.cancel_hide();
         self.held.set(false);
+        self.focused.set(false);
         if self.floating.get() {
             self.revealer.set_reveal_child(false);
         }
     }
 
     /// Whether the floating panel must stay out: the pointer is over it, it
-    /// is held, or one of its menus or popovers is open.
+    /// is held, the keyboard focus is in it, or one of its menus or
+    /// popovers is open.
     fn busy(&self) -> bool {
         self.held.get()
+            || self.focused.get()
             || self.motion.contains_pointer()
             || has_open_popover(self.frame.upcast_ref())
     }
@@ -377,6 +384,7 @@ impl Chrome {
                 && chrome.toolbar.floating.get()
             {
                 chrome.toolbar.held.set(true);
+                chrome.toolbar.focused.set(true);
                 chrome.toolbar.show();
             }
         });
@@ -384,6 +392,7 @@ impl Chrome {
         focus.connect_leave(move |_| {
             if let Some(chrome) = weak.upgrade() {
                 chrome.toolbar.held.set(false);
+                chrome.toolbar.focused.set(false);
                 chrome.schedule_hide(Side::Toolbar);
             }
         });
@@ -450,7 +459,14 @@ pub(crate) mod tests {
 
     fn fixture() -> Fixture {
         let sidebar = gtk4::Box::builder().width_request(200).build();
-        let address = gtk4::Entry::new();
+        // The tests send the focus signals by hand. A real focus would send
+        // its own whenever the window gains or loses the display's focus,
+        // which in a run of the whole suite depends on the tests before:
+        // a real "leave" arrived in the middle of a test and hid the
+        // toolbar (found on 2026-12-12). So the stand-in for the address
+        // bar is a widget that never takes the focus; an entry does, in
+        // its text, even when it is told not to.
+        let address = gtk4::Label::new(Some("address"));
         let toolbar = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         toolbar.append(&address);
         let progress = gtk4::ProgressBar::new();
@@ -665,6 +681,21 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(5));
         settle();
         assert!(f.chrome.toolbar_shown(), "hid while typing an address");
+        // The pointer crosses the toolbar and leaves it: the address bar
+        // still has the focus, so the toolbar stays. (It hid here, which
+        // also failed this test whenever an earlier test had left the
+        // pointer where the toolbar slides in; found on 2026-12-12.)
+        f.chrome
+            .toolbar
+            .motion
+            .emit_by_name::<()>("enter", &[&10.0_f64, &10.0_f64]);
+        f.chrome.toolbar.motion.emit_by_name::<()>("leave", &[]);
+        std::thread::sleep(Duration::from_millis(5));
+        settle();
+        assert!(
+            f.chrome.toolbar_shown(),
+            "hid when the pointer left, while typing an address"
+        );
         // Focus moves to the page.
         f.focus.emit_by_name::<()>("leave", &[]);
         assert!(wait_until(Duration::from_secs(2), || !f

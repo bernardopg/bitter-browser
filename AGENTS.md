@@ -12,7 +12,53 @@ client, `bitter-cli agent` command line and MCP server, without GTK) and
 `bitter-cli` (the launcher). Read
 [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/ci-release.md](docs/ci-release.md) before changing build, CI or release
-files.
+files, and [Planning and tasks](#planning-and-tasks) before starting any
+task.
+
+## Planning and tasks
+
+The work is planned in five files at the repository root, and each fact
+lives in one of them:
+
+| File | Holds |
+| --- | --- |
+| [ROADMAP.md](ROADMAP.md) | Goal, priorities, phases and the decision log |
+| [MILESTONES.md](MILESTONES.md) | Outcomes, exit criteria, releases and the owner track |
+| [SPRINTS.md](SPRINTS.md) | The weekly plan; *Current sprint* says what is next |
+| [TASKS.md](TASKS.md) | Every open task with its acceptance and status |
+| [BACKLOG.md](BACKLOG.md) | Unscheduled work and engine limits |
+
+[docs/task-playbook.md](docs/task-playbook.md) is the procedure for a
+task, from choosing it to cleaning up after the merge; follow it.
+[docs/README.md](docs/README.md) maps every document and says where a fact
+belongs. The rules that hold for every task:
+
+- Take the first unticked line of the current sprint in `SPRINTS.md`,
+  unless the owner names another task. Read its whole task in `TASKS.md`
+  and check its dependencies before starting.
+- One subtask is one branch and one pull request, named with the task ID
+  (`sec/sec-01-1-sandbox-probe`). Work found on the way goes to
+  `BACKLOG.md` or to the task it belongs to, not into the pull request.
+- A task is done when its "Done when" has evidence that runs in CI or is
+  recorded with a date. Tick the subtask in `TASKS.md` and the line in
+  `SPRINTS.md` in the same pull request, with the evidence named, and
+  rewrite the task's status. A task with every box ticked moves to
+  `docs/completed-tasks.md`.
+- A status is true only in `TASKS.md`. Do not repeat it elsewhere.
+- Do not change a task's acceptance, a priority or the order of the
+  milestones silently: say so in the pull request and add a line to the
+  decision log of `ROADMAP.md`.
+- Subtasks marked *Owner* (an independent review, a real device, five
+  desktop sessions, a sign-off, the Flathub submission) are never marked
+  done by an agent. Prepare the checklist and record what the owner
+  reports.
+- Never turn the web process sandbox off to make a test or a job pass.
+- Never run anything as root in a container started with
+  `--security-opt systempaths=unconfined`: it makes the host's `/proc/sys`
+  writable, and package scripts changed kernel settings of the owner's
+  machine that way (2026-12-12). To run the browser in a container, use
+  `packaging/linux/probe-in-container.sh`; see
+  [docs/sandbox.md](docs/sandbox.md#running-the-checks).
 
 ## Checks before every push
 

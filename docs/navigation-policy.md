@@ -93,6 +93,13 @@ The same rules apply to frames inside a page.
   history and bookmarks are untouched.
 - `window::browser_tests::another_application_is_opened_only_after_a_question`:
   the question's text, default answer and one-at-a-time rule.
+- `window::sandbox_tests::a_local_page_reads_no_other_file_and_opens_no_browser_page`
+  and `window::sandbox_tests::a_web_page_loads_nothing_from_the_file_system`:
+  a page opened from a file and a page from a web server try to read files
+  outside their place with `fetch`, `XMLHttpRequest`, scripts, workers,
+  frames, links and downloads, and to load a page of the browser. The
+  results are listed in
+  [Sandbox and page boundaries](sandbox.md#what-a-page-can-reach).
 - `window::browser_tests::hostile_titles_and_addresses_cannot_script_internal_pages`:
   stored titles and addresses with markup do not run on internal pages.
 

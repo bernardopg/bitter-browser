@@ -7,6 +7,38 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **The page sandbox can no longer be turned off from the environment.**
+  WebKitGTK reads two variables that turn its sandbox off or loosen it.
+  The browser now removes them at start and notes it in its log; before,
+  a browser started with one of them set ran pages unconfined and said
+  nothing.
+- **Pages no longer get the whole cache directory.** The engine let the
+  processes that run pages write to all of `~/.cache`, because of where
+  the media library keeps its list of plug-ins. The browser now keeps that
+  list in a directory of its own, and that is all those processes get of
+  the cache.
+
+### Changed
+
+- **A system that cannot confine pages is explained.** Where bubblewrap
+  cannot make a sandbox (unprivileged user namespaces turned off, or a
+  container that forbids them), the browser ended at its first page with
+  no window and no message. It now says "Web pages cannot be confined on
+  this system" with bubblewrap's own reason, and ends with status 1 under
+  automation. It still loads no page without the sandbox.
+- **The portable archive's installer checks for a font.** On a system
+  with no font at all the browser could not start; `install.sh` now says
+  so and names a package to install.
+
+### Fixed
+
+- **A hidden toolbar no longer slides away while you type an address.**
+  With the toolbar set to hide, it left as soon as the pointer crossed it
+  and moved on, although the address bar had the focus. It now stays
+  until the focus leaves the address bar.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added

@@ -2882,6 +2882,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod browser_tests;
+#[cfg(test)]
+mod sandbox_tests;
 
 #[cfg(test)]
 mod tests {
