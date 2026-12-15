@@ -38,6 +38,8 @@ async def main():
                 "js_breakpoint",
                 "js_run",
                 "js_source",
+                "js_sources",
+                "js_tabs",
                 "js_exceptions",
                 "js_stack",
                 "js_continue",

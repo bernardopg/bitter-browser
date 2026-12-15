@@ -1,0 +1,78 @@
+"""Compile TypeScript, then debug it through Bitter's real stdio server."""
+
+import asyncio
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+async def check(root, inline):
+    (root / "index.html").write_text(
+        '<title>Ready</title><button id="go">Go</button><script src="app.js"></script>'
+    )
+    (root / "app.ts").write_text("""function launch(n: number) {
+  const x = n + 1;
+  document.title = String(x);
+}
+document.querySelector("button")!.onclick = () => launch(41);
+""")
+    subprocess.run(
+        [
+            "tsc",
+            "--target",
+            "es2022",
+            "--inlineSourceMap" if inline else "--sourceMap",
+            "--inlineSources",
+            "app.ts",
+        ],
+        cwd=root,
+        check=True,
+    )
+    (root / "app.ts").unlink()
+    params = StdioServerParameters(
+        command=str(Path(__file__).resolve().with_name("mcp-js-debug.sh")),
+        args=[str(Path(sys.argv[1]).resolve()), str(root)],
+    )
+    async with stdio_client(params) as streams, ClientSession(*streams) as client:
+        await client.initialize()
+
+        async def call(tool, **args):
+            reply = await client.call_tool(tool, args)
+            assert not reply.isError, reply.content
+            print(tool, str(reply.structuredContent)[:350], flush=True)
+            return reply.structuredContent
+
+        source = "app.js::app.ts"
+        assert source in (await call("js_sources"))["sources"]
+        assert (
+            "n: number" in (await call("js_source", source=source))["lines"][0]["text"]
+        )
+        first = (await call("js_tabs"))["tabs"][0]["id"]
+        await call("js_breakpoint", source=source, line=3)
+        tabs = (await call("js_tabs", open_path="/"))["tabs"]
+        second = next(t["id"] for t in tabs if t["id"] != first)
+        await call("js_evaluate", expression="document.title='Second'")
+        await call("js_tabs", select=first)
+        assert (await call("js_evaluate", expression="document.title"))[
+            "value"
+        ] == "Ready"
+        await call("js_run")
+        await call(
+            "js_evaluate",
+            expression="void setTimeout(()=>document.querySelector('button').click(),0)",
+        )
+        frame = (await call("js_stack"))["frames"][0]
+        assert frame["source"] == source and frame["line"] == 3
+        assert (await call("js_evaluate", expression="x"))["value"] == 42
+        await call("js_continue")
+        assert (await call("js_evaluate", expression="document.title"))["value"] == "42"
+        assert len((await call("js_tabs", close=second))["tabs"]) == 1
+        print("PASS", "inline" if inline else "external")
+
+
+for inline in (False, True):
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(check(Path(tmp), inline))

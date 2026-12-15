@@ -2,7 +2,7 @@
 # Standalone developer experiment. Only the stdio client crosses namespaces.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-test "$#" = 2 || { echo 'usage: mcp-js-debug.sh BITTER_CLI SCRIPT.js' >&2; exit 2; }
+test "$#" = 2 || { echo 'usage: mcp-js-debug.sh BITTER_CLI SCRIPT.js_OR_BUILD_DIR' >&2; exit 2; }
 python="$here/../target/mcp-js-env/bin/python"
 test -x "$python" || { echo 'Prepare target/mcp-js-env as documented in docs/agents.md' >&2; exit 2; }
 export BITTER_BROWSER_KEY_STORAGE=file BITTER_OFFLINE_FILTER_LISTS=1

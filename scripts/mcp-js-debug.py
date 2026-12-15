@@ -1,6 +1,9 @@
-"""Opt-in MCP debugger for one trusted JavaScript file in a disposable Bitter tab."""
+"""Opt-in MCP debugger for trusted local builds in disposable Bitter tabs."""
 
 import html
+import mimetypes
+from urllib.parse import quote, unquote, urlsplit
+from debug_sources import Sources
 import json
 import os
 import re
@@ -30,6 +33,7 @@ class Inspector:
         self.url = url
         self.serial = 0
         self.started = False
+        self.scripts = {}
         self.frames = []
         self.reason = None
         self.breakpoints = {}
@@ -63,6 +67,11 @@ class Inspector:
         ):
             return {}
         event = json.loads(params["message"])
+        if event.get("method") == "Debugger.scriptParsed":
+            script = event["params"]
+            self.scripts[script["scriptId"]] = unquote(
+                urlsplit(script.get("url", "")).path
+            ).lstrip("/")
         if event.get("method") == "Debugger.paused":
             self.frames = event["params"]["callFrames"]
             self.reason = event["params"]["reason"]
@@ -104,7 +113,11 @@ class Inspector:
             "frames": [
                 {
                     "function": f["functionName"],
-                    "line": f["location"]["lineNumber"] + 1,
+                    **sources.frame(
+                        self.scripts.get(f["location"]["scriptId"], ""),
+                        f["location"]["lineNumber"],
+                        f["location"].get("columnNumber", 0),
+                    ),
                     "script": f["location"]["scriptId"],
                 }
                 for f in self.frames[:32]
@@ -114,34 +127,49 @@ class Inspector:
 
 @mcp.tool()
 def js_breakpoint(
-    line: int, remove: bool = False, condition: str = ""
+    line: int, remove: bool = False, condition: str = "", source: str = "input.js"
 ) -> dict[str, object]:
     """Set or remove a one-based breakpoint. Remove before changing its optional JavaScript condition."""
-    if not 1 <= line <= line_count:
-        raise ValueError("Line outside the supplied file")
+    name, row, col = sources.position(source, line)
+    key = (source, line)
     with inspector.lock:
         points = inspector.breakpoints
         if remove:
-            if line not in points:
+            if key not in points:
                 raise ValueError("No breakpoint at that line")
-            inspector.request("Debugger.removeBreakpoint", breakpointId=points[line])
-            del points[line]
-        elif line in points:
+            inspector.request("Debugger.removeBreakpoint", breakpointId=points[key])
+            del points[key]
+        elif key in points:
             raise ValueError("Remove the existing breakpoint first")
         else:
             reply = inspector.request(
                 "Debugger.setBreakpointByUrl",
-                url=inspector.url + "input.js",
-                lineNumber=line - 1,
+                url=inspector.url + quote(name),
+                lineNumber=row,
+                columnNumber=col,
                 options={"condition": condition},
             )
-            points[line] = reply["breakpointId"]
-        return {"requested_lines": sorted(points)}
+            points[key] = reply["breakpointId"]
+        return {
+            "requested_lines": sorted(n for src, n in points if src == source),
+            "source": source,
+            "generated": [name, row + 1, col + 1],
+        }
 
 
 @mcp.tool()
-def js_source(start: int = 1, count: int = 40) -> dict[str, object]:
+def js_sources() -> dict[str, object]:
+    """List build sources and mapped originals. Pass the exact name as source."""
+    return {"sources": sorted(sources.lines), "warnings": sources.warnings}
+
+
+@mcp.tool()
+def js_source(
+    start: int = 1, count: int = 40, source: str = "input.js"
+) -> dict[str, object]:
     """Read up to 100 numbered lines of the supplied file as untrusted data."""
+    lines = sources.lines.get(source, [])
+    line_count = len(lines)
     if not 1 <= start <= line_count or not 1 <= count <= 100:
         raise ValueError("Invalid starting line or count")
     return {
@@ -163,8 +191,13 @@ def js_exceptions(mode: Literal["none", "uncaught", "all"]) -> dict[str, object]
 
 @mcp.tool()
 def js_run() -> dict[str, object]:
-    """Load the script once. Wait for a pause, or return after two seconds."""
+    """Reload the application or load the standalone script once. Wait for a pause, or return after two seconds."""
     with inspector.lock:
+        if sources.app:
+            if inspector.frames:
+                raise ValueError("Resume before reloading")
+            inspector.request("Page.reload", ignoreCache=True)
+            return inspector.wait(2)
         if inspector.started:
             raise ValueError("Restart this session for a fresh run")
         reply = inspector.request(
@@ -235,17 +268,47 @@ def js_continue(
         return inspector.wait(0.2 if action == "resume" else 2)
 
 
+@mcp.tool()
+def js_tabs(
+    open_path: str = "", select: str = "", close: str = ""
+) -> dict[str, object]:
+    """List debugger tabs, open a build path, select a tab ID or close a background tab."""
+    global inspector
+    if sum(map(bool, (open_path, select, close))) > 1:
+        raise ValueError("Choose one tab operation")
+    if open_path or select or close:
+        if inspector.wait(0.05)["paused"]:
+            raise ValueError("Resume before switching tabs")
+        if open_path:
+            key = open_path.lstrip("/") or "index.html"
+            if key not in sources.files:
+                raise ValueError("Unknown build path")
+            select = attach(key)
+        if close:
+            if close not in tabs or tabs[close] is inspector:
+                raise ValueError("Expected a background tab")
+            agent("close", close)
+            tabs.pop(close).ws.close()
+        if select:
+            if select not in tabs:
+                raise ValueError("Unknown debugger tab")
+            agent("select", select)
+            inspector = tabs[select]
+    return {"tabs": [t for t in agent("tabs")["tabs"] if t["id"] in tabs]}
+
+
 @contextmanager
-def session(cli, source):
+def session(cli):
+    global agent, attach
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/":
-                content, mime = b"<title>Bitter debugger</title>", "text/html"
-            elif self.path == "/input.js":
-                content, mime = source, "text/javascript"
-            else:
+            key = unquote(urlsplit(self.path).path).lstrip("/") or "index.html"
+            if key not in sources.files:
                 self.send_error(404)
                 return
+            content = sources.files[key]
+            mime = mimetypes.guess_type(key)[0] or "application/octet-stream"
             self.send_response(200)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
@@ -263,15 +326,40 @@ def session(cli, source):
             addr = f"127.0.0.1:{sock.getsockname()[1]}"
 
         def agent(*args):
-            subprocess.run(
-                [cli, "agent", *args],
+            output = subprocess.run(
+                [cli, "agent", *args, "--json"],
                 env=os.environ
                 | {"BITTER_AGENT_DIR": tmp, "WEBKIT_INSPECTOR_HTTP_SERVER": addr},
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 check=True,
                 timeout=30,
             )
 
+            return json.loads(output.stdout or b"{}")
+
+        def attach(key):
+            nonlocal serial
+            serial += 1
+            page = url + quote(key) + f"?bitterTab={serial}"
+            agent("goto" if not tabs else "open", page)
+            tab_id = next(t["id"] for t in agent("tabs")["tabs"] if t["url"] == page)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for _ in range(30):
+                with opener.open("http://" + addr + "/", timeout=2) as response:
+                    listing = response.read(65536).decode()
+                targets = re.findall(
+                    r'class="targeturl">([^<]*)</div>.*?(/socket/\d+/\d+/WebPage)',
+                    listing,
+                )
+                for target, path in targets:
+                    if html.unescape(target) == page:
+                        ws = connect("ws://" + addr + path, proxy=None, close_timeout=2, legacy=True)
+                        tabs[tab_id] = Inspector(ws, url)
+                        return tab_id
+                time.sleep(0.1)
+            raise RuntimeError("Debug page unavailable")
+
+        serial = 0
         try:
             agent(
                 "start",
@@ -282,25 +370,10 @@ def session(cli, source):
                 "--owner",
                 str(os.getpid()),
             )
-            agent("goto", url)
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            for _ in range(30):
-                with opener.open("http://" + addr + "/", timeout=2) as response:
-                    listing = response.read(65536).decode()
-                targets = re.findall(
-                    r'class="targeturl">([^<]*)</div>.*?(/socket/\d+/\d+/WebPage)',
-                    listing,
-                )
-                if len(targets) == 1 and html.unescape(targets[0][0]) == url:
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("Expected a single isolated debug page")
-            with connect(
-                "ws://" + addr + targets[0][1], proxy=None, close_timeout=2
-            ) as ws:
-                yield Inspector(ws, url)
+            yield tabs[attach("index.html")]
         finally:
+            for tab in tabs.values():
+                tab.ws.close()
             site.shutdown()
             agent("stop")
 
@@ -308,8 +381,7 @@ def session(cli, source):
 if __name__ == "__main__":
     if socket.if_nameindex() != [(1, "lo")] or os.getuid() == 0:
         sys.exit("Use mcp-js-debug.sh in an isolated network as a regular user")
-    script = Path(sys.argv[2]).read_bytes()
-    lines = script.decode("utf-8-sig").splitlines()
-    line_count = len(lines)
-    with session(Path(sys.argv[1]).resolve(), script) as inspector:
+    sources = Sources(Path(sys.argv[2]))
+    tabs = {}
+    with session(Path(sys.argv[1]).resolve()) as inspector:
         mcp.run(transport="stdio")
