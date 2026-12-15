@@ -19,7 +19,7 @@
   <a href="#for-ai-agents"><b>AI agents</b></a> ·
   <a href="#build-from-source"><b>Build</b></a> ·
   <a href="#documentation"><b>Docs</b></a> ·
-  <a href="TASKS.md"><b>Roadmap</b></a> ·
+  <a href="ROADMAP.md"><b>Roadmap</b></a> ·
   <a href="#support"><b>Support</b></a>
 </p>
 
@@ -37,7 +37,7 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 
 > [!WARNING]
 > Bitter Browser is **experimental** and has not had an independent security
-> review. Read the [security policy](SECURITY.md) and the [roadmap](TASKS.md)
+> review. Read the [security policy](SECURITY.md) and the [roadmap](ROADMAP.md)
 > before relying on it for sensitive browsing.
 
 ## Features
@@ -247,7 +247,11 @@ The usage guides are also on the website:
 | [Diagnostics and incidents](docs/diagnostics-incident.md) | Bug reports, crashes and security incidents |
 | [Flathub](docs/flathub.md) | The steps the owner follows to submit the Flatpak |
 | [Changelog](CHANGELOG.md) | What changed in each release |
-| [Roadmap](TASKS.md) | Production readiness plan |
+| [Roadmap](ROADMAP.md) | Goal, priorities and decisions |
+| [Milestones](MILESTONES.md), [sprints](SPRINTS.md), [tasks](TASKS.md), [backlog](BACKLOG.md) | The plan: outcomes, the weekly order, open tasks and unscheduled work |
+| [Completed tasks](docs/completed-tasks.md) | Closed tasks with their evidence |
+| [Task playbook](docs/task-playbook.md) | How a task goes from the plan to a merged pull request |
+| [Documentation map](docs/README.md) | Every document, its state and where a fact belongs |
 
 ## Contributing
 

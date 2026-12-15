@@ -1,0 +1,181 @@
+# Sprints
+
+The weekly plan. A sprint is one week, Monday to Sunday, and names the
+subtasks of [TASKS.md](TASKS.md) to finish in it, in the order to take
+them. The outcomes they serve are in [MILESTONES.md](MILESTONES.md).
+
+## Rules
+
+- **Take the first unticked line of the current sprint.** Its task in
+  `TASKS.md` says what to do and when it is done.
+- **One line is one pull request.** Tick the line here and the subtask in
+  `TASKS.md` in that pull request, with its number.
+- **Sprints do not stretch.** What is not merged by Sunday moves to the
+  top of the next sprint, and the log below says why. If a sprint ends
+  early, start the next one.
+- **A spike that fails changes the plan, not the date.** Write what was
+  found in the task, re-plan the rest of the milestone here, and add a
+  line to the log.
+- **The dates are targets.** Nothing ships because a sprint ended.
+- **Owner-track work has no sprint.** It is listed in
+  [MILESTONES.md](MILESTONES.md#owner-track).
+
+## Current sprint
+
+**Sprint 1 — 2026-12-14 to 2026-12-20 — M2: the sandbox, observed.**
+
+Goal: know, with a script that proves it, which sandbox layers confine the
+browser on the development machine and in every native package.
+
+- [x] SEC-01.1 — Spike and `scripts/sandbox-probe.py` on the development
+  build. Done on 2026-12-12 (branch `sec/sec-01-sandbox`).
+- [x] SEC-01.2 — Hostile local page: browser test and smoke scenario.
+  Done on 2026-12-12 (same branch).
+- [ ] SEC-01.3 — The probe in the *Packages* workflow for every native
+  package. Written (`probe-in-container.sh`, job *sandbox*) and run by
+  hand on x86-64; waits for the first run of the workflow (aarch64,
+  Fedora Rawhide, the Ubuntu runner).
+- [x] SEC-01.6 — What the browser does when the sandbox cannot start.
+  Done on 2026-12-12 (same branch), with the two fixes the probe led to:
+  the variables that loosen the sandbox are dropped, and web processes no
+  longer get the whole cache directory.
+- [ ] DOC-01.1 — One support matrix.
+
+## Planned
+
+**Sprint 2 — 2026-12-21 to 2026-12-27 — M2: Flatpak, displays, transport.**
+
+- [ ] SEC-01.4 — The probe on the installed Flatpak; permissions with
+  reasons.
+- [ ] SEC-01.5 — X11, Wayland and Broadway.
+- [ ] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
+- [ ] SEC-04.1 — Trusted test authority.
+- [ ] SEC-04.2 — Invalid certificates.
+- [ ] SEC-04.3 — Mixed content.
+- [ ] SEC-04.4 — Downgrades.
+- [ ] DOC-01.2 — Threat model up to date.
+- [ ] DOC-01.3 — Architecture.
+- [ ] DOC-01.4 — Drafts marked.
+- [ ] Release 0.9.1; DIST-06.1 — the first update through `apt` and `dnf`
+  recorded. M2 review.
+
+**Sprint 3 — 2026-12-28 to 2027-01-03 — M3: drive the Flatpak.**
+
+- [ ] TEST-07.1 — Smoke scenarios against the installed Flatpak.
+- [ ] TEST-07.2 — A portal backend in the test session.
+- [ ] SEC-07.1 — Private tabs and clearing on the Flatpak.
+- [ ] UI-03.1 — Downloads and uploads through the portal.
+- [ ] NET-01.1 — Proxy on the Flatpak.
+
+**Sprint 4 — 2027-01-04 to 2027-01-10 — M3: upgrade, uninstall, targets.**
+
+- [ ] OPS-01.1 — Upgrade from the previous release.
+- [ ] OPS-01.2 — Uninstall.
+- [ ] OPS-01.3 — Provenance and a build with the network off.
+- [ ] SEC-07.2 — What clearing leaves.
+- [ ] NET-01.2 — System proxy.
+- [ ] TEST-07.3 — Headless Flatpak.
+- [ ] DIST-06.2 — openSUSE.
+- [ ] DIST-07.1 — Arch Linux ARM.
+- [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
+  full).
+- [ ] Release 0.9.2. M3 review.
+
+**Sprint 5 — 2027-01-11 to 2027-01-17 — M4: Wayland and the localization
+design.**
+
+- [ ] TEST-02.1 — Headless Wayland compositor in
+  `scripts/headless-session.sh`.
+- [ ] TEST-02.2 — The suite on Wayland in CI.
+- [ ] UI-06.1 — Localization design, one string of each kind end to end.
+- [ ] UI-06.5 — Accessibility tree check.
+
+**Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**
+
+- [ ] UI-06.2 — Externalize strings, one area per pull request:
+  `bitter-core` and the launcher; the window and the sidebar; Preferences
+  and dialogs; internal pages; automation messages a person sees.
+- [ ] UI-06.4 — High contrast and scale.
+
+**Sprint 7 — 2027-01-25 to 2027-01-31 — M4: second language and audits.**
+
+- [ ] UI-06.3 — Brazilian Portuguese.
+- [ ] UI-01.1 — Closing audit of navigation.
+- [ ] UI-02.1 — Window contract and closing audit of tabs.
+- [ ] TEST-01.1 — Audit of bug-fix pull requests.
+- [ ] TEST-01.2 — Tests for the gaps.
+- [ ] Release 0.10.0. M4 review.
+
+**Sprint 8 — 2027-02-01 to 2027-02-07 — M5: logs, response, updates.**
+
+- [ ] SEC-08.1 — Log audit.
+- [ ] SEC-08.2 — Logging policy.
+- [ ] SEC-09.1 — Vulnerability procedure.
+- [ ] SEC-09.3 — Threat-model regression table.
+- [ ] OPS-03.1 — Watch the runtime and the engine.
+- [ ] OPS-03.2 — Update cadence.
+- [ ] OPS-05.1 — Link and command check.
+
+**Sprint 9 — 2027-02-08 to 2027-02-14 — M5: incidents, compatibility,
+candidate.**
+
+- [ ] OPS-04.1 — Diagnostics bundle.
+- [ ] OPS-04.2 — Rollback, run once.
+- [ ] OPS-04.3 — Ownership.
+- [ ] OPS-05.2 — Support and triage policy.
+- [ ] SEC-09.2 — Drill of the vulnerability procedure.
+- [ ] UI-07.1 — Local compatibility fixtures.
+- [ ] UI-07.2 — Unsupported APIs.
+- [ ] SEC-05.1 and DIST-04.1 — The owner's checklists and the per-desktop
+  test.
+- [ ] PRD-04.1 — Gates up to date.
+- [ ] Release 0.11.0 as the candidate; PRD-04.2 — candidate run. M5
+  review.
+
+**Sprint 10 — 2027-02-15 to 2027-02-21 — M6: slice and record.**
+
+- [ ] DEV-03.1 — Vertical slice with measurements.
+- [ ] DEV-03.2 — Architecture record.
+- [ ] DEV-03.3 — Design specification.
+- [ ] DEV-08.1 — Panel frame.
+
+**Sprint 11 — 2027-02-22 to 2027-02-28 — M6: Console.**
+
+- [ ] DEV-04.1, DEV-04.2, DEV-04.5 — List, filters, copy and save.
+- [ ] DEV-04.3, DEV-04.4 — Input and errors.
+- [ ] DEV-04.6 — Tests of the whole panel.
+
+**Sprints 12 and 13 — 2027-03-01 to 2027-03-14 — M6: Network.**
+
+- [ ] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary.
+- [ ] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls.
+- [ ] DEV-05.7 — Tests of the whole panel.
+- [ ] Release 0.12.0. M6 review with the closed-panel measurement.
+
+**Sprints 14 and 15 — 2027-03-15 to 2027-03-28 — M7: Storage and polish.**
+
+- [ ] DEV-06.1 to DEV-06.3 — Storage panel.
+- [ ] DEV-08.2, DEV-08.3 — Commands, shortcuts and keyboard.
+- [ ] DEV-08.4, DEV-08.5 — Screen reader and look.
+- [ ] DEV-09.1 — Smoke, soak and measurements.
+- [ ] DEV-10.1 — Guide.
+- [ ] Release 0.13.0. M7 review.
+
+## Sprint review
+
+At the end of a sprint, in one pull request:
+
+1. Move unfinished lines to the next sprint.
+2. Promote the next sprint to *Current sprint*.
+3. Add a line to the log.
+4. At the end of a milestone: check every exit criterion in
+   `MILESTONES.md`, set its state, and follow the release procedure of
+   [docs/ci-release.md](docs/ci-release.md).
+
+## Log
+
+Newest first: what a sprint finished, what moved and why.
+
+| Sprint | Dates | Finished | Moved, and why |
+| --- | --- | --- | --- |
+| — | 2026-12-12 | Plan rewritten. Sprints 1 to 3 of the earlier plan (DEV-02, hosted inspector) had closed with v0.9.0 on 2026-12-11, before their window. | Sprints 4 to 12 of the earlier plan (native developer tools) became M6 and M7, after the P0 work. |

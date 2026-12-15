@@ -312,6 +312,67 @@ jobs:
           tar -xzf "bitter-browser-$VERSION.tar.gz"
           sh "bitter-browser-$VERSION/packaging/linux/test-install.sh" "$FORMAT" "$VERSION" "$PWD/pkgs"
 
+  sandbox:
+    # SEC-01: every web process of every installed package must have each
+    # layer of WebKit's sandbox (docs/sandbox.md). The package is installed
+    # in a container with the usual confinement; the browser then runs as a
+    # user that is not root in a container that lets bubblewrap work. No
+    # step runs as root with those options: they make /proc/sys of the host
+    # writable.
+    name: Sandbox of ${{ matrix.format }} on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [source, linux, rpm, arch]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'debian:trixie', format: deb, arch: x86_64}
+          - {image: 'ubuntu:26.04', format: deb, arch: x86_64}
+          - {image: 'linuxmintd/mint23-amd64', format: deb, arch: x86_64}
+          - {image: 'fedora:44', format: rpm, arch: x86_64}
+          - {image: 'fedora:rawhide', format: rpm, arch: x86_64}
+          - {image: 'archlinux:latest', format: pacman, arch: x86_64}
+          - {image: 'opensuse/tumbleweed', format: tarball, arch: x86_64}
+          - {image: 'debian:trixie', format: deb, arch: aarch64}
+          - {image: 'ubuntu:26.04', format: deb, arch: aarch64}
+          - {image: 'fedora:44', format: rpm, arch: aarch64}
+          - {image: 'opensuse/tumbleweed', format: tarball, arch: aarch64}
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      FORMAT: ${{ matrix.format }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.format == 'pacman' && 'arch' || format('{0}-{1}', matrix.format == 'rpm' && 'rpm' || 'linux', matrix.arch) }}
+          path: pkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - name: Probe the sandbox of the installed browser
+        run: |
+          tar -xzf "bitter-browser-$VERSION.tar.gz"
+          sh "bitter-browser-$VERSION/packaging/linux/probe-in-container.sh" \
+            "$IMAGE" "$FORMAT" "$VERSION" "$PWD/pkgs" "$PWD/sandbox-probe.json"
+      - name: Publish the report
+        if: always()
+        run: |
+          if [ -s sandbox-probe.json ]; then
+            python3 "bitter-browser-$VERSION/scripts/sandbox-probe.py" --summarize sandbox-probe.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The sandbox probe wrote no report for $FORMAT on $IMAGE." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sandbox-probe-${{ matrix.format }}-${{ matrix.arch }}-${{ strategy.job-index }}
+          path: sandbox-probe.json
+          if-no-files-found: warn
+          retention-days: 14
+
   smoke:
     name: Smoke test the installed .deb (Ubuntu 26.04)
     needs: [source, linux]
@@ -338,11 +399,25 @@ jobs:
         run: |
           scripts/headless-session.sh --screen 1440x1000x24 -- \
             timeout 300s python3 scripts/daily-smoke.py /usr/bin/bitter-ui
+      - name: Probe the sandbox of the installed browser
+        # On the runner itself, not in a container: Ubuntu restricts
+        # unprivileged user namespaces with AppArmor, and only a real
+        # Ubuntu kernel shows whether bubblewrap still gets them (SEC-01).
+        run: |
+          scripts/headless-session.sh -- python3 scripts/sandbox-probe.py /usr/bin/bitter-ui \
+            --label "deb package on the Ubuntu 26.04 runner" --json sandbox-probe.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sandbox-probe-deb-ubuntu-runner
+          path: sandbox-probe.json
+          if-no-files-found: warn
+          retention-days: 14
 
   result:
     name: Packages result
     if: always()
-    needs: [changes, source, linux, rpm, arch, flatpak, install, smoke]
+    needs: [changes, source, linux, rpm, arch, flatpak, install, sandbox, smoke]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

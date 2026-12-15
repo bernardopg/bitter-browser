@@ -18,6 +18,7 @@ mod preferences;
 mod profile_gate;
 mod profile_session;
 mod profiles_dialog;
+mod sandbox;
 mod session_writer;
 mod shortcut_editor;
 mod sidebar;
@@ -47,6 +48,10 @@ pub const APP_ID: &str = "br.com.bebitterbebetter.browser.Bitter";
 
 fn main() -> gtk4::glib::ExitCode {
     STARTED.get_or_init(std::time::Instant::now);
+    // Before anything else: the web processes inherit the environment, and
+    // it may only be changed while the process has one thread.
+    // SAFETY: nothing has started a thread yet.
+    let dropped = unsafe { sandbox::prepare_environment() };
     // Every window, also the ones WebKit makes (the Web Inspector's), gets
     // the application ID as its X11 class and Wayland app ID, so the
     // desktop shows them with the browser's name and icon; the desktop file
@@ -54,6 +59,9 @@ fn main() -> gtk4::glib::ExitCode {
     gtk4::glib::set_prgname(Some(APP_ID));
     gtk4::glib::set_application_name("Bitter Browser");
     tracing_subscriber::fmt::init();
+    for name in dropped {
+        tracing::warn!("{name} was set and is ignored: pages always run in the sandbox");
+    }
 
     // The time zone of an automated browser, before anything reads the
     // clock: the web processes take it from the environment.

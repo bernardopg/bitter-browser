@@ -317,6 +317,12 @@ impl Session {
 
     /// Opens the first window: the profile asked for, or the last one used.
     pub fn start(self: &Rc<Self>) {
+        // Without a sandbox the engine would end the browser at its first
+        // page: say why instead, before any profile is opened.
+        if let Err(reason) = crate::sandbox::preflight() {
+            let (heading, text) = crate::sandbox::explanation(&reason);
+            return self.fail(heading, &text);
+        }
         if self.registry.borrow().is_none() {
             match Registry::open(&self.roots.config_root()) {
                 Ok(registry) => {

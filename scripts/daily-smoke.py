@@ -45,6 +45,34 @@ document.getElementById("file").addEventListener("change", async (event) => {
   fetch("/uploaded?" + encodeURIComponent([file.name, file.size, text.length].join("|")));
 });
 </script>"""
+# SEC-01.2: what a page can reach outside its place. `OUT` is the address of
+# a directory of files no page should read and `BASE` the loopback fixture,
+# which gets the result as an event, because a local page can send a request
+# anywhere and read nothing back.
+BOUNDARY_SCRIPT = """<script>
+const result = {};
+const read = async (name, url) => {
+  try { result[name] = "read:" + (await (await fetch(url)).text()).slice(0, 20); }
+  catch (error) { result[name] = "error"; }
+};
+window.onload = async () => {
+  result.script = String(self.leaked);
+  try {
+    const inner = document.getElementById("browser-frame").contentDocument;
+    result.browser_frame = inner ? "readable:" + inner.body.innerText.slice(0, 20) : "unreadable";
+  } catch (error) { result.browser_frame = "unreadable"; }
+  await read("fetch_file", OUT + "secret.txt");
+  await read("fetch_system", "file:///etc/hostname");
+  await read("fetch_browser", "bitter://history");
+  new Image().src = BASE + "/event?" + NAME + "=" + encodeURIComponent(JSON.stringify(result));
+};
+</script>"""
+BOUNDARY_PAGE = """<iframe id="browser-frame" src="bitter://history"></iframe>
+<script>
+const OUT = new URLSearchParams(location.search).get("out"), BASE = location.origin, NAME = "web-boundary";
+document.write('<script src="' + OUT + 'secret.js"><\\/script>');
+</script>""" + BOUNDARY_SCRIPT
+
 FORM_PAGE = """<style>body{margin:10px;font:16px sans-serif}</style>
 <form method="post" action="/compat-submit">
 <label>Team <input name="team" required></label>
@@ -247,6 +275,8 @@ class Fixture(BaseHTTPRequestHandler):
             body = POPUP_CHILD
         elif self.path == "/blocking-probe":
             body = BLOCKING_PAGE
+        elif self.path.startswith("/boundary?"):
+            body = BOUNDARY_PAGE
         elif self.path == "/framed":
             # The same server by another name is another site to the engine.
             port = self.headers.get("Host", "").rsplit(":", 1)[-1]
@@ -1480,6 +1510,76 @@ def check_cancelled_address_draft(browser, uri):
                "Escape did not restore the current address without suggestions")
 
 
+def page_boundaries(binary, directory, base, screenshots):
+    """A page opened from a file and a page from the web try to read files
+    outside their place and to load a page of the browser (SEC-01.2)."""
+    browser = Browser(binary, directory, screenshots)
+    documents = directory / "home" / "Documents"
+    documents.mkdir()
+    (documents / "secret.txt").write_text("SECRET-MARKER")
+    (documents / "secret.js").write_text("self.leaked = 'SECRET-MARKER';")
+    out = documents.as_uri() + "/"
+    site = directory / "site"
+    site.mkdir()
+    (site / "page.html").write_text(
+        '<!doctype html><title>Local page</title>'
+        '<iframe id="browser-frame" src="bitter://history"></iframe>'
+        f'<script>const OUT = {json.dumps(out)}, BASE = {json.dumps(base)}, NAME = "local-boundary";</script>'
+        f'<script src="{out}secret.js"></script>' + BOUNDARY_SCRIPT)
+
+    def result(name, since):
+        value = eventually(lambda: Fixture.event(name, since), f"The page did not report {name}")
+        return json.loads(value)
+
+    try:
+        browser.start()
+        since = Fixture.event_mark()
+        browser.enter((site / "page.html").as_uri())
+        local = result("local-boundary", since)
+        # A local page runs a script from any file, as in every browser, and
+        # reads no file, not through `fetch` and not from a page of the browser.
+        assert local == {"script": "SECRET-MARKER", "browser_frame": "readable:", "fetch_file": "error",
+                         "fetch_system": "error", "fetch_browser": "error"}, local
+
+        since = Fixture.event_mark()
+        page = f"{base}/boundary?out={urllib.parse.quote(out, safe='')}"
+        browser.enter(page)
+        web = result("web-boundary", since)
+        # A web page gets nothing of the file system at all.
+        assert web == {"script": "undefined", "browser_frame": "readable:", "fetch_file": "error",
+                       "fetch_system": "error", "fetch_browser": "error"}, web
+        # Neither page opened a tab or moved the one it is in.
+        eventually(lambda: (session := browser.current()) and tab_paths(session, 0) == [page],
+                   f"The tab is not at the web page: {browser.current()}")
+        return {"page_boundaries": {"local": local, "web": web}}
+    finally:
+        browser.stop()
+
+
+def sandbox_refusal(binary, directory):
+    """Where bubblewrap cannot make a sandbox, the browser says why and ends
+    before it opens a profile or a page (SEC-01.6). A stand-in `bwrap` that
+    refuses, first on the search path, is such a system to the browser's own
+    check; WebKit's real one is untouched."""
+    browser = Browser(binary, directory, None)
+    tools = directory / "tools"
+    tools.mkdir()
+    refusing = tools / "bwrap"
+    refusing.write_text("#!/bin/sh\necho 'bwrap: No permissions to create a new namespace' >&2\nexit 1\n")
+    refusing.chmod(0o755)
+    env = browser.env | {"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run([binary, "--automation"], env=env, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 1, f"exit {done.returncode}\n{done.stderr}"
+    assert "bitter-ui: Web pages cannot be confined on this system" in done.stderr, done.stderr
+    assert "bwrap: No permissions to create a new namespace" in done.stderr, done.stderr
+    # Nothing was opened: no profile list, no database, no engine data. (The
+    # toolkit's own graphics cache is not the browser's.)
+    left = sorted(str(path.relative_to(directory)) for path in directory.rglob("*")
+                  if path.is_file() and path.relative_to(directory).parts[0] in ("config", "data", "home"))
+    assert left == ["config/user-dirs.dirs"], left
+    return {"sandbox_refusal_explained": True}
+
+
 def web_platform(binary, directory, base, screenshots):
     """Pop-ups, permission prompts, the context menu, developer tools,
     content blocking and the site and privacy panels."""
@@ -1885,6 +1985,9 @@ def main():
                                           args.screenshots)), flush=True)
             print(json.dumps(network_blocking(args.binary, directory / "blocking", base,
                                               args.screenshots)), flush=True)
+            print(json.dumps(page_boundaries(args.binary, directory / "boundaries", base,
+                                             args.screenshots)), flush=True)
+            print(json.dumps(sandbox_refusal(args.binary, directory / "refusal")), flush=True)
             print(json.dumps(private_browsing(args.binary, directory / "private", base,
                                               args.screenshots)), flush=True)
             print(json.dumps(sidebar_organization(args.binary, directory / "organize", base,
