@@ -891,6 +891,65 @@ variables, without `XDG_RUNTIME_DIR`. The server then looks for the
 control directory in `/run/user/<your user id>`, where a browser started
 from a terminal put it.
 
+### JavaScript breakpoints in a local file
+
+For a self-contained JavaScript file, the optional development server
+[scripts/mcp-js-debug.sh](../scripts/mcp-js-debug.sh) exposes seven MCP
+tools over stdio. It opens a disposable headless Bitter tab and talks
+to the WebKit debugger inside a private network namespace. The regular
+`bitter-cli agent mcp` keeps its existing 50 tools. For an existing tab,
+a site that needs a backend or a project with source maps, open Web
+Inspector in the browser.
+
+Use a trusted UTF-8 classic script. The client can read this file and
+execute arbitrary JavaScript in its page. Only the supplied script and a
+blank host page are served. The script cannot import adjacent files.
+The Inspector socket has no authentication. The launcher isolates it
+from the host network and drops setup capabilities before starting
+Bitter. Never expose the socket to a network or attach it to a personal
+profile. If user namespaces are unavailable, the launcher fails.
+
+Tested on x86-64 Linux with WebKitGTK 2.54.5. Install the regular
+[build dependencies](../README.md#build-from-source), Xvfb, D-Bus,
+iproute2, util-linux and uv. Run from the checkout.
+
+```sh
+cargo build --locked -p bitter-ui -p bitter-cli
+uv venv target/mcp-js-env
+uv pip install --python target/mcp-js-env/bin/python mcp==1.30.0 websockets==17.4
+timeout 60 target/mcp-js-env/bin/python scripts/mcp-js-check.py target/debug/bitter-cli
+```
+
+The test uses the Python MCP client and needs no subscription. The
+launcher runs the private display session itself. To configure a local
+stdio client, set the command to the absolute path of the shell script
+and pass two absolute paths as arguments, first the built `bitter-cli`
+and then your JavaScript file. For example, with Codex and an existing
+`example.js` in the working directory, register this separate server
+only when you want to debug that file.
+
+```sh
+codex mcp add bitter-js -- "$PWD/scripts/mcp-js-debug.sh" "$PWD/target/debug/bitter-cli" "$PWD/example.js"
+# Remove it after the session
+codex mcp remove bitter-js
+```
+
+| Tool | Usage |
+| --- | --- |
+| `js_source` | Read numbered lines. Pass `start` and `count` for up to 100 lines, each truncated at 2,000 characters. |
+| `js_breakpoint` | Set a one-based `line` and an optional JavaScript `condition`. Use `remove: true` to clear it. A requested line must be executable to stop there. |
+| `js_exceptions` | Choose `none`, `uncaught` or `all` for `mode`. |
+| `js_run` | Load the file once. Restart the server to read a changed file or run again. |
+| `js_stack` | Check for a pause and read up to 32 frames. Poll again for delayed callbacks. |
+| `js_evaluate` | Evaluate `expression` in the paused frame, or globally while running. Frame 0 is the innermost. Expressions can change state. |
+| `js_continue` | Choose `resume`, `stepInto`, `stepOver` or `stepOut` for `action`. |
+
+The tool result reports the pause seen within a short wait. An unpaused
+result does not establish that asynchronous work finished. Use a page
+assertion to check the final state. This development experiment depends
+on WebKit's internal Target and Debugger messages and target listing.
+Repeat the check after engine updates.
+
 ## Headless mode
 
 `bitter-ui --automation --headless` (which `bitter-cli agent start

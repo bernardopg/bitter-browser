@@ -36,6 +36,18 @@ sent `server/discover` with 2026-07-28. The original server omitted the
 required cache fields. Returning `ttlMs: 0` and `cacheScope: private`
 allows direct discovery without the diagnostic relay or shared caching.
 
+### JavaScript debugger check
+
+On 15 December 2026, Codex app-server discovered all seven tools of
+the optional debugger on x86-64 Linux. A conditional breakpoint at
+line 7 skipped the first call and stopped in the second with `next`
+equal to 21. Stepping into `double` and over its assignment exposed
+`total` equal to 42. Resuming left the document title at `42!`.
+The [Python MCP test](../scripts/mcp-js-check.py) also verifies the
+caller frame, step out, removal of a breakpoint, pause on a caught
+exception, and rejection of invalid lines and frames. These checks
+exercise WebKit, independently of the Claude navigation test.
+
 ### Debugging a failed request
 
 **Original package.**
@@ -56,8 +68,8 @@ body by ID. Three separate browser starts gave the same results.
 The expected text was `fixture-offline`. The tool returned a single
 NUL byte inside the page-content markers. A successful MCP response
 alone would have missed the error. The 50 advertised tools include
-console, network, evaluation and snapshots. For breakpoints and stepping
-through JavaScript, use Web Inspector.
+console, network, evaluation and snapshots. For breakpoints in an existing tab, use Web Inspector. For a local
+script, see the [separate debugger](agents.md#javascript-breakpoints-in-a-local-file).
 
 **Corrected build.** The new check distinguishes a UTF-8 success
 response, a 503 response and a separate XHR response. It verifies each
