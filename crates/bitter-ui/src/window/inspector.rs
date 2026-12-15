@@ -15,6 +15,15 @@ use bitter_core::inspector_layout::Side;
 pub(super) const PICK: &str = "inspect_element";
 
 impl Browser {
+    /// Use the same developer tools preference as the Web Inspector.
+    pub(super) fn diagnostics(self: &Rc<Self>) {
+        if self.active_inspector().is_some()
+            && let Some(view) = self.active().and_then(|tab| tab.view())
+        {
+            self.show_panels(&view);
+        }
+    }
+
     /// Shows the inspector of the active tab, or closes it when it shows.
     pub(super) fn toggle_inspector(&self) {
         let Some(inspector) = self.active_inspector() else {
@@ -63,17 +72,6 @@ impl Browser {
             let Some(browser) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            if key.to_lower() == gtk4::gdk::Key::j
-                && modifiers & gtk4::accelerator_get_default_mod_mask()
-                    == (gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::SHIFT_MASK)
-            {
-                if browser.active_inspector().is_some()
-                    && let Some(view) = browser.active().and_then(|tab| tab.view())
-                {
-                    browser.show_panels(&view);
-                }
-                return glib::Propagation::Stop;
-            }
             if !is_pick_shortcut(key, modifiers) {
                 return glib::Propagation::Proceed;
             }

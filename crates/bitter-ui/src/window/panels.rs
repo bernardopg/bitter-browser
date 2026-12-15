@@ -249,8 +249,19 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
                 text: clip(&code),
                 source: String::new(),
             });
+            let editor = entry.downgrade();
             web.evaluate_javascript(&code, None, None, gio::Cancellable::NONE, move |result| {
+                if editor.upgrade().is_none_or(|e| e.root().is_none()) {
+                    return;
+                }
                 let (level, text) = match result {
+                    Ok(value) if value.is_object() => (
+                        "‹",
+                        value
+                            .to_json(2)
+                            .unwrap_or_else(|| value.to_str())
+                            .to_string(),
+                    ),
                     Ok(value) => ("‹", value.to_str().to_string()),
                     Err(error) => ("error", error.to_string()),
                 };
@@ -509,9 +520,9 @@ mod tests {
             }
         });
         let view = f.active().view().unwrap();
-        f.browser.show_panels(&view);
+        f.browser.command("diagnostics");
         let window = view.panels.borrow().clone().unwrap();
-        f.browser.show_panels(&view);
+        f.browser.command("diagnostics");
         assert_eq!(view.panels.borrow().as_ref(), Some(&window));
         let book = window
             .child()
@@ -540,6 +551,14 @@ mod tests {
             .0
             .iter()
             .any(|m| m.level == "‹" && m.text == "42")));
+        input.set_text("({ answer: 42 })");
+        input.emit_activate();
+        assert!(wait_until(WAIT, || log
+            .console
+            .list(false)
+            .0
+            .iter()
+            .any(|m| m.level == "‹" && m.text.contains("answer"))));
         screenshot("console");
         book.set_current_page(Some(1));
         assert!(wait_until(WAIT, || render(log, true, "/data", true).contains("answer")));
@@ -551,7 +570,43 @@ mod tests {
             "{details}"
         );
         assert!(network_rows(log).iter().any(|r| r["status"] == 200));
+        let controls = book.nth_page(Some(1)).unwrap().first_child().unwrap();
+        let filter = controls
+            .first_child()
+            .unwrap()
+            .downcast::<gtk4::SearchEntry>()
+            .unwrap();
+        filter.set_text("/data");
+        filter
+            .next_sibling()
+            .unwrap()
+            .downcast::<gtk4::CheckButton>()
+            .unwrap()
+            .set_active(true);
+        let clear = controls
+            .last_child()
+            .unwrap()
+            .downcast::<gtk4::Button>()
+            .unwrap();
+        let copy = clear
+            .prev_sibling()
+            .unwrap()
+            .downcast::<gtk4::Button>()
+            .unwrap();
+        copy.emit_clicked();
+        let copied = Rc::new(RefCell::new(String::new()));
+        let reply = copied.clone();
+        copy.clipboard()
+            .read_text_async(gio::Cancellable::NONE, move |s| {
+                reply.replace(s.unwrap().unwrap().to_string());
+            });
+        assert!(wait_until(WAIT, || !copied.borrow().is_empty()));
+        let har: Value = serde_json::from_str(&copied.borrow()).unwrap();
+        assert_eq!(har["log"]["version"], "1.2");
+        assert!(!copied.borrow().contains("hidden=secret"));
         screenshot("network");
+        clear.emit_clicked();
+        assert!(log.network.list(false).0.is_empty());
         for (i, label, expected) in [
             (2, "elements", "BUTTON"),
             (3, "storage", "local"),
@@ -611,8 +666,7 @@ mod tests {
         assert!(log.network.list(false).0.is_empty());
         f.load(&format!("{}/other", site.base), "Diagnostics");
         assert!(log.network.list(false).0.is_empty());
-        f.browser.show_panels(&view);
-        input.set_text("");
+        f.browser.command("diagnostics");
         view.web.evaluate_javascript(
             "console.info('again')",
             None,
