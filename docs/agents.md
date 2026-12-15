@@ -893,17 +893,18 @@ from a terminal put it.
 
 ### JavaScript breakpoints in a local file
 
-For a self-contained JavaScript file, the optional development server
-[scripts/mcp-js-debug.sh](../scripts/mcp-js-debug.sh) exposes seven MCP
-tools over stdio. It opens a disposable headless Bitter tab and talks
-to the WebKit debugger inside a private network namespace. The regular
-`bitter-cli agent mcp` keeps its existing 50 tools. For an existing tab,
-a site that needs a backend or a project with source maps, open Web
-Inspector in the browser.
+The optional [debugger](../scripts/mcp-js-debug.sh) provides 11 tools
+over stdio. It opens disposable Bitter tabs inside a private network
+namespace. The regular `bitter-cli agent mcp` keeps its 50 tools. Use
+[Web Inspector](daily-browsing.md#web-inspector) for personal tabs.
 
-Use a trusted UTF-8 classic script. The client can read this file and
-execute arbitrary JavaScript in its page. Only the supplied script and a
-blank host page are served. The script cannot import adjacent files.
+Choose a trusted UTF-8 classic script or a web build containing
+`index.html`. The script gets a blank host page. For a directory, the
+built-in server takes a snapshot of up to 5,000 files and 128 MiB at
+launch, skipping hidden paths, symbolic links and `node_modules`. Supply
+only files intended for the client. The client can read application
+sources and execute arbitrary JavaScript in these tabs.
+
 The Inspector socket has no authentication. The launcher isolates it
 from the host network and drops setup capabilities before starting
 Bitter. Never expose the socket to a network or attach it to a personal
@@ -916,8 +917,10 @@ iproute2, util-linux and uv. Run from the checkout.
 ```sh
 cargo build --locked -p bitter-ui -p bitter-cli
 uv venv target/mcp-js-env
-uv pip install --python target/mcp-js-env/bin/python mcp==1.30.0 websockets==17.4
+uv pip install --python target/mcp-js-env/bin/python mcp==1.30.0 websockets==17.4 sourcemap==0.2.1
 timeout 60 target/mcp-js-env/bin/python scripts/mcp-js-check.py target/debug/bitter-cli
+# The second check requires tsc on PATH. Tested with TypeScript 5.9.3.
+timeout 90 target/mcp-js-env/bin/python scripts/mcp-app-check.py target/debug/bitter-cli
 ```
 
 The test uses the Python MCP client and needs no subscription. The
@@ -936,10 +939,14 @@ codex mcp remove bitter-js
 
 | Tool | Usage |
 | --- | --- |
+| `js_tabs` | List debug tabs, open a build file with `open_path`, switch with `select` or close a background tab with `close`. Resume before switching. |
+| `js_sources` | List source names and map warnings. Use the exact name as `source` for reading and breakpoints. |
+| `js_inspect` | Choose `panel` Elements, Storage or Performance. Use `action` read, set or remove. Elements takes a CSS selector and a property key. Storage takes an area (local, session or cookies) and a key. Supply value for set. |
+| `js_log` | Read Console or Network by `panel` in the selected running tab. Set `clear` to clear it after reading. |
 | `js_source` | Read numbered lines. Pass `start` and `count` for up to 100 lines, each truncated at 2,000 characters. |
 | `js_breakpoint` | Set a one-based `line` and an optional JavaScript `condition`. Use `remove: true` to clear it. A requested line must be executable to stop there. |
 | `js_exceptions` | Choose `none`, `uncaught` or `all` for `mode`. |
-| `js_run` | Load the file once. Restart the server to read a changed file or run again. |
+| `js_run` | Run a standalone script once or reload a build. Restart for updated sources or a fresh snapshot. |
 | `js_stack` | Check for a pause and read up to 32 frames. Poll again for delayed callbacks. |
 | `js_evaluate` | Evaluate `expression` in the paused frame, or globally while running. Frame 0 is the innermost. Expressions can change state. |
 | `js_continue` | Choose `resume`, `stepInto`, `stepOver` or `stepOut` for `action`. |
@@ -949,6 +956,42 @@ result does not establish that asynchronous work finished. Use a page
 assertion to check the final state. This development experiment depends
 on WebKit's internal Target and Debugger messages and target listing.
 Repeat the check after engine updates.
+
+#### Debugging a TypeScript application
+
+Pass the build directory instead of the file. For a server with an API,
+append `--server PORT COMMAND [ARG...]` to the launcher arguments. The
+command is chosen at startup and runs with your user permissions inside
+the private network namespace. It must serve the same build on
+`127.0.0.1` and stay in the foreground. Install dependencies first.
+The namespace isolates network access only. Run trusted commands and
+keep credentials out of the environment. The custom server controls
+which files are exposed. The static server's exclusions do not apply.
+
+```sh
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist"
+# Alternative for a local project whose server accepts PORT
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist" --server 8156 env PORT=8156 node server.js
+```
+
+1. Compile with a flat version 3 source map, external or inline. Include
+   `sourcesContent` (TypeScript `--inlineSources`) for originals outside
+   the build. Use `js_sources` to find a name like `app.js::app.ts`.
+2. Call `js_breakpoint` with that source and a one-based executable
+   line. Each tab has its own breakpoints. The debugger selects the
+   first mapped generated position for the line. Conditions and
+   expressions use runtime JavaScript names.
+3. Use `js_run` for a startup breakpoint or schedule a callback through
+   `js_evaluate`, for example `void setTimeout(() => document.querySelector('#go').click(), 0)`.
+   The timer allows evaluation to return before the debugger pauses.
+4. Read `js_stack`, inspect locals with `js_evaluate`, then call
+   `js_continue`. Mapped frames include both original and generated
+   locations. Restart after a rebuild to avoid stale mappings.
+
+This launcher expects the entry URL to stay stable during attachment.
+It does not attach to an existing host server or the user's profile.
+Indexed maps, remote map downloads and automatic map refresh during
+hot reload are outside this workflow.
 
 ## Headless mode
 

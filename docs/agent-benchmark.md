@@ -38,7 +38,7 @@ allows direct discovery without the diagnostic relay or shared caching.
 
 ### JavaScript debugger check
 
-On 15 December 2026, Codex app-server discovered all seven tools of
+On 15 December 2026, Codex app-server discovered all 11 tools of
 the optional debugger on x86-64 Linux. A conditional breakpoint at
 line 7 skipped the first call and stopped in the second with `next`
 equal to 21. Stepping into `double` and over its assignment exposed
@@ -47,6 +47,36 @@ The [Python MCP test](../scripts/mcp-js-check.py) also verifies the
 caller frame, step out, removal of a breakpoint, pause on a caught
 exception, and rejection of invalid lines and frames. These checks
 exercise WebKit, independently of the Claude navigation test.
+
+### Development application and native panels
+
+**15 December 2026 · Linux x86-64 · WebKitGTK 2.54.5 · local debug build.**
+The [application check](../scripts/mcp-app-check.py) compiled a TypeScript
+5.9.3 fixture twice. An external map served with a static build and an
+inline map served by a local backend both resolved the breakpoint to
+`app.ts` line 3. In each case the test switched between two tabs, reloaded
+the first, paused in `launch`, read `x = 42` and resumed to the title
+`42`. The backend also answered a POST with HTTP 201 and the page
+received the expected text. The tests inspected DOM, changed and
+removed inline CSS, wrote and removed local storage, session storage
+and cookies, checked resource timing and read console and network logs.
+
+![Round-trip latency of six DevTools operations](assets/benchmark/2026-12-15/devtools.svg)
+
+The [samples](assets/benchmark/2026-12-15/devtools.json) cover 20 rounds
+of six sequential MCP stdio calls on the warm static page. Each call
+had a content check. Times include the Python client, server and response
+delivery. The median uses the middle pair and p95 the 19th sorted value.
+The test excludes startup, compilation, model inference and time spent
+paused. Other local tests ran concurrently. These numbers describe the
+fixture on one machine. They do not predict large application latency.
+
+To regenerate the samples and chart, follow the [debugger setup](agents.md#javascript-breakpoints-in-a-local-file)
+and pass an output directory as the second argument to `mcp-app-check.py`.
+The GTK test `native_panels_follow_their_tab_and_stop_recording` runs in
+the workspace suite. It exercises [Bitter DevTools](daily-browsing.md#bitter-devtools)
+against a loopback page and verifies the JSON response, filtered headers,
+HAR, console evaluation, CSS and storage edits, timing and capture on close.
 
 ### Debugging a failed request
 
@@ -69,7 +99,7 @@ The expected text was `fixture-offline`. The tool returned a single
 NUL byte inside the page-content markers. A successful MCP response
 alone would have missed the error. The 50 advertised tools include
 console, network, evaluation and snapshots. For breakpoints in an existing tab, use Web Inspector. For a local
-script, see the [separate debugger](agents.md#javascript-breakpoints-in-a-local-file).
+script or build, see the [separate debugger](agents.md#javascript-breakpoints-in-a-local-file).
 
 **Corrected build.** The new check distinguishes a UTF-8 success
 response, a 503 response and a separate XHR response. It verifies each
