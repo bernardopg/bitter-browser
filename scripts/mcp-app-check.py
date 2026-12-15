@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -19,7 +20,8 @@ async def check(root, inline):
 }
 document.querySelector("button")!.onclick = () => launch(41);
 """)
-    subprocess.run(
+    await asyncio.to_thread(
+        subprocess.run,
         [
             "tsc",
             "--target",
@@ -70,6 +72,29 @@ document.querySelector("button")!.onclick = () => launch(41);
         await call("js_continue")
         assert (await call("js_evaluate", expression="document.title"))["value"] == "42"
         assert len((await call("js_tabs", close=second))["tabs"]) == 1
+        assert (await call("js_inspect", panel="Elements", selector="#go"))[
+            "element"
+        ] == "BUTTON"
+        style = {"panel": "Elements", "selector": "#go", "key": "color"}
+        assert (await call("js_inspect", **style, action="set", value="red"))[
+            "computed"
+        ]["color"] == "rgb(255, 0, 0)"
+        assert (await call("js_inspect", **style, action="remove"))["computed"][
+            "color"
+        ] != "rgb(255, 0, 0)"
+        for area in ["session", "local", "cookies"]:
+            storage = {"panel": "Storage", "area": area, "key": "message"}
+            assert "verified" in str(
+                await call("js_inspect", **storage, action="set", value="verified")
+            )
+            assert "verified" not in str(
+                await call("js_inspect", **storage, action="remove")
+            )
+        assert "app.js" in str(await call("js_inspect", panel="Performance"))
+        await call("js_evaluate", expression="console.info('probe')")
+        assert "probe" in str(await call("js_log", panel="Console", clear=True))
+        assert "probe" not in str(await call("js_log", panel="Console"))
+        assert "app.js" in str(await call("js_log", panel="Network"))
         print("PASS", "inline" if inline else "external")
 
 

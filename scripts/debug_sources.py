@@ -48,7 +48,14 @@ class Sources:
                 if refs:
                     try:
                         self.load_map(name, refs[-1].decode())
-                    except Exception as error:
+                    except (
+                        sourcemap.SourceMapDecodeError,
+                        ValueError,
+                        KeyError,
+                        IndexError,
+                        AttributeError,
+                        TypeError,
+                    ) as error:
                         self.warnings.append(f"{name}: {error}")
 
     def load_map(self, name, ref):
@@ -101,18 +108,18 @@ class Sources:
         return source, line - 1, 0
 
     def frame(self, name, line, column):
-        generated = dict(source=name, line=line + 1, column=column + 1)
+        generated = {"source": name, "line": line + 1, "column": column + 1}
         if name in self.maps:
             index, originals = self.maps[name]
             try:
                 token = index.lookup(line, column)
                 if token and token.src in originals:
-                    return dict(
-                        source=originals[token.src],
-                        line=token.src_line + 1,
-                        column=token.src_col + 1,
-                        generated=generated,
-                    )
+                    return {
+                        "source": originals[token.src],
+                        "line": token.src_line + 1,
+                        "column": token.src_col + 1,
+                        "generated": generated,
+                    }
             except (KeyError, IndexError):
                 pass
         return generated

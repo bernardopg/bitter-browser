@@ -40,6 +40,8 @@ async def main():
                 "js_source",
                 "js_sources",
                 "js_tabs",
+                "js_inspect",
+                "js_log",
                 "js_exceptions",
                 "js_stack",
                 "js_continue",

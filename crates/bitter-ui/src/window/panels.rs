@@ -280,6 +280,99 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
     page
 }
 
+const INSPECT: &str = include_str!("inspect.js");
+
+fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    let controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let selector = gtk4::Entry::builder()
+        .placeholder_text("CSS selector")
+        .text("body")
+        .hexpand(true)
+        .build();
+    let area = gtk4::DropDown::from_strings(&["Local storage", "Session storage", "Cookies"]);
+    let key = gtk4::Entry::builder()
+        .placeholder_text(if panel == "Elements" {
+            "CSS property"
+        } else {
+            "Key"
+        })
+        .hexpand(true)
+        .build();
+    let value = gtk4::Entry::builder()
+        .placeholder_text("Value")
+        .hexpand(true)
+        .build();
+    if panel == "Elements" {
+        controls.append(&selector);
+    }
+    if panel == "Storage" {
+        controls.append(&area);
+    }
+    if panel != "Performance" {
+        controls.append(&key);
+        controls.append(&value);
+    }
+    let (scroll, text) = output();
+    let generation = Rc::new(Cell::new(0u64));
+    let web = view.web.downgrade();
+    let output = text.downgrade();
+    let inspect = Rc::new(move |action: &str| {
+        let (Some(web), Some(text)) = (web.upgrade(), output.upgrade()) else {
+            return;
+        };
+        let args = json!({"panel":panel,"action":action,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str(),"area":match area.selected(){0=>"local",1=>"session",_=>"cookies"}});
+        let script = format!("JSON.stringify(({INSPECT})({args}), null, 2)");
+        let current = generation.get() + 1;
+        generation.set(current);
+        let latest = generation.clone();
+        let uri = web.uri();
+        let weak = web.downgrade();
+        web.evaluate_javascript(
+            &script,
+            Some("bitter-inspection"),
+            None,
+            gio::Cancellable::NONE,
+            move |reply| {
+                if latest.get() != current || weak.upgrade().is_none_or(|w| w.uri() != uri) {
+                    return;
+                }
+                match reply {
+                    Ok(result) => show(&text, &result.to_str()),
+                    Err(err) => show(&text, &err.to_string()),
+                }
+            },
+        );
+    });
+    for (label, action) in [("Refresh", "read"), ("Set", "set"), ("Remove", "remove")] {
+        if panel == "Performance" && action != "read" {
+            continue;
+        }
+        let button = gtk4::Button::with_label(label);
+        let run = inspect.clone();
+        button.connect_clicked(move |_| run(action));
+        controls.append(&button);
+    }
+    page.append(&controls);
+    page.append(&scroll);
+    page.connect_map(move |_| inspect("read"));
+    let weak = text.downgrade();
+    let handler = Cell::new(Some(view.web.connect_load_changed(move |_, event| {
+        if event == webkit6::LoadEvent::Started
+            && let Some(text) = weak.upgrade()
+        {
+            show(&text, "Page changed. Refresh to inspect it.");
+        }
+    })));
+    let web = view.web.downgrade();
+    page.connect_destroy(move |_| {
+        if let (Some(web), Some(id)) = (web.upgrade(), handler.take()) {
+            web.disconnect(id);
+        }
+    });
+    page
+}
+
 impl Browser {
     pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>) {
         if let Some(window) = view.panels.borrow().as_ref() {
@@ -295,6 +388,12 @@ impl Browser {
         for (label, network) in [("Console", false), ("Network", true)] {
             let page = log_panel(view, &log, network);
             notebook.append_page(&page, Some(&gtk4::Label::new(Some(label))));
+        }
+        for label in ["Elements", "Storage", "Performance"] {
+            notebook.append_page(
+                &inspection_panel(view, label),
+                Some(&gtk4::Label::new(Some(label))),
+            );
         }
         let root = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
         for set in [
@@ -453,6 +552,59 @@ mod tests {
         );
         assert!(network_rows(log).iter().any(|r| r["status"] == 200));
         screenshot("network");
+        for (i, label, expected) in [
+            (2, "elements", "BUTTON"),
+            (3, "storage", "local"),
+            (4, "performance", "/data"),
+        ] {
+            book.set_current_page(Some(i));
+            let page = book.nth_page(Some(i)).unwrap();
+            let text = page
+                .last_child()
+                .unwrap()
+                .downcast::<gtk4::ScrolledWindow>()
+                .unwrap()
+                .child()
+                .unwrap()
+                .downcast::<gtk4::TextView>()
+                .unwrap();
+            let read = || {
+                let b = text.buffer();
+                b.text(&b.start_iter(), &b.end_iter(), false).to_string()
+            };
+            assert!(wait_until(WAIT, || read().contains(expected)), "{}", read());
+            if i != 4 {
+                let row = page.first_child().unwrap();
+                let key = row.first_child().unwrap().next_sibling().unwrap();
+                let value = key.next_sibling().unwrap();
+                key.downcast::<gtk4::Entry>().unwrap().set_text(if i == 2 {
+                    "color"
+                } else {
+                    "sample"
+                });
+                value
+                    .clone()
+                    .downcast::<gtk4::Entry>()
+                    .unwrap()
+                    .set_text(if i == 2 { "red" } else { "measured" });
+                let set = value.next_sibling().unwrap().next_sibling().unwrap();
+                set.clone()
+                    .downcast::<gtk4::Button>()
+                    .unwrap()
+                    .emit_clicked();
+                let marker = if i == 2 { "rgb(255, 0, 0)" } else { "measured" };
+                assert!(wait_until(WAIT, || read().contains(marker)), "{}", read());
+                screenshot(label);
+                set.next_sibling()
+                    .unwrap()
+                    .downcast::<gtk4::Button>()
+                    .unwrap()
+                    .emit_clicked();
+                assert!(wait_until(WAIT, || !read().contains(marker)));
+            } else {
+                screenshot(label);
+            }
+        }
         window.close();
         assert!(!view.recording.get());
         assert!(log.console.list(false).0.is_empty());
