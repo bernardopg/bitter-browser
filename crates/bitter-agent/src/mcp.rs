@@ -670,6 +670,10 @@ impl<'a> Server<'a> {
                 }
                 "server/discover" => Ok(json!({
                     "supportedVersions": MODERN_VERSIONS,
+                    // Capabilities depend on this server's grants. Never reuse
+                    // discovery across clients or after a configuration change.
+                    "ttlMs": 0,
+                    "cacheScope": "private",
                     "capabilities": self.capabilities(true),
                     "instructions": INSTRUCTIONS,
                 })),
@@ -1687,6 +1691,8 @@ mod tests {
         assert_eq!(discovered["id"], "d");
         assert_eq!(result["resultType"], "complete");
         assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
+        assert_eq!(result["ttlMs"], 0);
+        assert_eq!(result["cacheScope"], "private");
         assert_eq!(
             result["capabilities"],
             json!({ "tools": {}, "prompts": {}, "resources": {} })
