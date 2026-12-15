@@ -14,7 +14,10 @@
 #    the browser and run scripts/sandbox-probe.py.
 #
 # bubblewrap makes namespaces and mounts /proc, which a container forbids
-# unless it runs with `seccomp=unconfined` and `systempaths=unconfined`. The
+# unless it runs with `seccomp=unconfined` and `systempaths=unconfined`, and,
+# on a host with AppArmor such as Ubuntu, `apparmor=unconfined`: Docker's
+# default profile refuses every mount ("bwrap: Failed to make / slave:
+# Permission denied"). On a host without AppArmor Docker ignores it. The
 # second option also makes /proc/sys writable. Root in such a container
 # changes kernel settings of the HOST: on 2026-12-12 the scripts of
 # distribution packages, run as root with these options, set
@@ -69,6 +72,7 @@ echo "Step 2: probe the installed browser as the user probe"
 status=0
 docker run --rm --user probe -e HOME=/home/probe -e GDK_BACKEND=x11 \
     --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
+    --security-opt apparmor=unconfined \
     -v "$source:/src:ro" -v "$out:/out" "$name" \
     sh -c 'system=$(sed -n "s/^PRETTY_NAME=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" /etc/os-release)
         exec /src/scripts/headless-session.sh -- python3 /src/scripts/sandbox-probe.py "$1/bin/bitter-ui" \

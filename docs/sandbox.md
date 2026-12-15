@@ -214,10 +214,17 @@ a user that is not root in a second container with:
 
 ```
 --security-opt seccomp=unconfined --security-opt systempaths=unconfined
+--security-opt apparmor=unconfined
 ```
 
-bubblewrap needs both, because it makes namespaces and mounts `/proc`,
-which a container forbids by default. They loosen the container, not the
+bubblewrap needs them, because it makes namespaces and mounts `/proc`,
+which a container forbids by default. On a host with AppArmor, such as
+Ubuntu and the CI runners, Docker's default profile refuses every mount
+(`bwrap: Failed to make / slave: Permission denied`); on a host without
+AppArmor the third option changes nothing. The CI job also sets
+`kernel.apparmor_restrict_unprivileged_userns=0` on its disposable runner,
+because Ubuntu restricts the user namespaces of programs that AppArmor
+does not confine. They loosen the container, not the
 browser: without them the web process does not start at all. Nothing here,
 and no job in continuous integration, runs the browser with its sandbox
 off.

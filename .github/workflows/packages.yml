@@ -357,6 +357,13 @@ jobs:
           name: source
       - name: Probe the sandbox of the installed browser
         run: |
+          # The container runs without Docker's AppArmor profile, which
+          # refuses bubblewrap's mounts. Ubuntu then restricts unprivileged
+          # user namespaces of unconfined programs; lift that on this
+          # disposable runner, so the probe sees the image's own sandbox.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           tar -xzf "bitter-browser-$VERSION.tar.gz"
           sh "bitter-browser-$VERSION/packaging/linux/probe-in-container.sh" \
             "$IMAGE" "$FORMAT" "$VERSION" "$PWD/pkgs" "$PWD/sandbox-probe.json"
