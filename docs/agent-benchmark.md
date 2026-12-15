@@ -15,14 +15,21 @@ diagnose an application.
 **Retest on 15 December 2026.** A native debug build and an installed
 x86-64 Flatpak built from the corrected source both worked directly
 with Codex CLI 0.177.4. The published 0.9.0 binaries predate these fixes.
-No model turn, signed-in website or live ChatGPT connection was used.
+The Codex probe used no model turn. No signed-in website or live ChatGPT connection was used.
 
 | Client | Published 0.9.0 | Corrected source |
 | --- | --- | --- |
 | Codex app-server | Registration succeeded, discovery returned zero tools | 50 tools, navigation, JavaScript, network log and exact fetch body on native and Flatpak |
-| Claude Code 2.1.347 | Connected | Connected to native server from temporary config. Tool execution through Claude remains unverified. |
+| Claude Code 2.1.347 | Connected | Claude Haiku 5.5 called `browser_goto` and returned the exact random title after the navigation result gained field names. |
 | MCP Inspector 2.18.0 | 8/8 passed | 8/8 passed on native. Six stdio checks and two HTTP checks. |
 | ChatGPT | Untested | [OpenAI's setup guide](https://help.openai.com/en/articles/12584461) describes remote MCP and Secure MCP Tunnel. |
+
+The separate Claude Pro test used two short prompts with one navigation
+each, low effort, no built-in tools and a temporary loopback browser.
+The first answer mistook the opaque title for an ID. After the fix, the
+second answer matched the fresh title exactly. The client reported 248
+and 78 output tokens respectively. The connection check in CI uses no
+model and does not repeat this subscription test.
 
 The timing client sends `initialize` with MCP 2025-06-18. Codex first
 sent `server/discover` with 2026-07-28. The original server omitted the
