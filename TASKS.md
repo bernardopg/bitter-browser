@@ -83,14 +83,16 @@ application sandbox is a second layer. Nobody has checked which of these
 are active in each package the project ships. The threat model names this
 task as the place where that is verified.
 
-**Status:** In progress (branch `sec/sec-01-sandbox`, not pushed yet).
+**Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
+#151; SEC-01.4, .5 and .7 open).
 [docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
 every web process of version 0.9.0 had all ten layers (bubblewrap; user,
 mount, PID and network namespaces; a seccomp filter; no new privileges; no
 home directory, no profile and no direct session bus) in a build of the
 repository and in the `.deb`, `.rpm`, pacman and portable packages on
-x86-64 under X11. Not checked yet: aarch64 and a real Ubuntu kernel (first
-run of the workflows), the Flatpak, Wayland and Broadway. Found on the
+x86-64 under X11, and on 2026-12-15 in CI for every native package on
+x86-64 and aarch64 (SEC-01.3). Not checked yet: the Flatpak, Wayland and
+Broadway. Found on the
 way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
