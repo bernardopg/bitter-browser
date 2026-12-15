@@ -10,27 +10,28 @@ browser saw both HTTP responses, but the body tool returned a NUL byte
 for each. Start with these checks before relying on the server to
 diagnose an application.
 
-**Next priority for MCP development.** Restore direct Codex discovery
-and verify navigation and evaluation from the installed package. Then
-require exact response text for both success and failure cases. Run both
-checks alongside the Inspector before claiming client compatibility.
-
 ### Client compatibility
 
-| Client | What ran | Outcome |
+**Retest on 15 December 2026.** A native debug build and an installed
+x86-64 Flatpak built from the corrected source both worked directly
+with Codex CLI 0.177.4. The published 0.9.0 binaries predate these fixes.
+No model turn, signed-in website or live ChatGPT connection was used.
+
+| Client | Published 0.9.0 | Corrected source |
 | --- | --- | --- |
-| Codex CLI 0.177.4 | Temporary registration, app-server, ephemeral thread, tool discovery and navigation | **Blocked**. Zero tools. Codex read the reply to `server/discover` as a tool result and expected initialization. |
-| Codex with a diagnostic relay | The relay answered only discovery with JSON-RPC −32601. Codex then sent `initialize`. | 50 tools, local page title verified, `browser_eval` returned 42 for `6*7`. The packaged server needs to pass without the relay. |
-| Claude Code 2.1.347 | Temporary user configuration, `claude mcp list` in a trusted test folder | Connected. No Claude model turn or tool execution tested. |
-| MCP Inspector 2.18.0 | List and call tools over stdio and HTTP, list and read resources and list and get prompts over stdio | 8 of 8 passed. The tool call read tabs. |
-| ChatGPT | No live connection | [OpenAI's setup guide](https://help.openai.com/en/articles/12584461) describes remote MCP and Secure MCP Tunnel. Registering a local command in Codex does not connect ChatGPT. |
+| Codex app-server | Registration succeeded, discovery returned zero tools | 50 tools, navigation, JavaScript, network log and exact fetch body on native and Flatpak |
+| Claude Code 2.1.347 | Connected | Connected to native server from temporary config. Tool execution through Claude remains unverified. |
+| MCP Inspector 2.18.0 | 8/8 passed | 8/8 passed on native. Six stdio checks and two HTTP checks. |
+| ChatGPT | Untested | [OpenAI's setup guide](https://help.openai.com/en/articles/12584461) describes remote MCP and Secure MCP Tunnel. |
 
 The timing client sends `initialize` with MCP 2025-06-18. Codex first
-sent `server/discover` with 2026-07-28. The relay narrows the problem
-to negotiation. It does not establish which implementation needs a fix.
-No Flatpak, other operating system or signed-in site was tested.
+sent `server/discover` with 2026-07-28. The original server omitted the
+required cache fields. Returning `ttlMs: 0` and `cacheScope: private`
+allows direct discovery without the diagnostic relay or shared caching.
 
 ### Debugging a failed request
+
+**Original package.**
 
 A local page fetched two 15-byte plain-text responses, one HTTP 200
 and one HTTP 503. It put both texts into the title, logged an error and
@@ -51,7 +52,22 @@ alone would have missed the error. The 50 advertised tools include
 console, network, evaluation and snapshots. For breakpoints and stepping
 through JavaScript, use Web Inspector.
 
-### How long calls took
+**Corrected build.** The new check distinguishes a UTF-8 success
+response, a 503 response and a separate XHR response. It verifies each
+request ID, status and text, a console error and an unhandled rejection.
+Across three fresh sessions per build, the native debug build passed
+24/24 checks and the installed x86-64 Flatpak passed 24/24. Each build
+returned nine exact bodies. The [capture limits](agents.md#limits) apply.
+The Flatpak check uses stdio from the host. The launcher and browser
+share the application sandbox.
+
+The [native debug retest](assets/benchmark/2026-12-15/debug-retest.json)
+completed 50/50 form tasks over ten starts. Median first page was
+1,370 ms and median form completion was 296 ms. Coverage compilation
+overlapped this run. Use it for functional verification only. The
+published package results below came from a different build and load.
+
+### How long calls took in the published package
 
 On a Core i7-1255U with WebKitGTK 2.54.5, the median time to the first
 page was **789 ms** including startup. After a separate prewarm, the
@@ -83,7 +99,7 @@ Token counts depend on the model.
 ### Reproduce the package check
 
 Run from the source tree. The tests use temporary profiles and loopback
-pages. The [raw samples](assets/benchmark/2026-12-15/samples.json) cover
+pages. The [original samples](assets/benchmark/2026-12-15/samples.json) cover
 the timed run only. After one warm-up, the runner started ten servers
 with five rounds each. Percentiles interpolate sorted samples pooled
 across runs. Calls within a run share a process. The small startup
@@ -98,14 +114,19 @@ python3 scripts/benchmark-report.py samples.json --charts charts
 scripts/headless-session.sh -- scripts/mcp-inspector-check.sh "$cli"
 ```
 
-Run each check below separately. On this version the first two exit
-nonzero. The last command tests the fallback in an isolated Codex
-configuration. It does not install a workaround.
+For the retest, compile both binaries in the same directory. The
+published 0.9.0 package fails the direct Codex and response checks.
+The optional `--legacy` argument simulates a server without discovery.
+A pass with that option alone is insufficient.
 
 ```sh
-scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-debug-check.py "$cli"
+cargo build -p bitter-ui -p bitter-cli --locked
+cli=target/debug/bitter-cli
+scripts/headless-session.sh -- timeout 90 python3 scripts/mcp-debug-check.py "$cli"
 scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-codex-check.py "$cli"
-scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-codex-check.py "$cli" --legacy
+scripts/headless-session.sh -- timeout 90 scripts/mcp-claude-check.sh "$cli"
+# With the updated Flatpak installed for the current user
+scripts/headless-session.sh -- timeout 120 python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
 ```
 
 ## Four-server comparison · 10 December 2026

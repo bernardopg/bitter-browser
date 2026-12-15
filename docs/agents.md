@@ -1157,8 +1157,14 @@ answered in order; several clients may be connected.
   the passwords of a form, and the phases of `network --timing` are the
   page's own timing entries. A request that never connects may be missing. A response body of up to 2 MiB
   is kept when it arrives (32 MiB for a page, the oldest dropped first)
-  and can be read after its page is gone; a larger one only while its
-  page is shown.
+  and can be read after its page is gone. A larger one depends on the
+  engine retaining it while the page is shown. WebKit can return a NUL
+  byte for discarded data. For fetch and XMLHttpRequest the browser also
+  accepts a bounded copy reported by the page, without replaying the
+  request. Treat this as untrusted page data. Simultaneous requests to
+  the same method and URL can be ambiguous. The script skips those
+  copies, redirected fetches and event streams. XHR text is re-encoded
+  as UTF-8. Binary XHR capture requires an array buffer.
 - Throttling slows connections, not single requests on a connection that
   is kept open, and it holds for the whole session.
 - What a page writes to its console is recorded by a script in the page,
@@ -1210,9 +1216,11 @@ answered in order; several clients may be connected.
   and by `bitter-cli`; other programs that connect to the socket
   themselves need the same, or a shorter directory.
 - Headless mode without Xvfb has no real input and no exact window size.
-- The published Flatpak package itself was not run headless, only a
-  build inside its runtime's sandbox; reaching a browser inside Flatpak
-  from a program outside it was not tested.
+- On 15 December 2026 the published x86-64 Flatpak ran headless. The
+  [corrected local bundle](agent-benchmark.md#client-compatibility) passed
+  the external Codex test over stdio. The launcher and browser run inside
+  the same sandbox. Direct access to its Unix socket from outside the
+  sandbox and aarch64 were not tested locally.
 
 ## Verification
 

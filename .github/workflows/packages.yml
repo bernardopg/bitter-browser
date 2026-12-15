@@ -250,7 +250,7 @@ jobs:
       - name: Install Flatpak tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder dbus xvfb xauth
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -266,6 +266,9 @@ jobs:
         run: |
           flatpak install --user -y --noninteractive "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
+      - name: Drive the installed bundle over MCP on loopback
+        run: |
+          scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ matrix.arch }}
