@@ -895,8 +895,9 @@ from a terminal put it.
 
 The optional [debugger](../scripts/mcp-js-debug.sh) provides 11 tools
 over stdio. It opens disposable Bitter tabs inside a private network
-namespace. The regular `bitter-cli agent mcp` keeps its 50 tools. Use
-[Web Inspector](daily-browsing.md#web-inspector) for personal tabs.
+namespace. The regular `bitter-cli agent mcp` keeps its 50 tools. To
+read your own tabs, see
+[Your own tabs](#your-own-tabs).
 
 Choose a trusted UTF-8 classic script or a web build containing
 `index.html`. The script gets a blank host page. For a directory, the
@@ -940,13 +941,13 @@ codex mcp remove bitter-js
 | Tool | Usage |
 | --- | --- |
 | `js_tabs` | List debug tabs, open a build file with `open_path`, switch with `select` or close a background tab with `close`. Resume before switching. |
-| `js_sources` | List source names and map warnings. Use the exact name as `source` for reading and breakpoints. |
+| `js_sources` | List source names, map warnings and `generation`, which grows when a rebuilt script reaches the tab. Use the exact name as `source` for reading and breakpoints. |
 | `js_inspect` | Choose `panel` Elements, Storage or Performance. Use `action` read, set or remove. Elements takes a CSS selector and a property key. Storage takes an area (local, session or cookies) and a key. Supply value for set. |
-| `js_log` | Read Console or Network by `panel` in the selected running tab. Set `clear` to clear it after reading. |
+| `js_log` | Read Console or Network by `panel` in the selected running tab. Console messages from mapped scripts add their `original` position. Set `clear` to clear it after reading. |
 | `js_source` | Read numbered lines. Pass `start` and `count` for up to 100 lines, each truncated at 2,000 characters. |
 | `js_breakpoint` | Set a one-based `line` and an optional JavaScript `condition`. Use `remove: true` to clear it. A requested line must be executable to stop there. |
 | `js_exceptions` | Choose `none`, `uncaught` or `all` for `mode`. |
-| `js_run` | Run a standalone script once or reload a build. Restart for updated sources or a fresh snapshot. |
+| `js_run` | Run a standalone script once or reload a build. Restart a standalone script for updated sources. |
 | `js_stack` | Check for a pause and read up to 32 frames. Poll again for delayed callbacks. |
 | `js_evaluate` | Evaluate `expression` in the paused frame, or globally while running. Frame 0 is the innermost. Expressions can change state. |
 | `js_continue` | Choose `resume`, `stepInto`, `stepOver` or `stepOut` for `action`. |
@@ -986,12 +987,74 @@ scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist" --server 8156
    The timer allows evaluation to return before the debugger pauses.
 4. Read `js_stack`, inspect locals with `js_evaluate`, then call
    `js_continue`. Mapped frames include both original and generated
-   locations. Restart after a rebuild to avoid stale mappings.
+   locations.
+5. Rebuild while the session runs. The static server serves the files
+   as they are on disk, with `Cache-Control: no-store`. When the page
+   loads a rebuilt script, also under a new query such as
+   `app.js?t=2`, the debugger reads the new source map and moves each
+   breakpoint to the generated position of the same original line. The
+   page keeps its state. A map that does not parse yet leaves the
+   breakpoint where it was and shows a warning in `js_sources` until the
+   next build.
 
 This launcher expects the entry URL to stay stable during attachment.
-It does not attach to an existing host server or the user's profile.
-Indexed maps, remote map downloads and automatic map refresh during
-hot reload are outside this workflow.
+It does not attach to an existing host server. Indexed maps and remote
+map downloads are outside this workflow. Hot reload is tested with a
+classic script replaced under a new query. Module graphs replaced by a
+bundler's own HMR runtime are not tested.
+
+#### Your own tabs
+
+With `--attached` in place of the build, the debugger works in the
+window of your own browser, with the profile that is open in it:
+
+```sh
+codex mcp add bitter-tabs -- "$PWD/scripts/mcp-js-debug.sh" "$PWD/target/debug/bitter-cli" --attached
+```
+
+The first tool call shows the question of
+[`attach`](#sessions-and-profiles) in the window. Enter refuses. A call
+returns after 20 seconds while nobody answered, and the next call waits
+again for the same question. After you allow it, the tools act on the
+tab on screen; `js_tabs` with `select` chooses another one without
+putting it on screen. Private tabs are not listed and cannot be
+selected. `js_tabs` cannot open or close your tabs.
+
+- `js_sources` and `js_source` read the scripts of the tab's own origin
+  and the source maps they name, through the page's network session
+  with its cookies, in an isolated script world. Scripts of other
+  origins are listed as warnings and not read. A tab gives at most 200
+  files and 16 MiB.
+- `js_evaluate`, `js_inspect` and `js_log` work as in a debug tab.
+  Console and network history begins with the first load after you
+  allowed the control: call `js_run` to reload the tab.
+- Breakpoints, stepping and pauses on exceptions are not offered in
+  this mode: `js_breakpoint`, `js_stack`, `js_continue` and
+  `js_exceptions` are absent from the tool list. They need WebKit's
+  remote inspector, which has no authentication, and Bitter never opens
+  it for a personal profile. Open [Web Inspector](daily-browsing.md#web-inspector)
+  (F12) in the tab to pause it, or debug the build with the launcher
+  above.
+
+The control ends when the MCP server exits, when you close the window
+or when you switch the profile. The window stays open. Everything the
+client reads comes from your session: sources, page values, console
+messages and request headers. Request headers that sign you in show only
+their length.
+
+To check it, with `tsc` on `PATH`:
+
+```sh
+cargo build --locked -p bitter-ui -p bitter-cli
+scripts/headless-session.sh --screen 1440x1000x24 -- \
+  target/mcp-js-env/bin/python scripts/mcp-attached-check.py \
+  target/debug/bitter-ui target/debug/bitter-cli
+```
+
+The check refuses with Enter, allows with Tab and Enter, confirms that
+the browser listens on no TCP port, reads the TypeScript source through
+its map, follows a rebuilt script without navigation and confirms that
+the control ends with the server while the window stays open.
 
 ## Headless mode
 

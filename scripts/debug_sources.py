@@ -2,38 +2,87 @@
 
 import base64
 import json
+import os
 import posixpath
 import re
+import stat
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import sourcemap
 
 
 class Sources:
-    def __init__(self, path):
+    def __init__(self, path, previous=None):
         self.app = path.is_dir()
         self.files = {}
+        self.stats = {}
         if self.app:
+            # Reopen relative to directory descriptors on every rebuild.
+            # An editor can atomically replace files or directories with links.
             total = 0
-            for file in path.rglob("*"):
-                name = file.relative_to(path)
-                if any(p.startswith(".") or p == "node_modules" for p in name.parts):
-                    continue
-                if file.is_symlink() or not file.is_file():
-                    continue
-                total += file.stat().st_size
-                if total > 128 << 20 or len(self.files) >= 5000:
-                    raise ValueError(
-                        "Supply only a web build (128 MiB, 5000 files maximum)"
+            for directory, dirs, files, fd in os.fwalk(path, follow_symlinks=False):
+                dirs[:] = [
+                    d for d in dirs if not d.startswith(".") and d != "node_modules"
+                ]
+                for file in files:
+                    if file.startswith("."):
+                        continue
+                    meta = os.stat(file, dir_fd=fd, follow_symlinks=False)
+                    if not stat.S_ISREG(meta.st_mode):
+                        continue
+                    total += meta.st_size
+                    if total > 128 << 20 or len(self.files) >= 5000:
+                        raise ValueError(
+                            "Supply only a web build (128 MiB, 5000 files maximum)"
+                        )
+                    key = (Path(directory) / file).relative_to(path).as_posix()
+                    self.stats[key] = (
+                        meta.st_ino,
+                        meta.st_mtime_ns,
+                        meta.st_ctime_ns,
+                        meta.st_size,
                     )
-                self.files[name.as_posix()] = file.read_bytes()
+                    if previous and previous.stats.get(key) == self.stats[key]:
+                        self.files[key] = previous.files[key]
+                    else:
+                        with os.fdopen(
+                            os.open(
+                                file,
+                                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                dir_fd=fd,
+                            ),
+                            "rb",
+                        ) as stream:
+                            data = stream.read(meta.st_size + 1)
+                            if len(data) != meta.st_size:
+                                raise OSError("Build changed while reading")
+                            self.files[key] = data
             if "index.html" not in self.files:
                 raise ValueError("Expected index.html in the build directory")
+            if previous and previous.stats == self.stats:
+                self.__dict__.update(previous.__dict__)
+                return
         else:
+            if previous:
+                raise ValueError("Missing build directory")
             self.files = {
                 "input.js": path.read_bytes(),
                 "index.html": b"<title>Bitter debugger</title>",
             }
+        self.index()
+
+    @classmethod
+    def of(cls, files):
+        """Index files fetched from a page, keyed by their URL paths."""
+        self = cls.__new__(cls)
+        self.app = True
+        self.files = files
+        self.stats = {}
+        self.index()
+        return self
+
+    def index(self):
         self.lines = {}
         self.maps = {}
         self.positions = {}

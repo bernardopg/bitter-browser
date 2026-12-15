@@ -56,17 +56,21 @@ async def benchmark(client, folder):
     (folder / "devtools.svg").write_text(svg)
 
 
-async def check(root, inline):
-    (root / "index.html").write_text(
-        '<title>Ready</title><button id="go">Go</button><script src="app.js"></script>'
-    )
-    (root / "app.ts").write_text("""type Identifier = number;
+async def compile_app(root, inline, updated=False):
+    text = """type Identifier = number;
 function launch(n: number) {
   const x: Identifier = n + 1;
   document.title = String(x);
 }
 document.querySelector("button")!.onclick = () => launch(41);
-""")
+"""
+    if updated:
+        text = (
+            text.replace("type Identifier = number;", "var generation = 2;")
+            .replace(": Identifier", ": number")
+            .replace("n + 1", "n + 2")
+        )
+    (root / "app.ts").write_text(text)
     await asyncio.to_thread(
         subprocess.run,
         [
@@ -81,6 +85,13 @@ document.querySelector("button")!.onclick = () => launch(41);
         check=True,
     )
     (root / "app.ts").unlink()
+
+
+async def check(root, inline):
+    (root / "index.html").write_text(
+        '<title>Ready</title><button id="go">Go</button><script src="app.js"></script>'
+    )
+    await compile_app(root, inline)
     args = [str(Path(sys.argv[1]).resolve()), str(root)]
     if inline:
         server = """import http.server,os,sys
@@ -186,6 +197,35 @@ http.server.ThreadingHTTPServer(('127.0.0.1',8156), Site).serve_forever()
             )
         if not inline and len(sys.argv) > 2:
             await benchmark(client, Path(sys.argv[2]))
+        # Replace the script in the live document. An emitted declaration
+        # replaces the erased type and shifts generated code one line.
+        before = (await call("js_sources"))["generation"]
+        await compile_app(root, inline, updated=True)
+        await call(
+            "js_evaluate",
+            expression="""void (() => {
+          window.persisted = 17;
+          const hot = document.createElement("script");
+          hot.src = "/app.js?t=2";
+          hot.onload = () => setTimeout(() => document.querySelector("#go").click(), 500);
+          document.head.appendChild(hot);
+        })()""",
+        )
+        state = await call("js_stack")
+        if not state["paused"]:
+            state = await call("js_stack")
+        frame = state["frames"][0]
+        assert frame["source"] == source and frame["line"] == 4
+        assert frame["generated"]["line"] == 4
+        assert (await call("js_evaluate", expression="x"))["value"] == 43
+        assert (await call("js_sources"))["generation"] > before
+        assert "n + 2" in (await call("js_source", source=source))["lines"][2]["text"]
+        await call("js_breakpoint", source=source, line=4, remove=True)
+        await call("js_continue")
+        assert (
+            await call("js_evaluate", expression="[window.persisted,document.title]")
+        )["value"] == [17, "43"]
+        print("PASS live replacement without navigation")
         print("PASS", "inline" if inline else "external")
 
 
