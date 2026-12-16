@@ -3009,6 +3009,8 @@ mod https_only_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod tls_tests;
+#[cfg(test)]
+mod zoom_tests;
 
 #[cfg(test)]
 mod tests {

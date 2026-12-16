@@ -140,6 +140,21 @@ impl Profile {
     /// Removes everything a profile other than the default one stored:
     /// its encrypted databases, website data and cache. The profile must
     /// not be open.
+    ///
+    /// The cache is not deleted in place: it is moved below
+    /// `<cache>/bitter-browser/removed/` and emptied there, all but its
+    /// disk cache directories (`WebKitCache`), which stay empty until
+    /// [`Profile::remove_set_aside_at`] removes them once this process
+    /// has ended. WebKit's network process serves every profile of the
+    /// browser, keeps the session of a closed window while its web
+    /// processes live, and watches a file in the disk cache of each
+    /// session with a monitor it never disconnects, also after the
+    /// session ends. Deleting the directory in place made the session
+    /// write it anew a few seconds later, and the watch then called into
+    /// the cache; after the session ends that call crashes the network
+    /// process, and the pages of the open profile with it
+    /// (`NetworkCache::dumpFileChanged`, WebKitGTK 2.54.5, 2026-12-16).
+    /// Moving a directory above the watched one sends the watch no event.
     pub fn remove_named_at(
         config: &Path,
         data: &Path,
@@ -158,15 +173,49 @@ impl Profile {
         for directory in [
             config.join(PROFILE_DIR).join("profiles").join(id),
             data.join(PROFILE_DIR).join("profiles").join(id),
-            cache.join(PROFILE_DIR).join("profiles").join(id),
         ] {
-            match fs::remove_dir_all(&directory) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(access(&directory, error)),
-            }
+            remove_directory(&directory)?;
         }
-        Ok(())
+        set_cache_aside(cache, id)
+    }
+
+    /// Removes what [`Profile::remove_named_at`] set aside in browsers
+    /// that have ended, and what their network process wrote again for
+    /// the profiles they removed. Run it before a profile is opened.
+    /// What could not be removed is returned, and tried again at the
+    /// next call.
+    pub fn remove_set_aside_at(config: &Path, data: &Path, cache: &Path) -> Vec<ProfileError> {
+        let mut failed = Vec::new();
+        let aside = cache.join(PROFILE_DIR).join(REMOVED_DIR);
+        for entry in fs::read_dir(&aside).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            // `<process id>.<profile id>`, and a number after another dot.
+            let mut parts = name.to_str().unwrap_or_default().split('.');
+            let (Some(pid), Some(id)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            let Ok(pid) = pid.parse::<u32>() else {
+                continue;
+            };
+            // The browser that set it aside, or a process that took its
+            // id since, still runs.
+            if pid == std::process::id() || Path::new("/proc").join(pid.to_string()).exists() {
+                continue;
+            }
+            if valid_profile_id(id)
+                && id != DEFAULT_PROFILE
+                && !config.join(PROFILE_DIR).join("profiles").join(id).exists()
+            {
+                for directory in [
+                    data.join(PROFILE_DIR).join("profiles").join(id),
+                    cache.join(PROFILE_DIR).join("profiles").join(id),
+                ] {
+                    failed.extend(remove_directory(&directory).err());
+                }
+            }
+            failed.extend(remove_directory(&entry.path()).err());
+        }
+        failed
     }
 
     /// [`Profile::remove_named_at`] in the XDG directories.
@@ -231,6 +280,80 @@ impl Profile {
     pub fn web_cache_dir(&self) -> &str {
         &self.web_cache
     }
+}
+
+/// The directory, in the browser's cache directory, where the caches of
+/// removed profiles wait until the browser that removed them has ended.
+/// Each is named `<process id>.<profile id>`, with a number after another
+/// dot when the name was taken.
+const REMOVED_DIR: &str = "removed";
+/// WebKit's disk cache, in a profile's web cache directory.
+const DISK_CACHE_DIR: &str = "WebKitCache";
+
+fn remove_directory(directory: &Path) -> Result<(), ProfileError> {
+    match fs::remove_dir_all(directory) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(access(directory, error)),
+    }
+}
+
+/// Moves the cache directory of the profile `id` below the removed
+/// caches and empties it there, all but its disk caches; see
+/// [`Profile::remove_named_at`].
+fn set_cache_aside(cache: &Path, id: &str) -> Result<(), ProfileError> {
+    let from = cache.join(PROFILE_DIR).join("profiles").join(id);
+    if fs::symlink_metadata(&from).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    let aside = cache.join(PROFILE_DIR).join(REMOVED_DIR);
+    private_directory(&aside)?;
+    // A removal that failed half-way can have left one: it may hold a
+    // watched disk cache, so it is kept too.
+    let name = format!("{}.{id}", std::process::id());
+    let mut to = aside.join(&name);
+    let mut number = 1;
+    while fs::symlink_metadata(&to).is_ok() {
+        number += 1;
+        to = aside.join(format!("{name}.{number}"));
+    }
+    fs::rename(&from, &to).map_err(|error| access(&from, error))?;
+    match empty_but_disk_caches(&to) {
+        Ok(false) => remove_directory(&to),
+        Ok(true) => Ok(()),
+        Err(error) => Err(access(&to, error)),
+    }
+}
+
+/// Removes everything below `directory` but the directories named
+/// `WebKitCache`, which are emptied. Whether one was kept.
+fn empty_but_disk_caches(directory: &Path) -> io::Result<bool> {
+    let mut kept = false;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        // The type of the entry itself: a link is removed, not followed.
+        if !entry.file_type()?.is_dir() {
+            fs::remove_file(&path)?;
+        } else if entry.file_name() == DISK_CACHE_DIR {
+            // The watched file is directly in it: removing what else is
+            // there sends the watch events about other names only.
+            for inner in fs::read_dir(&path)? {
+                let inner = inner?;
+                if inner.file_type()?.is_dir() {
+                    fs::remove_dir_all(inner.path())?;
+                } else {
+                    fs::remove_file(inner.path())?;
+                }
+            }
+            kept = true;
+        } else if empty_but_disk_caches(&path)? {
+            kept = true;
+        } else {
+            fs::remove_dir(&path)?;
+        }
+    }
+    Ok(kept)
 }
 
 fn base(path: Option<PathBuf>, label: &'static str) -> Result<PathBuf, ProfileError> {
@@ -600,8 +723,104 @@ mod tests {
         assert!(!databases.exists());
         assert!(!data.join("bitter-browser/profiles/p-work").exists());
         assert!(!cache.join("bitter-browser/profiles/p-work").exists());
+        // Without a disk cache nothing is set aside.
+        assert_eq!(
+            fs::read_dir(cache.join("bitter-browser/removed"))
+                .unwrap()
+                .count(),
+            0
+        );
         assert!(config.join("bitter-browser/profiles/default").exists());
         Profile::remove_named_at(&config, &data, &cache, "p-work").unwrap();
         assert!(Profile::remove_named_at(&config, &data, &cache, DEFAULT_PROFILE).is_err());
+    }
+
+    /// Every path below `directory`, relative to it, in order.
+    fn tree(directory: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            found.push(path.strip_prefix(directory).unwrap().display().to_string());
+            if entry.file_type().unwrap().is_dir() {
+                for inner in tree(&path) {
+                    found.push(format!("{}/{inner}", entry.file_name().display()));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_removed_profile_keeps_its_emptied_disk_cache_until_its_browser_has_ended() {
+        let root = tempfile::tempdir().unwrap();
+        let (config, data, cache) = (
+            root.path().join("config"),
+            root.path().join("data"),
+            root.path().join("cache"),
+        );
+        let outside = root.path().join("outside");
+        fs::write(&outside, b"kept").unwrap();
+        let work = Profile::open_named_at(&config, &data, &cache, "p-work").unwrap();
+        let web = PathBuf::from(work.web_cache_dir());
+        drop(work);
+        fs::create_dir_all(web.join("WebKitCache/Version 17/Records/A1")).unwrap();
+        fs::write(web.join("WebKitCache/Version 17/salt"), b"salt").unwrap();
+        fs::write(web.join("WebKitCache/other"), b"x").unwrap();
+        fs::create_dir_all(web.join("CacheStorage")).unwrap();
+        fs::write(web.join("CacheStorage/salt"), b"salt").unwrap();
+        symlink(&outside, web.join("link")).unwrap();
+        let watched = fs::metadata(web.join("WebKitCache")).unwrap().ino();
+
+        Profile::remove_named_at(&config, &data, &cache, "p-work").unwrap();
+        assert!(!cache.join("bitter-browser/profiles/p-work").exists());
+        assert!(!data.join("bitter-browser/profiles/p-work").exists());
+        let removed = cache.join("bitter-browser/removed");
+        let aside = removed.join(format!("{}.p-work", std::process::id()));
+        // The same directory, moved and emptied; the link's target stays.
+        assert_eq!(tree(&aside), ["web", "web/WebKitCache"]);
+        assert_eq!(
+            fs::metadata(aside.join("web/WebKitCache")).unwrap().ino(),
+            watched
+        );
+        assert_eq!(
+            fs::metadata(&removed).unwrap().mode() & 0o7777,
+            0o700,
+            "{}",
+            removed.display()
+        );
+        assert!(outside.exists());
+
+        // The network process writes the profile's cache again, and the
+        // same profile is removed again: what was set aside first stays.
+        fs::create_dir_all(cache.join("bitter-browser/profiles/p-work/web/WebKitCache")).unwrap();
+        Profile::remove_named_at(&config, &data, &cache, "p-work").unwrap();
+        let again = removed.join(format!("{}.p-work.2", std::process::id()));
+        assert_eq!(tree(&again), ["web", "web/WebKitCache"]);
+        assert_eq!(tree(&aside), ["web", "web/WebKitCache"]);
+        // While this browser runs, nothing is removed.
+        fs::create_dir_all(cache.join("bitter-browser/profiles/p-work/web/WebKitCache")).unwrap();
+        fs::create_dir_all(data.join("bitter-browser/profiles/p-work/web")).unwrap();
+        assert!(Profile::remove_set_aside_at(&config, &data, &cache).is_empty());
+        assert!(aside.exists() && again.exists());
+
+        // Once the browser that set them aside has ended, the next start
+        // removes them, with what its network process wrote again, but not
+        // the directories of a profile that is listed.
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let pid = ended.id();
+        ended.wait().unwrap();
+        fs::rename(&aside, removed.join(format!("{pid}.p-work"))).unwrap();
+        fs::rename(&again, removed.join(format!("{pid}.p-work.2"))).unwrap();
+        let listed = Profile::open_named_at(&config, &data, &cache, "p-listed").unwrap();
+        drop(listed);
+        fs::create_dir_all(removed.join(format!("{pid}.p-listed/web/WebKitCache"))).unwrap();
+        fs::create_dir_all(removed.join("not-a-process")).unwrap();
+        assert!(Profile::remove_set_aside_at(&config, &data, &cache).is_empty());
+        assert_eq!(tree(&removed), ["not-a-process"]);
+        assert!(!cache.join("bitter-browser/profiles/p-work").exists());
+        assert!(!data.join("bitter-browser/profiles/p-work").exists());
+        assert!(cache.join("bitter-browser/profiles/p-listed/web").is_dir());
+        assert!(data.join("bitter-browser/profiles/p-listed/web").is_dir());
     }
 }

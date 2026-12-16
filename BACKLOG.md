@@ -36,18 +36,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   does not say whether the main frame or a frame navigates. Blocking of
   what the page loads already follows the new site
   (`window::content_blocking_tests`, 2026-12-16).
-- Check whether removing a profile while the browser runs can crash
-  WebKit's network process for the other open profiles. WebKit keeps
-  watching the `dump` file of a persistent session's disk cache after the
-  session is gone, and deleting that directory made the network process
-  crash in the test suite (`NetworkCache::dumpFileChanged`, WebKitGTK 2.52.6
-  and 2.54.5, 2026-12-16); the tests now move the cache folder aside
-  (`test_support::remove_profile`). Not reproduced in the browser itself.
-- Dimmed text in the light style. libadwaita's `.dim-label` puts text at
-  3.2:1 on white (measured 2026-12-16, libadwaita 1.10.0), below the
-  4.5:1 WCAG asks for text; the browser dims secondary text in several
-  places (command palette, address suggestions). Found by DEV-03.3, whose
-  panels do not dim text; a candidate for UI-06.4.
 
 ## Distribution
 
@@ -157,12 +145,6 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   system's crash records), in `WTF::String::isolatedCopy` called from a
   GIO signal handler of WebKitGTK 2.54.4. The tests pass all the same. A
   reduced case and a report upstream are missing.
-- A page opened in a tab that already shows another page still takes its
-  site's saved zoom only when its load commits, so on a busy computer it
-  can lay out at the previous page's zoom first and then jump. Setting
-  the zoom earlier would change the outgoing page's zoom while it is still
-  on screen. Tabs that load into a new view (restored, reopened, new or
-  unloaded tabs) have the zoom before the load since 2026-12-16.
 
 Scheduled, so no longer here: a headless run of the published Flatpak and
 reaching a browser inside Flatpak from outside (TEST-07).
@@ -182,8 +164,15 @@ engine's minor version changes.
   "transferred" is the length the server announced, and headers are not
   counted (2.54.5, 2026-12-16).
 - A persistent network session's disk cache is watched after the session
-  ends; deleting its directory crashes the network process a few seconds
-  later (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5).
+  ends, by a monitor that is never disconnected
+  (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5). One network
+  process serves every profile of a browser, and it keeps the session of
+  a closed window while its web processes live. Deleting the cache in
+  place lets the session write it anew, and the watch then calls into the
+  cache a few seconds later: a crash once the session has ended. The
+  browser moves a removed profile's cache aside instead
+  (`Profile::remove_named_at`), and the tests do the same
+  (`test_support::remove_profile`); measured 2026-12-16.
 - No layout shift or interaction-to-next-paint report as Chrome's trace
   has them.
 - No video recording of a session.
@@ -215,6 +204,30 @@ engine's minor version changes.
 - A content filter's `make-https` changes addresses on the default port
   only; HTTPS-only mode blocks the others and asks for them over HTTPS
   itself (SEC-10).
+- A page opened in a tab that already shows another page starts at the
+  zoom of the page before and takes its site's saved zoom only when its
+  load commits: its first scripts and layout see the old zoom, and then it
+  jumps. This happens on every such navigation, not only on a busy
+  computer. The zoom belongs to the web view, and nothing sets it for the
+  incoming page alone. Within one web process the zoom belongs to the
+  frame, which the outgoing and incoming documents share. When the engine
+  moves the incoming page to a new process, that process starts with the
+  zoom the view has when the navigation is decided, and a later change
+  reaches only the outgoing process (`WebPageProxy::setPageZoomFactor` and
+  `forEachWebContentProcess` in 2.54). The browser learns of the commit
+  only after the web process has started to parse the page.
+  `window::zoom_tests` measures it (`--ignored`); on 2026-12-16 with
+  2.54.5, 15 rounds with every CPU busy: setting the zoom at commit, as
+  the browser does, gave the old zoom first in 15 of 15 on two sites and
+  on one site. Setting it at the navigation policy and back after the
+  decision fixed 14 of 15 on two sites, but the outgoing page had a
+  `resize` event or a frame at another width in 14; on one site it fixed
+  none. Setting it at the response policy fixed 15 of 15 on one site but
+  changed the outgoing page, which kept the new zoom after a `204 No
+  Content`; on two sites the incoming page stayed at the old zoom while
+  the view reported the new one (15 of 15), and the outgoing page changed
+  in 5. Tabs that load into a new view (restored, reopened, new or
+  unloaded tabs) have the zoom before the load since 2026-12-16.
 - Inside Flatpak, WebKitGTK cannot be told to fail when Flatpak's portal
   cannot sandbox a web process: it starts the process without a sandbox
   and prints a warning (`isFlatpakSpawnUsable` in `ProcessLauncherGLib.cpp`).
