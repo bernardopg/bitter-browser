@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl weston
       - name: Install Rust components
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -63,6 +63,10 @@ jobs:
         run: |
           cargo build -p bitter-ui -p bitter-cli --locked
           scripts/headless-session.sh --screen 1440x1000x24 -- timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui --launcher target/debug/bitter-cli
+      - name: Start the browser on a headless Wayland compositor
+        # TEST-02.1: Weston's headless backend in the session's own runtime
+        # directory; the browser must load a page with GDK_BACKEND=wayland.
+        run: scripts/headless-session.sh --wayland -- timeout 120s scripts/wayland-check.sh target/debug/bitter-cli
       - name: Read console errors and exact fetch and XHR response bodies
         run: scripts/headless-session.sh -- timeout 90s python3 scripts/mcp-debug-check.py target/debug/bitter-cli
       - name: Probe the web process sandbox

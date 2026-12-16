@@ -85,8 +85,8 @@ browser on the development machine and in every native package.
 **Sprint 5 — 2027-01-11 to 2027-01-17 — M4: Wayland and the localization
 design.**
 
-- [ ] TEST-02.1 — Headless Wayland compositor in
-  `scripts/headless-session.sh`.
+- [x] TEST-02.1 — Headless Wayland compositor in
+  `scripts/headless-session.sh`. Done early, on 2026-12-15.
 - [ ] TEST-02.2 — The suite on Wayland in CI.
 - [ ] UI-06.1 — Localization design, one string of each kind end to end.
 - [ ] UI-06.5 — Accessibility tree check.
