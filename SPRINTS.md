@@ -63,6 +63,9 @@ browser on the development machine and in every native package.
   `window::tls_tests::mixed_content_on_a_secure_page`.
 - [x] SEC-04.4 — Downgrades. Done on 2026-12-16 (same branch):
   `window::tls_tests::a_secure_page_that_redirects_to_plain_http`.
+- [x] SEC-10.1 — HTTPS-only mode before the first request (added on
+  2026-12-16, see the decision log of the roadmap). Done on 2026-12-16
+  (branch `sec/https-only-first-request`): `window::https_only_tests`.
 - [x] DOC-01.2 — Threat model up to date. Done early, on 2026-12-16
   (branch `doc/doc-01-contracts`).
 - [x] DOC-01.3 — Architecture. Done early, on 2026-12-16 (branch

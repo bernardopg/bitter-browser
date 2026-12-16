@@ -143,7 +143,12 @@ impl ContentBlocker {
     /// Puts the current filters into a page's content manager. `blocked`
     /// is false for sites where the user turned blocking off.
     pub fn apply(&self, manager: &UserContentManager, blocked: bool) {
-        manager.remove_all_filters();
+        // This blocker's filters only: the filters of HTTPS-only mode and of
+        // automation stay in place, with no moment without them.
+        manager.remove_filter_by_id(&Self::builtin_id());
+        for list in &REMOTE_LISTS {
+            manager.remove_filter_by_id(&Self::compiled_id(list.id));
+        }
         if blocked && self.enabled.get() {
             for (_, filter) in self.filters.borrow().iter() {
                 manager.add_filter(filter);
