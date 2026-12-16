@@ -142,8 +142,11 @@ candidate.**
 
 **Sprint 10 — 2027-02-15 to 2027-02-21 — M6: slice and record.**
 
-- [ ] DEV-03.1 — Vertical slice with measurements.
-- [ ] DEV-03.2 — Architecture record.
+- [x] DEV-03.1 — Vertical slice with measurements. Done on 2026-12-16,
+  ahead of its sprint (branch `dev/dev-03-slice-and-record`):
+  `scripts/devtools-bench.py` and ADR 0002.
+- [x] DEV-03.2 — Architecture record. Done on 2026-12-16 (same branch):
+  `docs/adr/0002-developer-tools.md`.
 - [ ] DEV-03.3 — Design specification.
 - [ ] DEV-08.1 — Panel frame.
 
@@ -186,5 +189,6 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| — | 2026-12-16 | DEV-03.1 and DEV-03.2 of Sprint 10, ahead of their sprint: the measurements of the panels and ADR 0002 (branch `dev/dev-03-slice-and-record`). | — |
 | 1 | 2026-12-15 | Pull request #151 merged the branches of AGT-08, AGT-11, AGT-14, TEST-07.3, the MCP debugger and the first Bitter DevTools panels with SEC-01. | Release 0.9.1 added to this sprint by the owner; M2 moves to 0.9.2 and M3 to 0.9.3. |
 | — | 2026-12-12 | Plan rewritten. Sprints 1 to 3 of the earlier plan (DEV-02, hosted inspector) had closed with v0.9.0 on 2026-12-11, before their window. | Sprints 4 to 12 of the earlier plan (native developer tools) became M6 and M7, after the P0 work. |
