@@ -2,7 +2,9 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-16
-- **Task:** DEV-03 (DEV-03.1 measurements, DEV-03.2 this record)
+- **Task:** DEV-03 (DEV-03.1 measurements, DEV-03.2 this record; the
+  design of DEV-03.3 is in the brand book,
+  [Bitter DevTools](../../branding/README.md#bitter-devtools))
 
 ## Context
 

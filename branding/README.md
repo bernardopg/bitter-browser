@@ -136,6 +136,205 @@ follows the GNOME system font.
 Interface icons inside the browser are GNOME's symbolic icons, so the
 browser matches the desktop. Do not draw custom UI icons in the brand style.
 
+## Bitter DevTools
+
+The design of the native developer panels (Console, Network, Storage) in
+the inspector's dock: DEV-04, DEV-05, DEV-06 and DEV-08 build to it, and
+DEV-08.5 reviews screenshots against it. Where the panels read their data
+and what that costs is [ADR 0002](../docs/adr/0002-developer-tools.md).
+
+The panels follow the rule of this book for the browser's own interface:
+type, icons and colors are the desktop's. They use the GNOME system fonts,
+Adwaita's symbolic icons and libadwaita's named colors, so they follow the
+dark style, the person's accent color and high contrast. No brand hex
+value appears in a panel. Measured on the panel's list background, Bitter
+Orange is 2.9:1 in the light style and Gentian 2.2:1 in the dark one, both
+below the 4.5:1 that text needs. The brand shows in the voice of the empty
+states and in restraint: as orange is only a tenth of the brand's
+palette, color in a panel marks only what needs attention, and most rows
+are plain text.
+
+### Panel typography
+
+| Role | Style | Notes |
+| --- | --- | --- |
+| Controls: panel tabs, toolbar, filter entry, buttons, empty states | The system interface font (GNOME `font-name`) | Panel tabs are text only |
+| Column headers | `GtkColumnView`'s own headers | libadwaita draws them in `.caption-heading` (bold, 82%) |
+| Data: messages, addresses, header names and values, bodies, storage keys and values, the input line | `.monospace`: the system monospace font (GNOME `monospace-font-name`) | JetBrains Mono is the brand's code face for brand material only; the browser does not ship it |
+| Numbers: status, size, time, duration, repeat count | `.numeric` (tabular figures), right-aligned | Status codes stay left-aligned with their icon |
+| Secondary columns: time, source, type, size, initiator | `.caption` (82%) in the full text color | |
+| Group headings in *Details* (*Request headers*, *Response*) | `.heading` | |
+
+- **No dimmed text.** libadwaita's `.dim-label` (55% opacity) puts text at
+  3.2:1 in the light style, below 4.5:1. Hierarchy comes from size,
+  weight, typeface and column instead. `.dim-label` is for icons only.
+- Addresses are cut in the middle (`PANGO_ELLIPSIZE_MIDDLE`), so the host
+  and the file name stay visible. A message shows its first line, cut at
+  the end, and expands to the whole text. The tooltip and *Copy* always
+  give the full text.
+- Line heights measured in the headless session (interface font Adwaita
+  Sans 11, 96 dpi):
+  monospace 19 px, monospace at 92% 17 px, `.caption` 17 px, body text
+  21 px. The row heights below are built on them.
+
+### Colors of levels and statuses
+
+Every color is a libadwaita named color, resolved by libadwaita from the
+style and the accent the person chose:
+
+| Named color | Light | Dark | Used for |
+| --- | --- | --- | --- |
+| `@view_fg_color` | `#000006` at 80% | `#ffffff` | All text that is not an error or a warning |
+| `@error_color` | `#c30000` | `#ff938c` | Error level, 5xx, failed requests |
+| `@warning_color` | `#905400` | `#ffc252` | Warning level, 4xx |
+| `@accent_color` | `#0461be` (blue accent) | `#81d0ff` (blue accent) | Info icon, waterfall bars, links to sources |
+| `@view_bg_color` | `#ffffff` | `#1d1d20` | The list background |
+| `@window_bg_color` | `#fafafb` | `#222226` | Toolbars and the dock's frame |
+
+**Console levels**
+
+| Level | Icon | Icon color | Text color |
+| --- | --- | --- | --- |
+| `error` (also uncaught errors and rejections) | `dialog-error-symbolic` | `.error` | `@error_color` |
+| `warn` | `dialog-warning-symbolic` | `.warning` | `@warning_color` |
+| `info` | `dialog-information-symbolic` | `.accent` | `@view_fg_color` |
+| `log` | none; the 16 px slot stays empty | — | `@view_fg_color` |
+| `debug` | none | — | `@view_fg_color`; the level is in the tooltip and the accessible name, and the level filter hides it |
+| `›` a command from the input line | `go-next-symbolic` | `.dim-label` | `@view_fg_color` |
+| `‹` its result | `go-previous-symbolic` | `.dim-label` | `@view_fg_color` |
+
+**Network statuses**
+
+| Status | Status text | Icon | Text color | Waterfall bar |
+| --- | --- | --- | --- | --- |
+| Pending | *Pending* | `content-loading-symbolic`, `.dim-label` | `@view_fg_color` | A 1 px outline in `@accent_color`, open to the present |
+| 1xx, 2xx | The code | none | `@view_fg_color` | `@accent_color` |
+| 3xx | The code | none | `@view_fg_color` | `@accent_color` |
+| 4xx | The code | `dialog-warning-symbolic`, `.warning` | `@warning_color` | `@warning_color` |
+| 5xx | The code | `dialog-error-symbolic`, `.error` | `@error_color` | `@error_color` |
+| Failed: no response | *Failed*; the engine's message in the tooltip and *Details* | `network-error-symbolic`, `.error` | `@error_color` | `@error_color` |
+| Blocked: content filter, a blocked address, offline | *Blocked* | `action-unavailable-symbolic`, `.dim-label` | `@view_fg_color` | none |
+
+A blocked request is the browser doing its job, so it is marked but not
+shown as an error. Telling *Blocked* from *Failed* needs the recorder to
+say why a request ended; that is DEV-05.1.
+
+Rules:
+
+- **Never color alone.** Every colored level or status also has its icon
+  and a word (WCAG 1.4.1), and the accessible name of the row says the
+  level or the status.
+- **Selected rows lose the text color.** On a selected row the text turns
+  `@view_fg_color` and the icon keeps its color. libadwaita tints a
+  selected row with 25% of the accent; with the red accent that brings
+  error text to 4.3:1 and warning text to 4.2:1 in the light style.
+- **No row backgrounds.** Rows are not tinted by level or status; the
+  icon and the text color carry it, and the selection stays the only
+  tinted row.
+- **Repeat count.** A pill with `.numeric` text in `@view_fg_color` on
+  8% of the text color, as the keys of the shortcuts dialog
+  (`.shortcut-keys`).
+- **Bars.** Waterfall bars are 6 px high in Comfortable and 4 px in the
+  other densities, with round ends, like the download progress bars.
+- Syntax colors in response bodies are DEV-05.3's; they follow the same
+  rules and checks.
+
+**Contrast.** WCAG 2.2 ratios, against the list background, the toolbar
+background and a selected row (the lowest of the nine accent colors):
+
+| Color | Light: list, toolbar, selected | Dark: list, toolbar, selected | Needs |
+| --- | --- | --- | --- |
+| Text, `@view_fg_color` | 12.6, 12.2, 9.7 | 16.8, 15.9, 11.4 | 4.5 |
+| `@error_color` text | 6.3, 6.1, 4.3 (not used: text turns plain) | 7.9, 7.4, 5.3 | 4.5 |
+| `@warning_color` text | 6.1, 5.8, 4.2 (not used: text turns plain) | 10.5, 9.9, 7.1 | 4.5 |
+| `@error_color`, `@warning_color` icons and bars | 4.2 or more | 5.3 or more | 3 |
+| `@accent_color` icons and bars, each of the nine accents | 5.4 or more on list and toolbar; 4.2 or more on its own selected row | 6.9 or more; 5.8 or more | 3 |
+| `.dim-label` icons | 3.2, 3.2, 3.0 | 5.9, 5.8, 4.7 | 3 |
+| `.dim-label` text (not used) | 3.2 | 5.9 | 4.5 |
+| Repeat count pill | 11.2 | 13.3 | 4.5 |
+| Pending bar at 55% accent (not used: drawn as an outline) | 2.3 | 3.1 | 3 |
+
+Measured on 2026-12-16 with libadwaita 1.10.0, GTK 4.24.2 and
+adwaita-icon-theme 51.0: GTK resolved each named color in the light and
+dark styles in the headless session (`scripts/headless-session.sh`), with
+out-of-gamut channels clamped to sRGB, and the accent colors came from
+`adw::AccentColor`. High contrast raises libadwaita's dimming to 90% and
+changes the named colors; nothing here is hard-coded, and UI-06.4 checks
+it.
+
+### Row heights per density
+
+The panels follow the browser's three densities. The density class is on
+the window's root (`density-compact`, `density-ultra-compact`; see
+`chrome::density_class`), so a panel inside the dock gets it. The panel
+window of 0.9.1 does not; DEV-08.1 moves the panels into the dock.
+
+| Density | List row (minimum) | Data text | Panel toolbar (minimum) | Waterfall bar |
+| --- | --- | --- | --- | --- |
+| Comfortable | 32 px | Monospace at 100% (19 px line) | 40 px | 6 px |
+| Compact | 28 px | Monospace at 100% | 36 px | 4 px |
+| Ultra Compact | 24 px | Monospace at 92% (17 px line) | 32 px, buttons 26 px as in the header bar | 4 px |
+
+- Lists are `GtkColumnView` with `.data-table` (2 px above and below each
+  cell, 6 px at the sides); the row height comes from `min-height`, never
+  from a fixed height, so larger text makes rows taller.
+- 24 px is the floor: WCAG 2.2 asks for 24 px targets (2.5.8), and a row
+  is a target.
+- The steps follow the tab list (38, 31 and 26 px) a little lower, since a
+  panel shows many more rows than a sidebar.
+
+```css
+.devtools-list > listview > row { min-height: 32px; }
+.density-compact .devtools-list > listview > row { min-height: 28px; }
+.density-ultra-compact .devtools-list > listview > row { min-height: 24px; }
+.density-ultra-compact .devtools-list .monospace {
+  font-size: calc(var(--monospace-font-size) * 0.92);
+}
+```
+
+### Empty states
+
+An `AdwStatusPage` with the `.compact` class, as in the downloads popover,
+in place of the list. Titles are short and sentence case, descriptions
+say what to do; the voice of this book.
+
+| Panel | When | Icon | Title | Description | Button |
+| --- | --- | --- | --- | --- | --- |
+| Console | No messages | `text-x-generic-symbolic` | No messages | Messages this page logs from now on appear here. Reload the page to see what it logs while loading. | Reload |
+| Network | No requests | `network-transmit-receive-symbolic` | No requests | Requests this tab makes from now on appear here. Reload the page to record its own. | Reload |
+| Storage | The site stores nothing | `drive-harddisk-symbolic` | Nothing stored | This site has no cookies, local storage or session storage. | — |
+| Storage | Reading failed | `dialog-warning-symbolic` | Storage not read | The error, as the engine gave it. | Try Again |
+| Any list | The filter hides every row | `edit-find-symbolic` | No matches | Nothing matches “*filter*”. | Clear Filter |
+| Any panel | The tab shows a page of the browser (`bitter:`) or no page | `action-unavailable-symbolic` | Nothing to inspect | Bitter DevTools reads web pages. This tab shows a page of the browser itself. | — |
+
+When the recorder has dropped entries (ADR 0002: 500 messages and 500
+requests per tab), the first line of the list says so in `.caption`, with
+`dialog-information-symbolic` in `.dim-label`: “4,500 older messages
+dropped. The panel keeps the newest 500.”
+
+### Panel icons
+
+All are Adwaita symbolic icons at 16 px, from its `actions`, `status`,
+`mimetypes`, `devices`, `places` and `ui` folders. None comes from
+`legacy`, which Adwaita keeps only for older applications. That is why
+the panel tabs have no icon: Adwaita's only terminal icon,
+`utilities-terminal-symbolic`, is a legacy one.
+
+| Use | Icon |
+| --- | --- |
+| Levels and statuses | As in the tables above |
+| Clear | `edit-clear-all-symbolic` |
+| Copy, copy all | `edit-copy-symbolic` |
+| Save as text, export | `document-save-symbolic` |
+| Refresh (Storage) | `view-refresh-symbolic` |
+| Remove an entry | `user-trash-symbolic` |
+| Filter | `GtkSearchEntry`'s own icon |
+| Expand a stack, an object or a group | `GtkTreeExpander`'s own `pan-end-symbolic` and `pan-down-symbolic` |
+| More actions on a row | `view-more-symbolic` |
+
+Every button with an icon only has a tooltip and an accessible label
+(DEV-08.4).
+
 ## Imagery
 
 ### Product screenshots
