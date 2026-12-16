@@ -31,6 +31,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **A removed profile's cache stays removed.** The engine keeps the
+  session of a profile you switched away from for a while, and it wrote
+  that profile's web cache to disk again a few seconds after the profile
+  was removed. It then also called into a watch of that cache, which
+  would crash the engine's network process, and the pages of the profile
+  you have open with it, if the old session had ended by then. The
+  cache of a removed profile is now moved aside and emptied at once, and
+  what is left is removed at the next start.
 - **"Allow ads on this site" stays on its own site.** The browser chose a
   page's content-blocking filters from the address the engine reported
   when the load started, and for a link or a script that leaves one site
