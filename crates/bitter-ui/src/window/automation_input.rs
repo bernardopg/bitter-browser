@@ -31,12 +31,13 @@ const REACTION: Duration = Duration::from_millis(120);
 const POINTER_REST: Duration = Duration::from_millis(10);
 /// How long the page gets to say whether the input led away.
 const OUTCOME_TIMEOUT_MS: u64 = 2000;
-/// How long input gets to reach the page before the browser asks whether
-/// it was handled. Asked sooner, the engine refused what the listener of a
-/// real click asked for that needs a person's gesture, such as a
-/// notification permission.
-const BEFORE_ASKING: Duration = Duration::from_millis(80);
-/// How often the browser asks whether the page handled the input.
+/// How long real input gets to reach the page and be handled. It takes
+/// milliseconds; a busy computer can need much longer, and the browser
+/// does not look at the page before it was handled (see `page_handled`).
+/// Only input that no event of the page follows, such as a click that a
+/// disabled button swallows, waits this long.
+const HANDLED_LIMIT: Duration = Duration::from_secs(2);
+/// How often the browser looks whether the page reported the input.
 const HANDLED_POLL: Duration = Duration::from_millis(4);
 
 /// How input reaches pages, for the whole window.
@@ -211,10 +212,20 @@ impl Browser {
         Ok((tab, view, input))
     }
 
-    /// Waits until the page has handled `count` input events of `kind`
-    /// (`click` or `keyup`), for at most `limit`. Says whether it did:
-    /// the page then also knows whether its listeners started a
-    /// navigation, so the browser need not wait to see one begin.
+    /// Waits until the page has handled `count` real input events of
+    /// `kind` (`mouseup` or `keyup`) since `watch` was made, for at most
+    /// `limit`. Says whether it did: the page then also knows whether its
+    /// listeners started a navigation, so the browser need not wait to
+    /// see one begin. A button's release is followed at once by its
+    /// click, whose listeners have run when the page reports the release.
+    ///
+    /// The page reports each event itself; the browser asks it nothing
+    /// in the meantime. A script the browser runs in the page between
+    /// the press and the click takes the click's user activation away,
+    /// and the engine then refuses what the click's listener asks for
+    /// that needs a person's gesture, such as a notification permission.
+    /// Asking the page every few milliseconds did that whenever the
+    /// input took longer than a moment to arrive, as on a busy computer.
     async fn page_handled(
         view: &TabView,
         watch: &InputWatch,
@@ -223,31 +234,20 @@ impl Browser {
         limit: Duration,
     ) -> bool {
         let began = std::time::Instant::now();
-        pause(BEFORE_ASKING.min(limit)).await;
+        let before = watch.input_seen(kind);
         loop {
             if watch.load_began() {
                 // The input led away: the new page is what to wait for.
                 return true;
             }
-            // A call that reaches a page as it is replaced may never be
-            // answered: each one gets what is left of the time.
-            let left = limit.saturating_sub(began.elapsed()).max(HANDLED_POLL * 10);
-            let seen = page_call(
-                view,
-                "handled",
-                json!({ "type": kind }),
-                left.as_millis() as u64,
-            )
-            .await
-            .ok()
-            .and_then(|answer| answer["count"].as_u64());
-            match seen {
-                Some(seen) if seen >= count as u64 => return true,
-                // The page that would answer is gone: a new one loads.
-                None => return false,
-                Some(_) if began.elapsed() >= limit => return false,
-                Some(_) => pause(HANDLED_POLL).await,
+            let seen = view.agent.get().map_or(0, |log| log.input_seen(kind));
+            if seen.saturating_sub(before) >= count as u64 {
+                return true;
             }
+            if began.elapsed() >= limit {
+                return false;
+            }
+            pause(HANDLED_POLL).await;
         }
     }
 
@@ -502,7 +502,7 @@ impl Browser {
                     .last_click
                     .set(Some((std::time::Instant::now(), x, y)));
                 let handled =
-                    Self::page_handled(&view, &watch, "click", clicks, STEP + REACTION).await;
+                    Self::page_handled(&view, &watch, "mouseup", clicks, HANDLED_LIMIT).await;
                 let message = if double {
                     format!("Double-clicked the {what}.")
                 } else {
@@ -579,7 +579,7 @@ impl Browser {
                 let watch = self.begin_input(&view);
                 let modifiers: Vec<&str> = modifiers.iter().map(String::as_str).collect();
                 input.key(&name, &modifiers);
-                let handled = Self::page_handled(&view, &watch, "keyup", 1, REACTION).await;
+                let handled = Self::page_handled(&view, &watch, "keyup", 1, HANDLED_LIMIT).await;
                 let message = format!("Pressed {key} on the {what}.");
                 Ok(self
                     .finish_real(&tab, &view, watch, json!({ "message": message }), handled)
@@ -630,7 +630,7 @@ impl Browser {
                     input.map_spare(None);
                 }
                 let handled =
-                    Self::page_handled(&view, &watch, "keyup", keys.len(), REACTION).await;
+                    Self::page_handled(&view, &watch, "keyup", keys.len(), HANDLED_LIMIT).await;
                 let message = format!("Typed {} characters into the {what}.", keys.len());
                 Ok(self
                     .finish_real(&tab, &view, watch, json!({ "message": message }), handled)
