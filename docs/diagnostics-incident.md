@@ -1,5 +1,10 @@
 # Diagnostics and incident response basics (draft)
 
+> **State: draft until OPS-04.** It stays a draft until the diagnostics
+> bundle (OPS-04.1), the rollback steps (OPS-04.2) and the owner's answer
+> on who handles reports and how fast (OPS-04.3) are done; OPS-04.3
+> removes "(draft)" from the title. OPS-04 depends on SEC-08.
+
 This document is an initial draft for OPS-04. It describes practical,
 privacy-preserving diagnostics and incident handling expectations grounded in
 current repository behavior. It is not a completed support, SRE, or security
