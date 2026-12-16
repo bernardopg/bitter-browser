@@ -451,8 +451,10 @@ stops the browser it started.
   of a named session is kept between runs, like the default one.
 - **Temporary profiles.** `start --temporary` uses a profile that exists
   for that browser only. It is removed, with everything the pages stored,
-  when the browser ends. A browser that was killed cannot remove its
-  profile; the next automated start removes what such browsers left.
+  when the browser ends. What the pages store (cookies, storage, the
+  cache) stays in memory and never reaches the disk. A browser that was
+  killed cannot remove its profile; the next automated start removes what
+  such browsers left.
 - **An owner.** `start --owner PID` ends the browser when the process with
   that id ends, so a script that crashes leaves no browser behind
   (`--owner $$` in a shell script). The browser an MCP server starts ends
