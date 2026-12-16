@@ -417,7 +417,7 @@ lists every shortcut from the table that registers them. No string is
 externalized: the code has no call to `gettext`. For UI-06.4, secondary
 text uses the `.secondary-text` class instead of libadwaita's
 `.dim-label` and measures at least 5.04:1 in the light and the dark style
-(ui/secondary-text-contrast); tests in `crates/bitter-ui/src/contrast.rs`
+(#179); tests in `crates/bitter-ui/src/contrast.rs`
 fail below 4.5:1. The screenshots at 200% and with high contrast are
 still to do.
 
