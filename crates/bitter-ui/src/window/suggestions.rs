@@ -465,6 +465,11 @@ pub(super) mod tests {
     #[gtk4::test]
     fn the_address_of_a_suggestion_is_readable() {
         let _guard = crate::test_support::gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         let entry = gtk4::Entry::new();
         let window = crate::contrast::in_window(&entry);
         // The popover as `connect` builds it.

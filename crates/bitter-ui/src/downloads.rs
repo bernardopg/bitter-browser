@@ -717,6 +717,11 @@ mod tests {
     #[gtk4::test]
     fn the_status_and_a_failed_name_are_readable() {
         let _guard = crate::test_support::gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         adw::init().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let list_path = dir.path().join("downloads.json");

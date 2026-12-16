@@ -185,6 +185,31 @@ TAB = 0xFF09
 RETURN = 0xFF0D
 CONTROL_L = 0xFFE3
 
+# On a Wayland display (scripts/headless-session.sh --wayland) the harness
+# has no xdotool and no X Test: Wayland lets no client find another
+# client's window or put input into it, and Weston's headless backend has
+# no seat at all. The browser is driven there through its window actions on
+# the session bus (org.gtk.Actions, the same actions its keyboard shortcuts
+# run) and through the automation socket. A step that needs real input
+# (typing in the address bar or a dialog, a click, a key the window must
+# receive) is skipped with its reason, printed and counted.
+WAYLAND = bool(os.environ.get("WAYLAND_DISPLAY")) and not os.environ.get("DISPLAY")
+SKIPPED_ON_WAYLAND = []
+
+
+def skipped_on_wayland(step, reason):
+    """Record a step that cannot run on Wayland, and say so."""
+    print(f"skipped on Wayland: {step}: {reason}", flush=True)
+    SKIPPED_ON_WAYLAND.append(step)
+    return {"skipped_on_wayland": step}
+
+
+def wayland_socket():
+    """The compositor's socket as an absolute path: the browser runs with a
+    runtime directory of its own, where a relative name would not be found."""
+    name = os.environ["WAYLAND_DISPLAY"]
+    return name if name.startswith("/") else os.path.join(os.environ["XDG_RUNTIME_DIR"], name)
+
 
 def check_form_submission(browser, base):
     form = f"{base}/compat-form"
@@ -383,6 +408,8 @@ class Browser:
             # file, so no password is asked and `inspect` can read the data.
             "BITTER_BROWSER_KEY_STORAGE": "file",
         }
+        if WAYLAND:
+            self.env |= {"GDK_BACKEND": "wayland", "WAYLAND_DISPLAY": wayland_socket()}
         (directory / "schemas").mkdir()
         subprocess.run(["glib-compile-schemas", "--targetdir", self.env["GSETTINGS_SCHEMA_DIR"],
                         str(Path(__file__).resolve().parent.parent / "crates/bitter-ui/data")],
@@ -393,7 +420,22 @@ class Browser:
         (directory / "config" / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/Fetched"\n')
 
     def xdotool(self, *args):
+        assert not WAYLAND, f"xdotool {args[0]} needs X11; skip this step on Wayland"
         return subprocess.check_output(["xdotool", *args], text=True).strip()
+
+    def actions(self, method, *args):
+        """Call the window's action group on the session bus. GTK exports
+        it for each window of the application; the first window is 1."""
+        path = "/" + APP_ID.replace(".", "/") + "/window/1"
+        return subprocess.run(["gdbus", "call", "--session", "--dest", APP_ID, "--object-path", path,
+                               "--method", f"org.gtk.Actions.{method}", *args],
+                              env=self.env, capture_output=True, text=True, timeout=10)
+
+    def command(self, name, parameter=None):
+        """Run a window action, as its keyboard shortcut or menu item does."""
+        value = f"[<{json.dumps(parameter)}>]" if parameter is not None else "[]"
+        done = self.actions("Activate", name, value, "{}")
+        assert done.returncode == 0, f"win.{name}: {done.stderr}"
 
     def focus_window(self, window, required=True):
         for attempt in range(3):
@@ -413,6 +455,17 @@ class Browser:
         with self.log.open("ab") as log:
             self.process = subprocess.Popen([*self.prefix, self.binary], env=self.env,
                                             stdout=log, stderr=log)
+
+        if WAYLAND:
+            # No window can be found from outside on Wayland. The window is
+            # there once its actions are on the session bus.
+            def exported():
+                status = self.process.poll()
+                assert status is None, f"Browser exited {status}\n{self.log.read_text()}"
+                return self.actions("List").returncode == 0
+
+            eventually(exported, "Browser window did not open")
+            return time.monotonic() - start
 
         def window_id():
             status = self.process.poll()
@@ -531,12 +584,20 @@ class Browser:
     def key(self, *keys):
         self.xdotool("key", "--clearmodifiers", *keys)
 
+    def shortcut(self, keys, action):
+        """Press `keys` on X11; on Wayland run the window action they run."""
+        if WAYLAND:
+            self.command(action)
+        else:
+            self.key(keys)
+
     def plain_key(self, keysym, *held):
         """Press a key through XTest, with only the `held` keys down.
 
         Some xdotool builds pick a key level that needs Alt, so `xdotool key
         F11` arrives as Alt+F11 on Ubuntu's Xvfb.
         """
+        assert not WAYLAND, "X Test needs X11; skip this step on Wayland"
         display = XLIB.XOpenDisplay(None)
         assert display, "Cannot open the X display"
         try:
@@ -558,6 +619,12 @@ class Browser:
             self.xdotool(*values)
 
     def enter(self, uri):
+        """Load `uri` from the address bar. On Wayland nothing can type
+        there, so the address opens in a new selected tab instead, through
+        the action that opens the addresses other programs hand over."""
+        if WAYLAND:
+            self.command("open_uri", uri)
+            return
         self.key("ctrl+l", "ctrl+a")
         self.xdotool("type", "--clearmodifiers", "--delay", "0", uri)
         self.key("Return")
@@ -589,7 +656,8 @@ class Browser:
         return self.has_row("history", uri, title)
 
     def frame(self, name):
-        if self.screenshots:
+        # The pictures are taken from the X11 root window.
+        if self.screenshots and not WAYLAND:
             geometry = dict(line.split("=", 1) for line in self.xdotool(
                 "getwindowgeometry", "--shell", self.window).splitlines())
             crop = "{WIDTH}x{HEIGHT}+{X}+{Y}".format(**geometry)
@@ -731,25 +799,20 @@ def sidebar_organization(binary, directory, base, screenshots):
             return False
         pins = [pin["uri"] for pin in browser.document("session")["session"].get("pins", [])]
         folders = [folder["name"] for folder in saved["workspaces"][0].get("folders", [])]
-        return pins == [site] and folders == ["Work"]
+        return pins == [site] and folders == ([] if WAYLAND else ["Work"])
 
     try:
         browser.start()
         browser.enter(site)
         eventually(lambda: browser.matching_history(site, "Pinned-Site"), "The page to pin did not load")
-        browser.key("ctrl+shift+b")
+        browser.shortcut("ctrl+shift+b", "pin_tab")
         eventually(lambda: [pin["uri"] for pin in (browser.current() or {}).get("pins", [])] == [site],
                    "The page was not pinned")
-        # A folder, made from the command palette and named in its dialog.
-        browser.key("ctrl+k")
-        time.sleep(0.5)
-        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "New Folder")
-        time.sleep(0.4)
-        browser.key("Return")
-        time.sleep(0.8)
-        browser.key("ctrl+a")
-        browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Work")
-        browser.key("Return")
+        if WAYLAND:
+            skipped_on_wayland("sidebar_organization: a folder made and named",
+                               "the folder's name is typed in the command palette and in a dialog")
+        else:
+            make_folder(browser)
         eventually(organized, "The folder was not saved")
         time.sleep(0.5)
         browser.frame("sidebar-organized")
@@ -765,7 +828,20 @@ def sidebar_organization(binary, directory, base, screenshots):
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
     finally:
         browser.stop()
-    return {"pin_saved_and_restored": True, "folder_saved_and_restored": True}
+    return {"pin_saved_and_restored": True, "folder_saved_and_restored": not WAYLAND}
+
+
+def make_folder(browser):
+    """A folder, made from the command palette and named in its dialog."""
+    browser.key("ctrl+k")
+    time.sleep(0.5)
+    browser.xdotool("type", "--clearmodifiers", "--delay", "0", "New Folder")
+    time.sleep(0.4)
+    browser.key("Return")
+    time.sleep(0.8)
+    browser.key("ctrl+a")
+    browser.xdotool("type", "--clearmodifiers", "--delay", "0", "Work")
+    browser.key("Return")
 
 
 def split_view(binary, directory, base, screenshots):
@@ -785,20 +861,32 @@ def split_view(binary, directory, base, screenshots):
         browser.start()
         browser.enter(left)
         eventually(lambda: browser.matching_history(left, "Split-Left"), "The first page did not load")
-        browser.key("ctrl+t")
+        if WAYLAND:
+            # The page opened in a tab of its own: close the New Tab before it.
+            browser.command("close_other_tabs")
+        else:
+            browser.key("ctrl+t")
         browser.enter(right)
         eventually(lambda: browser.matching_history(right, "Split-Right"), "The second page did not load")
         # The selected tab goes to the left pane and its neighbor to the right.
-        browser.key("ctrl+alt+s")
+        browser.shortcut("ctrl+alt+s", "split_view")
         eventually(lambda: saved([1, 0], 1), "The split view was not saved")
         time.sleep(0.5)
         browser.frame("split-view")
         # Ctrl+F6 puts the other pane in use: its tab becomes the selected one.
-        browser.plain_key(F6, CONTROL_L)
+        if WAYLAND:
+            browser.command("split_focus")
+        else:
+            browser.plain_key(F6, CONTROL_L)
         eventually(lambda: saved([1, 0], 0), "The other pane did not come into use")
         # A click on a page does the same.
-        width, height = browser.size()
-        browser.click(width // 4 + 150, height // 2)
+        if WAYLAND:
+            skipped_on_wayland("split_view: a click puts its pane in use",
+                               "a click needs a pointer, and Weston's headless backend has none")
+            browser.command("split_focus")
+        else:
+            width, height = browser.size()
+            browser.click(width // 4 + 150, height // 2)
         eventually(lambda: saved([1, 0], 1), "A click did not put its pane in use")
 
         browser.stop()
@@ -806,16 +894,18 @@ def split_view(binary, directory, base, screenshots):
         eventually(lambda: saved([1, 0], 1), "The split view did not come back")
         time.sleep(0.5)
         browser.frame("split-view-restored")
-        browser.key("ctrl+alt+s")
+        browser.shortcut("ctrl+alt+s", "split_view")
         eventually(lambda: saved(None, 1), "The split view did not close")
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
     finally:
         browser.stop()
-    return {"split_view_saved_and_restored": True, "split_pane_follows_keyboard_and_pointer": True}
+    return {"split_view_saved_and_restored": True, "split_pane_follows_keyboard_and_pointer": not WAYLAND}
 
 
 def agent_automation(binary, directory, base, launcher):
     """A program drives a headless browser through the control socket.
+    On Wayland the browser opens its window on the compositor instead, so
+    the same calls run against a window there.
 
     The harness speaks the control protocol itself, so this checks the
     browser binary alone. With a launcher it also checks the command line
@@ -825,7 +915,8 @@ def agent_automation(binary, directory, base, launcher):
     env = browser.env | {"BITTER_AGENT_DIR": str(control)}
     page = f"{base}/agent-page"
     with browser.log.open("ab") as log:
-        process = subprocess.Popen([binary, "--automation", "--headless", "--automation-timezone", "Asia/Tokyo"],
+        display = [] if WAYLAND else ["--headless"]
+        process = subprocess.Popen([binary, "--automation", *display, "--automation-timezone", "Asia/Tokyo"],
                                    env=env, stdout=log, stderr=log)
 
     def ready():
@@ -858,7 +949,7 @@ def agent_automation(binary, directory, base, launcher):
         _, refused = connect("0" * 64)
         assert refused["error"]["data"]["kind"] == "unauthorized", refused
         call, hello = connect((control / "agent.token").read_text())
-        assert hello["result"]["profile"] == "Agent" and hello["result"]["headless"] is True, hello
+        assert hello["result"]["profile"] == "Agent" and hello["result"]["headless"] is not WAYLAND, hello
 
         def result(method, **params):
             answer = call(method, **params)
@@ -902,14 +993,16 @@ def agent_automation(binary, directory, base, launcher):
         size = result("browser.emulate", width=800, height=600)
         assert (size["width"], size["height"]) == (800, 600), size
         assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
-        # Headless input is real: the page gets trusted events.
+        # Headless input is real: the page gets trusted events. A window on
+        # Wayland gets input made by script, where only `isTrusted` is false.
+        trusted = "false" if WAYLAND else "true"
         result("page.evaluate", script="(document.body.insertAdjacentHTML('beforeend', '<input id=box>'), "
                "window.seen = [], ['click', 'keydown'].forEach(kind => addEventListener(kind, "
                "event => window.seen.push(kind + ':' + event.isTrusted), true)), 1)")
         result("page.click", target="#box")
         result("page.type", text="ok")
         assert result("page.evaluate", script="[document.getElementById('box').value, ...new Set(window.seen)]")[
-            "value"] == ["ok", "click:true", "keydown:true"]
+            "value"] == ["ok", f"click:{trusted}", f"keydown:{trusted}"]
         # Network rules: a mock for the page's own request, a cookie, and
         # the headers of the list.
         mocked = result("network.mock", pattern="*/api/thing", body='{"ok":true}')
@@ -1487,7 +1580,7 @@ def untrusted_certificate(browser, base, directory):
                     browser.enter(uri)
                 else:
                     browser.frame("untrusted-certificate")
-                    browser.key("ctrl+r")
+                    browser.shortcut("ctrl+r", "reload")
 
             for attempt in ("navigation", "retry"):
                 # A busy runner can lose the typed address or the key, and
@@ -1529,7 +1622,7 @@ def untrusted_certificate(browser, base, directory):
                         "The failed TLS navigation was not recorded in the session",
                     )
                     browser.frame("untrusted-certificate")
-                    browser.key("ctrl+r")
+                    browser.shortcut("ctrl+r", "reload")
             healthy = f"{base}/after-tls-error"
             browser.enter(healthy)
             eventually(lambda: browser.matching_history(healthy, "After-Tls-Error"),
@@ -1775,8 +1868,12 @@ def page_boundaries(binary, directory, base, screenshots):
         # A web page gets nothing of the file system at all.
         assert web == {"script": "undefined", "browser_frame": "readable:", "fetch_file": "error",
                        "fetch_system": "error", "fetch_browser": "error"}, web
-        # Neither page opened a tab or moved the one it is in.
-        eventually(lambda: (session := browser.current()) and tab_paths(session, 0) == [page],
+        # Neither page opened a tab or moved the one it is in. On Wayland
+        # each address has a tab of its own, after the first New Tab.
+        def at_page(tabs):
+            return len(tabs) == 3 and tabs[-1] == page if WAYLAND else tabs == [page]
+
+        eventually(lambda: (session := browser.current()) and at_page(tab_paths(session, 0)),
                    f"The tab is not at the web page: {browser.current()}")
         return {"page_boundaries": {"local": local, "web": web}}
     finally:
@@ -2178,6 +2275,11 @@ def engine_versions(browser):
     return versions
 
 
+def x11_only(step, reason, run):
+    """Run a scenario that needs real input, or skip it on Wayland."""
+    return skipped_on_wayland(step, reason) if WAYLAND else run()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
@@ -2190,11 +2292,15 @@ def main():
         parser.error("--launcher must be an executable file")
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
-    if not shutil.which("xdotool"):
+    if WAYLAND:
+        if not shutil.which("gdbus"):
+            parser.error("gdbus is required on Wayland")
+    elif not shutil.which("xdotool"):
         parser.error("xdotool is required")
     if not shutil.which("openssl"):
         parser.error("openssl is required")
-    assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use Xvfb and dbus-run-session"
+    assert (os.environ.get("DISPLAY") or WAYLAND) and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
+        "Use scripts/headless-session.sh"
     if not shutil.which("gapplication"):
         parser.error("gapplication is required")
 
@@ -2209,23 +2315,38 @@ def main():
         browser = Browser(args.binary, directory / "flow", args.screenshots)
         try:
             print(json.dumps({"engine": engine_versions(browser)}), flush=True)
-            print(json.dumps(run_flow(browser, base, launcher)), flush=True)
-            print(json.dumps(window_geometry(args.binary, directory / "geometry")), flush=True)
+            print(json.dumps(x11_only(
+                "run_flow", "the daily flow types into the address bar, pages and dialogs, and clicks",
+                lambda: run_flow(browser, base, launcher))), flush=True)
+            print(json.dumps(x11_only(
+                "window_geometry", "the window is resized with xdotool, and Weston's kiosk shell "
+                "gives every window the whole screen",
+                lambda: window_geometry(args.binary, directory / "geometry"))), flush=True)
             tls_browser = Browser(args.binary, directory / "tls", args.screenshots)
             print(json.dumps(untrusted_certificate(tls_browser, base, directory)), flush=True)
             print(json.dumps(trusted_authority(args.binary, directory / "authority",
                                                args.screenshots)), flush=True)
-            print(json.dumps(dialogs_and_persistence(args.binary, directory / "dialogs", base,
-                                                     args.screenshots)), flush=True)
-            print(json.dumps(web_platform(args.binary, directory / "platform", base,
-                                          args.screenshots)), flush=True)
-            print(json.dumps(network_blocking(args.binary, directory / "blocking", base,
-                                              args.screenshots)), flush=True)
+            print(json.dumps(x11_only(
+                "dialogs_and_persistence", "file choosers and dialogs are answered with typed paths and keys",
+                lambda: dialogs_and_persistence(args.binary, directory / "dialogs", base,
+                                                args.screenshots))), flush=True)
+            print(json.dumps(x11_only(
+                "web_platform", "pop-ups, permission prompts, context menus and Web Inspector "
+                "are used with clicks and keys",
+                lambda: web_platform(args.binary, directory / "platform", base,
+                                     args.screenshots))), flush=True)
+            print(json.dumps(x11_only(
+                "network_blocking", "the site exception is switched with clicks in the site panel",
+                lambda: network_blocking(args.binary, directory / "blocking", base,
+                                         args.screenshots))), flush=True)
             print(json.dumps(page_boundaries(args.binary, directory / "boundaries", base,
                                              args.screenshots)), flush=True)
             print(json.dumps(sandbox_refusal(args.binary, directory / "refusal")), flush=True)
-            print(json.dumps(private_browsing(args.binary, directory / "private", base,
-                                              args.screenshots)), flush=True)
+            print(json.dumps(x11_only(
+                "private_browsing", "a private tab's address is typed in its address bar: "
+                "no action opens an address in a private tab",
+                lambda: private_browsing(args.binary, directory / "private", base,
+                                         args.screenshots))), flush=True)
             print(json.dumps(sidebar_organization(args.binary, directory / "organize", base,
                                                   args.screenshots)), flush=True)
             print(json.dumps(split_view(args.binary, directory / "split", base,
@@ -2234,10 +2355,19 @@ def main():
             print(json.dumps(agent_automation(args.binary, directory / "agent", base,
                                               cli if Path(cli).is_file() else None)), flush=True)
             if Path(cli).is_file():
-                print(json.dumps(attached_window(args.binary, directory / "attach", base, cli)), flush=True)
+                print(json.dumps(x11_only(
+                    "attached_window", "a person allows control of their window with keys in that window, "
+                    "on purpose: no program can answer for them",
+                    lambda: attached_window(args.binary, directory / "attach", base, cli))), flush=True)
             if args.benchmark_samples:
                 print(json.dumps(benchmark(args.binary, directory, base, args.benchmark_samples), indent=2))
-            assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+            assert not browser.log.exists() or "panicked" not in browser.log.read_text(), \
+                browser.log.read_text()
+            if WAYLAND:
+                print(json.dumps({"skipped_on_wayland": len(SKIPPED_ON_WAYLAND),
+                                  "steps": SKIPPED_ON_WAYLAND}), flush=True)
+                print(f"{len(SKIPPED_ON_WAYLAND)} steps were skipped on Wayland; "
+                      "each needs real input, which Weston's headless backend has no seat for.", flush=True)
         except Exception:
             print("Last snapshot:", browser.current(), flush=True)
             print("HTTP requests:", dict(Fixture.paths), flush=True)

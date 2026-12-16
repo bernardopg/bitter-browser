@@ -98,9 +98,11 @@ jobs:
     # TEST-02.2: every test of the workspace on a headless Weston compositor
     # instead of Xvfb. Weston's headless backend has no seat, so the parts
     # that need real input (X Test) or a fine pointer say "skipped on
-    # Wayland" and return. The smoke test drives the window with xdotool
-    # and X Test and stays on X11 (see TASKS.md, TEST-02.2). The job also
-    # probes the web process sandbox on Wayland and on Broadway (SEC-01.5).
+    # Wayland" and return. The smoke test runs there too: it drives the
+    # window through its actions on the session bus and the automation
+    # socket, and skips the steps that need real input, with the reason.
+    # The job also probes the web process sandbox on Wayland and on
+    # Broadway (SEC-01.5).
     name: Tests on Wayland
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -119,16 +121,28 @@ jobs:
         env:
           GTK_A11Y: none
           GSK_RENDERER: cairo
+        # With `shell: bash` a failed command in a pipe fails the step
+        # (pipefail); the default shell would take the exit status of `tee`.
+        shell: bash
         run: |
           scripts/headless-session.sh --screen 1440x1000x24 --wayland -- \
             cargo test --workspace --locked 2>&1 | tee wayland-tests.log
           # The parts skipped on Wayland, for the job summary.
-          { echo '### Skipped on Wayland'; grep -o 'skipped on Wayland: .*' wayland-tests.log | sort | uniq -c | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Skipped on Wayland'; grep -o 'skipped on Wayland: .*' wayland-tests.log | sort | uniq -c | sed 's/^/- /' || true; } >> "$GITHUB_STEP_SUMMARY"
       - name: Start the browser on Wayland
         # TEST-02.1: the browser must load a page with GDK_BACKEND=wayland.
         run: |
           cargo build -p bitter-ui -p bitter-cli --locked
           scripts/headless-session.sh --wayland -- timeout 120s scripts/wayland-check.sh target/debug/bitter-cli
+      - name: Smoke test on Wayland
+        # The smoke test with the browser on Weston. The steps that need
+        # real input print "skipped on Wayland" and their reason.
+        shell: bash
+        run: |
+          scripts/headless-session.sh --wayland --screen 1440x1000x24 -- \
+            timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui --launcher target/debug/bitter-cli \
+            2>&1 | tee wayland-smoke.log
+          { echo '### Skipped in the smoke test on Wayland'; grep -o 'skipped on Wayland: .*' wayland-smoke.log | sed 's/^/- /' || true; } >> "$GITHUB_STEP_SUMMARY"
       - name: Probe the web process sandbox on Wayland and Broadway
         # SEC-01.5: every layer on the other two displays. The job
         # "Rust checks and coverage" probes X11 (Xvfb). Broadway is the

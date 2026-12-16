@@ -423,6 +423,11 @@ mod tests {
     #[gtk4::test]
     fn the_tab_count_of_a_folder_is_readable_in_every_color() {
         let _guard = crate::test_support::gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         libadwaita::init().unwrap();
         let list = TabList::new();
         let rows: Vec<Row> = [
