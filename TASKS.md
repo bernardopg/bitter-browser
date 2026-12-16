@@ -448,14 +448,25 @@ P0 · M4 · Depends: none · Agent
 **Status:** In progress. The Xvfb smoke test covers launch, tabs,
 workspaces, keyboard, internal pages, permissions, pop-ups, crash
 recovery, downloads and dialogs (#8, #10, #14, #15). Browser tests drive
-the real window on a temporary profile. No Wayland run:
-`scripts/headless-session.sh` unsets the Wayland variables on purpose.
+the real window on a temporary profile. `scripts/headless-session.sh
+--wayland` runs a headless Weston compositor and the browser starts in it
+(TEST-02.1); the suite and the smoke test do not run there yet
+(TEST-02.2).
 
-- [ ] **TEST-02.1 — Headless compositor.** Add a Wayland mode to
+- [x] **TEST-02.1 — Headless compositor.** Add a Wayland mode to
   `scripts/headless-session.sh` (`--wayland`) with a compositor that needs
   no screen, keeping both protections of the script (private
   `XDG_RUNTIME_DIR`, no desktop variables). *Done when* the browser starts
   in it with `GDK_BACKEND=wayland` and the desktop is intact after.
+  *Evidence (2026-12-15):* `scripts/headless-session.sh --wayland` starts
+  Weston 15.0.1 with its headless backend and kiosk shell, socket
+  `wayland-bitter` in the private runtime directory, and unsets `DISPLAY`.
+  `scripts/wayland-check.sh` started the browser there on the development
+  machine (Arch, WebKitGTK 2.54.5): the loopback page loaded, the browser
+  process had `GDK_BACKEND=wayland` and no `DISPLAY`, and its screenshot
+  showed the page. After the run no portal unit had failed and
+  `/run/user/1000/doc` was still a mount point. The *CI* workflow runs the
+  same check on Ubuntu 26.04.
 - [ ] **TEST-02.2 — Suite on Wayland.** Run the browser tests and the
   smoke test in that mode in CI. Tests that depend on X11 (window class,
   real input through X Test) are named and skipped with the reason.

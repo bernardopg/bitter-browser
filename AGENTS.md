@@ -131,7 +131,11 @@ scripts/headless-session.sh --screen 1440x1000x24 -- \
 
 The script runs the same pair as before (Xvfb plus a new session bus from
 `dbus-run-session`) and adds two protections for runs on a developer
-desktop:
+desktop. With `--wayland` it runs a headless Weston compositor instead of
+Xvfb, with its socket in the same private runtime directory, and sets
+`GDK_BACKEND=wayland` (`BITTER_WESTON` names another Weston executable);
+`scripts/wayland-check.sh` checks that the browser starts there. The
+protections are:
 
 - **A private, temporary `XDG_RUNTIME_DIR`** (mode 0700, removed at exit).
   `dbus-run-session` creates a new bus, but the services that bus activates
