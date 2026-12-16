@@ -3085,12 +3085,13 @@ fn a_tab_on_a_local_file_is_restored() {
     f.browser.command("new_private_tab");
     f.load(&uri, "Local notes");
     // The last tab shown is a web page, so the file's tab is restored
-    // without a view.
-    f.browser.new_tab(main, SITE_A, true);
+    // without a view. The page's port refuses at once: a load to port 9
+    // never ends on a CI runner and was saved as a new tab.
+    f.browser.new_tab(main, &WEB, true);
     assert_eq!(f.uris(main).iter().filter(|tab| **tab == uri).count(), 2);
 
     let again = f.reopen();
-    assert_eq!(again.uris(main), [uri.as_str(), SITE_A]);
+    assert_eq!(again.uris(main), [uri.as_str(), WEB.as_str()]);
     let restored = again.browser.workspaces.borrow()[main.index()].tabs[0].clone();
     assert_eq!(restored.title(), "Local notes");
     assert!(
@@ -3116,7 +3117,7 @@ fn a_tab_on_a_local_file_is_restored() {
     std::fs::remove_file(&file).unwrap();
     drop(again);
     let last = f.reopen();
-    assert_eq!(last.uris(main), [uri.as_str(), SITE_A]);
+    assert_eq!(last.uris(main), [uri.as_str(), WEB.as_str()]);
     assert_eq!(last.active().uri(), uri);
     assert!(
         wait_until(WAIT, || last.problem().is_some()),
