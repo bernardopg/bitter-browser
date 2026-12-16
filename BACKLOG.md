@@ -35,11 +35,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   crash in the test suite (`NetworkCache::dumpFileChanged`, WebKitGTK 2.52.6
   and 2.54.5, 2026-12-16); the tests now move the cache folder aside
   (`test_support::remove_profile`). Not reproduced in the browser itself.
-- Dimmed text in the light style. libadwaita's `.dim-label` puts text at
-  3.2:1 on white (measured 2026-12-16, libadwaita 1.10.0), below the
-  4.5:1 WCAG asks for text; the browser dims secondary text in several
-  places (command palette, address suggestions). Found by DEV-03.3, whose
-  panels do not dim text; a candidate for UI-06.4.
 
 ## Distribution
 
