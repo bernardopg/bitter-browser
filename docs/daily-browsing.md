@@ -279,8 +279,9 @@ with the panel you looked at last. **Move Inspector to the Other Side**
 moves them too. Each tab has its own panels. Reload the page to capture
 startup messages and requests. Close the panels with the close button of
 their toolbar to stop recording in an ordinary tab. An automation client
-that is already watching a tab shares the log. The Console's **Clear**
-empties only the panel, and the client keeps reading every message.
+that is already watching a tab shares the log. The Console's and the
+Network panel's **Clear** empty only the panel, and the client keeps
+reading every message and request.
 
 - **Console** lists each message with its level, source, time and repeat
   count; adjacent identical messages from the same source make one row.
@@ -291,11 +292,21 @@ empties only the panel, and the client keeps reading every message.
   JavaScript and press Enter to evaluate it: the command and its result
   appear in the panel only. Up and Down recall commands. Only execute
   code you trust.
-- **Network** shows timing bars, status, method, content type and URL.
-  Filter by URL or status, then turn on **Details** for headers and a
-  preview of retained text responses. **Copy HAR** copies the full log,
-  including entries hidden by the filter. Known credential headers are
-  masked. URLs, bodies and console messages can still contain secrets.
+- **Network** lists each request with its address, method, status, type,
+  initiator, size, time and a waterfall bar. Errors and 4xx answers carry
+  an icon and a color; a request with no answer says *Failed*, and one
+  the browser blocked after a redirect (a content filter, a blocked
+  address, offline mode) says *Blocked*. A request a filter blocks before
+  it starts is not listed: the engine does not report it. Filter by type,
+  by status or by text (address, method, status or type). The line at
+  the bottom counts the requests, the bytes transferred and decoded, and
+  the time from the start of the first request to the end of the last,
+  for the rows the filters show. **Clear** hides the requests so far.
+  Select a request and turn on **Details** for its headers and a preview
+  of its retained text response. **Copy** copies the rows shown, and
+  **Copy HAR** every request since the last clear, also those the filters
+  hide. Known credential headers are masked. URLs, bodies and console
+  messages can still contain secrets.
 - **Elements** takes a selector. Refresh to see the first match, box,
   children and computed styles. Enter a CSS property and value to set
   an inline declaration. Remove deletes that inline declaration.
