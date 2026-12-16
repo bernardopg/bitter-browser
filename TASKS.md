@@ -80,8 +80,8 @@ are active in each package the project ships. The threat model names this
 task as the place where that is verified.
 
 **Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
-#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 and .7
-open).
+#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 done on
+branch `sec/sec-01-4-flatpak`; .7 open).
 [docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
 every web process of version 0.9.0 had all ten layers (bubblewrap; user,
 mount, PID and network namespaces; a seccomp filter; no new privileges; no
@@ -89,10 +89,13 @@ home directory, no profile and no direct session bus) in a build of the
 repository and in the `.deb`, `.rpm`, pacman and portable packages on
 x86-64 under X11, and on 2026-12-15 in CI for every native package on
 x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
-all ten under X11, Wayland and Broadway (SEC-01.5). Not checked yet: the
-Flatpak, which the [support contract](docs/support.md#matrix) therefore
-lists as built and tested, not supported, until SEC-01.4 and SEC-01.7
-(DOC-01.1, 2026-12-16). Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
+all ten under X11, Wayland and Broadway (SEC-01.5). On 2026-12-16 the
+Flatpak bundle on x86-64 had every layer of the application sandbox and
+of the sandbox Flatpak makes for each web process, and in CI on x86-64
+and aarch64 (SEC-01.4). The
+[support contract](docs/support.md#matrix) lists the Flatpak as built and
+tested, not supported, until SEC-01.7 (DOC-01.1, 2026-12-16).
+Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
   (SEC-01.6).
@@ -104,6 +107,9 @@ lists as built and tested, not supported, until SEC-01.4 and SEC-01.7
 - WebKitGTK's network process is not confined at all, and a web process
   has the sound, camera and graphics devices: stated in the document and
   the threat model; not the browser's to change.
+- Inside the Flatpak, `--talk-name=org.freedesktop.secrets` reaches every
+  item of an unlocked keyring, and a locale the runtime lacks stops every
+  web process from starting: both in `BACKLOG.md` (SEC-01.4).
 
 - [x] **SEC-01.1 — Spike and probe.** Find how to observe the sandbox of a
   running browser from outside, on the development machine (Arch, native):
@@ -171,13 +177,28 @@ lists as built and tested, not supported, until SEC-01.4 and SEC-01.7
   `systempaths=unconfined` and the packages' scripts changed kernel
   settings of the host; see the warning in
   [docs/sandbox.md](docs/sandbox.md#running-the-checks).
-- [ ] **SEC-01.4 — Flatpak.** Run the probe on the installed Flatpak on
+- [x] **SEC-01.4 — Flatpak.** Run the probe on the installed Flatpak on
   both architectures: the application sandbox, the permissions of the
   manifest as `flatpak info --show-permissions` gives them, and what the
   web process is confined by inside it. Compare the permissions with what
   the browser needs and remove what it does not. *Done when* the report is
   in CI and every permission of the manifest has a reason in
   `docs/sandbox.md`.
+  *Evidence (2026-12-16):* the *Flatpak bundle* jobs of *Packages* run
+  [49741368120](https://github.com/bernardopg/bitter-browser/actions/runs/49741368120)
+  (commit 54d679d) passed the probe on x86-64 (`ubuntu-26.04`, Flatpak
+  1.16.6) and aarch64 (`ubuntu-26.04-arm`): every layer of the application
+  sandbox and of each web process, and the installed permissions equal the
+  manifest's, each with a reason in
+  [Inside the Flatpak](docs/sandbox.md#inside-the-flatpak); reports
+  `sandbox-probe-flatpak-<arch>`. None was removed: a feature needs each
+  one. The first CI run, on `ubuntu-24.04-arm` with host Flatpak 1.14.6,
+  found web processes without a sandbox of their own: before Flatpak
+  1.16.0 the portal looks for the application with its own environment
+  and WebKitGTK then starts web processes unconfined, with only a warning
+  in the log. The probe fails on that, and it is in
+  [Findings](docs/sandbox.md#findings) and `BACKLOG.md`, with the owner's
+  decision on what the browser should do open there.
 - [x] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
   Wayland compositor and Broadway (headless without Xvfb). *Done when*
   each has a row, or a reason why it cannot be run in CI and a line in the
