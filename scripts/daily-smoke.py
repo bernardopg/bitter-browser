@@ -45,6 +45,7 @@ document.getElementById("file").addEventListener("change", async (event) => {
   const text = await file.text();
   fetch("/uploaded?" + encodeURIComponent([file.name, file.size, text.length].join("|")));
 });
+addEventListener("load", () => fetch("/event?" + encodeURIComponent("upload-page=loaded")));
 </script>"""
 # SEC-01.2: what a page can reach outside its place. `OUT` is the address of
 # a directory of files no page should read and `BASE` the loopback fixture,
@@ -426,14 +427,22 @@ class Browser:
             pending.extend(children.get(pid, []))
         return None
 
-    def dialog(self, title=None):
-        """Find a visible dialog owned by the browser, optionally by exact title."""
+    def windows(self):
+        """The visible windows of the browser process."""
+        command = ["xdotool", "search", "--onlyvisible", "--pid", str(self.pid())]
+        return subprocess.run(command, text=True, capture_output=True).stdout.split()
+
+    def dialog(self, title=None, before=()):
+        """Find a visible dialog owned by the browser, optionally by exact title.
+
+        `before` lists windows that were there already: a dialog that opens
+        must not be mistaken for one of them."""
         def find():
             command = ["xdotool", "search", "--onlyvisible", "--pid", str(self.pid())]
             if title:
                 command += ["--all", "--name", f"^{re.escape(title)}$"]
             found = subprocess.run(command, text=True, capture_output=True).stdout.split()
-            others = [window for window in found if window != self.window]
+            others = [window for window in found if window != self.window and window not in before]
             return others[-1] if others else None
         try:
             window = eventually(find, "No dialog window opened")
@@ -448,6 +457,35 @@ class Browser:
         self.focus_window(window)
         time.sleep(0.5)
         return window
+
+    def choose_file(self, chooser, path):
+        """Give `path` to an open GTK file chooser through its location entry.
+
+        On a busy computer GTK can lose the path or the Return (seen on
+        2026-12-16, with uploads failing 2 times in 6). The inline completion
+        of a folder that finished loading late is inserted among the typed
+        characters and garbles the path. A Return that comes before the
+        chooser has looked at the typed text finds its Open button
+        insensitive and does nothing. Nothing outside the chooser shows
+        either, except that it stays open: while it does, Return is pressed
+        again, and the path is typed again when that does not help."""
+        for attempt in range(3):
+            self.key("ctrl+l")
+            self.key("ctrl+a", "BackSpace")
+            self.xdotool("type", "--clearmodifiers", "--delay", "10", str(path))
+            time.sleep(0.5)
+            # Drop any inline completion GTK appended after the cursor.
+            self.key("shift+End", "Delete")
+            if self.screenshots and attempt == 0:
+                subprocess.run(["import", "-window", "root", str(self.screenshots / "upload-dialog.png")])
+            for _ in range(3):
+                self.key("Return")
+                try:
+                    eventually(lambda: chooser not in self.windows(), "", timeout=3)
+                    return attempt
+                except AssertionError:
+                    pass
+        raise AssertionError(f"The file chooser did not take {path}")
 
     def size(self):
         geometry = dict(line.split("=", 1) for line in self.xdotool(
@@ -1611,18 +1649,17 @@ def dialogs_and_persistence(binary, directory, base, screenshots):
         eventually(lambda: str(chosen) in (browser.inspect("downloads") or ""),
                    "The download list was not saved")
 
+        # The file field is clicked once its page has loaded: before, on a
+        # busy computer, the click found no field and no chooser opened.
+        since = Fixture.event_mark()
         browser.enter(f"{base}/upload")
-        time.sleep(1)
+        eventually(lambda: Fixture.event("upload-page", since), "The upload page did not load")
+        before = browser.windows()
         browser.click(300, 88)
-        browser.dialog()
-        browser.key("ctrl+l")
-        browser.xdotool("type", "--clearmodifiers", "--delay", "10", str(chosen))
-        time.sleep(0.5)
-        # Drop any inline completion GTK appended after the cursor.
-        browser.key("shift+End", "Delete")
-        if screenshots:
-            subprocess.run(["import", "-window", "root", str(screenshots / "upload-dialog.png")])
-        browser.key("Return")
+        # A window that was open already, such as a popover of the address
+        # bar, is not the chooser.
+        chooser = browser.dialog(before=before)
+        browser.choose_file(chooser, chosen)
         size = len(DOWNLOAD_BODY)
         eventually(lambda: f"picked name.txt|{size}|{size}" in Fixture.uploads,
                    f"The page did not receive the uploaded file: {Fixture.uploads}")
