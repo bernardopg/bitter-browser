@@ -56,6 +56,11 @@ All notable changes to Bitter Browser are documented here. The format follows
   engine refused what the page asked for, such as a notification
   permission. The page now reports the input it handled, and the browser
   asks it nothing until then.
+- Test sessions started at the same moment no longer share a display.
+  `scripts/headless-session.sh` starts an Xvfb of its own on a free display
+  number, with a cookie of its own, instead of `xvfb-run -a`, which on Arch
+  Linux put such sessions on one display and lost or doubled their clicks.
+  `scripts/headless-session-check.py` checks it in CI.
 - **A temporary profile of automation (`--temporary`) no longer stays on
   disk after its browser ends.** The engine's network process wrote the
   sites' data (cookies, storage, the cache, tracking prevention) on its
