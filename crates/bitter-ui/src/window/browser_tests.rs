@@ -93,6 +93,47 @@ impl Fixture {
         }
     }
 
+    /// Closes the window and opens a new one on the same profile, as a
+    /// restart does. The new fixture leaves the profile's folder to this
+    /// one, which removes it.
+    pub(super) fn reopen(&self) -> Fixture {
+        self.window.window.close();
+        settle();
+        let entry = bitter_core::profiles::ProfileEntry {
+            id: self.profile.id().to_owned(),
+            name: "Default".to_owned(),
+            protection: None,
+            color: 0,
+        };
+        let unlocked =
+            crate::profile_session::unlock(&self.profile, &entry, self.key.clone()).unwrap();
+        let reopened = BitterWindow::new(
+            &crate::test_support::app(),
+            &unlocked.data,
+            unlocked.history,
+            unlocked.bookmarks,
+            unlocked.config,
+            None,
+        );
+        reopened.present();
+        settle();
+        let dir = self.dir.as_ref().unwrap().path();
+        Fixture {
+            browser: reopened.browser.clone(),
+            window: reopened,
+            profile: Profile::open_at(
+                &dir.join("config2"),
+                &dir.join("data2"),
+                &dir.join("cache2"),
+            )
+            .unwrap(),
+            vault: self.vault.clone(),
+            key: self.key.clone(),
+            dir: Some(tempfile::tempdir().unwrap()),
+            _guard: crate::test_support::gtk_relock(),
+        }
+    }
+
     /// The session as it is saved in the profile, as text.
     pub(super) fn saved_session(&self) -> Option<String> {
         self.vault
@@ -2991,37 +3032,7 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     }
 
     // A new window on the same profile restores all of it.
-    let entry = bitter_core::profiles::ProfileEntry {
-        id: f.profile.id().to_owned(),
-        name: "Default".to_owned(),
-        protection: None,
-        color: 0,
-    };
-    let unlocked = crate::profile_session::unlock(&f.profile, &entry, f.key.clone()).unwrap();
-    let reopened = BitterWindow::new(
-        &crate::test_support::app(),
-        &unlocked.data,
-        unlocked.history,
-        unlocked.bookmarks,
-        unlocked.config,
-        None,
-    );
-    reopened.present();
-    settle();
-    let again = Fixture {
-        browser: reopened.browser.clone(),
-        window: reopened,
-        profile: Profile::open_at(
-            &f.dir.as_ref().unwrap().path().join("config2"),
-            &f.dir.as_ref().unwrap().path().join("data2"),
-            &f.dir.as_ref().unwrap().path().join("cache2"),
-        )
-        .unwrap(),
-        vault: f.vault.clone(),
-        key: f.key.clone(),
-        dir: Some(tempfile::tempdir().unwrap()),
-        _guard: crate::test_support::gtk_relock(),
-    };
+    let again = f.reopen();
     assert_eq!(again.sidebar(main), before);
     assert_eq!(again.active().uri(), SITE_C);
     assert_eq!(again.selected(main), 1);

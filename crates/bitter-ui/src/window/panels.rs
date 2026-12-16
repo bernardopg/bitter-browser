@@ -1,6 +1,11 @@
-//! Per-tab GTK diagnostics. The full Web Inspector remains available on F12.
+//! Bitter DevTools: the native Console, Network, Storage, Elements and
+//! Performance panels of a tab, in the tab's dock where the Web Inspector
+//! docks. The full Web Inspector remains available on F12 and from the
+//! panels' toolbar; one of the two holds the dock at a time.
+use super::inspector::place;
 use super::*;
 use crate::webview::agent_log::{AgentLog, ConsoleMessage, clip};
+use crate::webview::tab::DevtoolsPanels;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -55,11 +60,27 @@ fn network_rows(log: &AgentLog) -> Vec<Value> {
     }).collect()
 }
 
+/// The panel's text; tests and the measurement read it.
+#[cfg(test)]
 fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String {
+    render_counted(log, network, filter, details).0
+}
+
+/// The panel's text, the number of rows the filter leaves and the number
+/// of rows the recorder holds.
+fn render_counted(
+    log: &AgentLog,
+    network: bool,
+    filter: &str,
+    details: bool,
+) -> (String, usize, usize) {
     let mut out = String::new();
+    let mut shown = 0;
+    let total;
     let filter = filter.to_lowercase();
     if network {
         let (rows, dropped) = log.network.list(false);
+        total = rows.len();
         let _ = writeln!(out, "{} requests  ·  {dropped} dropped", rows.len());
         let end = rows
             .iter()
@@ -95,6 +116,7 @@ fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String 
                 " ".repeat(((r.started_ms - start) as f64 / scale) as usize),
                 "━".repeat((r.duration_ms.unwrap_or(0) as f64 / scale).ceil().max(1.) as usize)
             );
+            shown += 1;
             let _ = writeln!(out, "{waterfall:23} {label}");
             if details {
                 for (section, pairs) in [
@@ -119,6 +141,7 @@ fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String 
         }
     } else {
         let (rows, dropped) = log.console.list(false);
+        total = rows.len();
         let _ = writeln!(out, "{} messages  ·  {dropped} dropped", rows.len());
         let mut it = rows.iter().peekable();
         while let Some(msg) = it.next() {
@@ -129,6 +152,7 @@ fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String 
             }
             let line = format!("{:5}  {}  {}", msg.level, msg.text, msg.source);
             if line.to_lowercase().contains(&filter) {
+                shown += 1;
                 let _ = writeln!(
                     out,
                     "{line}{}",
@@ -141,12 +165,65 @@ fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String 
             }
         }
     }
-    out
+    (out, shown, total)
+}
+
+/// An empty state of a panel, as the brand book gives it: a compact status
+/// page in place of the list.
+fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
+    let page = adw::StatusPage::builder()
+        .icon_name(icon)
+        .title(title)
+        .description(description)
+        .vexpand(true)
+        .build();
+    page.add_css_class("compact");
+    page
+}
+
+/// A button of an empty state.
+fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
+    let button = gtk4::Button::builder()
+        .label(label)
+        .halign(gtk4::Align::Center)
+        .build();
+    button.add_css_class("pill");
+    page.set_child(Some(&button));
+    button
+}
+
+/// A button with an icon only: its tooltip is its accessible name.
+fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
+    let button = gtk4::Button::builder()
+        .icon_name(icon)
+        .tooltip_text(tooltip)
+        .build();
+    button.add_css_class("flat");
+    button.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
+    button
+}
+
+/// A row of a panel's controls.
+fn toolbar() -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    row.add_css_class("devtools-toolbar");
+    row
+}
+
+/// A toolbar that scrolls sideways when the dock is narrower than its
+/// controls, so the panels take any size the person gives the dock.
+fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
+    gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::External)
+        .vscrollbar_policy(gtk4::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(row)
+        .build()
 }
 
 fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box {
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let row = toolbar();
     let filter = gtk4::SearchEntry::builder()
         .placeholder_text(if network {
             "Filter by method, status or URL"
@@ -166,7 +243,15 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
     } else {
         &["Copy", "Clear"][..]
     } {
-        let button = gtk4::Button::with_label(name);
+        let button = match *name {
+            "Copy" => icon_button("edit-copy-symbolic", "Copy"),
+            "Clear" => icon_button("edit-clear-all-symbolic", "Clear"),
+            _ => {
+                let button = gtk4::Button::with_label(name);
+                button.add_css_class("flat");
+                button
+            }
+        };
         let log = log.clone();
         let text = text.clone();
         let name = *name;
@@ -200,12 +285,49 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
         });
         row.append(&button);
     }
-    page.append(&row);
-    page.append(&scroll);
+    page.append(&scrolling(&row));
+    // The list, or the empty state that stands for it.
+    let content = gtk4::Stack::new();
+    content.add_named(&scroll, Some("list"));
+    let empty = if network {
+        empty_state(
+            "network-transmit-receive-symbolic",
+            "No requests",
+            "Requests this tab makes from now on appear here. Reload the page to record its own.",
+        )
+    } else {
+        empty_state(
+            "text-x-generic-symbolic",
+            "No messages",
+            "Messages this page logs from now on appear here. Reload the page to see what it logs while loading.",
+        )
+    };
+    let web = view.web.downgrade();
+    empty_action(&empty, "Reload").connect_clicked(move |_| {
+        if let Some(web) = web.upgrade() {
+            web.reload();
+        }
+    });
+    content.add_named(&empty, Some("empty"));
+    let unmatched = empty_state("edit-find-symbolic", "No matches", "");
+    let clearing = filter.downgrade();
+    empty_action(&unmatched, "Clear Filter").connect_clicked(move |_| {
+        if let Some(filter) = clearing.upgrade() {
+            filter.set_text("");
+        }
+    });
+    content.add_named(&unmatched, Some("unmatched"));
+    content.set_visible_child_name("empty");
+    page.append(&content);
     if !network {
         let input = gtk4::Entry::builder()
             .placeholder_text("Evaluate JavaScript in this tab   ↵")
+            .margin_start(6)
+            .margin_end(6)
+            .margin_top(6)
+            .margin_bottom(6)
             .build();
+        input.add_css_class("monospace");
         let web = view.web.downgrade();
         let log = log.clone();
         let history = Rc::new(RefCell::new(VecDeque::<String>::new()));
@@ -281,10 +403,20 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
             return glib::ControlFlow::Break;
         };
         if page.is_mapped() {
-            show(
-                &text,
-                &render(&log, network, &filter.text(), details.is_active()),
-            );
+            let filter = filter.text();
+            let (value, shown, total) = render_counted(&log, network, &filter, details.is_active());
+            let state = if total == 0 {
+                "empty"
+            } else if shown == 0 {
+                unmatched.set_description(Some(&glib::markup_escape_text(&format!(
+                    "Nothing matches “{filter}”."
+                ))));
+                "unmatched"
+            } else {
+                "list"
+            };
+            show(&text, &value);
+            content.set_visible_child_name(state);
         }
         glib::ControlFlow::Continue
     });
@@ -294,8 +426,8 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
 const INSPECT: &str = include_str!("inspect.js");
 
 fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    let controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let controls = toolbar();
     let selector = gtk4::Entry::builder()
         .placeholder_text("CSS selector")
         .text("body")
@@ -325,9 +457,17 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         controls.append(&value);
     }
     let (scroll, text) = output();
+    // Storage that could not be read says so in place of the text.
+    let content = gtk4::Stack::new();
+    content.add_named(&scroll, Some("text"));
+    let failed = empty_state("dialog-warning-symbolic", "Storage not read", "");
+    content.add_named(&failed, Some("failed"));
+    let retry = empty_action(&failed, "Try Again");
     let generation = Rc::new(Cell::new(0u64));
     let web = view.web.downgrade();
     let output = text.downgrade();
+    let shown = content.downgrade();
+    let failure = failed.downgrade();
     let inspect = Rc::new(move |action: &str| {
         let (Some(web), Some(text)) = (web.upgrade(), output.upgrade()) else {
             return;
@@ -339,6 +479,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let latest = generation.clone();
         let uri = web.uri();
         let weak = web.downgrade();
+        let (shown, failure) = (shown.clone(), failure.clone());
         web.evaluate_javascript(
             &script,
             Some("bitter-inspection"),
@@ -348,8 +489,18 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 if latest.get() != current || weak.upgrade().is_none_or(|w| w.uri() != uri) {
                     return;
                 }
+                let (Some(content), Some(failed)) = (shown.upgrade(), failure.upgrade()) else {
+                    return;
+                };
                 match reply {
-                    Ok(result) => show(&text, &result.to_str()),
+                    Ok(result) => {
+                        show(&text, &result.to_str());
+                        content.set_visible_child_name("text");
+                    }
+                    Err(err) if panel == "Storage" => {
+                        failed.set_description(Some(&glib::markup_escape_text(&err.to_string())));
+                        content.set_visible_child_name("failed");
+                    }
                     Err(err) => show(&text, &err.to_string()),
                 }
             },
@@ -359,20 +510,30 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         if panel == "Performance" && action != "read" {
             continue;
         }
-        let button = gtk4::Button::with_label(label);
+        let button = if action == "read" {
+            icon_button("view-refresh-symbolic", label)
+        } else {
+            let button = gtk4::Button::with_label(label);
+            button.add_css_class("flat");
+            button
+        };
         let run = inspect.clone();
         button.connect_clicked(move |_| run(action));
         controls.append(&button);
     }
-    page.append(&controls);
-    page.append(&scroll);
+    let run = inspect.clone();
+    retry.connect_clicked(move |_| run("read"));
+    page.append(&scrolling(&controls));
+    page.append(&content);
     page.connect_map(move |_| inspect("read"));
     let weak = text.downgrade();
+    let shown = content.downgrade();
     let handler = Cell::new(Some(view.web.connect_load_changed(move |_, event| {
         if event == webkit6::LoadEvent::Started
-            && let Some(text) = weak.upgrade()
+            && let (Some(text), Some(content)) = (weak.upgrade(), shown.upgrade())
         {
             show(&text, "Page changed. Refresh to inspect it.");
+            content.set_visible_child_name("text");
         }
     })));
     let web = view.web.downgrade();
@@ -384,54 +545,107 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     page
 }
 
+/// The panels, in the order of their tabs: the name kept in
+/// `inspector.json` and the tab's label.
+const PANELS: [(&str, &str); 5] = [
+    ("console", "Console"),
+    ("network", "Network"),
+    ("storage", "Storage"),
+    ("elements", "Elements"),
+    ("performance", "Performance"),
+];
+
+/// Whether a tab shows a web page: not a page of the browser, and not
+/// none.
+fn view_has_page(uri: Option<&str>) -> bool {
+    uri.is_some_and(|uri| !uri.is_empty() && uri != "about:blank" && !uri.starts_with("bitter:"))
+}
+
+/// Whether `child` of a tab's dock is its panels.
+pub(super) fn docked(view: &TabView, child: &gtk4::Widget) -> bool {
+    view.panels
+        .borrow()
+        .as_ref()
+        .is_some_and(|panels| panels.frame.upcast_ref::<gtk4::Widget>() == child)
+}
+
+/// Closes a tab's panels and ends their capture: an ordinary tab stops
+/// recording and its recorder is emptied.
+pub(super) fn close_panels(view: &TabView) {
+    let Some(panels) = view.panels.take() else {
+        return;
+    };
+    for handler in panels.handlers {
+        view.web.disconnect(handler);
+    }
+    if view
+        .dock
+        .end_child()
+        .is_some_and(|child| child == panels.frame)
+    {
+        view.dock.set_end_child(None::<&gtk4::Widget>);
+    }
+    if view.agent.get().is_none()
+        && let Some((log, script)) = view.diagnostics.get()
+    {
+        view.recording.set(false);
+        view.content.remove_script(script);
+        log.console.list(true);
+        log.network.list(true);
+        log.sent.borrow_mut().clear();
+    }
+}
+
 impl Browser {
+    /// Opens Bitter DevTools of a tab in its dock, on the side and at the
+    /// size the dock had last, with the panel shown last. When the panels
+    /// are open already, moves the focus into them.
     pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>) {
-        if let Some(window) = view.panels.borrow().as_ref() {
-            window.present();
+        if let Some(panels) = view.panels.borrow().as_ref() {
+            if let Some(page) = panels.stack.visible_child() {
+                page.child_focus(gtk4::DirectionType::TabForward);
+            }
             return;
+        }
+        // The panels take the dock's place from the inspector.
+        if view.dock.end_child().is_some()
+            && let Some(inspector) = view.web.inspector()
+        {
+            inspector.close();
         }
         let log = self.start_diagnostics(view);
         Self::observe_current_page(view);
-        let notebook = gtk4::Notebook::builder()
-            .scrollable(true)
-            .vexpand(true)
-            .build();
-        for (label, network) in [("Console", false), ("Network", true)] {
-            let page = log_panel(view, &log, network);
-            notebook.append_page(&page, Some(&gtk4::Label::new(Some(label))));
+        let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
+        for (name, title) in PANELS {
+            let page = match name {
+                "console" => log_panel(view, &log, false),
+                "network" => log_panel(view, &log, true),
+                _ => inspection_panel(view, title),
+            };
+            stack.add_titled(&page, Some(name), title);
         }
-        for label in ["Elements", "Storage", "Performance"] {
-            notebook.append_page(
-                &inspection_panel(view, label),
-                Some(&gtk4::Label::new(Some(label))),
-            );
+        let saved = self.inspector_layout.borrow().panel().to_owned();
+        if stack.child_by_name(&saved).is_some() {
+            stack.set_visible_child_name(&saved);
         }
-        let root = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-        for set in [
-            gtk4::Box::set_margin_top,
-            gtk4::Box::set_margin_bottom,
-            gtk4::Box::set_margin_start,
-            gtk4::Box::set_margin_end,
-        ] {
-            set(&root, 10);
-        }
-        let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        let location = gtk4::Label::builder()
-            .hexpand(true)
-            .xalign(0.)
-            .ellipsize(gtk4::pango::EllipsizeMode::End)
-            .build();
-        view.web
-            .bind_property("uri", &location, "label")
-            .sync_create()
-            .build();
-        bar.append(&location);
+        let weak = Rc::downgrade(self);
+        stack.connect_visible_child_name_notify(move |stack| {
+            if let (Some(browser), Some(name)) = (weak.upgrade(), stack.visible_child_name())
+                && let Err(error) = browser.inspector_layout.borrow_mut().set_panel(&name)
+            {
+                tracing::warn!("Could not save the panel shown last: {error}");
+            }
+        });
+
+        let bar = toolbar();
+        bar.append(&gtk4::StackSwitcher::builder().stack(&stack).build());
+        bar.append(&gtk4::Box::builder().hexpand(true).build());
         let preserve = gtk4::CheckButton::with_label("Preserve log");
         bar.append(&preserve);
         let keep = preserve.downgrade();
         let observed = log.clone();
         let ordinary = view.agent.get().is_none();
-        let handler = view.web.connect_load_changed(move |_, event| {
+        let mut handlers = vec![view.web.connect_load_changed(move |_, event| {
             if ordinary
                 && event == webkit6::LoadEvent::Started
                 && keep.upgrade().is_some_and(|p| !p.is_active())
@@ -440,53 +654,160 @@ impl Browser {
                 observed.network.list(true);
                 observed.sent.borrow_mut().clear();
             }
-        });
-        let handler = Cell::new(Some(handler));
-        let inspect = gtk4::Button::with_label("Web Inspector");
-        let web = view.web.downgrade();
+        })];
+        let inspect = gtk4::Button::builder()
+            .label("Web Inspector")
+            .tooltip_text("Open the Web Inspector in this dock")
+            .build();
+        inspect.add_css_class("flat");
+        inspect.set_widget_name("devtools-inspector");
+        let tab = Rc::downgrade(view);
         inspect.connect_clicked(move |_| {
-            if let Some(i) = web.upgrade().and_then(|web| web.inspector()) {
-                i.show();
+            let Some(view) = tab.upgrade() else {
+                return;
+            };
+            close_panels(&view);
+            if let Some(inspector) = view.web.inspector() {
+                inspector.show();
             }
         });
         bar.append(&inspect);
-        root.append(&bar);
-        root.append(&notebook);
-        let window = gtk4::Window::builder()
-            .title("Bitter DevTools")
-            .default_width(960)
-            .default_height(570)
-            .child(&root)
-            .build();
+        let close = icon_button("window-close-symbolic", "Close Bitter DevTools");
+        close.set_widget_name("devtools-close");
         let tab = Rc::downgrade(view);
-        window.connect_close_request(move |_| {
+        close.connect_clicked(move |_| {
             if let Some(view) = tab.upgrade() {
-                if let Some(id) = handler.take() {
-                    view.web.disconnect(id);
-                }
-                view.panels.take();
-                if view.agent.get().is_none()
-                    && let Some((log, script)) = view.diagnostics.get()
-                {
-                    view.recording.set(false);
-                    view.content.remove_script(script);
-                    log.console.list(true);
-                    log.network.list(true);
-                    log.sent.borrow_mut().clear();
-                }
+                close_panels(&view);
+                view.web.grab_focus();
             }
-            glib::Propagation::Proceed
         });
-        view.panels.replace(Some(window.clone()));
-        window.present();
+        bar.append(&close);
+
+        // A page of the browser has nothing to inspect.
+        let body = gtk4::Stack::new();
+        body.add_named(&stack, Some("panels"));
+        body.add_named(
+            &empty_state(
+                "action-unavailable-symbolic",
+                "Nothing to inspect",
+                "Bitter DevTools reads web pages. This tab shows a page of the browser itself.",
+            ),
+            Some("nothing"),
+        );
+        let show_body = |body: &gtk4::Stack, uri: Option<&str>| {
+            body.set_visible_child_name(if view_has_page(uri) {
+                "panels"
+            } else {
+                "nothing"
+            });
+        };
+        show_body(&body, view.web.uri().as_deref());
+        let weak = body.downgrade();
+        handlers.push(view.web.connect_uri_notify(move |web| {
+            if let Some(body) = weak.upgrade() {
+                show_body(&body, web.uri().as_deref());
+            }
+        }));
+
+        let frame = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        frame.add_css_class("devtools");
+        frame.update_property(&[gtk4::accessible::Property::Label("Bitter DevTools")]);
+        frame.append(&scrolling(&bar));
+        frame.append(&body);
+        view.placing_inspector.set(true);
+        view.dock.set_end_child(Some(&frame));
+        view.panels.replace(Some(DevtoolsPanels {
+            frame,
+            stack: stack.clone(),
+            handlers,
+        }));
+        let side = self.inspector_layout.borrow().side();
+        let share = self.inspector_layout.borrow().share(side);
+        place(view, side, share);
+        if let Some(page) = stack.visible_child() {
+            page.child_focus(gtk4::DirectionType::TabForward);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::browser_tests::{Fixture, WAIT};
+    use super::super::inspector::dock_length;
     use super::*;
     use crate::test_support::{Server, page, wait_until};
+    use bitter_core::inspector_layout::{DEFAULT_SHARE, InspectorLayout, Side};
+
+    /// The panels' stack of a tab view.
+    fn stack(view: &TabView) -> gtk4::Stack {
+        view.panels.borrow().as_ref().unwrap().stack.clone()
+    }
+
+    /// A panel's page.
+    fn panel(view: &TabView, name: &str) -> gtk4::Widget {
+        stack(view).child_by_name(name).unwrap()
+    }
+
+    /// The first widget below `widget` of type `T`, or named `name`.
+    fn find<T: IsA<gtk4::Widget>>(widget: &gtk4::Widget, name: Option<&str>) -> Option<T> {
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if name.is_none_or(|name| current.widget_name() == name)
+                && let Ok(found) = current.clone().downcast::<T>()
+            {
+                return Some(found);
+            }
+            if let Some(found) = find(&current, name) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    /// The toolbar of a panel's page.
+    fn controls(page: &gtk4::Widget) -> gtk4::Widget {
+        fn below(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if current.has_css_class("devtools-toolbar") {
+                    return Some(current);
+                }
+                if let Some(found) = below(&current) {
+                    return Some(found);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        below(page).unwrap()
+    }
+
+    /// A button of the panels' toolbar.
+    fn toolbar_button(view: &TabView, name: &str) -> gtk4::Button {
+        let frame = view.panels.borrow().as_ref().unwrap().frame.clone();
+        find(frame.upcast_ref(), Some(name)).unwrap()
+    }
+
+    fn saved(f: &Fixture) -> InspectorLayout {
+        InspectorLayout::open(f.vault.store("inspector.json")).0
+    }
+
+    /// The share of the tab the dock's end child takes now.
+    fn share(view: &TabView) -> f64 {
+        let total = f64::from(dock_length(&view.dock));
+        1.0 - f64::from(view.dock.position()) / total
+    }
+
+    fn placed(view: &TabView, expected: f64) -> bool {
+        !view.placing_inspector.get() && (share(view) - expected).abs() < 0.02
+    }
+
+    fn panels_docked(view: &TabView) -> bool {
+        view.dock
+            .end_child()
+            .is_some_and(|child| docked(view, &child))
+    }
 
     fn screenshot(label: &str) {
         if let Ok(folder) = std::env::var("BITTER_PANEL_SHOTS") {
@@ -521,24 +842,26 @@ mod tests {
         });
         let view = f.active().view().unwrap();
         f.browser.command("diagnostics");
-        let window = view.panels.borrow().clone().unwrap();
+        assert!(panels_docked(&view));
+        let book = stack(&view);
         f.browser.command("diagnostics");
-        assert_eq!(view.panels.borrow().as_ref(), Some(&window));
-        let book = window
-            .child()
-            .unwrap()
-            .last_child()
-            .unwrap()
-            .downcast::<gtk4::Notebook>()
-            .unwrap();
+        assert_eq!(stack(&view), book);
+        assert!(panels_docked(&view));
+        // The New Tab page is the browser's own: nothing to inspect.
+        let body = book.parent().and_downcast::<gtk4::Stack>().unwrap();
+        assert_eq!(body.visible_child_name().as_deref(), Some("nothing"));
         let log = &view.diagnostics.get().unwrap().0;
         f.load(&site.base, "Diagnostics");
         assert!(view.agent.get().is_none());
+        assert_eq!(body.visible_child_name().as_deref(), Some("panels"));
         assert!(wait_until(WAIT, || render(log, false, "", false).contains("answer")));
         assert!(render(log, false, "warn", false).contains("×2"));
-        let input = book
-            .nth_page(Some(0))
-            .unwrap()
+        let console = panel(&view, "console");
+        // The list replaces the empty state once something is logged.
+        let content = find::<gtk4::Stack>(&console, None).unwrap();
+        assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
+            == Some("list")));
+        let input = console
             .last_child()
             .unwrap()
             .downcast::<gtk4::Entry>()
@@ -560,7 +883,7 @@ mod tests {
             .iter()
             .any(|m| m.level == "‹" && m.text.contains("answer"))));
         screenshot("console");
-        book.set_current_page(Some(1));
+        book.set_visible_child_name("network");
         assert!(wait_until(WAIT, || render(log, true, "/data", true).contains("answer")));
         let details = render(log, true, "/data", true);
         assert!(
@@ -570,8 +893,8 @@ mod tests {
             "{details}"
         );
         assert!(network_rows(log).iter().any(|r| r["status"] == 200));
-        let controls = book.nth_page(Some(1)).unwrap().first_child().unwrap();
-        let filter = controls
+        let row = controls(&panel(&view, "network"));
+        let filter = row
             .first_child()
             .unwrap()
             .downcast::<gtk4::SearchEntry>()
@@ -583,7 +906,7 @@ mod tests {
             .downcast::<gtk4::CheckButton>()
             .unwrap()
             .set_active(true);
-        let clear = controls
+        let clear = row
             .last_child()
             .unwrap()
             .downcast::<gtk4::Button>()
@@ -607,29 +930,25 @@ mod tests {
         screenshot("network");
         clear.emit_clicked();
         assert!(log.network.list(false).0.is_empty());
+        // An empty list says so.
+        let content = find::<gtk4::Stack>(&panel(&view, "network"), None).unwrap();
+        assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
+            == Some("empty")));
         for (i, label, expected) in [
             (2, "elements", "BUTTON"),
             (3, "storage", "local"),
             (4, "performance", "/data"),
         ] {
-            book.set_current_page(Some(i));
-            let page = book.nth_page(Some(i)).unwrap();
-            let text = page
-                .last_child()
-                .unwrap()
-                .downcast::<gtk4::ScrolledWindow>()
-                .unwrap()
-                .child()
-                .unwrap()
-                .downcast::<gtk4::TextView>()
-                .unwrap();
+            book.set_visible_child_name(label);
+            let page = panel(&view, label);
+            let text = find::<gtk4::TextView>(&page, None).unwrap();
             let read = || {
                 let b = text.buffer();
                 b.text(&b.start_iter(), &b.end_iter(), false).to_string()
             };
             assert!(wait_until(WAIT, || read().contains(expected)), "{}", read());
             if i != 4 {
-                let row = page.first_child().unwrap();
+                let row = controls(&page);
                 let key = row.first_child().unwrap().next_sibling().unwrap();
                 let value = key.next_sibling().unwrap();
                 key.downcast::<gtk4::Entry>().unwrap().set_text(if i == 2 {
@@ -660,7 +979,9 @@ mod tests {
                 screenshot(label);
             }
         }
-        window.close();
+        toolbar_button(&view, "devtools-close").emit_clicked();
+        assert!(view.panels.borrow().is_none());
+        assert!(view.dock.end_child().is_none());
         assert!(!view.recording.get());
         assert!(log.console.list(false).0.is_empty());
         assert!(log.network.list(false).0.is_empty());
@@ -676,8 +997,113 @@ mod tests {
         );
         assert!(wait_until(WAIT, || render(log, false, "again", false)
             .contains("again")));
-        let panel = view.panels.borrow().clone().unwrap();
-        panel.close();
+        close_panels(&view);
+        assert!(!view.recording.get());
+    }
+
+    /// DEV-08.1: the panels open in the tab's dock with the tab and size
+    /// they had last, the Web Inspector takes their place from their
+    /// toolbar, and a restart on the same profile finds both again.
+    #[gtk4::test]
+    fn the_panels_dock_and_keep_their_tab_and_size_after_a_restart() {
+        let f = Fixture::new();
+        // WebKit docks the inspector only beside a page that has room.
+        f.window.window.set_size_request(1200, 900);
+        let site = Server::start(|_| page("Docked", &[], "<p>docked</p>"));
+        f.load(&site.base, "Docked");
+        let view = f.active().view().unwrap();
+        assert!(wait_until(WAIT, || view.web.height() >= 700));
+
+        f.browser.command("diagnostics");
+        assert!(panels_docked(&view));
+        assert!(super::super::inspector::inspector_open(&view));
+        assert_eq!(view.dock.orientation(), gtk4::Orientation::Vertical);
+        assert_eq!(
+            stack(&view).visible_child_name().as_deref(),
+            Some("console")
+        );
+        assert!(
+            wait_until(WAIT, || placed(&view, DEFAULT_SHARE)),
+            "share {}",
+            share(&view)
+        );
+
+        // Another tab and another size, kept for the profile.
+        stack(&view).set_visible_child_name("storage");
+        assert_eq!(saved(&f).panel(), "storage");
+        let half = dock_length(&view.dock) / 2;
+        view.dock.set_position(half);
+        assert!(wait_until(WAIT, || (saved(&f).share(Side::Bottom) - 0.5)
+            .abs()
+            < 0.02));
+
+        // The Web Inspector takes the dock from the panels, at their size.
+        toolbar_button(&view, "devtools-inspector").emit_clicked();
+        assert!(view.panels.borrow().is_none());
+        assert!(!view.recording.get());
+        let inspector = view.web.inspector().unwrap();
+        assert!(
+            wait_until(WAIT, || view.dock.end_child().is_some()
+                && view.dock.end_child()
+                    == inspector.web_view().map(|web| web.upcast())),
+            "the inspector did not dock"
+        );
+        assert!(
+            wait_until(WAIT, || placed(&view, 0.5)),
+            "share {}",
+            share(&view)
+        );
+
+        // And the panels take it back; the inspector closes.
+        f.browser.command("diagnostics");
+        assert!(panels_docked(&view));
+        assert!(wait_until(WAIT, || !inspector
+            .web_view()
+            .is_some_and(|web| web.is_visible())));
+        // WebKit's word that the inspector closed leaves the panels alone.
+        wait_until(Duration::from_millis(500), || false);
+        assert!(panels_docked(&view));
+        assert_eq!(
+            stack(&view).visible_child_name().as_deref(),
+            Some("storage")
+        );
+        assert!(
+            wait_until(WAIT, || placed(&view, 0.5)),
+            "share {}",
+            share(&view)
+        );
+        screenshot("dock");
+
+        // A restart on the same profile.
+        let again = f.reopen();
+        again.window.window.set_size_request(1200, 900);
+        again.load(&site.base, "Docked");
+        let view = again.active().view().unwrap();
+        assert!(view.panels.borrow().is_none());
+        again.browser.command("diagnostics");
+        assert!(panels_docked(&view));
+        assert_eq!(
+            stack(&view).visible_child_name().as_deref(),
+            Some("storage")
+        );
+        assert!(
+            wait_until(WAIT, || placed(&view, 0.5)),
+            "share {}",
+            share(&view)
+        );
+
+        // The other side keeps its own size.
+        again.browser.command("inspector_side");
+        assert_eq!(view.dock.orientation(), gtk4::Orientation::Horizontal);
+        assert!(panels_docked(&view));
+        assert!(
+            wait_until(WAIT, || placed(&view, DEFAULT_SHARE)),
+            "share {}",
+            share(&view)
+        );
+        assert_eq!(saved(&again).side(), Side::Right);
+        close_panels(&view);
+        assert!(view.dock.end_child().is_none());
     }
 
     /// The memory of this process and of the engine's processes it
@@ -776,7 +1202,7 @@ mod tests {
         let before = memory_kb();
         if open {
             f.browser.command("diagnostics");
-            assert!(view.panels.borrow().is_some());
+            assert!(panels_docked(&view));
             wait_until(Duration::from_millis(500), || false);
         }
         let opened = memory_kb();
@@ -853,8 +1279,7 @@ mod tests {
                 "console_first_show": first_show_ms,
                 "console_tick": median_ms(|| show(&text, &render(&log, false, "", false))),
             });
-            let panel = view.panels.borrow().clone().unwrap();
-            panel.close();
+            close_panels(&view);
         }
         let report = std::env::var("BITTER_DEVTOOLS_REPORT")
             .expect("BITTER_DEVTOOLS_REPORT names the file for the result");
