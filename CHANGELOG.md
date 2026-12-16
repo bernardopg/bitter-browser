@@ -56,6 +56,12 @@ All notable changes to Bitter Browser are documented here. The format follows
   engine refused what the page asked for, such as a notification
   permission. The page now reports the input it handled, and the browser
   asks it nothing until then.
+- **A temporary profile of automation (`--temporary`) no longer stays on
+  disk after its browser ends.** The engine's network process wrote the
+  sites' data (cookies, storage, the cache, tracking prevention) on its
+  own schedule, also after the browser had removed the profile, and made
+  some of its directories again. The engine now keeps the sites' data of
+  a temporary profile in memory and writes none of it to disk.
 
 ## [0.9.1] - 2026-12-16
 

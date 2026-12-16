@@ -657,4 +657,40 @@ pub(super) mod tests {
         assert_eq!(f.active().uri(), "bitter://history");
         assert!(!popover.is_visible());
     }
+
+    #[gtk4::test]
+    fn closing_the_window_with_the_address_bar_focused_logs_no_warning() {
+        let f = Fixture::new();
+        let (popover, _) = popover(&f);
+        let entry = f.entry();
+        entry.grab_focus();
+        entry.set_text("walking");
+        assert!(popover.is_visible());
+        let (weak_entry, weak_popover) = (entry.downgrade(), popover.downgrade());
+        drop((entry, popover));
+        // GtkEntry does not manage the popover it was given: unless the
+        // popover is released with it, finalizing the address bar logs
+        // "Finalizing GtkEntry, but it still has children left" (fixed in
+        // version 0.2.0).
+        let watch = crate::test_support::LogWatch::start();
+        drop(f);
+        assert!(
+            wait_until(WAIT, || weak_entry.upgrade().is_none()),
+            "the address bar outlived the window"
+        );
+        crate::test_support::settle();
+        // Without GTK_A11Y=none, GTK registers with the accessibility bus
+        // in the background, and the headless session has no registry: its
+        // complaint can arrive at any moment and is not the window's.
+        let logged: Vec<String> = watch
+            .logged()
+            .into_iter()
+            .filter(|message| !message.contains("org.a11y."))
+            .collect();
+        assert!(logged.is_empty(), "closing the window logged {logged:#?}");
+        assert!(
+            weak_popover.upgrade().is_none(),
+            "the suggestions popover outlived the window"
+        );
+    }
 }

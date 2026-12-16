@@ -35,6 +35,8 @@ def solid_png(size, rgb):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+# The application ID: the desktop file, the icon and the window class.
+APP_ID = "br.com.bebitterbebetter.browser.Bitter"
 FAVICON = solid_png(16, (232, 84, 42))
 DOWNLOAD_BODY = b"Bitter Browser download fixture\n" * 64
 UPLOAD_PAGE = """<style>input{position:absolute;top:20px;left:20px;width:300px;height:60px}</style>
@@ -145,6 +147,35 @@ XLIB.XKeysymToKeycode.restype = ctypes.c_ubyte
 XLIB.XFlush.argtypes = [ctypes.c_void_p]
 XLIB.XCloseDisplay.argtypes = [ctypes.c_void_p]
 XTST.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+
+
+class XClassHint(ctypes.Structure):
+    _fields_ = [("res_name", ctypes.c_void_p), ("res_class", ctypes.c_void_p)]
+
+
+XLIB.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XClassHint)]
+XLIB.XGetClassHint.restype = ctypes.c_int
+XLIB.XFree.argtypes = [ctypes.c_void_p]
+
+
+def window_class_name(window):
+    """The class of an X11 window (WM_CLASS), read with Xlib.
+
+    `xdotool getwindowclassname` would do, but the xdotool of Ubuntu 26.04
+    (3.20160805) does not have it.
+    """
+    display = XLIB.XOpenDisplay(None)
+    assert display, "Cannot open the X display"
+    hint = XClassHint()
+    try:
+        if not XLIB.XGetClassHint(display, int(window), ctypes.byref(hint)):
+            return None
+        return ctypes.string_at(hint.res_class).decode() if hint.res_class else None
+    finally:
+        for pointer in (hint.res_name, hint.res_class):
+            if pointer:
+                XLIB.XFree(pointer)
+        XLIB.XCloseDisplay(display)
 F11 = 0xFFC8
 F9 = 0xFFC6
 F12 = 0xFFC9
@@ -397,6 +428,11 @@ class Browser:
 
         self.window = eventually(window_id, "Browser window did not open")
         elapsed = time.monotonic() - start
+        # The window's X11 class is the application ID, which the desktop
+        # file names (StartupWMClass), so the desktop shows the browser's
+        # name and icon. It was the executable's name before 0.9.0.
+        window_class = window_class_name(self.window)
+        assert window_class == APP_ID, f"Window class {window_class!r}, expected {APP_ID}"
         self.xdotool("windowmove", self.window, "60", "60")
         self.focus_window(self.window)
         return elapsed

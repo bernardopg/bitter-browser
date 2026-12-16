@@ -302,6 +302,11 @@ pub struct ProfileData {
     pub color: u8,
     pub web_data_dir: String,
     pub web_cache_dir: String,
+    /// The engine keeps the sites' data (cookies, storage, cache) in
+    /// memory and writes nothing to `web_data_dir` or `web_cache_dir`.
+    /// A temporary profile does: its network process could otherwise
+    /// write there after the profile was removed and leave it on disk.
+    pub web_data_in_memory: bool,
     /// Downloaded filter lists; public data shared by every profile.
     pub filter_lists: PathBuf,
     /// The engine's compiled form of the filter lists.
@@ -375,6 +380,7 @@ pub fn unlock(paths: &Profile, entry: &ProfileEntry, key: Key) -> Result<Unlocke
             color: entry.color,
             web_data_dir: paths.web_data_dir().to_owned(),
             web_cache_dir: paths.web_cache_dir().to_owned(),
+            web_data_in_memory: false,
             filter_lists: paths.data_dir().join("filter-lists"),
             compiled_filters: Path::new(paths.web_cache_dir()).join("content-filters"),
             history_db,

@@ -659,6 +659,72 @@ mod tests {
         text
     }
 
+    /// Two updated lists are compiled at once, and the second takes longer
+    /// than the first. Until it is installed the blocker still has its
+    /// old rules, so the status must not say ready (6ffc6b2). The second
+    /// compilation is held back by doing by hand what `compile` does:
+    /// count it as begun, and save its rules only once the first list is
+    /// installed. Nothing depends on how long either takes.
+    #[gtk4::test]
+    fn the_status_is_not_ready_while_a_list_is_still_being_compiled() {
+        use crate::test_support::wait_until;
+        let _webkit = webkit_lock();
+        const WAIT: Duration = Duration::from_secs(30);
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = ContentBlocker::new(&dir.path().join("compiled"), dir.path().join("lists"));
+        // Turned on without loading or downloading anything: the test
+        // starts the compilations itself.
+        blocker.enabled.set(true);
+        blocker.set_status(Status::Updating);
+        let generation = blocker.generation.get();
+        let (first, second) = (
+            ContentBlocker::compiled_id(REMOTE_LISTS[0].id),
+            ContentBlocker::compiled_id(REMOTE_LISTS[1].id),
+        );
+        let installed = |id: &str| {
+            blocker
+                .filters
+                .borrow()
+                .iter()
+                .any(|(known, _)| known == id)
+        };
+
+        // The second list's compilation has begun; its rules are held back.
+        blocker
+            .compiles_pending
+            .set(blocker.compiles_pending.get() + 1);
+        // The first list is converted, compiled and installed.
+        blocker.compile(
+            first.clone(),
+            filter_list("||first-list.example.test^"),
+            generation,
+        );
+        assert!(wait_until(WAIT, || installed(&first)));
+        crate::test_support::settle();
+        assert!(!installed(&second));
+        assert_eq!(
+            blocker.status(),
+            Status::Updating,
+            "ready with one list still compiling"
+        );
+
+        // The second list's rules arrive, as `compile` saves them once it
+        // has converted the list: now the blocker is ready, with both.
+        let rules =
+            bitter_adblock::convert(&filter_list("||second-list.example.test^"), Scope::Full).json;
+        blocker.save(second.clone(), rules, None, generation);
+        assert!(
+            wait_until(WAIT, || matches!(
+                blocker.status(),
+                Status::Ready { lists, .. } if lists == ["EasyList", "EasyPrivacy"]
+            )),
+            "{:?}",
+            blocker.status()
+        );
+        assert!(installed(&first) && installed(&second));
+        assert_eq!(blocker.compiles_pending.get(), 0);
+    }
+
     #[gtk4::test]
     fn maintained_lists_are_downloaded_checked_kept_and_refreshed() {
         use crate::test_support::{Server, page, response, settle, wait_until};
