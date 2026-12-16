@@ -2712,9 +2712,10 @@ Promise.allSettled([
             "{curl}"
         );
         let secret = copy_with(&page, "copy-curl-secrets");
+        // The message does not print the command: it holds a credential.
         assert!(
             secret.contains("-H 'Authorization: Bearer t0ken'"),
-            "{secret}"
+            "the copied command lacks the authorization header"
         );
         assert_eq!(
             copy_with(&page, "copy-address"),
