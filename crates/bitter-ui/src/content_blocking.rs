@@ -4,10 +4,18 @@
 //! EasyPrivacy are downloaded into the profile, converted, compiled by WebKit
 //! and refreshed every few days. Compiled filters are cached by WebKit, so a
 //! restart only loads them.
+//!
+//! Each list has two filters. Its network rules are in a page only on sites
+//! where blocking is on, and the browser switches them as a page changes
+//! sites. Its element hiding is in every page, with the sites where the
+//! user turned blocking off compiled in: WebKit picks a document's hiding
+//! when it requests the document, with the filters of the page that starts
+//! the navigation, which is too early for the browser to switch them.
 
-use bitter_adblock::{BUILTIN_LIST, CONVERTER_VERSION, REMOTE_LISTS, RemoteList, Scope};
+use bitter_adblock::{BUILTIN_LIST, CONVERTER_VERSION, REMOTE_LISTS, RemoteList};
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -68,7 +76,24 @@ pub struct ContentBlocker {
     store: UserContentFilterStore,
     lists: PathBuf,
     enabled: Cell<bool>,
+    /// The network rules of each list, by the list's filter ID. A page has
+    /// them only on sites where blocking is on.
     filters: RefCell<Vec<(String, UserContentFilter)>>,
+    /// The element hiding of each list, by the list's filter ID, with the
+    /// current site exceptions compiled in. Every page has it.
+    hiding: RefCell<Vec<(String, UserContentFilter)>>,
+    /// Hosts where the user turned blocking off.
+    exceptions: RefCell<Vec<String>>,
+    /// The hiding filter each list should have now, by the list's filter
+    /// ID: one made for older exceptions or an older list is dropped.
+    hiding_wanted: RefCell<BTreeMap<String, String>>,
+    /// Every hiding filter this blocker gave pages, so `apply` can take
+    /// out one that newer exceptions replaced.
+    hiding_ids: RefCell<BTreeSet<String>>,
+    /// Hiding filters being made for the current exceptions.
+    hiding_pending: Cell<usize>,
+    /// Run once every hiding filter has the current exceptions.
+    hiding_waiting: RefCell<Vec<Box<dyn FnOnce()>>>,
     status: RefCell<Status>,
     downloads_pending: Cell<usize>,
     /// Lists being converted and compiled: the status is not ready until
@@ -90,6 +115,12 @@ impl ContentBlocker {
             lists,
             enabled: Cell::new(false),
             filters: RefCell::default(),
+            hiding: RefCell::default(),
+            exceptions: RefCell::default(),
+            hiding_wanted: RefCell::default(),
+            hiding_ids: RefCell::default(),
+            hiding_pending: Cell::new(0),
+            hiding_waiting: RefCell::default(),
             status: RefCell::new(Status::Off),
             downloads_pending: Cell::new(0),
             compiles_pending: Cell::new(0),
@@ -135,13 +166,47 @@ impl ContentBlocker {
             self.load_all();
         } else {
             self.filters.borrow_mut().clear();
+            self.hiding.borrow_mut().clear();
+            self.hiding_pending.set(0);
             self.set_status(Status::Off);
             self.notify();
+            self.run_hiding_waiting();
+        }
+    }
+
+    /// Sets the hosts where the user turned blocking off. Element hiding
+    /// is compiled again with them, because WebKit chooses a document's
+    /// hiding when it requests the document: before the browser can switch
+    /// a page's filters for the site a link or a script leads to.
+    pub fn set_exceptions(self: &Rc<Self>, hosts: &[String]) {
+        let mut hosts = hosts.to_vec();
+        hosts.sort();
+        hosts.dedup();
+        if *self.exceptions.borrow() == hosts {
+            return;
+        }
+        self.exceptions.replace(hosts);
+        if self.enabled.get() {
+            for (id, source) in self.sources() {
+                self.load_hiding(id, source, self.generation.get());
+            }
+        }
+    }
+
+    /// Runs `f` once every page's element hiding has the current site
+    /// exceptions, such as before reloading a page whose exception changed.
+    pub fn when_hiding_ready(&self, f: impl FnOnce() + 'static) {
+        if self.hiding_pending.get() == 0 {
+            f();
+        } else {
+            self.hiding_waiting.borrow_mut().push(Box::new(f));
         }
     }
 
     /// Puts the current filters into a page's content manager. `blocked`
-    /// is false for sites where the user turned blocking off.
+    /// is false for sites where the user turned blocking off: the page
+    /// loads without the network rules. Element hiding stays, as it holds
+    /// the exceptions itself.
     pub fn apply(&self, manager: &UserContentManager, blocked: bool) {
         // This blocker's filters only: the filters of HTTPS-only mode and of
         // automation stay in place, with no moment without them.
@@ -149,9 +214,17 @@ impl ContentBlocker {
         for list in &REMOTE_LISTS {
             manager.remove_filter_by_id(&Self::compiled_id(list.id));
         }
-        if blocked && self.enabled.get() {
-            for (_, filter) in self.filters.borrow().iter() {
+        for id in self.hiding_ids.borrow().iter() {
+            manager.remove_filter_by_id(id);
+        }
+        if self.enabled.get() {
+            for (_, filter) in self.hiding.borrow().iter() {
                 manager.add_filter(filter);
+            }
+            if blocked {
+                for (_, filter) in self.filters.borrow().iter() {
+                    manager.add_filter(filter);
+                }
             }
         }
     }
@@ -187,27 +260,45 @@ impl ContentBlocker {
 
     /// Names the built-in list by its contents, so an update recompiles it.
     fn builtin_id() -> String {
-        // FNV-1a: stable across builds, unlike the standard library hasher.
-        let hash = BUILTIN_LIST
-            .bytes()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-            });
-        format!("builtin-{hash:016x}-v{CONVERTER_VERSION}")
+        format!("builtin-{:016x}-v{CONVERTER_VERSION}", fnv(BUILTIN_LIST))
+    }
+
+    /// Names a list's hiding filter by the list's text and the exceptions
+    /// compiled into it, as the one this list should have now. The store
+    /// is shared by every profile.
+    fn want_hiding(&self, id: &str, list: &str) -> String {
+        let exceptions = self.exceptions.borrow().join("\n");
+        let hiding_id = format!(
+            "{id}-hiding-{:016x}",
+            fnv(&format!("{list}\n\n{exceptions}"))
+        );
+        self.hiding_wanted
+            .borrow_mut()
+            .insert(id.to_owned(), hiding_id.clone());
+        hiding_id
     }
 
     fn source_path(&self, list: &RemoteList) -> PathBuf {
         self.lists.join(format!("{}.txt", list.id))
     }
 
+    /// Each list's filter ID and saved text, `None` for the built-in list.
+    fn sources(&self) -> Vec<(String, Option<PathBuf>)> {
+        std::iter::once((Self::builtin_id(), None))
+            .chain(
+                REMOTE_LISTS
+                    .iter()
+                    .map(|list| (Self::compiled_id(list.id), Some(self.source_path(list)))),
+            )
+            .collect()
+    }
+
     fn load_all(self: &Rc<Self>) {
         tracing::debug!("Filter lists in {}", self.lists.display());
         let generation = self.generation.get();
-        let builtin = Self::builtin_id();
-        self.load_or_compile(builtin, None, generation);
-        for list in &REMOTE_LISTS {
-            let path = self.source_path(list);
-            self.load_or_compile(Self::compiled_id(list.id), Some(path), generation);
+        for (id, source) in self.sources() {
+            self.load_or_compile(id.clone(), source.clone(), generation);
+            self.load_hiding(id, source, generation);
         }
         self.remove_stale_filters();
         self.refresh_stale();
@@ -249,15 +340,15 @@ impl ContentBlocker {
         self.compiles_pending.set(self.compiles_pending.get() + 1);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let Ok((full, network)) = gio::spawn_blocking(move || {
-                let full = bitter_adblock::convert(&list, Scope::Full);
-                let network = bitter_adblock::convert(&list, Scope::NetworkOnly);
+            let Ok(conversion) = gio::spawn_blocking(move || {
+                let conversion = bitter_adblock::convert(&list);
                 tracing::info!(
-                    "Converted filter list: {} rules, {} filters skipped",
-                    full.rules,
-                    full.skipped
+                    "Converted filter list: {} rules, {} hiding rules, {} filters skipped",
+                    conversion.rules,
+                    conversion.hiding.rules,
+                    conversion.skipped
                 );
-                (full.json, network.json)
+                (conversion.json, conversion.hiding, list)
             })
             .await
             else {
@@ -269,13 +360,25 @@ impl ContentBlocker {
             let Some(blocker) = weak.upgrade() else {
                 return;
             };
-            blocker.save(id, full, Some(network), generation);
+            let (json, hiding, list) = conversion;
+            blocker.save(id.clone(), json, generation);
+            // The list changed, so its hiding did as well.
+            blocker.make_hiding(id, list, Some(hiding), generation);
         });
     }
 
-    /// Compiles `json`; when WebKit rejects a selector, retries with the
-    /// network rules only so one bad filter cannot disable a whole list.
-    fn save(self: &Rc<Self>, id: String, json: String, fallback: Option<String>, generation: u64) {
+    /// Compiles a list's network rules and installs them.
+    fn save(self: &Rc<Self>, id: String, json: String, generation: u64) {
+        // WebKit refuses a filter without rules: a list that only hides
+        // elements has none.
+        if json == "[]" {
+            self.compiled();
+            self.store.remove(&id, gio::Cancellable::NONE, |_| {});
+            self.filters.borrow_mut().retain(|(known, _)| *known != id);
+            self.refresh_status();
+            self.notify();
+            return;
+        }
         let weak = Rc::downgrade(self);
         let bytes = glib::Bytes::from_owned(json.into_bytes());
         let store_id = id.clone();
@@ -284,34 +387,156 @@ impl ContentBlocker {
                 let Some(blocker) = weak.upgrade() else {
                     return;
                 };
+                blocker.compiled();
                 if blocker.generation.get() != generation {
-                    blocker.compiled();
                     return;
                 }
-                match (result, fallback) {
-                    (Ok(filter), _) => {
-                        blocker.compiled();
-                        blocker.install(id, filter);
-                    }
-                    (Err(error), Some(fallback)) => {
-                        tracing::warn!(
-                            "Could not compile {id}, retrying without element hiding: {error}"
-                        );
-                        blocker.save(id, fallback, None, generation);
-                    }
-                    (Err(error), None) => {
+                match result {
+                    Ok(filter) => blocker.install(id, filter),
+                    Err(error) => {
                         tracing::warn!("Could not compile {id}: {error}");
-                        blocker.compiled();
                         blocker.set_status(Status::Failed(error.to_string()));
                     }
                 }
             });
     }
 
+    /// Loads a list's hiding filter for the current exceptions, compiling
+    /// it when WebKit has none.
+    fn load_hiding(self: &Rc<Self>, id: String, source: Option<PathBuf>, generation: u64) {
+        let text = match &source {
+            None => BUILTIN_LIST.to_owned(),
+            Some(path) => match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                // Not downloaded yet, or removed: no hiding until a
+                // download is compiled, rather than hiding that misses
+                // the exceptions.
+                Err(_) => {
+                    self.hiding_wanted.borrow_mut().remove(&id);
+                    let had = {
+                        let mut hiding = self.hiding.borrow_mut();
+                        let before = hiding.len();
+                        hiding.retain(|(known, _)| *known != id);
+                        hiding.len() != before
+                    };
+                    if had {
+                        self.notify();
+                    }
+                    return;
+                }
+            },
+        };
+        let hiding_id = self.want_hiding(&id, &text);
+        self.hiding_started();
+        let weak = Rc::downgrade(self);
+        let store_id = hiding_id.clone();
+        self.store
+            .load(&store_id, gio::Cancellable::NONE, move |result| {
+                let Some(blocker) = weak.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(filter) if blocker.generation.get() == generation => {
+                        blocker.install_hiding(id, hiding_id, Some(filter));
+                    }
+                    Ok(_) => {}
+                    Err(_) if blocker.generation.get() == generation => {
+                        blocker.make_hiding(id, text, None, generation);
+                    }
+                    Err(_) => {}
+                }
+                blocker.hiding_ended();
+            });
+    }
+
+    /// Compiles a list's hiding, converted from `list` unless given, with
+    /// the current exceptions.
+    fn make_hiding(
+        self: &Rc<Self>,
+        id: String,
+        list: String,
+        hiding: Option<bitter_adblock::Hiding>,
+        generation: u64,
+    ) {
+        let hiding_id = self.want_hiding(&id, &list);
+        let exceptions = self.exceptions.borrow().clone();
+        self.hiding_started();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let json = gio::spawn_blocking(move || {
+                let hiding = hiding.unwrap_or_else(|| bitter_adblock::element_hiding(&list));
+                (hiding.rules > 0)
+                    .then(|| bitter_adblock::with_site_exceptions(&hiding, &exceptions))
+            })
+            .await;
+            let Some(blocker) = weak.upgrade() else {
+                return;
+            };
+            match json {
+                Ok(Some(json)) if blocker.generation.get() == generation => {
+                    blocker.save_hiding(id, hiding_id, json, generation);
+                }
+                // A list that hides nothing needs no filter: WebKit refuses
+                // one without rules.
+                Ok(None) if blocker.generation.get() == generation => {
+                    blocker.install_hiding(id, hiding_id, None);
+                }
+                _ => {}
+            }
+            blocker.hiding_ended();
+        });
+    }
+
+    fn save_hiding(self: &Rc<Self>, id: String, hiding_id: String, json: String, generation: u64) {
+        self.hiding_started();
+        let weak = Rc::downgrade(self);
+        let bytes = glib::Bytes::from_owned(json.into_bytes());
+        let store_id = hiding_id.clone();
+        self.store
+            .save(&store_id, &bytes, gio::Cancellable::NONE, move |result| {
+                let Some(blocker) = weak.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(filter) if blocker.generation.get() == generation => {
+                        blocker.install_hiding(id, hiding_id, Some(filter));
+                    }
+                    Ok(_) => {}
+                    // The network rules still block; only hiding is missing.
+                    Err(error) => tracing::warn!("Could not compile {hiding_id}: {error}"),
+                }
+                blocker.hiding_ended();
+            });
+    }
+
+    fn hiding_started(&self) {
+        self.hiding_pending.set(self.hiding_pending.get() + 1);
+        self.compiles_pending.set(self.compiles_pending.get() + 1);
+    }
+
+    fn hiding_ended(&self) {
+        self.hiding_pending
+            .set(self.hiding_pending.get().saturating_sub(1));
+        self.compiled();
+        self.refresh_status();
+        if self.hiding_pending.get() == 0 {
+            self.run_hiding_waiting();
+        }
+    }
+
+    fn run_hiding_waiting(&self) {
+        let waiting = self.hiding_waiting.take();
+        for f in waiting {
+            f();
+        }
+    }
+
     /// Compiles `list` in place of the first maintained list, as if it had
     /// been downloaded: tests block loopback addresses with it.
     #[cfg(test)]
     pub fn install_test_list(self: &Rc<Self>, list: &str) {
+        std::fs::create_dir_all(&self.lists).unwrap();
+        std::fs::write(self.source_path(&REMOTE_LISTS[0]), list).unwrap();
         let id = Self::compiled_id(REMOTE_LISTS[0].id);
         self.compile(id, list.to_owned(), self.generation.get());
     }
@@ -332,6 +557,40 @@ impl ContentBlocker {
         self.notify();
     }
 
+    /// Puts a list's hiding filter in place, if it still has the current
+    /// exceptions and the list's current text, and removes the one it
+    /// replaces from the store.
+    fn install_hiding(&self, id: String, hiding_id: String, filter: Option<UserContentFilter>) {
+        if self.hiding_wanted.borrow().get(&id) != Some(&hiding_id) {
+            return;
+        }
+        let replaced = {
+            let mut hiding = self.hiding.borrow_mut();
+            if let Some((_, current)) = hiding.iter().find(|(known, _)| *known == id)
+                && current.identifier().as_deref() == Some(hiding_id.as_str())
+            {
+                return;
+            }
+            let replaced = hiding
+                .iter()
+                .find(|(known, _)| *known == id)
+                .and_then(|(_, filter)| filter.identifier())
+                .map(|replaced| replaced.to_string());
+            hiding.retain(|(known, _)| *known != id);
+            if let Some(filter) = filter {
+                hiding.push((id.clone(), filter));
+                self.hiding_ids.borrow_mut().insert(hiding_id.clone());
+            }
+            replaced
+        };
+        if let Some(replaced) = replaced
+            && replaced != hiding_id
+        {
+            self.store.remove(&replaced, gio::Cancellable::NONE, |_| {});
+        }
+        self.notify();
+    }
+
     fn refresh_status(&self) {
         if !self.enabled.get()
             || self.downloads_pending.get() > 0
@@ -343,12 +602,15 @@ impl ContentBlocker {
             return;
         }
         let filters = self.filters.borrow();
+        let hiding = self.hiding.borrow();
         let lists = REMOTE_LISTS
             .iter()
             .filter(|list| {
+                let id = Self::compiled_id(list.id);
                 filters
                     .iter()
-                    .any(|(id, _)| *id == Self::compiled_id(list.id))
+                    .chain(hiding.iter())
+                    .any(|(known, _)| *known == id)
             })
             .map(|list| list.name)
             .collect();
@@ -489,10 +751,34 @@ impl ContentBlocker {
         {
             tracing::warn!("Could not record the built-in filter version: {error}");
         }
-        for id in stale {
+        // With the hiding filters made from those lists.
+        let hiding: Vec<String> = self
+            .store
+            .path()
+            .and_then(|path| std::fs::read_dir(path.as_str()).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let id = name.strip_prefix("ContentRuleList-")?;
+                stale
+                    .iter()
+                    .any(|list| id.starts_with(&format!("{list}-hiding-")))
+                    .then(|| id.to_owned())
+            })
+            .collect();
+        for id in stale.into_iter().chain(hiding) {
             self.store.remove(&id, gio::Cancellable::NONE, |_| {});
         }
     }
+}
+
+/// FNV-1a: stable across builds, unlike the standard library hasher.
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Removes what the engine left of compilations that never finished,
@@ -598,11 +884,11 @@ mod tests {
 
     #[test]
     fn filter_ids_are_namespaced_and_deterministic() {
-        assert_eq!(ContentBlocker::compiled_id("easylist"), "easylist-v1");
-        assert_eq!(ContentBlocker::compiled_id("easyprivacy"), "easyprivacy-v1");
+        assert_eq!(ContentBlocker::compiled_id("easylist"), "easylist-v2");
+        assert_eq!(ContentBlocker::compiled_id("easyprivacy"), "easyprivacy-v2");
         let builtin = ContentBlocker::builtin_id();
         assert!(builtin.starts_with("builtin-"));
-        assert!(builtin.ends_with("-v1"));
+        assert!(builtin.ends_with("-v2"));
         assert_eq!(builtin.len(), "builtin-".len() + 16 + 3);
         assert!(builtin[8..24].chars().all(|ch| ch.is_ascii_hexdigit()));
     }
@@ -718,9 +1004,8 @@ mod tests {
 
         // The second list's rules arrive, as `compile` saves them once it
         // has converted the list: now the blocker is ready, with both.
-        let rules =
-            bitter_adblock::convert(&filter_list("||second-list.example.test^"), Scope::Full).json;
-        blocker.save(second.clone(), rules, None, generation);
+        let rules = bitter_adblock::convert(&filter_list("||second-list.example.test^")).json;
+        blocker.save(second.clone(), rules, generation);
         assert!(
             wait_until(WAIT, || matches!(
                 blocker.status(),
@@ -731,6 +1016,91 @@ mod tests {
         );
         assert!(installed(&first) && installed(&second));
         assert_eq!(blocker.compiles_pending.get(), 0);
+    }
+
+    /// Element hiding is compiled with the site exceptions, again when
+    /// they change. The hiding filter a change replaces leaves the store,
+    /// as do those of lists an older version made.
+    #[gtk4::test]
+    fn element_hiding_is_compiled_with_the_site_exceptions() {
+        use crate::test_support::wait_until;
+        let _webkit = webkit_lock();
+        const WAIT: Duration = Duration::from_secs(30);
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = dir.path().join("compiled");
+        let blocker = ContentBlocker::new(&compiled, dir.path().join("lists"));
+        // Turned on without loading or downloading anything.
+        blocker.enabled.set(true);
+        let list = ContentBlocker::compiled_id(REMOTE_LISTS[0].id);
+        let current = || {
+            blocker
+                .hiding
+                .borrow()
+                .iter()
+                .find(|(id, _)| *id == list)
+                .and_then(|(_, filter)| filter.identifier())
+                .map(|id| id.to_string())
+        };
+        let stored = |id: &str| compiled.join(format!("ContentRuleList-{id}")).exists();
+        let ready = || {
+            let ready = Rc::new(Cell::new(false));
+            let done = ready.clone();
+            blocker.when_hiding_ready(move || done.set(true));
+            ready
+        };
+
+        blocker.install_test_list(&filter_list("##.ad"));
+        assert!(wait_until(WAIT, || current().is_some()));
+        let first = current().unwrap();
+        assert!(first.starts_with(&format!("{list}-hiding-")), "{first}");
+        assert!(stored(&first));
+
+        // New exceptions: a new filter, and the one before leaves the store.
+        blocker.set_exceptions(&["news.example.test".into(), "news.example.test".into()]);
+        let compiled_again = ready();
+        assert!(!compiled_again.get());
+        assert!(wait_until(WAIT, || compiled_again.get()));
+        let second = current().unwrap();
+        assert_ne!(second, first);
+        assert!(stored(&second));
+        assert!(wait_until(WAIT, || !stored(&first)));
+        assert!(blocker.hiding_ids.borrow().contains(&first));
+
+        // The same exceptions change nothing.
+        blocker.set_exceptions(&["news.example.test".into()]);
+        assert!(ready().get());
+        assert_eq!(current().as_deref(), Some(second.as_str()));
+
+        // Back to none: the first filter's name again.
+        blocker.set_exceptions(&[]);
+        let compiled_again = ready();
+        assert!(wait_until(WAIT, || compiled_again.get()));
+        assert_eq!(current().as_deref(), Some(first.as_str()));
+
+        // Without the list's text, no hiding rather than stale exceptions.
+        std::fs::remove_file(blocker.source_path(&REMOTE_LISTS[0])).unwrap();
+        blocker.set_exceptions(&["other.example.test".into()]);
+        assert_eq!(current(), None);
+        let compiled_again = ready();
+        assert!(wait_until(WAIT, || compiled_again.get()));
+
+        // Hiding made from a list an older version compiled is removed.
+        let old = "builtin-0000000000000000-v2";
+        std::fs::write(blocker.lists.join("builtin-filter"), old).unwrap();
+        let old_hiding = format!("{old}-hiding-0123456789abcdef");
+        std::fs::copy(
+            compiled.join(format!("ContentRuleList-{first}")),
+            compiled.join(format!("ContentRuleList-{old_hiding}")),
+        )
+        .unwrap();
+        blocker.remove_stale_filters();
+        assert!(wait_until(WAIT, || !stored(&old_hiding)));
+
+        // Turned off, nothing waits.
+        blocker.set_exceptions(&["news.example.test".into()]);
+        blocker.set_enabled(false);
+        assert!(ready().get());
+        assert!(blocker.hiding.borrow().is_empty());
     }
 
     #[gtk4::test]

@@ -604,6 +604,10 @@ impl Browser {
             self.toast("Could not save the change. Check disk space and profile permissions.");
             return;
         }
+        // Element hiding holds the exceptions itself; it follows once
+        // compiled again (`ContentBlocker::when_hiding_ready`).
+        let exceptions = self.sites.borrow().unblocked().to_vec();
+        self.blocker.set_exceptions(&exceptions);
         self.apply_filters_everywhere();
     }
 
