@@ -108,6 +108,17 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   system's crash records), in `WTF::String::isolatedCopy` called from a
   GIO signal handler of WebKitGTK 2.54.4. The tests pass all the same. A
   reduced case and a report upstream are missing.
+- The smoke test's `dialogs_and_persistence` failed "Zoom was not
+  restored" in 4 of 15 runs of that step on 2026-12-16, on two cores
+  shared with six busy loops: after the restart, the probe page's first
+  report can come before the saved zoom applies. Not looked into
+  further.
+- `scripts/headless-session.sh` picks the display with `xvfb-run -a`.
+  Two sessions that start at the same moment can choose the same
+  display: the second Xvfb exits, and its command runs on the first
+  one's display, where real input reaches the other session's windows
+  (seen on 2026-12-16 as clicks that never arrived and permission
+  requests made twice).
 
 Scheduled, so no longer here: a headless run of the published Flatpak and
 reaching a browser inside Flatpak from outside (TEST-07).

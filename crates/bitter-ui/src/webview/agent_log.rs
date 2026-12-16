@@ -4,7 +4,7 @@
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// How many entries of each kind a tab keeps. Older ones are dropped.
 pub const CAPACITY: usize = 500;
@@ -92,12 +92,20 @@ pub const KEPT_BODY_BYTES: usize = 2 * 1024 * 1024;
 /// The most bytes of bodies a page keeps; the oldest go first.
 pub const KEPT_BODIES_BYTES: usize = 32 * 1024 * 1024;
 
+/// A request under way: true until it ends, and its entry.
+type OpenRequest = (Rc<Cell<bool>>, Weak<RefCell<Request>>);
+
 /// The log of one page.
 pub struct AgentLog {
     pub console: Buffer<ConsoleMessage>,
     pub network: Buffer<Rc<RefCell<Request>>>,
     /// How many requests are under way.
     pub in_flight: Cell<u32>,
+    /// The requests under way: each flag is true until its request ends.
+    open: RefCell<Vec<OpenRequest>>,
+    /// How many button releases and key releases of real input the
+    /// page reported having handled.
+    released: Cell<(u64, u64)>,
     /// When a request last began or ended.
     pub last_activity: Cell<Option<std::time::Instant>>,
     /// When the log began.
@@ -121,6 +129,8 @@ impl Default for AgentLog {
             console: Buffer::default(),
             network: Buffer::default(),
             in_flight: Cell::new(0),
+            open: RefCell::default(),
+            released: Cell::new((0, 0)),
             last_activity: Cell::new(None),
             created: std::time::Instant::now(),
             next_id: Cell::new(1),
@@ -207,16 +217,71 @@ impl AgentLog {
         self.next_id.replace(self.next_id.get() + 1)
     }
 
-    /// A request began.
-    pub fn began(&self) {
+    /// A request began. The flag it returns is true until the request
+    /// ends: give it to `ended`.
+    pub fn began(&self, entry: &Rc<RefCell<Request>>) -> Rc<Cell<bool>> {
+        let flag = Rc::new(Cell::new(true));
+        let mut open = self.open.borrow_mut();
+        open.retain(|(open, _)| open.get());
+        open.push((flag.clone(), Rc::downgrade(entry)));
         self.in_flight.set(self.in_flight.get() + 1);
         self.last_activity.set(Some(std::time::Instant::now()));
+        flag
     }
 
-    /// A request ended.
-    pub fn ended(&self) {
-        self.in_flight.set(self.in_flight.get().saturating_sub(1));
-        self.last_activity.set(Some(std::time::Instant::now()));
+    /// A request ended. Only its first end counts.
+    pub fn ended(&self, open: &Cell<bool>) {
+        if open.replace(false) {
+            self.in_flight.set(self.in_flight.get().saturating_sub(1));
+            self.last_activity.set(Some(std::time::Instant::now()));
+        }
+    }
+
+    /// A new page began loading in the tab. The engine forgets every
+    /// request it was following then (WebKitGTK clears its list of
+    /// resources when a load starts), so a request whose end it learns
+    /// afterwards never says that it finished or failed. On a busy
+    /// computer, the end of a request the old page cancelled can arrive
+    /// after the start of the new load. Such requests no longer count
+    /// as under way; otherwise the network would never be idle again.
+    pub fn abandon_open(&self) {
+        for (open, entry) in self.open.take() {
+            if !open.replace(false) {
+                continue;
+            }
+            self.in_flight.set(self.in_flight.get().saturating_sub(1));
+            if let Some(entry) = entry.upgrade() {
+                let mut entry = entry.borrow_mut();
+                if entry.error.is_none() {
+                    entry.error = Some(
+                        "The engine stopped reporting this request when the next page began \
+                         loading."
+                            .to_owned(),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The page handled a real input event of `kind`.
+    pub fn note_input(&self, kind: &str) {
+        let (mouse, keys) = self.released.get();
+        match kind {
+            "mouseup" => self.released.set((mouse + 1, keys)),
+            "keyup" => self.released.set((mouse, keys + 1)),
+            _ => {}
+        }
+    }
+
+    /// How many real input events of `kind` (`mouseup` or `keyup`) the
+    /// page reported having handled.
+    pub fn input_seen(&self, kind: &str) -> u64 {
+        let (mouse, keys) = self.released.get();
+        match kind {
+            "mouseup" => mouse,
+            "keyup" => keys,
+            _ => 0,
+        }
     }
 
     /// Whether no request has been under way for `quiet`.
@@ -294,14 +359,68 @@ mod tests {
         assert_eq!((log.next_id(), log.next_id()), (1, 2));
         let quiet = std::time::Duration::from_millis(30);
         assert!(log.idle_for(quiet));
-        log.began();
+        let entry = Rc::new(RefCell::new(Request::default()));
+        let open = log.began(&entry);
         assert!(!log.idle_for(std::time::Duration::ZERO));
-        log.ended();
-        log.ended();
+        log.ended(&open);
+        log.ended(&open);
         assert_eq!(log.in_flight.get(), 0);
         assert!(!log.idle_for(quiet));
         std::thread::sleep(quiet);
         assert!(log.idle_for(quiet));
+    }
+
+    #[test]
+    fn requests_the_engine_forgets_at_a_new_load_end_there() {
+        let log = AgentLog::default();
+        let (ended, failed, left) = (
+            Rc::new(RefCell::new(Request::default())),
+            Rc::new(RefCell::new(Request::default())),
+            Rc::new(RefCell::new(Request::default())),
+        );
+        let first = log.began(&ended);
+        let second = log.began(&failed);
+        failed.borrow_mut().error = Some("refused".to_owned());
+        let third = log.began(&left);
+        log.ended(&first);
+        assert_eq!(log.in_flight.get(), 2);
+        log.abandon_open();
+        assert_eq!(log.in_flight.get(), 0);
+        assert!(log.idle_for(std::time::Duration::ZERO));
+        // An end the engine reports late changes nothing.
+        log.ended(&third);
+        log.ended(&second);
+        assert_eq!(log.in_flight.get(), 0);
+        assert!(ended.borrow().error.is_none());
+        assert_eq!(failed.borrow().error.as_deref(), Some("refused"));
+        assert!(
+            left.borrow()
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("next page")
+        );
+        // Requests of the new page count again.
+        let next = log.began(&ended);
+        assert_eq!(log.in_flight.get(), 1);
+        log.ended(&next);
+        assert_eq!(log.in_flight.get(), 0);
+    }
+
+    #[test]
+    fn real_input_the_page_reports_is_counted_by_kind() {
+        let log = AgentLog::default();
+        for kind in ["mouseup", "keyup", "keyup", "click"] {
+            log.note_input(kind);
+        }
+        assert_eq!(
+            (
+                log.input_seen("mouseup"),
+                log.input_seen("keyup"),
+                log.input_seen("click")
+            ),
+            (1, 2, 0)
+        );
     }
 
     #[test]
