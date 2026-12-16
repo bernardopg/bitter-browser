@@ -1,5 +1,7 @@
 //! Where a profile's Web Inspector goes: docked under the page or beside
 //! it, how much of the tab it takes there, and the size of its own window.
+//! The Bitter DevTools panels share the dock, its side and its size, and
+//! the document also keeps which of them was shown last.
 
 use crate::records::{load, save};
 use crate::vault::Store;
@@ -16,6 +18,10 @@ pub const MAX_SHARE: f64 = 0.85;
 pub const DEFAULT_WINDOW: (i32, i32) = (1000, 700);
 const MIN_WINDOW: i32 = 400;
 const MAX_WINDOW: i32 = 16_384;
+/// The panel shown when nothing was saved.
+pub const DEFAULT_PANEL: &str = "console";
+/// A panel's name is a short word; anything longer is not one.
+const MAX_PANEL: usize = 32;
 
 /// Where the docked inspector sits.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -45,6 +51,12 @@ struct Data {
     right: f64,
     #[serde(default = "default_window")]
     window: (i32, i32),
+    #[serde(default = "default_panel")]
+    panel: String,
+}
+
+fn default_panel() -> String {
+    DEFAULT_PANEL.to_owned()
 }
 
 fn default_share() -> f64 {
@@ -62,6 +74,7 @@ impl Default for Data {
             bottom: DEFAULT_SHARE,
             right: DEFAULT_SHARE,
             window: DEFAULT_WINDOW,
+            panel: default_panel(),
         }
     }
 }
@@ -74,6 +87,7 @@ pub struct InspectorLayout {
     bottom: f64,
     right: f64,
     window: (i32, i32),
+    panel: String,
 }
 
 impl InspectorLayout {
@@ -91,6 +105,7 @@ impl InspectorLayout {
             bottom: clamp_share(data.bottom),
             right: clamp_share(data.right),
             window: clamp_window(data.window),
+            panel: clean_panel(data.panel),
         };
         (layout, error)
     }
@@ -109,6 +124,11 @@ impl InspectorLayout {
 
     pub fn window(&self) -> (i32, i32) {
         self.window
+    }
+
+    /// The Bitter DevTools panel shown last, such as `console`.
+    pub fn panel(&self) -> &str {
+        &self.panel
     }
 
     pub fn set_side(&mut self, side: Side) -> io::Result<()> {
@@ -150,6 +170,16 @@ impl InspectorLayout {
         self.write().inspect_err(|_| self.window = previous)
     }
 
+    /// Keeps the panel shown last. A name that is not a short word is
+    /// ignored.
+    pub fn set_panel(&mut self, panel: &str) -> io::Result<()> {
+        if panel == self.panel || clean_panel(panel.to_owned()) != panel {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.panel, panel.to_owned());
+        self.write().inspect_err(|_| self.panel = previous)
+    }
+
     fn write(&self) -> io::Result<()> {
         save(
             &self.store,
@@ -159,8 +189,21 @@ impl InspectorLayout {
                 bottom: self.bottom,
                 right: self.right,
                 window: self.window,
+                panel: self.panel.clone(),
             },
         )
+    }
+}
+
+/// A panel name as saved: a short lowercase word, or the default.
+fn clean_panel(panel: String) -> String {
+    if !panel.is_empty()
+        && panel.len() <= MAX_PANEL
+        && panel.bytes().all(|byte| byte.is_ascii_lowercase())
+    {
+        panel
+    } else {
+        default_panel()
     }
 }
 
@@ -196,7 +239,9 @@ mod tests {
         assert_eq!(layout.side(), Side::Bottom);
         assert_eq!(layout.share(Side::Right), DEFAULT_SHARE);
         assert_eq!(layout.window(), DEFAULT_WINDOW);
+        assert_eq!(layout.panel(), DEFAULT_PANEL);
         layout.set_side(Side::Right).unwrap();
+        layout.set_panel("network").unwrap();
         layout.set_share(Side::Right, 0.5).unwrap();
         layout.set_share(Side::Bottom, 0.25).unwrap();
         layout.set_window((1200, 800)).unwrap();
@@ -206,6 +251,7 @@ mod tests {
         assert_eq!(layout.share(Side::Right), 0.5);
         assert_eq!(layout.share(Side::Bottom), 0.25);
         assert_eq!(layout.window(), (1200, 800));
+        assert_eq!(layout.panel(), "network");
         assert_eq!(Side::Right.other(), Side::Bottom);
     }
 
@@ -221,14 +267,31 @@ mod tests {
         assert_eq!(layout.share(Side::Bottom), MIN_SHARE);
         layout.set_window((10, 100_000)).unwrap();
         assert_eq!(layout.window(), (MIN_WINDOW, MAX_WINDOW));
+        layout.set_panel("../Network").unwrap();
+        assert_eq!(layout.panel(), DEFAULT_PANEL);
         std::fs::write(
             dir.path().join("inspector.json"),
-            r#"{"version":1,"side":"right","bottom":9,"right":-3,"window":[1,1]}"#,
+            r#"{"version":1,"side":"right","bottom":9,"right":-3,"window":[1,1],"panel":""}"#,
         )
         .unwrap();
         let (layout, _) = InspectorLayout::open(Store::File(dir.path().join("inspector.json")));
         assert_eq!(layout.share(Side::Bottom), MAX_SHARE);
         assert_eq!(layout.share(Side::Right), MIN_SHARE);
         assert_eq!(layout.window(), (MIN_WINDOW, MIN_WINDOW));
+        assert_eq!(layout.panel(), DEFAULT_PANEL);
+    }
+
+    #[test]
+    fn a_document_from_before_the_panels_opens_with_the_console() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("inspector.json"),
+            r#"{"version":1,"side":"right","bottom":0.3,"right":0.4,"window":[900,600]}"#,
+        )
+        .unwrap();
+        let layout = open(&dir);
+        assert_eq!(layout.side(), Side::Right);
+        assert_eq!(layout.share(Side::Right), 0.4);
+        assert_eq!(layout.panel(), DEFAULT_PANEL);
     }
 }
