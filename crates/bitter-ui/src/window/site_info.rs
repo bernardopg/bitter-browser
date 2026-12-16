@@ -77,7 +77,15 @@ impl Browser {
             row.connect_active_notify(move |row| {
                 if let Some(browser) = weak.upgrade() {
                     browser.set_unblocked(&blocked_host, !row.is_active());
-                    browser.with_view(|_, view| view.web.reload());
+                    // Reloaded once element hiding has the change, too.
+                    browser.with_view(|_, view| {
+                        let web = view.web.downgrade();
+                        browser.blocker.when_hiding_ready(move || {
+                            if let Some(web) = web.upgrade() {
+                                web.reload();
+                            }
+                        });
+                    });
                 }
             });
             list.append(&row);
