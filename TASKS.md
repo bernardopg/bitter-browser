@@ -686,32 +686,47 @@ names three panels, and the Web Inspector covers both.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): repeated messages grouped, a
-filter by text, source or level, *Preserve log*, *Clear*, *Copy*, and a
-line that evaluates JavaScript with history. Missing against the
-subtasks: a virtualized list (it is a text view), multi-line input and an
-object tree, stacks with a link to the Web Inspector, saving as text, and
-the tests of DEV-04.6; two browser tests cover the panels today
-(`native_panels_follow_their_tab_and_stop_recording` and, for the dock,
-`the_panels_dock_and_keep_their_tab_and_size_after_a_restart`). Found by DEV-03.1
-on 2026-12-16 ([ADR 0002](docs/adr/0002-developer-tools.md#findings)):
-*Clear* empties the recorder an automation client reads, and the input
-line writes its commands and results into it; both must stay in the
-panel (DEV-04.2, DEV-04.3). *Clear browsing data* does not empty the
-recorders of open panels, console and network alike; DEV-04.6 tests it.
+**Status:** In progress. DEV-04.1, DEV-04.2 and DEV-04.5 are done (branch
+`dev/dev-04-console-list`, 2026-12-16): the Console is a virtualized
+`GtkListView` (`window/console_panel.rs`, on the shared list of
+`window/panel_list.rs`) with the level's icon and color, source, time
+and repeat count per row, a level menu and a text filter, *Preserve log*,
+*Clear*, *Copy Message* (Ctrl+C and the row's menu), *Copy All* and *Save
+as Text*. The panel keeps its place in the recorder by message numbers
+(`Buffer::since`), so *Clear* and the input line no longer change what an
+automation client reads ([ADR 0002](docs/adr/0002-developer-tools.md#findings),
+finding 1, fixed for the console). With 10,000 messages the recorder
+keeps the newest 500 and the list says how many it dropped; on
+2026-12-16, in a debug build on a busy machine (load average about 21),
+the last message showed 0.3 to 3.5 s after the navigation began, the list
+scrolled to its first row in 18 to 323 ms and to its last in 7 to 25 ms,
+and a refresh that replaces all 500 rows took a median of 18 to 50 ms
+(`ten_thousand_messages_keep_the_console_responsive` prints them).
+Missing: multi-line input and an object tree (DEV-04.3), stacks with a
+link to the Web Inspector (DEV-04.4), the tests of DEV-04.6 (a page that
+throws and *Clear browsing data*, which still does not empty the
+recorders of open panels, console and network alike).
 
-- [ ] **DEV-04.1 — List.** Messages with level, text, source (file and
+- [x] **DEV-04.1 — List.** Messages with level, text, source (file and
   line), repeat count and time, in a virtualized list (`GtkListView`).
-- [ ] **DEV-04.2 — Filters.** By level, by text, *Preserve log* across
-  navigations, *Clear*.
+  Done on 2026-12-16:
+  `window::console_panel::tests::the_console_lists_every_level_and_preserves_the_log`
+  and `ten_thousand_messages_keep_the_console_responsive`.
+- [x] **DEV-04.2 — Filters.** By level, by text, *Preserve log* across
+  navigations, *Clear*. Done on 2026-12-16:
+  `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`
+  (filters, *Clear* leaves the recorder alone) and
+  `the_console_lists_every_level_and_preserves_the_log` (*Preserve log*).
 - [ ] **DEV-04.3 — Input.** A line that runs an expression in the page's
   main world, with history (Up and Down) and multi-line entry
   (Shift+Enter); results as text, objects as an expandable tree.
+  Since DEV-04.2 its commands and results stay in the panel.
 - [ ] **DEV-04.4 — Errors.** Errors with their stack; a click on a source
   opens the Web Inspector (it cannot be sent to a line: the tooltip says
   so).
-- [ ] **DEV-04.5 — Copy and save.** Copy a message, copy all, save as
-  text.
+- [x] **DEV-04.5 — Copy and save.** Copy a message, copy all, save as
+  text. Done on 2026-12-16:
+  `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`.
 - [ ] **DEV-04.6 — Tests.** Browser tests on a loopback page that logs
   every level, throws, logs before the panel opens and floods 10,000
   messages.

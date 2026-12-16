@@ -733,6 +733,37 @@ window.automated {
 .density-ultra-compact .devtools-toolbar button {
   min-height: 26px;
 }
+
+/* The panels' lists: row heights per density, no row backgrounds, and a
+   selected row's text in the plain text color (branding/README.md,
+   "Colors of levels and statuses"). */
+.devtools-list > listview > row {
+  min-height: 32px;
+  padding: 2px 6px;
+}
+
+.density-compact .devtools-list > listview > row {
+  min-height: 28px;
+}
+
+.density-ultra-compact .devtools-list > listview > row {
+  min-height: 24px;
+}
+
+.density-ultra-compact .devtools-list .monospace {
+  font-size: calc(var(--monospace-font-size) * 0.92);
+}
+
+.devtools-list > listview > row:selected label.devtools-message {
+  color: @view_fg_color;
+}
+
+.devtools-count {
+  background-color: alpha(@view_fg_color, 0.08);
+  color: @view_fg_color;
+  border-radius: 9999px;
+  padding: 0 6px;
+}
 "#;
 
 pub fn load() {
