@@ -262,7 +262,14 @@ Found by the slice on 2026-12-16 and left to the tasks that own them:
    the console buffer. *Clear* should hide entries in the panel only (a
    mark of where the panel was cleared), and the input's lines should stay
    in the panel. Owners: DEV-04.2 and DEV-04.3 for the console, DEV-05.2
-   for the network.
+   for the network. **Fixed for the console** on 2026-12-16 (DEV-04.1,
+   DEV-04.2): the recorder numbers every message it was given
+   (`Buffer::pushed`, `Buffer::since`), the Console keeps its own list
+   and its place by those numbers, and *Clear* and a navigation without
+   *Preserve log* move the panel's mark. The input line's commands and
+   results go into the panel's list only. The browser test
+   `clear_filters_copy_and_save_leave_the_recorder_alone` checks both on
+   a tab under automation.
 2. **Clearing browsing data does not clear the panels.** Owner: DEV-04
    and DEV-05, with a browser test in DEV-04.6.
 3. **Capture does not stop in the document already shown.** Closing the

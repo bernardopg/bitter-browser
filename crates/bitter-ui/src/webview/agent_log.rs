@@ -14,14 +14,22 @@ pub const TEXT_LIMIT: usize = 2000;
 /// The newest `CAPACITY` entries, and how many were dropped before them.
 pub struct Buffer<T> {
     entries: RefCell<VecDeque<T>>,
+    /// When each entry was pushed, in microseconds since 1970 (UTC).
+    times: RefCell<VecDeque<i64>>,
     dropped: Cell<u64>,
+    /// How many entries were ever pushed. Unlike `dropped`, emptying the
+    /// buffer does not reset it, so it numbers every entry for a reader
+    /// that keeps its own place, such as a panel.
+    pushed: Cell<u64>,
 }
 
 impl<T> Default for Buffer<T> {
     fn default() -> Self {
         Self {
             entries: RefCell::default(),
+            times: RefCell::default(),
             dropped: Cell::new(0),
+            pushed: Cell::new(0),
         }
     }
 }
@@ -29,11 +37,43 @@ impl<T> Default for Buffer<T> {
 impl<T: Clone> Buffer<T> {
     pub fn push(&self, entry: T) {
         let mut entries = self.entries.borrow_mut();
+        let mut times = self.times.borrow_mut();
         if entries.len() >= CAPACITY {
             entries.pop_front();
+            times.pop_front();
             self.dropped.set(self.dropped.get() + 1);
         }
         entries.push_back(entry);
+        times.push_back(glib::real_time());
+        self.pushed.set(self.pushed.get() + 1);
+    }
+
+    /// How many entries were ever pushed: the number the next one gets.
+    pub fn pushed(&self) -> u64 {
+        self.pushed.get()
+    }
+
+    /// How many entries were dropped since the buffer was last emptied.
+    pub fn dropped(&self) -> u64 {
+        self.dropped.get()
+    }
+
+    /// The entries numbered `from` and later that the buffer still holds,
+    /// oldest first, each with its number and when it was pushed, and the
+    /// number of the oldest entry held. Nothing changes in the buffer.
+    pub fn since(&self, from: u64) -> (u64, Vec<(u64, T, i64)>) {
+        let entries = self.entries.borrow();
+        let times = self.times.borrow();
+        let oldest = self.pushed.get() - entries.len() as u64;
+        let skip = from.saturating_sub(oldest) as usize;
+        let listed = entries
+            .iter()
+            .zip(times.iter())
+            .enumerate()
+            .skip(skip)
+            .map(|(index, (entry, time))| (oldest + index as u64, entry.clone(), *time))
+            .collect();
+        (oldest, listed)
     }
 
     /// The entries, oldest first, and the number dropped. With `clear`,
@@ -45,6 +85,7 @@ impl<T: Clone> Buffer<T> {
         );
         if clear {
             self.entries.borrow_mut().clear();
+            self.times.borrow_mut().clear();
             self.dropped.set(0);
         }
         listed
@@ -365,6 +406,30 @@ mod tests {
         assert_eq!((entries[0], dropped), (3, 3));
         assert_eq!(buffer.list(true).0.len(), CAPACITY);
         assert_eq!(buffer.list(false), (Vec::new(), 0));
+    }
+
+    /// A reader that keeps its own place, as the console panel does, gets
+    /// each entry once with its number, and emptying the buffer does not
+    /// renumber what comes next.
+    #[test]
+    fn a_buffer_numbers_every_entry_for_readers_that_keep_their_place() {
+        let buffer = Buffer::default();
+        for number in 0..CAPACITY + 3 {
+            buffer.push(number);
+        }
+        assert_eq!(buffer.pushed(), CAPACITY as u64 + 3);
+        let (oldest, all) = buffer.since(0);
+        assert_eq!((oldest, all.len()), (3, CAPACITY));
+        assert_eq!((all[0].0, all[0].1), (3, 3));
+        assert!(all.windows(2).all(|pair| pair[0].2 <= pair[1].2));
+        let (_, newest) = buffer.since(CAPACITY as u64 + 1);
+        let numbers: Vec<_> = newest.iter().map(|entry| (entry.0, entry.1)).collect();
+        assert_eq!(numbers, [(501, 501), (502, 502)]);
+        assert!(buffer.since(buffer.pushed()).1.is_empty());
+        buffer.list(true);
+        buffer.push(7);
+        let (oldest, after) = buffer.since(0);
+        assert_eq!((oldest, after[0].0, after[0].1), (503, 503, 7));
     }
 
     #[test]

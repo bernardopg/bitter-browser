@@ -54,6 +54,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   headers masked. **Offline** and a throttling profile (Fast 4G, Slow 4G,
   3G, Slow 3G) slow the window's tabs down, as `bitter-cli agent offline`
   and `agent throttle` do, and the panel shows limits a program set.
+- **The Console is a list.** Each message is a row with an icon and a
+  color for its level, its source, the time and how many times it
+  repeated; a long message shows its first line, and all of it on Enter or
+  a double click. Messages can be filtered by level as well as by text.
+  **Copy Message** (Ctrl+C or the row's menu), **Copy All** and **Save as
+  Text** take the messages the filter shows. When a page logs more than
+  the panel keeps, the list says how many older messages were dropped.
+  **Clear**, a navigation without **Preserve log** and the JavaScript line
+  change only the panel: a program that drives the tab through automation
+  still reads every message the page logged, and none of the panel's own.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
@@ -100,8 +110,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   A site where blocking was turned off could pass that exception to the
   next site, and a site's own exception could be missed. The filters are
   now chosen when the page's document arrives, from its own address, so
-  what the page loads is blocked or allowed for the right site. Element
-  hiding on such a page still follows the page before (see the backlog).
+  what the page loads is blocked or allowed for the right site.
+- **Element hiding follows the site a link or a script leads to.** The
+  engine chooses which elements a page hides when it asks for the page,
+  with the filters of the page that starts the navigation: a site where
+  blocking was turned off passed that to the next site, and the next site
+  could keep ads its own rules hide. Hiding is now a filter of its own in
+  every page, with the sites where blocking is off written into it, so the
+  engine applies each site's own hiding. Turning blocking off or on for a
+  site takes a moment longer, while the hiding filter is prepared again
+  (about 2 seconds with EasyList); the page reloads after that.
 - **A restored tab opens at its site's zoom.** A tab restored after a
   restart, reopened, opened as a new tab or loaded again after being
   unloaded took its site's saved zoom only once the page had started to

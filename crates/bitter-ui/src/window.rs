@@ -35,10 +35,12 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 use webkit6::prelude::*;
 
+mod console_panel;
 mod customize;
 mod hooks;
 mod inspector;
 mod organize;
+mod panel_list;
 mod panels;
 use organize::{display_order, sidebar_rows};
 mod automation;
@@ -301,6 +303,7 @@ impl BitterWindow {
             Err(error) => tracing::warn!("Could not forget expired site permissions: {error}"),
         }
         let blocker = ContentBlocker::new(&profile.compiled_filters, profile.filter_lists.clone());
+        blocker.set_exceptions(sites.unblocked());
         let downloads = Downloads::new(&feedback, config.clone(), profile.store("downloads.json"));
         downloads.attach(&network);
         toolbar.pack_end(downloads.widget());
