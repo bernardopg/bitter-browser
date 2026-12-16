@@ -14,6 +14,8 @@ format=${1:?usage: test-install.sh FORMAT VERSION PKG_DIR}
 version=${2:?}
 pkgs=$(realpath "${3:?}")
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=packaging/linux/retry.sh
+. "$here/retry.sh"
 # Minimal images (Fedora Rawhide) have no cmp; coreutils is always there.
 same() { [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
 app_id=br.com.bebitterbebetter.browser.Bitter
@@ -46,7 +48,7 @@ case $format in
         pacman -U --noconfirm "$pkgs/pkg/bitter-browser-$version-1-x86_64.pkg.tar.zst"
         ;;
     tarball)
-        zypper --non-interactive install libwebkitgtk-6_0-4 libadwaita-1-0 tar xz findutils glib2-tools
+        zypper_install libwebkitgtk-6_0-4 libadwaita-1-0 tar xz findutils glib2-tools
         tar -xJf "$pkgs/bitter-browser-$version-linux-$machine.tar.xz" -C /tmp
         # This image has no font: the installer must say so and stop, and
         # install once there is one.
@@ -55,7 +57,7 @@ case $format in
                 echo "install.sh installed on a system without a font" >&2; exit 1
             fi
             grep -q '^No font is installed' /tmp/no-font
-            zypper --non-interactive install dejavu-fonts
+            zypper_install dejavu-fonts
         fi
         "/tmp/bitter-browser-$version-linux-$machine/install.sh"
         prefix=/usr/local
@@ -85,7 +87,7 @@ if [ "${BITTER_KEEP_FOR_PROBE:-0}" = 1 ]; then
         deb) apt-get install -y --no-install-recommends python3 xvfb xauth dbus-daemon libglib2.0-bin ;;
         rpm) dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils ;;
         pacman) pacman -S --noconfirm --needed python xorg-server-xvfb xorg-xauth dbus glib2 ;;
-        tarball) zypper --non-interactive install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow ;;
+        tarball) zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow ;;
     esac
     id probe >/dev/null 2>&1 || useradd --create-home probe
     echo "Left installed for the sandbox probe, with the user probe"
