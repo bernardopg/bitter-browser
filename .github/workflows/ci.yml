@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl weston
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl
       - name: Install Rust components
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -63,10 +63,6 @@ jobs:
         run: |
           cargo build -p bitter-ui -p bitter-cli --locked
           scripts/headless-session.sh --screen 1440x1000x24 -- timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui --launcher target/debug/bitter-cli
-      - name: Start the browser on a headless Wayland compositor
-        # TEST-02.1: Weston's headless backend in the session's own runtime
-        # directory; the browser must load a page with GDK_BACKEND=wayland.
-        run: scripts/headless-session.sh --wayland -- timeout 120s scripts/wayland-check.sh target/debug/bitter-cli
       - name: Read console errors and exact fetch and XHR response bodies
         run: scripts/headless-session.sh -- timeout 90s python3 scripts/mcp-debug-check.py target/debug/bitter-cli
       - name: Probe the web process sandbox
@@ -95,6 +91,41 @@ jobs:
           path: sandbox-probe.json
           if-no-files-found: warn
           retention-days: 14
+
+  wayland:
+    # TEST-02.2: every test of the workspace on a headless Weston compositor
+    # instead of Xvfb. Weston's headless backend has no seat, so the parts
+    # that need real input (X Test) or a fine pointer say "skipped on
+    # Wayland" and return. The smoke test drives the window with xdotool
+    # and X Test and stays on X11 (see TASKS.md, TEST-02.2).
+    name: Tests on Wayland
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth openssl weston
+      - name: Install Rust
+        run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test the workspace on Wayland
+        env:
+          GTK_A11Y: none
+          GSK_RENDERER: cairo
+        run: |
+          scripts/headless-session.sh --screen 1440x1000x24 --wayland -- \
+            cargo test --workspace --locked 2>&1 | tee wayland-tests.log
+          # The parts skipped on Wayland, for the job summary.
+          { echo '### Skipped on Wayland'; grep -o 'skipped on Wayland: .*' wayland-tests.log | sort | uniq -c | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Start the browser on Wayland
+        # TEST-02.1: the browser must load a page with GDK_BACKEND=wayland.
+        run: |
+          cargo build -p bitter-ui -p bitter-cli --locked
+          scripts/headless-session.sh --wayland -- timeout 120s scripts/wayland-check.sh target/debug/bitter-cli
 
   mcp-inspector:
     # The MCP server against the reference client. It fetches the Inspector
