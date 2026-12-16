@@ -55,7 +55,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | In progress |
 | [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | In progress |
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
-| [DEV-06](#dev-06--storage-panel) | Storage panel | P1 | M7 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
 | [PRD-02](#prd-02--threat-model-review) | Threat model review | P0 | Owner track | Owner | Waiting for the owner |
@@ -797,27 +796,6 @@ network; DEV-09.1 measures the list.
 *Done when* the seven pass their tests and the panel lists the same
 entries as `bitter-cli agent network` for the same page. Two pull
 requests: 05.1, 05.2 and 05.6, then 05.3 to 05.5.
-
-### DEV-06 — Storage panel
-
-P1 · M7 · Depends: DEV-03, DEV-08.1 · Agent
-
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): local storage, session storage
-and the cookies a page's scripts can see, read, set and remove through
-`window/inspect.js`, shared with the MCP debugger's `js_inspect`.
-Missing: `HttpOnly` cookies and the cookie flags, expiry, clearing site
-data, and a browser test per item.
-
-- [ ] **DEV-06.1 — Cookies.** Of the site: list, edit value and expiry,
-  delete, clear; `HttpOnly`, `Secure` and `SameSite` shown.
-- [ ] **DEV-06.2 — Local and session storage.** List, edit, delete,
-  clear, through a script in an isolated world. A named script world used
-  only through `call_async_javascript_function` loses its globals when
-  each call ends (found 2026-12-06): keep no state in it.
-- [ ] **DEV-06.3 — Clear site data.** With the same rules as Preferences.
-
-*Done when* edits show in the page at once, survive a reload where the
-storage does, and each item has a browser test.
 
 ### DEV-09 — Verification of the developer tools
 

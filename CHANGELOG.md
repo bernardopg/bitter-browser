@@ -40,6 +40,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   font, fetch and XHR, media, other), by status or by text. A line at the
   bottom counts the requests, the bytes transferred and decoded, and the
   load time, with "3 of 12 requests" when a filter is on.
+- **The Storage panel shows every cookie of the site and clears site
+  data.** Bitter DevTools' **Storage** panel now lists the site's cookies
+  from the browser's cookie store, so cookies hidden from scripts
+  (`HttpOnly`) show too, with their domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to change its
+  value or expiry, delete it, or clear all of them. Local and session
+  storage are a list too, with the same editing, and the panel reads them
+  again after the page reloads. **Clear Site Data…** asks first, then
+  removes the site's cookies, storage and databases, as **Clear Browsing
+  Data** does for cookies and site data, and leaves other sites alone.
 - **The Console is a list.** Each message is a row with an icon and a
   color for its level, its source, the time and how many times it
   repeated; a long message shows its first line, and all of it on Enter or

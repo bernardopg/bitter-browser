@@ -183,7 +183,8 @@ candidate.**
 
 **Sprints 14 and 15 — 2027-03-15 to 2027-03-28 — M7: Storage and polish.**
 
-- [ ] DEV-06.1 to DEV-06.3 — Storage panel.
+- [x] DEV-06.1 to DEV-06.3 — Storage panel. Done on 2026-12-16: the
+  three browser tests of `window::storage_panel::tests`.
 - [ ] DEV-08.2, DEV-08.3 — Commands, shortcuts and keyboard.
 - [ ] DEV-08.4, DEV-08.5 — Screen reader and look.
 - [ ] DEV-09.1 — Smoke, soak and measurements.
