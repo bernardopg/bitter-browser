@@ -5,11 +5,12 @@ page can still reach, and how each statement is checked. This is the
 evidence for SEC-01 in the [task list](../TASKS.md); the
 [threat model](threat-model.md) says which threats it answers.
 
-**State on 2026-12-12:** native packages on x86-64 under X11 are checked,
+**State on 2026-12-15:** native packages on x86-64 under X11 are checked,
 and so is what the browser does when the sandbox cannot start. The
-Flatpak, Wayland and Broadway are not yet (SEC-01.4 and SEC-01.5). The results on aarch64
-and on a real Ubuntu kernel come from continuous integration and are not
-recorded here until its first run.
+development build is checked under X11 (Xvfb), Wayland (Weston) and
+Broadway, by hand and in continuous integration. The Flatpak is not yet
+(SEC-01.4). The results on aarch64 and on a real Ubuntu kernel come from
+continuous integration and are not recorded here until its first run.
 
 ## The processes
 
@@ -88,9 +89,14 @@ the engine.
   has them. A site's permission to use the camera is decided by the
   browser, not by the sandbox: the device is in the sandbox whether or
   not a site was allowed.
-- **The display.** Under X11 the web process has the X socket and the
-  access cookie, and X11 lets any client read the keys and the windows of
-  the others. Wayland does not; it is checked in SEC-01.5.
+- **The display.** The probe reports whether a web process can reach the
+  display's socket. Under X11 it has the X socket and the access cookie,
+  and X11 lets any client read the keys and the windows of the others.
+  Under Wayland it has the compositor's socket too, which WebKit binds
+  into the sandbox. The core Wayland protocol gives a client nothing of
+  the other clients' input or windows; what extensions of a compositor
+  allow depends on that compositor. Under Broadway it has no display
+  socket at all. Checked on 2026-12-15 (SEC-01.5).
 - **`/etc`, `/usr` and the fonts, read only**, and a private `/tmp`.
 - **The session bus through the proxy**, limited to what WebKit allows.
 - **No network** of its own, no home directory, no profile, no
@@ -148,7 +154,15 @@ ten layers above on every web process.
 | `.deb`, `.rpm` and portable archive | aarch64 | X11 | | | Not run yet | *Packages* workflow |
 | `.deb` on a real Ubuntu 26.04 kernel (AppArmor limits user namespaces) | x86-64 | X11 | | | Not run yet | *Packages* and *CI* workflows, on the runner itself |
 | Flatpak | both | | | | Not checked | SEC-01.4 |
-| Wayland, Broadway | | | | | Not checked | SEC-01.5 |
+| Build from this repository, Arch Linux | x86-64 | X11 (Xvfb) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Rust checks and coverage* |
+| Build from this repository, Arch Linux | x86-64 | Wayland (Weston 15.0.1, headless) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Tests on Wayland* |
+| Build from this repository, Arch Linux | x86-64 | Broadway (`gtk4-broadwayd`) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Tests on Wayland* |
+
+The three display rows of 2026-12-15 used GTK 4.24.2 and libadwaita
+1.10.0. The sandbox is the same on each display: WebKit makes it, not the
+display server. Only the display's socket differs, as described above.
+On the CI runner (Ubuntu 26.04) the versions are those of its packages,
+including Weston 14.
 
 The containers ran on the development machine's kernel (7.3.8, Arch), so
 they show each distribution's WebKitGTK, bubblewrap and package, not its
@@ -193,6 +207,11 @@ scripts/headless-session.sh -- python3 scripts/sandbox-probe.py target/debug/bit
   --label "development build" --json sandbox-probe.json
 python3 scripts/sandbox-probe.py --summarize sandbox-probe.json
 
+# The same on a Wayland compositor (needs weston) and on Broadway
+# (needs gtk4-broadwayd, in libgtk-4-bin on Debian and Ubuntu).
+scripts/headless-session.sh --wayland -- python3 scripts/sandbox-probe.py target/debug/bitter-ui
+scripts/headless-session.sh --broadway -- python3 scripts/sandbox-probe.py target/debug/bitter-ui
+
 # What a page can reach.
 GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
   scripts/headless-session.sh -- cargo test -p bitter-ui --locked sandbox_tests
@@ -200,7 +219,11 @@ GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
 
 The probe ends with status 0 when every layer is present, 1 when one is
 missing or cannot be read, and 2 when it could not run. It starts the
-browser with a profile and a home directory of its own and removes them.
+browser with a profile, a home directory and a runtime directory of its
+own and removes them. A Wayland or Broadway socket is named relative to
+the runtime directory, so the probe links the session's socket into the
+browser's runtime directory under the same name. WebKit follows the link,
+so the web process sees both paths.
 
 An installed package is checked in a container of its distribution:
 
@@ -244,7 +267,10 @@ off.
 In continuous integration:
 
 - *CI*, job *Rust checks and coverage*: the self-test, the browser tests
-  and the probe on the build, on the Ubuntu runner itself.
+  and the probe on the build under X11 (Xvfb), on the Ubuntu runner
+  itself.
+- *CI*, job *Tests on Wayland*: the probe on the build under Wayland
+  (Weston) and under Broadway, with both reports as an artifact.
 - *Packages*, job *sandbox*: `probe-in-container.sh` for every native
   package on its distributions and both architectures, with the report in
   the job summary and as an artifact. It is part of the required

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Observe the sandbox of a running Bitter Browser from outside (SEC-01).
 
-    scripts/headless-session.sh -- python3 scripts/sandbox-probe.py BINARY
+    scripts/headless-session.sh [--wayland | --broadway] -- \
+        python3 scripts/sandbox-probe.py BINARY
         [--label TEXT] [--json FILE] [--timeout SECONDS]
     python3 scripts/sandbox-probe.py --summarize REPORT.json
     python3 scripts/sandbox-probe.py --self-test
@@ -16,6 +17,10 @@ without the home directory, and a filtering proxy in front of the session
 bus. Each of these is a layer the probe checks on every web process. The
 network process is not confined by WebKitGTK; the probe reports that and
 does not fail on it. See docs/sandbox.md for what each layer protects.
+
+The display is the session's: X11 (Xvfb) by default, a Wayland compositor
+with --wayland, GTK's Broadway daemon with --broadway. The report says
+which one the browser used and whether a web process can reach its socket.
 
 Exit status: 0 every layer is present, 1 a layer is missing (or cannot be
 shown), 2 the probe could not run.
@@ -153,6 +158,49 @@ def bus_path(address):
     return address or None
 
 
+def display_socket(env, runtime):
+    """The socket of the display GDK will use, as (backend, path).
+
+    `runtime` is the runtime directory the browser gets. A display that is
+    not on a socket path (an X server on TCP) gives None for the path.
+    """
+    available = {"wayland": bool(env.get("WAYLAND_DISPLAY")), "x11": bool(env.get("DISPLAY")),
+                 "broadway": bool(env.get("BROADWAY_DISPLAY"))}
+    # GDK takes the first backend of the list that has a display to open.
+    wanted = [name for name in env.get("GDK_BACKEND", "").split(",") if name] or ["wayland", "x11"]
+    backend = next((name for name in wanted if available.get(name)), wanted[0])
+    path = None
+    if backend == "wayland" and env.get("WAYLAND_DISPLAY"):
+        path = os.path.join(runtime, env["WAYLAND_DISPLAY"])
+    elif backend == "x11" and env.get("DISPLAY", "").startswith(":"):
+        path = "/tmp/.X11-unix/X" + env["DISPLAY"][1:].split(".")[0]
+    elif backend == "broadway":
+        number = (env.get("BROADWAY_DISPLAY") or ":0").removeprefix(":")
+        if number.isdigit():
+            path = os.path.join(runtime, f"broadway{int(number) + 1}.socket")
+    return backend, path
+
+
+def link_display(env, outer, runtime):
+    """Make the session's display reachable from the browser's own runtime
+    directory.
+
+    The browser gets a runtime directory of its own, but Wayland and
+    Broadway name their sockets relative to the runtime directory of the
+    session. A link with the same name keeps the browser's environment as
+    a desktop session has it, so WebKit binds the socket into the sandbox
+    as it would there.
+    """
+    if not outer:
+        return
+    backend, path = display_socket(env, runtime)
+    # An absolute WAYLAND_DISPLAY is not below `runtime` and needs nothing.
+    if backend in ("wayland", "broadway") and path and os.path.dirname(path) == runtime:
+        source = os.path.join(outer, os.path.basename(path))
+        if os.path.exists(source) and not os.path.lexists(path):
+            os.symlink(source, path)
+
+
 def snapshot(pid, secrets):
     """Everything the checks need about one process, as plain data."""
     status = status_fields(pid)
@@ -165,7 +213,7 @@ def snapshot(pid, secrets):
         "no_new_privs": status.get("NoNewPrivs"),
         "namespaces": namespaces(pid),
         "bus": None if env is None else env.get("DBUS_SESSION_BUS_ADDRESS"),
-        "sees": {name: visible(pid, path, mount_points) for name, path in secrets.items()},
+        "sees": {name: visible(pid, path, mount_points) for name, path in secrets.items() if path},
         "writable": sorted({m["point"] for m in mount_points or [] if m["writable"]
                             and not m["point"].startswith(("/dev", "/proc", "/sys"))}),
         "devices": sorted({m["point"] for m in mount_points or []
@@ -240,6 +288,9 @@ def evaluate(tree):
         report["web_processes"].append({
             "pid": entry["pid"], "layers": layers,
             "writable": entry["writable"], "devices": entry["devices"],
+            # Not a layer: the display a page is drawn for. Under X11 a
+            # client can read the input of the others.
+            "display_socket": entry["sees"].get("display"),
         })
         for name, _ in LAYERS:
             if layers[name] is False:
@@ -296,11 +347,9 @@ def host_facts(binary, env):
         value = read(path)
         if value is not None:
             facts[name] = value.strip()
-    # GDK takes the first backend of the list that has a display to open.
-    available = {"wayland": bool(env.get("WAYLAND_DISPLAY")), "x11": bool(env.get("DISPLAY")),
-                 "broadway": bool(env.get("BROADWAY_DISPLAY"))}
-    wanted = [name for name in env.get("GDK_BACKEND", "").split(",") if name] or ["wayland", "x11"]
-    facts["display"] = next((name for name in wanted if available.get(name)), wanted[0])
+    facts["display"], facts["display_socket"] = display_socket(env, env.get("XDG_RUNTIME_DIR", ""))
+    if facts["display"] == "wayland":
+        facts["compositor"] = tool_version(os.environ.get("BITTER_WESTON") or "weston", "--version")
     try:
         info = subprocess.run([binary, "--debug-info"], env=env, text=True, capture_output=True, timeout=30)
         facts["browser"] = [line for line in info.stdout.splitlines() if line.strip()]
@@ -317,6 +366,7 @@ def probe(binary, timeout):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     directory = Path(tempfile.mkdtemp(prefix="bitter-sandbox-probe."))
+    outer_runtime = os.environ.get("XDG_RUNTIME_DIR")
     env = os.environ | {
         "HOME": str(directory / "home"),
         "XDG_CONFIG_HOME": str(directory / "config"),
@@ -332,6 +382,7 @@ def probe(binary, timeout):
     env.setdefault("GDK_BACKEND", "x11")
     for name in ("home", "config", "data", "cache", "runtime"):
         (directory / name).mkdir(mode=0o700)
+    link_display(env, outer_runtime, env["XDG_RUNTIME_DIR"])
     # A build from this checkout has no installed settings schema.
     schemas = REPOSITORY / "crates/bitter-ui/data"
     if not Path(binary).resolve().is_relative_to("/usr") and schemas.is_dir() \
@@ -347,6 +398,7 @@ def probe(binary, timeout):
         "canary": str(canary),
         "profile": str(directory / "data" / "bitter-browser"),
         "session_bus": bus_path(env.get("DBUS_SESSION_BUS_ADDRESS")) or "/nonexistent",
+        "display": display_socket(env, env["XDG_RUNTIME_DIR"])[1],
     }
     log = directory / "browser.log"
     report = {"host": host_facts(binary, env)}
@@ -389,6 +441,8 @@ def probe(binary, timeout):
 # --- output ----------------------------------------------------------------
 
 MARK = {True: "yes", False: "NO", None: "unknown"}
+# The display's socket is not a layer: neither answer is a failure.
+REACH = {True: "yes", False: "no", None: "unknown"}
 
 
 def text_report(report, label):
@@ -397,7 +451,7 @@ def text_report(report, label):
              f"  system: {host.get('system', '?')}, {host['architecture']}, kernel {host['kernel']}"
              f"{', in a container' if host.get('container') else ''}, display {host['display']}"]
     lines += [f"  {line}" for line in host.get("browser", [])]
-    for name in ("bubblewrap", "xdg-dbus-proxy"):
+    for name in ("bubblewrap", "xdg-dbus-proxy", "compositor"):
         if host.get(name):
             lines.append(f"  {host[name]}")
     for web in report["web_processes"]:
@@ -405,6 +459,7 @@ def text_report(report, label):
         lines += [f"    {MARK[web['layers'][name]]:8}{meaning}" for name, meaning in LAYERS]
         lines.append(f"    writable: {', '.join(web['writable']) or 'nothing'}")
         lines.append(f"    devices: {', '.join(web['devices']) or 'none'}")
+        lines.append(f"    display socket reachable: {REACH[web.get('display_socket')]}")
     for other in report["other_processes"]:
         lines.append(f"  {other['exe']} {other['pid']}: {'confined' if other['confined'] else 'not confined'}")
     lines += [f"  PROBLEM: {problem}" for problem in report["problems"]]
@@ -424,6 +479,8 @@ def markdown_summary(report, label):
         for name, meaning in LAYERS:
             lines.append(f"| {meaning} | " + " | ".join(MARK[web["layers"][name]]
                                                         for web in report["web_processes"]) + " |")
+        lines.append("| *not a layer:* the display's socket is reachable | "
+                     + " | ".join(REACH[web.get("display_socket")] for web in report["web_processes"]) + " |")
         lines.append("")
     lines += [f"- {other['exe']}: {'confined' if other['confined'] else 'not confined'}"
               for other in report["other_processes"]]
@@ -496,6 +553,26 @@ def self_test():
     assert visible(-1, "/tmp/p/data", table) is False
     assert visible(-1, "/home/user", table) is False
     assert visible(-1, "/home/user", None) is None
+    # The display's socket, for each backend GDK may pick.
+    assert display_socket({"DISPLAY": ":99"}, "/r") == ("x11", "/tmp/.X11-unix/X99")
+    assert display_socket({"DISPLAY": ":0.0", "WAYLAND_DISPLAY": "w"}, "/r") == ("wayland", "/r/w")
+    assert display_socket({"DISPLAY": ":0", "WAYLAND_DISPLAY": "w", "GDK_BACKEND": "x11"}, "/r") \
+        == ("x11", "/tmp/.X11-unix/X0")
+    assert display_socket({"WAYLAND_DISPLAY": "/s/w", "GDK_BACKEND": "wayland"}, "/r") == ("wayland", "/s/w")
+    assert display_socket({"BROADWAY_DISPLAY": ":1", "GDK_BACKEND": "broadway"}, "/r") \
+        == ("broadway", "/r/broadway2.socket")
+    assert display_socket({"DISPLAY": "host:0", "GDK_BACKEND": "x11"}, "/r") == ("x11", None)
+    with tempfile.TemporaryDirectory() as folder:
+        outer, inner = Path(folder, "outer"), Path(folder, "inner")
+        outer.mkdir()
+        inner.mkdir()
+        (outer / "wayland-1").touch()
+        (outer / "broadway3.socket").touch()
+        link_display({"WAYLAND_DISPLAY": "wayland-1", "GDK_BACKEND": "wayland"}, str(outer), str(inner))
+        link_display({"BROADWAY_DISPLAY": ":2", "GDK_BACKEND": "broadway"}, str(outer), str(inner))
+        link_display({"DISPLAY": ":5", "GDK_BACKEND": "x11"}, str(outer), str(inner))
+        assert sorted(entry.name for entry in inner.iterdir()) == ["broadway3.socket", "wayland-1"]
+        assert (inner / "wayland-1").resolve() == (outer / "wayland-1").resolve()
     assert bus_path("unix:path=/tmp/dbus-1,guid=ab") == "/tmp/dbus-1"
     assert bus_path("unix:abstract=/tmp/dbus-2") == "unix:abstract=/tmp/dbus-2"
     summary = markdown_summary(good | {"host": {"architecture": "x86_64", "kernel": "1", "display": "x11"}}, "made up")
@@ -526,7 +603,8 @@ def main():
     if not os.access(binary, os.X_OK):
         print(f"sandbox-probe: {options.binary} is not an executable", file=sys.stderr)
         return 2
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+            or os.environ.get("BROADWAY_DISPLAY")):
         print("sandbox-probe: no display; run it through scripts/headless-session.sh", file=sys.stderr)
         return 2
     report = probe(os.path.abspath(binary), options.timeout)

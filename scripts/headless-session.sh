@@ -2,12 +2,19 @@
 # Run a command in a throwaway headless desktop session: Xvfb for the display,
 # dbus-run-session for the session bus, and a private XDG_RUNTIME_DIR.
 #
-#   scripts/headless-session.sh [--screen WxHxD] [--wayland] [--] command [args...]
+#   scripts/headless-session.sh [--screen WxHxD] [--wayland | --broadway] [--] command [args...]
 #
 # --wayland runs a headless Weston compositor (kiosk shell, no screen, no
 # input devices) instead of Xvfb, and sets GDK_BACKEND=wayland. BITTER_WESTON
-# names another Weston executable. The two protections below hold in both
-# modes.
+# names another Weston executable.
+#
+# --broadway runs GTK's Broadway display daemon (gtk4-broadwayd) instead of
+# Xvfb, and sets GDK_BACKEND=broadway and BROADWAY_DISPLAY. This is the
+# display the browser's headless mode uses where Xvfb is missing. The
+# daemon's web side gets a Unix socket in the private runtime directory, so
+# it opens no TCP port. BITTER_BROADWAYD names another daemon executable.
+#
+# The two protections below hold in every mode.
 #
 # Why the private runtime directory matters: dbus-run-session starts a new
 # bus, but the services it activates (xdg-document-portal, xdg-desktop-portal
@@ -22,9 +29,10 @@
 # either problem.
 set -eu
 
-usage="usage: $0 [--screen WxHxD] [--wayland] [--] command [args...]"
+usage="usage: $0 [--screen WxHxD] [--wayland | --broadway] [--] command [args...]"
 screen=""
 wayland=""
+broadway=""
 while [ $# -gt 0 ]; do
     case $1 in
         --screen)
@@ -36,6 +44,10 @@ while [ $# -gt 0 ]; do
             wayland=1
             shift
             ;;
+        --broadway)
+            broadway=1
+            shift
+            ;;
         --)
             shift
             break
@@ -44,6 +56,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ $# -gt 0 ] || { echo "$usage" >&2; exit 2; }
+[ -z "$wayland" ] || [ -z "$broadway" ] || { echo "$usage" >&2; exit 2; }
 
 runtime="$(mktemp -d "${TMPDIR:-/tmp}/bitter-runtime.XXXXXX")"
 chmod 700 "$runtime"
@@ -111,6 +124,27 @@ if [ -n "$wayland" ]; then
         sleep 0.1
     done
     WAYLAND_DISPLAY=wayland-bitter GDK_BACKEND=wayland \
+        dbus-run-session -- "$@" || status=$?
+elif [ -n "$broadway" ]; then
+    # Display :1 of the private runtime directory: the daemon listens on
+    # broadway2.socket there, and GTK finds it through XDG_RUNTIME_DIR.
+    unset DISPLAY
+    broadwayd=${BITTER_BROADWAYD:-gtk4-broadwayd}
+    command -v "$broadwayd" >/dev/null 2>&1 || { echo "--broadway needs $broadwayd" >&2; exit 2; }
+    "$broadwayd" --unixsocket "$runtime/broadway-web.socket" :1 \
+        >"$runtime/broadwayd.log" 2>&1 &
+    compositor=$!
+    tries=0
+    until [ -S "$runtime/broadway2.socket" ]; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 100 ] || ! kill -0 "$compositor" 2>/dev/null; then
+            echo "The Broadway daemon did not start:" >&2
+            cat "$runtime/broadwayd.log" >&2 2>/dev/null || true
+            exit 1
+        fi
+        sleep 0.1
+    done
+    BROADWAY_DISPLAY=:1 GDK_BACKEND=broadway \
         dbus-run-session -- "$@" || status=$?
 elif [ -n "$screen" ]; then
     xvfb-run -a -s "-screen 0 $screen" dbus-run-session -- "$@" || status=$?
