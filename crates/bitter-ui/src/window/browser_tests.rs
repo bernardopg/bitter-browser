@@ -772,6 +772,47 @@ fn zoom_steps_are_remembered_for_the_site_and_reset_to_the_default() {
 }
 
 #[gtk4::test]
+fn a_new_view_has_the_saved_zoom_before_its_page_loads() {
+    let f = Fixture::new();
+    f.browser
+        .zoom_levels
+        .borrow_mut()
+        .set("127.0.0.1", 1.25)
+        .unwrap();
+    // No main loop runs between opening the tab and the check: the zoom
+    // is not waiting for the load to commit. The page never commits, as
+    // nothing listens on its port.
+    assert!(f.browser.new_tab(WorkspaceId::Main, WEB.as_str(), true));
+    let web = f.active().view().unwrap().web.clone();
+    assert!(web.is_loading());
+    assert!(
+        (web.zoom_level() - 1.25).abs() < 1e-6,
+        "{}",
+        web.zoom_level()
+    );
+
+    // A tab restored from an unloaded state takes it before loading too.
+    let tab = f.active();
+    assert!(wait_until(WAIT, || tab
+        .view()
+        .is_some_and(|view| view.failed.get())));
+    assert!(f.browser.new_tab(WorkspaceId::Main, HISTORY, true));
+    assert!(f.browser.unload(&tab));
+    f.browser
+        .zoom_levels
+        .borrow_mut()
+        .set("127.0.0.1", 1.5)
+        .unwrap();
+    f.browser.command("previous_tab");
+    let web = tab.view().unwrap().web.clone();
+    assert!(
+        (web.zoom_level() - 1.5).abs() < 1e-6,
+        "{}",
+        web.zoom_level()
+    );
+}
+
+#[gtk4::test]
 fn full_screen_hides_the_chrome_and_the_sidebar_can_be_toggled() {
     let f = Fixture::new();
     let chrome = f.browser.chrome.clone();

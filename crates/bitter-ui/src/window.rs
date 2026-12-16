@@ -1823,6 +1823,11 @@ impl Browser {
         if tab.uri() != uri || html.is_some() {
             tab.update(uri, title);
         }
+        // A view without a page yet takes the site's zoom before its first
+        // load, such as the start page that replaces the home page.
+        if view.web.uri().is_none() {
+            view.web.set_zoom_level(self.saved_zoom(uri));
+        }
         if let Some(html) = html {
             view.web.load_html(&html, Some(uri));
         } else if headers.is_empty() {
@@ -1870,6 +1875,11 @@ impl Browser {
         self.stack.add_child(&view.root);
         let uri = tab.uri();
         self.apply_filters(&view, &uri);
+        // The saved zoom is in place before the page loads. Set only when
+        // the load commits, it came after the page's first layout on a
+        // busy computer: a restored page showed at the default zoom, its
+        // scripts saw that width, and then it jumped to its own zoom.
+        view.web.set_zoom_level(self.saved_zoom(&uri));
         match restored {
             Some((history, muted)) => {
                 self.sidebar.tab_list().set_unloaded(&tab.id, false);

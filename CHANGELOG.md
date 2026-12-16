@@ -31,6 +31,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **A restored tab opens at its site's zoom.** A tab restored after a
+  restart, reopened, opened as a new tab or loaded again after being
+  unloaded took its site's saved zoom only once the page had started to
+  arrive. On a busy computer the page first showed at the default zoom,
+  its scripts saw that width, and then it jumped. The zoom is now set
+  before the page loads.
 - **A made-up answer of the automation tools no longer reloads the page
   before it.** The browser served a mocked document from an address with a
   fixed host, which the engine does not let a page's process use; the
