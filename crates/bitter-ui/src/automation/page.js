@@ -1966,7 +1966,6 @@ function locate({ target, covered }) {
     view = view.parent;
   }
   state.seen = [];
-  state.handled = {};
   state.navigations = [];
   return { x, y, what: describe(element) };
 }
@@ -2004,13 +2003,6 @@ function outcome() {
   return { navigates };
 }
 
-// How many input events of a type this document has handled since the
-// last `locate` or `focus`: the browser waits for these instead of a
-// fixed time.
-function handled({ type }) {
-  return { count: state.handled?.[type] || 0 };
-}
-
 // Puts the keyboard focus on an element, or says where it is.
 function focus({ target }) {
   let element = document.activeElement || document.body;
@@ -2021,7 +2013,6 @@ function focus({ target }) {
     }
   }
   state.seen = [];
-  state.handled = {};
   state.navigations = [];
   return { what: describe(element) };
 }
@@ -2997,7 +2988,6 @@ const operations = {
   count_text: countText,
   rect,
   outcome,
-  handled,
   focus,
 };
 
@@ -3025,17 +3015,22 @@ if (!state.listening) {
   };
   addEventListener("click", keep, true);
   addEventListener("submit", keep, true);
-  // An event counts as handled once every listener of the page has run:
-  // a task queued while it is dispatched runs after them.
-  state.handled = {};
-  const count = (event) => {
-    const handled = state.handled;
+  // Real input this document handled, reported to the browser, which
+  // waits for it instead of asking: a script the browser runs between a
+  // press and its click takes the click's user activation away. An event
+  // counts as handled once every listener of the page has run: a task
+  // queued while it is dispatched runs after them, and after the click
+  // that follows a button's release.
+  const report = (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
     setTimeout(() => {
-      handled[event.type] = (handled[event.type] || 0) + 1;
+      window.webkit?.messageHandlers?.bitterAgentInput?.postMessage(event.type);
     }, 0);
   };
-  addEventListener("click", count, true);
-  addEventListener("keyup", count, true);
+  addEventListener("mouseup", report, true);
+  addEventListener("keyup", report, true);
   // A navigation a listener starts, by script or by a link: the browser
   // waits for its page instead of a fixed time.
   state.navigations = [];
