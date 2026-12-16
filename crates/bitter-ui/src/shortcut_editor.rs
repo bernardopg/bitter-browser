@@ -606,6 +606,11 @@ mod tests {
     #[gtk4::test]
     fn missing_and_fixed_keys_and_the_question_are_readable() {
         let _guard = gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         adw::init().unwrap();
         commands::set_changed(BTreeMap::new());
         let memory = Rc::new(Memory::default());
