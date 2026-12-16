@@ -32,6 +32,14 @@ All notable changes to Bitter Browser are documented here. The format follows
   inspector in the same place. Empty lists, a filter that hides every
   row, storage that cannot be read and pages of the browser itself each
   say so.
+- **The Network panel lists requests in a table.** Each request has its
+  address, method, status, type, initiator, size, time and a waterfall
+  bar, in a list that draws only the rows on screen. Errors and 4xx answers are marked with an icon and color, failed
+  requests say *Failed*, and requests the browser blocked after a
+  redirect say *Blocked*. Filter by type (document, script, style, image,
+  font, fetch and XHR, media, other), by status or by text. A line at the
+  bottom counts the requests, the bytes transferred and decoded, and the
+  load time, with "3 of 12 requests" when a filter is on.
 - **The Storage panel shows every cookie of the site and clears site
   data.** Bitter DevTools' **Storage** panel now lists the site's cookies
   from the browser's cookie store, so cookies hidden from scripts
@@ -59,6 +67,17 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Clear in the Network panel no longer empties what a program reads.**
+  It hid the requests from an automation client that watched the same
+  tab. It now hides them in the panel only, and so does a navigation
+  while **Preserve log** is off.
+- **Closing Bitter DevTools stops the page's reports.** The page on
+  screen kept copying each `fetch` response and console message to the
+  browser, which dropped them, until the tab navigated. It now stops when
+  the panels close and starts again when they open.
+- **A request without an announced length no longer reports an enormous
+  size.** The automation tools reported 18,446,744,073,709,551,615 bytes
+  for media requests whose server announced no length; they now report 0.
 - **A removed profile's cache stays removed.** The engine keeps the
   session of a profile you switched away from for a while, and it wrote
   that profile's web cache to disk again a few seconds after the profile
