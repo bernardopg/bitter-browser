@@ -49,6 +49,7 @@ mod automation_state;
 mod automation_video;
 mod site_info;
 mod split;
+mod storage_panel;
 mod suggestions;
 mod unload;
 mod web;

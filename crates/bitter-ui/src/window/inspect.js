@@ -1,5 +1,7 @@
 // Shared by the GTK panels and the isolated debugger. Arguments are JSON data.
-({panel, selector = "body", key = "", value = "", action = "read", area = "local"}) => {
+// `limit` caps the storage entries read and `clip` the length of a value;
+// `list` reads every entry after a change, not only the key changed.
+({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false}) => {
   if (panel === "Elements") {
     const nodes = document.querySelectorAll(selector);
     const node = nodes[0];
@@ -35,8 +37,9 @@
     const store = area === "local" ? localStorage : sessionStorage;
     if (action === "set") store.setItem(key, value);
     if (action === "remove") store.removeItem(key);
-    const keys = key ? [key] : Array.from({length:Math.min(store.length,100)},(_,i)=>store.key(i));
-    return {origin:location.origin,area,total:store.length,entries:keys.map(k=>[k,store.getItem(k)?.slice(0,4096) ?? null])};
+    if (action === "clear") store.clear();
+    const keys = key && !list ? [key] : Array.from({length:Math.min(store.length,limit)},(_,i)=>store.key(i));
+    return {origin:location.origin,area,total:store.length,entries:keys.map(k=>[k,store.getItem(k)?.slice(0,clip) ?? null])};
   }
   const entries = performance.getEntries();
   return {

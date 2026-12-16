@@ -282,10 +282,22 @@ that is already watching a tab shares the log, including clears.
 - **Elements** takes a selector. Refresh to see the first match, box,
   children and computed styles. Enter a CSS property and value to set
   an inline declaration. Remove deletes that inline declaration.
-- **Storage** reads local storage, session storage or cookies visible
-  to JavaScript. Choose an area and refresh. Set writes a key, and
-  Remove deletes it. Cookie writes use the root path. Changes affect
-  the real site and can persist after closing the panel.
+- **Storage** lists the site's cookies, local storage or session
+  storage; choose the area at the left of its toolbar. Cookies come from
+  the browser's cookie store, so cookies that scripts cannot read
+  (`HttpOnly`) are listed too, with domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to put it in
+  the fields, change the value (and, for a cookie, the expiry, as
+  `YYYY-MM-DD HH:MM` in local time, or empty for a session cookie), and
+  press **Save** or Enter. A name that is not listed makes a new entry; a
+  new cookie belongs to the page's host and the root path. The trash
+  button removes the entry named in the fields, and **Clear All** removes
+  every entry of the area. **Clear Site Data…** asks first, then removes
+  the site's cookies, local and session storage, databases, service
+  workers and caches of its scripts, as **Clear Browsing Data** does for
+  cookies and site data; this signs you out of the site. The panel reads
+  the area again when the page has loaded. Changes affect the real site
+  and persist after the panel closes.
 - **Performance** takes a snapshot of navigation timing, node count
   and up to 100 recent performance entries. Refresh after an interaction.
 

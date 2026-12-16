@@ -720,6 +720,23 @@ window.automated {
 .density-ultra-compact .devtools-toolbar button {
   min-height: 26px;
 }
+
+/* The panels' lists: row heights per density, never a fixed height. */
+.devtools-list > listview > row {
+  min-height: 32px;
+}
+
+.density-compact .devtools-list > listview > row {
+  min-height: 28px;
+}
+
+.density-ultra-compact .devtools-list > listview > row {
+  min-height: 24px;
+}
+
+.density-ultra-compact .devtools-list .monospace {
+  font-size: calc(var(--monospace-font-size) * 0.92);
+}
 "#;
 
 pub fn load() {

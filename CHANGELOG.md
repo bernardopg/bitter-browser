@@ -32,6 +32,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   inspector in the same place. Empty lists, a filter that hides every
   row, storage that cannot be read and pages of the browser itself each
   say so.
+- **The Storage panel shows every cookie of the site and clears site
+  data.** Bitter DevTools' **Storage** panel now lists the site's cookies
+  from the browser's cookie store, so cookies hidden from scripts
+  (`HttpOnly`) show too, with their domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to change its
+  value or expiry, delete it, or clear all of them. Local and session
+  storage are a list too, with the same editing, and the panel reads them
+  again after the page reloads. **Clear Site Data…** asks first, then
+  removes the site's cookies, storage and databases, as **Clear Browsing
+  Data** does for cookies and site data, and leaves other sites alone.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not

@@ -53,7 +53,10 @@ finished panels in DEV-09.1.
 | Network, bodies | `WebResource::data` when a request finishes (2 MiB at most); for `fetch` and `XMLHttpRequest`, also a copy the page script reads from a clone of the response and posts in Base64, because WebKitGTK can discard a subresource's data before `data` runs | Browser process; web process for the copy | While the recorder records |
 | Network, request bodies | `console.js` reports what the page's `fetch`, `XMLHttpRequest`, `sendBeacon` and form posts send (64 KiB each, passwords left out) | Web process | While the recorder records |
 | Network, HAR | `bitter_agent::har::document` over the recorder's entries | Browser process | On *Copy HAR* |
-| Storage, Elements, Performance | `window/inspect.js`, run with `evaluate_javascript` in the script world `bitter-inspection`, shared with the MCP debugger's `js_inspect` | Web process | On *Refresh*, *Set* or *Remove*; nothing is recorded |
+| Storage, cookies | The `CookieManager` of the tab's network session: every cookie whose domain covers the page's host, `HttpOnly` ones included; changes with `add_cookie` and `delete_cookie` | Network process | When the panel is shown, on *Refresh*, after each change and when the page has loaded; nothing is recorded |
+| Storage, local and session storage | `window/inspect.js` in the script world `bitter-inspection`, as below | Web process | As for cookies |
+| Storage, *Clear Site Data* | The `WebsiteDataManager` of the tab's network session: the cookies and the types of the preferences' *Cookies and site data* (`hooks::SITE_DATA`) of each site whose name covers the page's host | Network process | After the person confirms |
+| Elements, Performance | `window/inspect.js`, run with `evaluate_javascript` in the script world `bitter-inspection`, shared with the MCP debugger's `js_inspect` | Web process | On *Refresh*, *Set* or *Remove*; nothing is recorded |
 
 Without the extension an ordinary tab's panel has no `mock`, no extra
 headers and no engine console messages. Blocking, offline mode and

@@ -170,7 +170,7 @@ fn render_counted(
 
 /// An empty state of a panel, as the brand book gives it: a compact status
 /// page in place of the list.
-fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
+pub(super) fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
     let page = adw::StatusPage::builder()
         .icon_name(icon)
         .title(title)
@@ -182,7 +182,7 @@ fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
 }
 
 /// A button of an empty state.
-fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
+pub(super) fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .label(label)
         .halign(gtk4::Align::Center)
@@ -193,7 +193,7 @@ fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
 }
 
 /// A button with an icon only: its tooltip is its accessible name.
-fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
+pub(super) fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .icon_name(icon)
         .tooltip_text(tooltip)
@@ -204,7 +204,7 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
 }
 
 /// A row of a panel's controls.
-fn toolbar() -> gtk4::Box {
+pub(super) fn toolbar() -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.add_css_class("devtools-toolbar");
     row
@@ -212,7 +212,7 @@ fn toolbar() -> gtk4::Box {
 
 /// A toolbar that scrolls sideways when the dock is narrower than its
 /// controls, so the panels take any size the person gives the dock.
-fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
+pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
     gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::External)
         .vscrollbar_policy(gtk4::PolicyType::Never)
@@ -423,7 +423,10 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
     page
 }
 
-const INSPECT: &str = include_str!("inspect.js");
+pub(super) const INSPECT: &str = include_str!("inspect.js");
+/// The isolated script world `INSPECT` runs in. Nothing is kept in it:
+/// the engine drops its globals when each call ends.
+pub(super) const INSPECTION_WORLD: &str = "bitter-inspection";
 
 fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -433,7 +436,6 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .text("body")
         .hexpand(true)
         .build();
-    let area = gtk4::DropDown::from_strings(&["Local storage", "Session storage", "Cookies"]);
     let key = gtk4::Entry::builder()
         .placeholder_text(if panel == "Elements" {
             "CSS property"
@@ -449,58 +451,38 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     if panel == "Elements" {
         controls.append(&selector);
     }
-    if panel == "Storage" {
-        controls.append(&area);
-    }
     if panel != "Performance" {
         controls.append(&key);
         controls.append(&value);
     }
     let (scroll, text) = output();
-    // Storage that could not be read says so in place of the text.
     let content = gtk4::Stack::new();
     content.add_named(&scroll, Some("text"));
-    let failed = empty_state("dialog-warning-symbolic", "Storage not read", "");
-    content.add_named(&failed, Some("failed"));
-    let retry = empty_action(&failed, "Try Again");
     let generation = Rc::new(Cell::new(0u64));
     let web = view.web.downgrade();
     let output = text.downgrade();
-    let shown = content.downgrade();
-    let failure = failed.downgrade();
     let inspect = Rc::new(move |action: &str| {
         let (Some(web), Some(text)) = (web.upgrade(), output.upgrade()) else {
             return;
         };
-        let args = json!({"panel":panel,"action":action,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str(),"area":match area.selected(){0=>"local",1=>"session",_=>"cookies"}});
+        let args = json!({"panel":panel,"action":action,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
         let script = format!("JSON.stringify(({INSPECT})({args}), null, 2)");
         let current = generation.get() + 1;
         generation.set(current);
         let latest = generation.clone();
         let uri = web.uri();
         let weak = web.downgrade();
-        let (shown, failure) = (shown.clone(), failure.clone());
         web.evaluate_javascript(
             &script,
-            Some("bitter-inspection"),
+            Some(INSPECTION_WORLD),
             None,
             gio::Cancellable::NONE,
             move |reply| {
                 if latest.get() != current || weak.upgrade().is_none_or(|w| w.uri() != uri) {
                     return;
                 }
-                let (Some(content), Some(failed)) = (shown.upgrade(), failure.upgrade()) else {
-                    return;
-                };
                 match reply {
-                    Ok(result) => {
-                        show(&text, &result.to_str());
-                        content.set_visible_child_name("text");
-                    }
-                    Err(err) if panel == "Storage" => {
-                        failed.set_description(Some(&glib::markup_escape_text(&err.to_string())));
-                        content.set_visible_child_name("failed");
-                    }
+                    Ok(result) => show(&text, &result.to_str()),
                     Err(err) => show(&text, &err.to_string()),
                 }
             },
@@ -521,8 +503,6 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         button.connect_clicked(move |_| run(action));
         controls.append(&button);
     }
-    let run = inspect.clone();
-    retry.connect_clicked(move |_| run("read"));
     page.append(&scrolling(&controls));
     page.append(&content);
     page.connect_map(move |_| inspect("read"));
@@ -620,6 +600,7 @@ impl Browser {
             let page = match name {
                 "console" => log_panel(view, &log, false),
                 "network" => log_panel(view, &log, true),
+                "storage" => super::storage_panel::storage_panel(view),
                 _ => inspection_panel(view, title),
             };
             stack.add_titled(&page, Some(name), title);
@@ -934,11 +915,7 @@ mod tests {
         let content = find::<gtk4::Stack>(&panel(&view, "network"), None).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("empty")));
-        for (i, label, expected) in [
-            (2, "elements", "BUTTON"),
-            (3, "storage", "local"),
-            (4, "performance", "/data"),
-        ] {
+        for (i, label, expected) in [(2, "elements", "BUTTON"), (4, "performance", "/data")] {
             book.set_visible_child_name(label);
             let page = panel(&view, label);
             let text = find::<gtk4::TextView>(&page, None).unwrap();
