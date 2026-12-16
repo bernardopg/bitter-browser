@@ -3440,6 +3440,198 @@ document.getElementById("slow").addEventListener("click", (event) => {
         assert!(text(&after["snapshot"]).contains("paid 5500"), "{after}");
     }
 
+    /// A loopback server whose pages arrive in two parts: the start of the
+    /// document at once, the rest when the test releases the page. In
+    /// between, the engine has begun the document, so the page around a
+    /// frame of it cannot reach into it any more, but the document has no
+    /// `<html>` element yet, and the page script of a frame starts only
+    /// with that element: the frame cannot answer, as when it is still
+    /// starting or busy.
+    struct Held {
+        port: u16,
+        started: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        released: std::sync::Arc<(std::sync::Mutex<Vec<String>>, std::sync::Condvar)>,
+    }
+
+    impl Held {
+        /// Serves each `(path, body)`; `PORT` in a body is the server's port.
+        fn start(pages: &'static [(&'static str, &'static str)]) -> Self {
+            use std::io::{Read, Write};
+            use std::sync::{Arc, Condvar, Mutex};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let started = Arc::new(Mutex::new(Vec::new()));
+            let released = Arc::new((Mutex::new(Vec::<String>::new()), Condvar::new()));
+            let (sent, gate) = (started.clone(), released.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { break };
+                    let (sent, gate) = (sent.clone(), gate.clone());
+                    std::thread::spawn(move || {
+                        let mut head = Vec::new();
+                        let mut byte = [0u8; 1];
+                        while !head.ends_with(b"\r\n\r\n") && head.len() < 16 * 1024 {
+                            match stream.read(&mut byte) {
+                                Ok(1) => head.push(byte[0]),
+                                _ => return,
+                            }
+                        }
+                        let head = String::from_utf8_lossy(&head).into_owned();
+                        let path = head.split(' ').nth(1).unwrap_or("/").to_owned();
+                        let Some((_, body)) = pages.iter().find(|(known, _)| *known == path) else {
+                            let _ = stream.write_all(
+                                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
+                                  Connection: close\r\n\r\n",
+                            );
+                            return;
+                        };
+                        // A comment is no element. It is long enough that
+                        // nothing on the way holds it back to sniff the type.
+                        let start = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                             X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n\
+                             Connection: close\r\n\r\n<!doctype html><!--{}-->",
+                            " ".repeat(4096)
+                        );
+                        if stream.write_all(start.as_bytes()).is_err() || stream.flush().is_err() {
+                            return;
+                        }
+                        sent.lock().unwrap().push(path.clone());
+                        let (released, wake) = &*gate;
+                        let mut released = released.lock().unwrap();
+                        while !released.iter().any(|done| *done == path || done == "*") {
+                            released = wake.wait(released).unwrap();
+                        }
+                        drop(released);
+                        let _ =
+                            stream.write_all(body.replace("PORT", &port.to_string()).as_bytes());
+                    });
+                }
+            });
+            Self {
+                port,
+                started,
+                released,
+            }
+        }
+
+        /// Whether the start of the page at `path` was sent.
+        fn started(&self, path: &str) -> bool {
+            self.started.lock().unwrap().iter().any(|sent| sent == path)
+        }
+
+        /// Sends the rest of the page at `path`.
+        fn release(&self, path: &str) {
+            let (released, wake) = &*self.released;
+            released.lock().unwrap().push(path.to_owned());
+            wake.notify_all();
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.release("*");
+        }
+    }
+
+    /// The page in the late frame: a frame of the first site in turn, held
+    /// back too, and a message to the page around it once that frame's
+    /// document has begun.
+    const LATE: &str = r#"<p>Late frame text</p>
+<iframe title="Deep" src="http://127.0.0.1:PORT/deep"></iframe>
+<script>setInterval(() => {
+  let begun;
+  try { begun = !document.querySelector("iframe").contentDocument; } catch { begun = true; }
+  if (begun) { parent.postMessage("deep begun", "*"); }
+}, 50);</script>"#;
+
+    /// Frames of other sites that answer late are still read (6ffc6b2).
+    /// A frame that cannot answer the first greeting is greeted again
+    /// until it does; and a frame that answered gets its own time for the
+    /// operation, which takes longer than a greeting when a frame inside
+    /// it does not answer in turn. The server holds the frames' documents
+    /// back, so the test does not depend on how long anything takes.
+    #[gtk4::test]
+    fn frames_of_other_sites_that_answer_late_are_still_read() {
+        let server = site();
+        let held = Held::start(&[("/late", LATE), ("/deep", "<p>Deepest late text</p>")]);
+        let f = Fixture::new();
+        // The frame's script is given to pages from the first call on.
+        ok(&f, "tabs.list", json!({}));
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/host", server.base) }),
+        );
+        // The frame comes after the page loaded, so the load does not wait
+        // for it. The page notes when the frame in the frame has begun.
+        ok(
+            &f,
+            "page.evaluate",
+            json!({ "script": format!(
+                "(() => {{ addEventListener('message', (event) => {{ \
+                   if (event.data === 'deep begun') {{ window.deepBegun = true; }} }}); \
+                 const frame = document.createElement('iframe'); frame.id = 'late'; \
+                 frame.title = 'Late'; frame.src = 'http://localhost:{}/late'; \
+                 document.body.append(frame); return true; }})()",
+                held.port
+            ) }),
+        );
+        let evaluate =
+            |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
+        assert!(wait_until(Duration::from_secs(20), || held.started("/late")));
+        assert!(wait_until(Duration::from_secs(20), || evaluate(
+            "(() => { try { return !document.getElementById('late').contentDocument; } \
+             catch { return true; } })()"
+        ) == json!(true)));
+
+        // A snapshot begins while the frame cannot answer, and the frame
+        // can answer only later.
+        let snapshot = Rc::new(RefCell::new(None));
+        let (slot, view) = (snapshot.clone(), f.active().view().unwrap());
+        glib::spawn_future_local(async move {
+            let taken = page_call(&view, "snapshot", json!({}), DEFAULT_TIMEOUT_MS).await;
+            *slot.borrow_mut() = Some(taken);
+        });
+        let silent = Instant::now() + Duration::from_millis(800);
+        wait_until(Duration::from_secs(5), || Instant::now() > silent);
+        assert!(
+            snapshot.borrow().is_none(),
+            "the snapshot did not wait for the frame"
+        );
+        held.release("/late");
+        assert!(wait_until(Duration::from_secs(20), || snapshot
+            .borrow()
+            .is_some()));
+        let taken = snapshot.borrow_mut().take().unwrap().unwrap();
+        let taken = text(&taken["snapshot"]);
+        assert!(taken.contains("- paragraph: Late frame text"), "{taken}");
+
+        // Now the frame in the frame has begun and cannot answer: the
+        // frame waits for it as long as a frame may take to greet, then
+        // answers without it, and is read all the same.
+        assert!(wait_until(Duration::from_secs(20), || held
+            .started("/deep")
+            && evaluate("window.deepBegun === true") == json!(true)));
+        let taken = ok(&f, "page.snapshot", json!({}));
+        let taken = text(&taken["snapshot"]);
+        assert!(taken.contains("- paragraph: Late frame text"), "{taken}");
+        assert!(taken.contains("iframe \"Deep\""), "{taken}");
+        assert!(!taken.contains("Deepest late text"), "{taken}");
+
+        // Released, it is read too.
+        held.release("/deep");
+        let mut taken = String::new();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                taken = text(&ok(&f, "page.snapshot", json!({}))["snapshot"]).to_owned();
+                taken.contains("- paragraph: Deepest late text")
+            }),
+            "{taken}"
+        );
+        assert!(taken.contains("- paragraph: Late frame text"), "{taken}");
+    }
+
     #[gtk4::test]
     fn elements_are_named_by_the_text_a_person_sees() {
         let server = site();

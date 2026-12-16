@@ -235,7 +235,7 @@ impl Pins {
     }
 
     #[cfg(test)]
-    pub fn click(&self, index: usize) {
+    fn button(&self, index: usize) -> gtk4::Button {
         let mut child = self.grid.first_child();
         for _ in 0..index {
             child = child.and_then(|widget| widget.next_sibling());
@@ -244,7 +244,41 @@ impl Pins {
             .and_then(|widget| widget.first_child())
             .and_then(|button| button.downcast::<gtk4::Button>().ok())
             .expect("a pin at this position")
-            .emit_clicked();
+    }
+
+    #[cfg(test)]
+    pub fn click(&self, index: usize) {
+        self.button(index).emit_clicked();
+    }
+
+    /// Opens the menu of the pin at `index` the way a right click does.
+    #[cfg(test)]
+    pub fn open_menu(&self, index: usize) {
+        let controllers = self.button(index).observe_controllers();
+        let secondary = (0..controllers.n_items())
+            .filter_map(|position| controllers.item(position))
+            .filter_map(|item| item.downcast::<gtk4::GestureClick>().ok())
+            .find(|gesture| gesture.button() == gtk4::gdk::BUTTON_SECONDARY)
+            .expect("a right click handler on the pin");
+        secondary.emit_by_name::<()>("pressed", &[&1i32, &0f64, &0f64]);
+    }
+
+    /// The pin menus inside the quick access area, shown or not.
+    #[cfg(test)]
+    pub fn open_menus(&self) -> Vec<gtk4::PopoverMenu> {
+        fn walk(widget: &gtk4::Widget, found: &mut Vec<gtk4::PopoverMenu>) {
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(menu) = current.downcast_ref::<gtk4::PopoverMenu>() {
+                    found.push(menu.clone());
+                }
+                walk(&current, found);
+                child = current.next_sibling();
+            }
+        }
+        let mut found = Vec::new();
+        walk(self.container.upcast_ref(), &mut found);
+        found
     }
 }
 
