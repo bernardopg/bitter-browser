@@ -31,6 +31,15 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **"Allow ads on this site" stays on its own site.** The browser chose a
+  page's content-blocking filters from the address the engine reported
+  when the load started, and for a link or a script that leaves one site
+  for another the engine still reports the page being left at that moment.
+  A site where blocking was turned off could pass that exception to the
+  next site, and a site's own exception could be missed. The filters are
+  now chosen when the page's document arrives, from its own address, so
+  what the page loads is blocked or allowed for the right site. Element
+  hiding on such a page still follows the page before (see the backlog).
 - **A made-up answer of the automation tools no longer reloads the page
   before it.** The browser served a mocked document from an address with a
   fixed host, which the engine does not let a page's process use; the
