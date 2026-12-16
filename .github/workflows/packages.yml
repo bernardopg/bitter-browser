@@ -233,9 +233,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Both on Ubuntu 26.04 (Flatpak 1.16). With the Flatpak 1.14 of
+        # ubuntu-24.04-arm the portal looks for the application in the
+        # installation of the test session's environment, not of the
+        # browser's, so WebKit's sandbox for web processes fails and WebKit
+        # starts them without one (docs/sandbox.md#inside-the-flatpak).
         include:
           - {arch: x86_64, runner: ubuntu-26.04}
-          - {arch: aarch64, runner: ubuntu-24.04-arm}
+          - {arch: aarch64, runner: ubuntu-26.04-arm}
     timeout-minutes: 90
     permissions:
       contents: read

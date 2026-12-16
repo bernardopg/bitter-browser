@@ -53,6 +53,24 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   web process starts. Seen on 2026-12-16 in a test installation without
   the Locale extension (SEC-01.4); the browser could drop `PS1` before
   WebKit starts.
+- The Flatpak's web processes without a sandbox of their own: when
+  `flatpak-spawn --sandbox` fails, WebKitGTK only prints "flatpak-spawn
+  --sandbox is not usable" and starts every web process inside the
+  application sandbox only, where it sees the profile and the session bus.
+  With host Flatpak 1.14 this happens when the session's environment finds
+  the application in another installation than the browser was started
+  from; Flatpak 1.16.0 fixed that cause. Seen on 2026-12-16 on the
+  `ubuntu-24.04-arm` runner and reproduced in an Ubuntu 24.04 container
+  (SEC-01.4, [docs/sandbox.md](docs/sandbox.md#inside-the-flatpak)).
+  Open question for the owner: what should the browser do when its web
+  processes have no sandbox: refuse to start, refuse to load web pages,
+  warn and go on, or only log it? Proposal, not implemented: the browser
+  can tell at start by running WebKit's own test (`flatpak-spawn --sandbox
+  --directory=/ --sandbox-expose-path-ro-try=/this_path_doesnt_exist
+  echo`) when `/.flatpak-info` exists, or afterwards by comparing the mount
+  namespace of a web process with its own (the processes share a PID
+  namespace through `--expose-pids`). Also whether the support contract
+  should name a minimum host Flatpak.
 
 ## Developer tools
 
@@ -153,3 +171,6 @@ engine's minor version changes.
   of sites visited in the range.
 - Branch coverage needs a nightly Rust toolchain and is not measured
   ([docs/coverage.md](docs/coverage.md)).
+- Inside Flatpak, WebKitGTK cannot be told to fail when Flatpak's portal
+  cannot sandbox a web process: it starts the process without a sandbox
+  and prints a warning (`isFlatpakSpawnUsable` in `ProcessLauncherGLib.cpp`).

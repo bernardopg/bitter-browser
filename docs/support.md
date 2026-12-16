@@ -12,6 +12,12 @@ Each release's check record documents the configurations actually exercised.
 | Arch Linux package on up-to-date Arch Linux | x86-64 | Wayland and X11 | Use the distribution's current security-maintained WebKitGTK 6.0 package. |
 | Flatpak on desktop Linux with working user portals | x86-64 | Wayland and X11 fallback | Use the GNOME runtime pinned in the Flatpak manifest (51 for 0.4). Keep the app and runtime updated together. |
 
+Inside the Flatpak, the host's Flatpak portal makes the sandbox of each web
+process. With host Flatpak older than 1.16.0 that fails when the session's
+environment finds the application in another installation, and WebKitGTK then
+runs web processes without a sandbox of their own; see
+[the sandbox](sandbox.md#inside-the-flatpak).
+
 The build uses the WebKitGTK 6.0 API with WebKitGTK 2.44 as its API floor.
 A runtime must also receive security updates from its distributor. Upgrade the
 pinned Flatpak runtime before its security support ends. When a supported runtime
