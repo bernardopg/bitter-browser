@@ -63,6 +63,13 @@ impl Browser {
         if request.downloads {
             self.downloads.clear_finished();
         }
+        // What the open panels of Bitter DevTools recorded is page
+        // activity too: messages, addresses and bodies (ADR 0002).
+        for (_, tab) in self.all_tabs() {
+            if let Some(view) = tab.view() {
+                super::panels::clear_panel_data(&view);
+            }
+        }
         let mut types = WebsiteDataTypes::empty();
         if request.site_data {
             types |= SITE_DATA;

@@ -2,7 +2,7 @@
 //! Performance panels of a tab, in the tab's dock where the Web Inspector
 //! docks. The full Web Inspector remains available on F12 and from the
 //! panels' toolbar; one of the two holds the dock at a time.
-use super::console_panel::console_panel;
+use super::console_panel::{Console, console_panel};
 use super::inspector::place;
 use super::*;
 use crate::webview::agent_log::AgentLog;
@@ -392,6 +392,37 @@ pub(super) fn close_panels(view: &TabView) {
     }
 }
 
+/// Closes a tab's panels and opens the Web Inspector in their place in
+/// the dock.
+pub(super) fn open_web_inspector(view: &TabView) {
+    close_panels(view);
+    if let Some(inspector) = view.web.inspector() {
+        inspector.show();
+    }
+}
+
+/// Empties what a tab's open panels show and the recorder they read, the
+/// console's and the network's alike: *Clear Browsing Data* leaves no page
+/// activity on screen. A tab without open panels keeps its recorder: an
+/// ordinary tab's is empty, and a tab under automation answers to its
+/// client.
+pub(super) fn clear_panel_data(view: &TabView) {
+    let panels = view.panels.borrow();
+    let Some(panels) = panels.as_ref() else {
+        return;
+    };
+    if let Some((log, _)) = view.diagnostics.get() {
+        log.console.list(true);
+        log.network.list(true);
+        log.sent.borrow_mut().clear();
+    }
+    for kept in &panels.keep {
+        if let Ok(console) = kept.clone().downcast::<Console>() {
+            console.clear();
+        }
+    }
+}
+
 impl Browser {
     /// Opens Bitter DevTools of a tab in its dock, on the side and at the
     /// size the dock had last, with the panel shown last. When the panels
@@ -473,12 +504,8 @@ impl Browser {
         inspect.set_widget_name("devtools-inspector");
         let tab = Rc::downgrade(view);
         inspect.connect_clicked(move |_| {
-            let Some(view) = tab.upgrade() else {
-                return;
-            };
-            close_panels(&view);
-            if let Some(inspector) = view.web.inspector() {
-                inspector.show();
+            if let Some(view) = tab.upgrade() {
+                open_web_inspector(&view);
             }
         });
         bar.append(&inspect);
@@ -672,25 +699,37 @@ pub(super) mod tests {
         let content = find::<gtk4::Stack>(&console, Some("console-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("list")));
-        let input = console
-            .last_child()
-            .unwrap()
-            .downcast::<gtk4::Entry>()
-            .unwrap();
+        let input = find::<gtk4::TextView>(&console, Some("console-input")).unwrap();
+        // Enter in the input line, as the person presses it.
+        let enter = |code: &str| {
+            input.buffer().set_text(code);
+            let keys = input
+                .observe_controllers()
+                .into_iter()
+                .filter_map(|c| c.ok()?.downcast::<gtk4::EventControllerKey>().ok())
+                .find(|keys| keys.propagation_phase() == gtk4::PropagationPhase::Capture)
+                .unwrap();
+            keys.emit_by_name::<bool>(
+                "key-pressed",
+                &[
+                    &glib::translate::IntoGlib::into_glib(gtk4::gdk::Key::Return),
+                    &0u32,
+                    &gtk4::gdk::ModifierType::empty(),
+                ],
+            );
+        };
         // The input line's commands and results stay in the panel.
         let lines = view.panels.borrow().as_ref().unwrap().keep[0]
             .clone()
             .downcast::<super::super::console_panel::Console>()
             .unwrap();
-        input.set_text("6 * 7");
-        input.emit_activate();
+        enter("6 * 7");
         assert!(wait_until(WAIT, || lines
             .list
             .visible()
             .iter()
             .any(|m| m.level == "‹" && m.text == "42")));
-        input.set_text("({ answer: 42 })");
-        input.emit_activate();
+        enter("({ answer: 42 })");
         assert!(wait_until(WAIT, || lines
             .list
             .visible()
