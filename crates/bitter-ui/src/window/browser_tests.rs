@@ -254,7 +254,7 @@ fn bookmark_fields(dialog: &adw::AlertDialog) -> (adw::EntryRow, adw::EntryRow) 
 }
 
 /// Answers an alert the way its buttons do.
-fn respond(dialog: &adw::AlertDialog, response: &str) {
+pub(super) fn respond(dialog: &adw::AlertDialog, response: &str) {
     dialog.emit_by_name_with_details::<()>(
         "response",
         glib::Quark::from_str(response),
