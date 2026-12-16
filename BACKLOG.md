@@ -154,11 +154,12 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   system's crash records), in `WTF::String::isolatedCopy` called from a
   GIO signal handler of WebKitGTK 2.54.4. The tests pass all the same. A
   reduced case and a report upstream are missing.
-- The smoke test's `dialogs_and_persistence` failed "Zoom was not
-  restored" in 4 of 15 runs of that step on 2026-12-16, on two cores
-  shared with six busy loops: after the restart, the probe page's first
-  report can come before the saved zoom applies. Not looked into
-  further.
+- A page opened in a tab that already shows another page still takes its
+  site's saved zoom only when its load commits, so on a busy computer it
+  can lay out at the previous page's zoom first and then jump. Setting
+  the zoom earlier would change the outgoing page's zoom while it is still
+  on screen. Tabs that load into a new view (restored, reopened, new or
+  unloaded tabs) have the zoom before the load since 2026-12-16.
 
 Scheduled, so no longer here: a headless run of the published Flatpak and
 reaching a browser inside Flatpak from outside (TEST-07).
