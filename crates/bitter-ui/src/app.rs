@@ -339,6 +339,12 @@ impl Session {
                 }
             }
         }
+        // The caches of profiles that an earlier browser removed.
+        for error in
+            Profile::remove_set_aside_at(&self.roots.config, &self.roots.data, &self.roots.cache)
+        {
+            tracing::warn!("Could not finish removing a profile: {error}");
+        }
         let mut requested = self.requested.borrow_mut().take();
         let granted_profile = self
             .automation
@@ -2593,6 +2599,12 @@ mod tests {
         );
 
         // Removing a profile deletes its data, its key and its entry.
+        eprintln!(
+            "removing at {:?}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+        );
         host.remove(&work.id).unwrap();
         assert!(!work_dir.exists());
         assert!(
@@ -2636,6 +2648,154 @@ mod tests {
             window.destroy();
         }
         settle();
+    }
+
+    /// The WebKit network processes that this process started and that
+    /// still run.
+    fn network_processes() -> Vec<u32> {
+        let me = std::process::id();
+        let mut found: Vec<u32> = std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+                let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+                // `pid (name) state parent …`; the name can hold spaces.
+                let (name, rest) = stat.split_once(" (")?.1.rsplit_once(") ")?;
+                let mut fields = rest.split_whitespace();
+                let state = fields.next()?;
+                let parent = fields.next()?.parse::<u32>().ok()?;
+                (parent == me && state != "Z" && name.starts_with("WebKitNetwork")).then_some(pid)
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// The files below `directory`, all of them or those named `name`.
+    fn files_below(directory: &Path, name: Option<&str>) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                found.extend(files_below(&path, name));
+            } else if name.is_none_or(|name| entry.file_name() == name) {
+                found.push(path);
+            }
+        }
+        found
+    }
+
+    /// Runs one automation call on the open window of `session`.
+    fn call(session: &Session, method: &str, params: serde_json::Value) -> serde_json::Value {
+        let handler = session
+            .current
+            .borrow()
+            .as_ref()
+            .map(|current| current.window.automation_handler())
+            .expect("an open window");
+        let answer = handler(Call::parse(method, &params).unwrap());
+        let result = Rc::new(RefCell::new(None));
+        let slot = result.clone();
+        glib::spawn_future_local(async move {
+            slot.replace(Some(answer.await));
+        });
+        assert!(wait_until(Duration::from_secs(20), || result
+            .borrow()
+            .is_some()));
+        let outcome = result.take().unwrap();
+        outcome.unwrap_or_else(|error| panic!("{method}: {error:?}"))
+    }
+
+    /// Removing a profile while another one is open: the engine's network
+    /// process, which serves both, keeps running and loading pages, and
+    /// the removed profile's disk cache sends its watch no event.
+    ///
+    /// The network process keeps the session of a closed window as long
+    /// as its web processes live, and watches a file (`dump`) of that
+    /// session's disk cache (`WebKitCache`). Deleting the cache in place
+    /// put the watch on GLib's list of missing files; a few seconds later
+    /// the session wrote a cache entry again, which made the directory
+    /// anew, and the watch called into the cache, which then wrote
+    /// `Version 17/dump.json` (WebKitGTK 2.54.5, 2026-12-16). Had the
+    /// session ended in between, the call would have gone to freed memory
+    /// and the network process would have crashed, as it did in the test
+    /// suite (`NetworkCache::dumpFileChanged`).
+    #[gtk4::test]
+    fn removing_a_profile_leaves_the_network_process_of_the_open_one_running() {
+        let _guard = gtk_lock();
+        let server = crate::test_support::Server::start(|head| {
+            let target = head.split_whitespace().nth(1).unwrap_or("/");
+            crate::test_support::page(
+                target,
+                &["Cache-Control: max-age=3600"],
+                &format!("<p>{target}</p>"),
+            )
+        });
+        let open = |session: &Session, path: &str| {
+            call(
+                session,
+                "page.navigate",
+                serde_json::json!({ "url": format!("{}{path}", server.base) }),
+            );
+            let text = call(
+                session,
+                "page.read",
+                serde_json::json!({ "format": "text" }),
+            );
+            assert!(text.to_string().contains(path), "{path}: {text}");
+        };
+        let setup = Setup::new(MemoryKeys::working());
+        let session = setup.session();
+        session.start();
+        settle();
+        let host = host(&session);
+        let work = host.create("Work").unwrap();
+        host.switch_to(&work.id);
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(work.id.as_str()));
+        open(&session, "/work");
+        let cache = setup.roots.cache().join("bitter-browser");
+        let work_cache = cache.join("profiles").join(&work.id);
+        assert!(
+            wait_until(Duration::from_secs(10), || work_cache
+                .join("web/WebKitCache")
+                .is_dir()),
+            "the profile has no disk cache"
+        );
+
+        host.switch_to(DEFAULT_PROFILE);
+        settle();
+        assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        open(&session, "/default");
+        let running = network_processes();
+        assert!(!running.is_empty(), "no network process found");
+
+        host.remove(&work.id).unwrap();
+        for place in [setup.roots.config(), setup.roots.data()] {
+            let place = place.join("bitter-browser/profiles").join(&work.id);
+            assert!(!place.exists(), "{}", place.display());
+        }
+        assert!(!work_cache.exists());
+        // The cache entry came back about 3 seconds after the removal,
+        // and the watch saw it about 3 seconds later.
+        wait_until(Duration::from_secs(10), || false);
+        let dumps = files_below(&cache, Some("dump.json"));
+        assert!(dumps.is_empty(), "the cache's watch was called: {dumps:?}");
+        // What is left of the profile holds no file.
+        let left = files_below(&cache.join("removed"), None);
+        assert!(left.is_empty(), "{left:?}");
+
+        open(&session, "/after");
+        let now = network_processes();
+        for pid in &running {
+            assert!(
+                now.contains(pid),
+                "network process {pid} ended: {running:?} became {now:?}"
+            );
+        }
+        quit(session);
     }
 
     /// Adds a profile to the list on disk, as an earlier session did.

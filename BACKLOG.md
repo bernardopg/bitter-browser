@@ -28,13 +28,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
-- Check whether removing a profile while the browser runs can crash
-  WebKit's network process for the other open profiles. WebKit keeps
-  watching the `dump` file of a persistent session's disk cache after the
-  session is gone, and deleting that directory made the network process
-  crash in the test suite (`NetworkCache::dumpFileChanged`, WebKitGTK 2.52.6
-  and 2.54.5, 2026-12-16); the tests now move the cache folder aside
-  (`test_support::remove_profile`). Not reproduced in the browser itself.
 
 ## Distribution
 
@@ -155,8 +148,15 @@ engine's minor version changes.
 
 - No CPU profile, flame chart, CPU throttling or heap snapshot.
 - A persistent network session's disk cache is watched after the session
-  ends; deleting its directory crashes the network process a few seconds
-  later (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5).
+  ends, by a monitor that is never disconnected
+  (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5). One network
+  process serves every profile of a browser, and it keeps the session of
+  a closed window while its web processes live. Deleting the cache in
+  place lets the session write it anew, and the watch then calls into the
+  cache a few seconds later: a crash once the session has ended. The
+  browser moves a removed profile's cache aside instead
+  (`Profile::remove_named_at`), and the tests do the same
+  (`test_support::remove_profile`); measured 2026-12-16.
 - No layout shift or interaction-to-next-paint report as Chrome's trace
   has them.
 - No video recording of a session.
