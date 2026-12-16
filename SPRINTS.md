@@ -87,7 +87,8 @@ design.**
 
 - [x] TEST-02.1 — Headless Wayland compositor in
   `scripts/headless-session.sh`. Done early, on 2026-12-15.
-- [ ] TEST-02.2 — The suite on Wayland in CI.
+- [x] TEST-02.2 — The suite on Wayland in CI. Done early, on 2026-12-16;
+  the smoke test stays on X11 (finding in the task).
 - [ ] UI-06.1 — Localization design, one string of each kind end to end.
 - [ ] UI-06.5 — Accessibility tree check.
 

@@ -17,6 +17,22 @@ pub fn gtk_relock() -> MutexGuard<'static, ()> {
     NESTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether the test runs on a headless Wayland compositor
+/// (`scripts/headless-session.sh --wayland`), and if so, says on the
+/// test's output that the part named by `reason` is skipped. Weston's
+/// headless backend has no seat, so the page sees no pointer and no
+/// keyboard, and the browser's real input goes through the X Test
+/// extension of an X11 display (TEST-02.2).
+pub fn skipped_on_wayland(reason: &str) -> bool {
+    use gtk4::prelude::*;
+    let wayland = gtk4::gdk::Display::default()
+        .is_some_and(|display| display.type_().name().starts_with("GdkWayland"));
+    if wayland {
+        eprintln!("skipped on Wayland: {reason}");
+    }
+    wayland
+}
+
 /// Runs pending main-context work, such as idle callbacks and signals.
 pub fn settle() {
     let context = gtk4::glib::MainContext::default();
