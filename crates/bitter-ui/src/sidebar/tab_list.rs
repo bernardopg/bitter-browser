@@ -129,7 +129,7 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
     content.append(
         &gtk4::Label::builder()
             .label(count.to_string())
-            .css_classes(["dim-label", "numeric", "caption"])
+            .css_classes(["secondary-text", "numeric", "caption"])
             .build(),
     );
     let options = gtk4::MenuButton::builder()
@@ -418,6 +418,40 @@ mod tests {
         assert_eq!(list.visible_rows(WorkspaceId::Main), ["c", "a"]);
         assert!(events.borrow().is_empty());
         assert!(list.widget().is::<gtk4::Stack>());
+    }
+
+    #[gtk4::test]
+    fn the_tab_count_of_a_folder_is_readable_in_every_color() {
+        let _guard = crate::test_support::gtk_lock();
+        libadwaita::init().unwrap();
+        let list = TabList::new();
+        let rows: Vec<Row> = [
+            FolderColor::Neutral,
+            FolderColor::Blue,
+            FolderColor::Green,
+            FolderColor::Amber,
+            FolderColor::Rose,
+            FolderColor::Violet,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, color)| {
+            let mut folder = SavedFolder::new(&format!("f-{index}"), "Folder", false).unwrap();
+            folder.color = color;
+            Row::Folder {
+                folder,
+                count: index + 1,
+            }
+        })
+        .collect();
+        list.arrange(WorkspaceId::Main, &rows);
+        // The sidebar as the window shows it.
+        let sidebar = gtk4::Box::builder().css_classes(["sidebar"]).build();
+        sidebar.append(list.widget());
+        let window = crate::contrast::in_window(&sidebar);
+        window.add_css_class("browser-chrome");
+        crate::contrast::assert_secondary_text_readable("sidebar folders", &sidebar);
+        window.destroy();
     }
 
     #[gtk4::test]

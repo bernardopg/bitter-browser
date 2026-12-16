@@ -23,7 +23,7 @@ impl FindBar {
             .build();
         entry.update_property(&[gtk4::accessible::Property::Label("Find in page")]);
         let matches = gtk4::Label::builder()
-            .css_classes(["dim-label", "numeric"])
+            .css_classes(["secondary-text", "numeric"])
             .width_chars(12)
             .xalign(0.0)
             .build();
@@ -217,6 +217,18 @@ mod tests {
         assert_eq!(match_label(MAX_MATCHES - 1), "999 matches");
         assert_eq!(match_label(MAX_MATCHES), "1000+ matches");
         assert_eq!(match_label(MAX_MATCHES + 5), "1000+ matches");
+    }
+
+    #[gtk4::test]
+    fn the_match_count_is_readable() {
+        let _guard = crate::test_support::gtk_lock();
+        use gtk4::prelude::*;
+        let find = super::FindBar::new();
+        find.matches.set_label(&match_label(2));
+        let window = crate::contrast::in_window(find.widget());
+        find.bar.set_search_mode(true);
+        crate::contrast::assert_secondary_text_readable("find bar", &find.bar);
+        window.destroy();
     }
 
     #[gtk4::test]

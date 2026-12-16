@@ -831,7 +831,7 @@ fn permissions_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
             if entries.is_empty() {
                 let empty = adw::ActionRow::builder()
                     .title("No site has asked for access yet")
-                    .css_classes(["dim-label"])
+                    .css_classes(["secondary-text"])
                     .build();
                 list.add(&empty);
                 rows.borrow_mut().push(empty.upcast());
@@ -1486,6 +1486,28 @@ mod tests {
         fn clear_data(&self, _: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>) {
             done(Ok(()));
         }
+    }
+
+    #[gtk4::test]
+    fn the_empty_permission_list_is_readable() {
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let state = Rc::new(RefCell::new(ConfigStore::open(
+            profile.path().join("config.toml"),
+        )));
+        let window = adw::Window::builder()
+            .default_width(900)
+            .default_height(700)
+            .build();
+        window.present();
+        let dialog = build_dialog(&state, Rc::new(FakeHooks::default()));
+        dialog.present(Some(&window));
+        dialog.set_visible_page_name(PERMISSIONS);
+        let page = dialog.visible_page().unwrap();
+        crate::contrast::assert_secondary_text_readable("preferences, site permissions", &page);
+        dialog.force_close();
+        window.destroy();
     }
 
     fn switch_titled(dialog: &adw::PreferencesDialog, title: &str) -> adw::SwitchRow {

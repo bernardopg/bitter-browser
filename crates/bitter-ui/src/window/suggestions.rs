@@ -430,6 +430,7 @@ fn build_row(suggestion: &Suggestion) -> gtk4::ListBoxRow {
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     let title = label(&suggestion.title, "omnibar-suggestion-title");
     let detail = label(&suggestion.detail, "omnibar-suggestion-detail");
+    detail.add_css_class("secondary-text");
     text.append(&title);
     text.append(&detail);
     container.append(&icon);
@@ -459,6 +460,53 @@ pub(super) mod tests {
             icon,
             destination: Destination::Navigate(uri.to_owned()),
         }
+    }
+
+    #[gtk4::test]
+    fn the_address_of_a_suggestion_is_readable() {
+        let _guard = crate::test_support::gtk_lock();
+        let entry = gtk4::Entry::new();
+        let window = crate::contrast::in_window(&entry);
+        // The popover as `connect` builds it.
+        let list = gtk4::ListBox::builder()
+            .selection_mode(gtk4::SelectionMode::Single)
+            .build();
+        for (title, uri) in [
+            ("Example", "https://example.test/"),
+            ("Another page", "https://another.test/path"),
+        ] {
+            list.append(&build_row(&suggestion(
+                title,
+                uri,
+                "user-bookmarks-symbolic",
+            )));
+        }
+        let popover = gtk4::Popover::builder()
+            .autohide(false)
+            .has_arrow(false)
+            .position(gtk4::PositionType::Bottom)
+            .css_classes(["omnibar-suggestions"])
+            .child(
+                &gtk4::ScrolledWindow::builder()
+                    .width_request(300)
+                    .max_content_height(310)
+                    .propagate_natural_height(true)
+                    .hscrollbar_policy(gtk4::PolicyType::Never)
+                    .child(&list)
+                    .build(),
+            )
+            .build();
+        popover.set_parent(&entry);
+        popover.popup();
+        let shown = popover.clone();
+        assert!(crate::test_support::wait_until(
+            std::time::Duration::from_secs(5),
+            || shown.is_mapped()
+        ));
+        crate::contrast::assert_secondary_text_readable("address suggestions", &list);
+        popover.popdown();
+        popover.unparent();
+        window.destroy();
     }
 
     #[test]

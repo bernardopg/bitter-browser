@@ -4,6 +4,8 @@ mod chrome;
 mod command_palette;
 mod commands;
 mod content_blocking;
+#[cfg(test)]
+mod contrast;
 mod default_browser;
 mod dialogs;
 mod downloads;
