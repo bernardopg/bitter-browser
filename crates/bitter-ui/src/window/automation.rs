@@ -3672,7 +3672,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
         let snapshot = Rc::new(RefCell::new(None));
         let (slot, view) = (snapshot.clone(), f.active().view().unwrap());
         glib::spawn_future_local(async move {
-            let taken = page_call(&view, "snapshot", json!({}), DEFAULT_TIMEOUT_MS).await;
+            // The whole snapshot: the page script cuts one that is longer
+            // than `max_chars`, and without it, the last line.
+            let input = json!({ "max_chars": 2_000_000, "offset": 0 });
+            let taken = page_call(&view, "snapshot", input, DEFAULT_TIMEOUT_MS).await;
             *slot.borrow_mut() = Some(taken);
         });
         let silent = Instant::now() + Duration::from_millis(800);
