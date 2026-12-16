@@ -118,6 +118,13 @@ impl<T: Clone + 'static> RowList<T> {
             .splice(self.store.n_items(), 0, objects.as_slice());
     }
 
+    /// Adds rows before the row at `position` of `store`.
+    pub fn insert(&self, position: u32, rows: Vec<T>) {
+        let objects: Vec<glib::BoxedAnyObject> =
+            rows.into_iter().map(glib::BoxedAnyObject::new).collect();
+        self.store.splice(position, 0, objects.as_slice());
+    }
+
     /// Puts `value` in place of the row at `position` of `store`.
     pub fn replace(&self, position: u32, value: T) {
         self.store

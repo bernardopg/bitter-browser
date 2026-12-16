@@ -169,8 +169,14 @@ candidate.**
 - [x] DEV-04.1, DEV-04.2, DEV-04.5 — List, filters, copy and save. Done
   on 2026-12-16, ahead of its sprint (branch `dev/dev-04-console-list`):
   the browser tests of `window::console_panel`.
-- [ ] DEV-04.3, DEV-04.4 — Input and errors.
-- [ ] DEV-04.6 — Tests of the whole panel.
+- [x] DEV-04.3, DEV-04.4 — Input and errors. Done on 2026-12-16, ahead
+  of its sprint (branch `dev/dev-04-console-input`): the browser tests
+  `the_input_line_runs_commands_and_shows_objects_as_a_tree` and
+  `errors_show_their_stack_and_open_the_web_inspector`.
+- [x] DEV-04.6 — Tests of the whole panel. Done on 2026-12-16, ahead of
+  its sprint (branch `dev/dev-04-console-input`): the browser tests of
+  `window::console_panel`, with
+  `clearing_browsing_data_empties_the_open_panels`.
 
 **Sprints 12 and 13 — 2027-03-01 to 2027-03-14 — M6: Network.**
 

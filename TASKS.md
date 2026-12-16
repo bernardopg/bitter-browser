@@ -53,7 +53,7 @@ Status: one of the five words below, then what exists and what is missing.
 | [EXT-01](#ext-01--extensions-and-credentials-decision) | Extensions and credentials decision | P1 | M5 | Owner | Waiting for the owner |
 | [PRD-04](#prd-04--quality-gates) | Quality gates | P0 | M5 | Both | In progress |
 | [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | In progress |
-| [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | In progress |
+| [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | Awaiting the owner's screenshot review |
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
@@ -695,8 +695,11 @@ names three panels, and the Web Inspector covers both.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. DEV-04.1, DEV-04.2 and DEV-04.5 are done (branch
-`dev/dev-04-console-list`, 2026-12-16): the Console is a virtualized
+**Status:** Awaiting the owner's screenshot review. Every subtask is
+done and tested; the task closes when the owner has reviewed the
+screenshots in light and dark (*Done when*).
+DEV-04.1, DEV-04.2 and DEV-04.5 (branch `dev/dev-04-console-list`,
+2026-12-16): the Console is a virtualized
 `GtkListView` (`window/console_panel.rs`, on the shared list of
 `window/panel_list.rs`) with the level's icon and color, source, time
 and repeat count per row, a level menu and a text filter, *Preserve log*,
@@ -711,10 +714,21 @@ the last message showed 0.3 to 3.5 s after the navigation began, the list
 scrolled to its first row in 18 to 323 ms and to its last in 7 to 25 ms,
 and a refresh that replaces all 500 rows took a median of 18 to 50 ms
 (`ten_thousand_messages_keep_the_console_responsive` prints them).
-Missing: multi-line input and an object tree (DEV-04.3), stacks with a
-link to the Web Inspector (DEV-04.4), the tests of DEV-04.6 (a page that
-throws and *Clear browsing data*, which still does not empty the
-recorders of open panels, console and network alike).
+DEV-04.3, DEV-04.4 and DEV-04.6 (branch `dev/dev-04-console-input`,
+2026-12-16): the input line is a text view (Enter runs, Shift+Enter
+starts a new line, Up and Down go through 100 commands). An expression
+runs as a function body in the page's main world, after a script world
+of its own compiled it without running it, so the page never sees an
+error event for a command that is no expression; its value stays in the
+page (`window/console_tree.js`), and opening its line asks the page for
+its properties, a DOM node's getters included. Other commands, such as
+`let x = 1`, run as scripts and their declarations last. Both work on a
+page whose content security policy forbids `eval`. Uncaught errors and
+rejections carry their stack (`automation/console.js`), shown when the
+row opens; a click on a source opens the Web Inspector, and its tooltip
+says it cannot be sent to the line. *Clear Browsing Data* empties the
+open panels and their recorders, console and network (ADR 0002, finding
+2, fixed).
 
 - [x] **DEV-04.1 — List.** Messages with level, text, source (file and
   line), repeat count and time, in a virtualized list (`GtkListView`).
@@ -726,19 +740,29 @@ recorders of open panels, console and network alike).
   `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`
   (filters, *Clear* leaves the recorder alone) and
   `the_console_lists_every_level_and_preserves_the_log` (*Preserve log*).
-- [ ] **DEV-04.3 — Input.** A line that runs an expression in the page's
+- [x] **DEV-04.3 — Input.** A line that runs an expression in the page's
   main world, with history (Up and Down) and multi-line entry
   (Shift+Enter); results as text, objects as an expandable tree.
   Since DEV-04.2 its commands and results stay in the panel.
-- [ ] **DEV-04.4 — Errors.** Errors with their stack; a click on a source
+  Done on 2026-12-16:
+  `window::console_panel::tests::the_input_line_runs_commands_and_shows_objects_as_a_tree`
+  and `the_history_goes_back_and_returns_to_the_draft`.
+- [x] **DEV-04.4 — Errors.** Errors with their stack; a click on a source
   opens the Web Inspector (it cannot be sent to a line: the tooltip says
-  so).
+  so). Done on 2026-12-16:
+  `window::console_panel::tests::errors_show_their_stack_and_open_the_web_inspector`.
 - [x] **DEV-04.5 — Copy and save.** Copy a message, copy all, save as
   text. Done on 2026-12-16:
   `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`.
-- [ ] **DEV-04.6 — Tests.** Browser tests on a loopback page that logs
+- [x] **DEV-04.6 — Tests.** Browser tests on a loopback page that logs
   every level, throws, logs before the panel opens and floods 10,000
-  messages.
+  messages. Done on 2026-12-16: the browser tests of
+  `window::console_panel` (every level, logged before the panel opened
+  and *Preserve log*:
+  `the_console_lists_every_level_and_preserves_the_log`; a throw and a
+  rejection: `errors_show_their_stack_and_open_the_web_inspector`; the
+  flood: `ten_thousand_messages_keep_the_console_responsive`) and
+  `clearing_browsing_data_empties_the_open_panels`.
 
 *Done when* the six pass their tests and screenshots in light and dark are
 reviewed. Two pull requests: 04.1, 04.2 and 04.5, then 04.3 and 04.4, each

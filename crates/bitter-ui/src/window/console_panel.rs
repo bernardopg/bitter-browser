@@ -1,6 +1,7 @@
 //! The Console panel of Bitter DevTools (DEV-04): the page's console
 //! messages in a virtualized list, filters by level and text, *Clear*,
-//! copy and save, and the line that evaluates JavaScript.
+//! copy and save, and the input line that runs JavaScript in the page's
+//! main world, with objects as an expandable tree.
 //!
 //! The panel reads the tab's recorder (`AgentLog::console`, ADR 0002) and
 //! never changes it: an automation client reads the same recorder. The
@@ -10,6 +11,10 @@
 use super::panel_list::{RowList, copy_text, save_text, thousands, time_of_day};
 use super::*;
 use crate::webview::agent_log::{AgentLog, CAPACITY, ConsoleMessage, clip};
+
+/// The function that describes the input line's values and lists the
+/// properties of its objects, in the page's main world.
+const TREE: &str = include_str!("console_tree.js");
 
 /// Levels, as bits of the level filter.
 const ERRORS: u8 = 1;
@@ -31,6 +36,12 @@ const LEVELS: [(u8, &str); 5] = [
 /// The level of the input line's command and of its result.
 const COMMAND: &str = "›";
 const RESULT: &str = "‹";
+/// The level of a property of an object, below the object's line.
+const PROPERTY: &str = "property";
+/// How far a property's line is indented per level of the tree, in pixels.
+const INDENT: i32 = 16;
+/// The most commands the input line's history keeps.
+const HISTORY: usize = 100;
 
 /// The filter bit of a level; 0 for the input line's lines, which every
 /// level filter shows.
@@ -40,7 +51,7 @@ fn level_bit(level: &str) -> u8 {
         "warn" | "warning" => WARNINGS,
         "info" => INFO,
         "debug" => DEBUG,
-        COMMAND | RESULT => 0,
+        COMMAND | RESULT | PROPERTY => 0,
         _ => LOGS,
     }
 }
@@ -54,6 +65,7 @@ fn level_word(level: &str) -> &'static str {
         "debug" => "Debug",
         COMMAND => "Command",
         RESULT => "Result",
+        PROPERTY => "Property",
         _ => "Log",
     }
 }
@@ -85,8 +97,16 @@ pub(super) struct Line {
     /// of the input line has the number of the message that follows it.
     pub first: u64,
     pub last: u64,
-    /// Whether the line shows its whole text.
+    /// Whether the line shows its whole text, or the properties of its
+    /// object below it.
     pub expanded: bool,
+    /// How deep in an object's tree the line is: 0 for a message.
+    pub depth: u8,
+    /// The number of the line's object in the page (`console_tree.js`),
+    /// when the line is an object whose properties can be listed.
+    pub handle: Option<u64>,
+    /// What tells the lines of the input line apart; 0 for a message.
+    pub key: u64,
 }
 
 impl Line {
@@ -100,7 +120,16 @@ impl Line {
             first: number,
             last: number,
             expanded: false,
+            depth: 0,
+            handle: None,
+            key: 0,
         }
+    }
+
+    /// Whether the line can show more: an object's properties, or the
+    /// rest of a text over several lines, such as an error's stack.
+    pub fn expandable(&self) -> bool {
+        self.handle.is_some() || self.text.contains('\n')
     }
 
     /// Counts `message` in this line when it repeats the line's message
@@ -121,7 +150,13 @@ impl Line {
 
     /// The line as *Copy All* and *Save as Text* write it.
     pub fn written(&self) -> String {
-        let mut out = format!("{} [{}] {}", time_of_day(self.time), self.level, self.text);
+        let mut out = format!(
+            "{} [{}] {}{}",
+            time_of_day(self.time),
+            self.level,
+            "  ".repeat(self.depth.into()),
+            self.text
+        );
         if !self.source.is_empty() {
             out.push_str(&format!("  ({})", self.source));
         }
@@ -170,6 +205,12 @@ pub(super) struct Console {
     notice_label: gtk4::Label,
     content: gtk4::Stack,
     unmatched: adw::StatusPage,
+    /// The tab's page, where the input line runs its commands.
+    web: glib::WeakRef<webkit6::WebView>,
+    /// The key of the next line of the input line.
+    keys: Cell<u64>,
+    /// Whether the page holds objects the input line described.
+    objects: Cell<bool>,
 }
 
 impl Console {
@@ -234,21 +275,43 @@ impl Console {
     }
 
     /// Empties the panel, not the recorder: messages logged so far are no
-    /// longer shown, and an automation client still reads them.
+    /// longer shown, and an automation client still reads them. The page
+    /// forgets the objects the input line described.
     pub fn clear(&self) {
         let pushed = self.log.console.pushed();
         self.mark.set(pushed);
         self.next.set(pushed);
         self.list.store.remove_all();
+        self.release();
         self.show_state();
     }
 
-    /// Adds a line of the input line: in the panel only.
-    fn add_input(&self, level: &str, text: &str) {
-        // What the command logged comes before its result.
-        self.refresh();
+    /// Tells the page to forget the objects the input line described.
+    fn release(&self) {
+        if self.objects.replace(false)
+            && let Some(web) = self.web.upgrade()
+        {
+            web.call_async_javascript_function(
+                &format!("return ({TREE})(\"release\");"),
+                None,
+                None,
+                None,
+                gio::Cancellable::NONE,
+                |_| {},
+            );
+        }
+    }
+
+    fn new_key(&self) -> u64 {
+        let key = self.keys.get();
+        self.keys.set(key + 1);
+        key
+    }
+
+    /// A line of the input line, numbered as the message that follows it.
+    fn input_line(&self, level: &str, text: &str, handle: Option<u64>) -> Line {
         let number = self.next.get();
-        self.list.append(vec![Line {
+        Line {
             level: level.into(),
             text: clip(text),
             source: String::new(),
@@ -257,8 +320,126 @@ impl Console {
             first: number,
             last: number,
             expanded: false,
-        }]);
+            depth: 0,
+            handle,
+            key: self.new_key(),
+        }
+    }
+
+    /// Adds a line of the input line: in the panel only.
+    fn add_input(&self, level: &str, text: &str, handle: Option<u64>) {
+        // What the command logged comes before its result.
+        self.refresh();
+        if handle.is_some() {
+            self.objects.set(true);
+        }
+        self.list.append(vec![self.input_line(level, text, handle)]);
         self.list.scroll_to_end();
+        self.show_state();
+    }
+
+    /// Shows or hides more of the line at `index` of the list: the whole
+    /// text, or the properties of its object, which the page lists when
+    /// the line opens.
+    pub fn toggle(self: &Rc<Self>, index: u32) {
+        let Some(mut line) = self.list.get(index) else {
+            return;
+        };
+        line.expanded = !line.expanded;
+        self.list.replace(index, line.clone());
+        let Some(handle) = line.handle else {
+            return;
+        };
+        if !line.expanded {
+            let mut end = index + 1;
+            while self
+                .list
+                .get(end)
+                .is_some_and(|child| child.depth > line.depth)
+            {
+                end += 1;
+            }
+            self.list
+                .store
+                .splice(index + 1, end - index - 1, &[] as &[glib::Object]);
+            self.show_state();
+            return;
+        }
+        let Some(web) = self.web.upgrade() else {
+            return;
+        };
+        let panel = Rc::downgrade(self);
+        web.call_async_javascript_function(
+            &format!("return ({TREE})(\"expand\", {handle});"),
+            None,
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |result| {
+                if let Some(console) = panel.upgrade() {
+                    let answer = result
+                        .ok()
+                        .and_then(|value| serde_json::from_str(value.to_str().as_str()).ok());
+                    console.add_properties(line.key, answer);
+                }
+            },
+        );
+    }
+
+    /// Puts the properties the page listed below the line with `key`,
+    /// when it is still open.
+    fn add_properties(&self, key: u64, answer: Option<serde_json::Value>) {
+        let Some((index, parent)) = (0..self.list.store.n_items())
+            .find_map(|index| Some((index, self.list.get(index)?)).filter(|(_, l)| l.key == key))
+        else {
+            return;
+        };
+        if !parent.expanded
+            || self
+                .list
+                .get(index + 1)
+                .is_some_and(|child| child.depth > parent.depth)
+        {
+            return;
+        }
+        let property = |text: String, handle: Option<u64>| Line {
+            level: PROPERTY.into(),
+            text: clip(&text),
+            source: String::new(),
+            count: 1,
+            time: parent.time,
+            first: parent.first,
+            last: parent.last,
+            expanded: false,
+            depth: parent.depth.saturating_add(1),
+            handle,
+            key: self.new_key(),
+        };
+        let mut lines = Vec::new();
+        match answer
+            .as_ref()
+            .and_then(|answer| answer["children"].as_array())
+        {
+            Some(children) => {
+                for child in children {
+                    let name = child["name"].as_str().unwrap_or("");
+                    let text = child["text"].as_str().unwrap_or("");
+                    lines.push(property(format!("{name}: {text}"), child["id"].as_u64()));
+                }
+                let more = answer.as_ref().and_then(|answer| answer["more"].as_u64());
+                if let Some(more) = more.filter(|more| *more > 0) {
+                    lines.push(property(format!("… {} more", thousands(more)), None));
+                }
+                if lines.is_empty() {
+                    lines.push(property("No properties".into(), None));
+                }
+            }
+            None => lines.push(property(
+                "The page no longer holds this object.".into(),
+                None,
+            )),
+        }
+        self.list.insert(index + 1, lines);
         self.show_state();
     }
 
@@ -313,8 +494,16 @@ impl Console {
     }
 }
 
-/// The widgets of a row, made once and filled for each line it shows.
-fn row_setup(item: &gtk4::ListItem) {
+impl Drop for Console {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// The widgets of a row, made once and filled for each line it shows: the
+/// level's icon, the expander, the message, the repeat count, the source
+/// and the time. A click on the source opens the Web Inspector of `view`.
+fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("devtools-row");
     let icon = gtk4::Image::builder()
@@ -323,9 +512,28 @@ fn row_setup(item: &gtk4::ListItem) {
         .valign(gtk4::Align::Start)
         .margin_top(2)
         .build();
+    let expander = gtk4::Button::builder()
+        .icon_name("pan-end-symbolic")
+        .valign(gtk4::Align::Start)
+        .margin_top(1)
+        .build();
+    expander.add_css_class("flat");
+    expander.add_css_class("devtools-expander");
+    // The expander toggles the row as Enter on it does.
+    let shown = item.downgrade();
+    expander.connect_clicked(move |button| {
+        if let Some(item) = shown.upgrade()
+            && let Some(list) = button
+                .ancestor(gtk4::ListView::static_type())
+                .and_downcast::<gtk4::ListView>()
+        {
+            list.emit_by_name::<()>("activate", &[&item.position()]);
+        }
+    });
     let message = gtk4::Label::builder()
         .xalign(0.0)
         .hexpand(true)
+        .valign(gtk4::Align::Start)
         .selectable(false)
         .build();
     message.add_css_class("monospace");
@@ -333,18 +541,32 @@ fn row_setup(item: &gtk4::ListItem) {
     let count = gtk4::Label::builder().valign(gtk4::Align::Start).build();
     count.add_css_class("devtools-count");
     count.add_css_class("numeric");
-    let source = gtk4::Label::builder()
+    let source_text = gtk4::Label::builder()
         .xalign(1.0)
         .ellipsize(gtk4::pango::EllipsizeMode::Middle)
         .max_width_chars(36)
+        .build();
+    source_text.add_css_class("caption");
+    let source = gtk4::Button::builder()
+        .child(&source_text)
         .valign(gtk4::Align::Start)
         .build();
-    source.add_css_class("caption");
+    source.add_css_class("flat");
+    source.add_css_class("devtools-source");
+    let tab = view.clone();
+    source.connect_clicked(move |_| {
+        if let Some(view) = tab.upgrade() {
+            // Not while the row that was clicked still handles the click:
+            // the panels close.
+            glib::idle_add_local_once(move || super::panels::open_web_inspector(&view));
+        }
+    });
     let time = gtk4::Label::builder().valign(gtk4::Align::Start).build();
     time.add_css_class("caption");
     time.add_css_class("numeric");
     for widget in [
         icon.upcast_ref::<gtk4::Widget>(),
+        expander.upcast_ref(),
         message.upcast_ref(),
         count.upcast_ref(),
         source.upcast_ref(),
@@ -364,18 +586,23 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         child = widget.next_sibling();
         parts.push(widget);
     }
-    let [icon, message, count, source, time] = parts.as_slice() else {
+    let [icon, expander, message, count, source, time] = parts.as_slice() else {
         return;
     };
-    let (Some(icon), Some(message), Some(count), Some(source), Some(time)) = (
+    let (Some(icon), Some(expander), Some(message), Some(count), Some(source), Some(time)) = (
         icon.downcast_ref::<gtk4::Image>(),
+        expander.downcast_ref::<gtk4::Button>(),
         message.downcast_ref::<gtk4::Label>(),
         count.downcast_ref::<gtk4::Label>(),
-        source.downcast_ref::<gtk4::Label>(),
+        source.downcast_ref::<gtk4::Button>(),
         time.downcast_ref::<gtk4::Label>(),
     ) else {
         return;
     };
+    let Some(source_text) = source.child().and_downcast::<gtk4::Label>() else {
+        return;
+    };
+    row.set_margin_start(INDENT * i32::from(line.depth));
     let (name, class) = level_icon(&line.level).unzip();
     let colored = class.filter(|class| *class == "error" || *class == "warning");
     // Only what changes: a change of style class restyles the row.
@@ -395,9 +622,33 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     if icon.icon_name().as_deref() != name {
         icon.set_icon_name(name);
     }
+    // A property has no level: its slot goes, and the tree's indent shows
+    // where it belongs.
+    icon.set_visible(line.depth == 0);
+    // A line of a tree keeps the expander's place when it has nothing to
+    // show, so that the names of one object line up.
+    let expandable = line.expandable();
+    expander.set_visible(expandable || line.depth > 0);
+    expander.set_opacity(if expandable { 1.0 } else { 0.0 });
+    expander.set_sensitive(expandable);
+    expander.set_can_target(expandable);
+    expander.set_can_focus(expandable);
+    expander.update_state(&[gtk4::accessible::State::Hidden(!expandable)]);
+    let (expander_icon, action) = if line.expanded {
+        ("pan-down-symbolic", "Collapse")
+    } else {
+        ("pan-end-symbolic", "Expand")
+    };
+    if expander.icon_name().as_deref() != Some(expander_icon) {
+        expander.set_icon_name(expander_icon);
+    }
+    expander.set_tooltip_text(Some(action));
+    expander.update_property(&[gtk4::accessible::Property::Label(action)]);
+    expander.update_state(&[gtk4::accessible::State::Expanded(Some(line.expanded))]);
     let word = level_word(&line.level);
     let first_line = line.text.lines().next().unwrap_or("");
-    if line.expanded {
+    // An object's line keeps one line: its properties are the rows below.
+    if line.expanded && line.handle.is_none() {
         message.set_label(&line.text);
         message.set_wrap(true);
         message.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
@@ -411,8 +662,12 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     count.set_visible(line.count > 1);
     count.set_label(&thousands(line.count));
     source.set_visible(!line.source.is_empty());
-    source.set_label(&line.source);
-    source.set_tooltip_text(Some(&line.source));
+    source_text.set_label(&line.source);
+    source.set_tooltip_text(Some(&source_tip(&line.source)));
+    source.update_property(&[gtk4::accessible::Property::Label(&format!(
+        "Open the Web Inspector: {}",
+        line.source
+    ))]);
     time.set_label(&time_of_day(line.time));
     let mut name = format!("{word}: {first_line}");
     if line.count > 1 {
@@ -421,7 +676,22 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     if !line.source.is_empty() {
         name.push_str(&format!(", {}", line.source));
     }
+    if line.expandable() {
+        name.push_str(if line.expanded {
+            ", expanded"
+        } else {
+            ", collapsed"
+        });
+    }
     item.set_accessible_label(&name);
+}
+
+/// The tooltip of a source: what a click does, and what it cannot do.
+fn source_tip(source: &str) -> String {
+    format!(
+        "{source}\nOpen the Web Inspector. It cannot be sent to this line: \
+         find the file in its Sources tab."
+    )
 }
 
 /// The menu of the level filter: one check button per level.
@@ -469,9 +739,10 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
     let filter = Rc::new(Filter::default());
     filter.levels.set(ALL_LEVELS);
     let matching = filter.clone();
+    let tab = Rc::downgrade(view);
     let list = RowList::new(
         "Console messages",
-        row_setup,
+        move |item| row_setup(item, &tab),
         row_bind,
         move |line| matching.matches(line),
         |line: &Line| line.text.clone(),
@@ -530,6 +801,9 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
         notice_label,
         content: content.clone(),
         unmatched: unmatched.clone(),
+        web: view.web.downgrade(),
+        keys: Cell::new(1),
+        objects: Cell::new(false),
     });
 
     // The filter.
@@ -596,14 +870,15 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
     });
     row.append(&clear);
 
-    // A line shows its whole text when activated (Enter, double click).
+    // A line shows its whole text, or its object's properties, when
+    // activated (Enter, double click, its expander).
     let weak = Rc::downgrade(&console);
     console.list.view.connect_activate(move |_, position| {
         if let Some(console) = weak.upgrade()
-            && let Some((index, mut line)) = console.list.shown(position)
+            && let Some((index, line)) = console.list.shown(position)
+            && line.expandable()
         {
-            line.expanded = !line.expanded;
-            console.list.replace(index, line);
+            console.toggle(index);
             console.list.selection.set_selected(position);
         }
     });
@@ -611,7 +886,7 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
     page.append(&super::panels::scrolling(&row));
     page.append(&notice);
     page.append(&content);
-    page.append(&input_line(view, &console));
+    page.append(&input_line(&console));
 
     // The panel reads the recorder while it is on screen.
     let weak = page.downgrade();
@@ -643,79 +918,271 @@ fn reset_levels(menu: &gtk4::MenuButton) {
     }
 }
 
-/// The line that evaluates JavaScript in the page's main world, with a
-/// history on Up and Down. Its commands and results go into the panel,
-/// never into the recorder an automation client reads.
-fn input_line(view: &Rc<TabView>, console: &Rc<Console>) -> gtk4::Entry {
-    let input = gtk4::Entry::builder()
-        .placeholder_text("Evaluate JavaScript in this tab   ↵")
-        .margin_start(6)
-        .margin_end(6)
-        .margin_top(6)
-        .margin_bottom(6)
+/// The commands the input line ran, newest last, and where Up and Down
+/// are in them.
+#[derive(Default)]
+struct History {
+    items: VecDeque<String>,
+    /// How many commands back the input line shows: 0 for the text the
+    /// person was writing.
+    back: usize,
+    /// The text the person was writing before going back.
+    draft: String,
+}
+
+impl History {
+    /// Remembers a command that ran, and goes back to an empty draft.
+    fn push(&mut self, code: &str) {
+        if self.items.back().map(String::as_str) != Some(code) {
+            if self.items.len() >= HISTORY {
+                self.items.pop_front();
+            }
+            self.items.push_back(code.to_owned());
+        }
+        self.back = 0;
+        self.draft.clear();
+    }
+
+    /// The text to show one command older or newer than the one shown,
+    /// which is `current`; `None` past either end.
+    fn step(&mut self, older: bool, current: &str) -> Option<String> {
+        if older {
+            if self.back >= self.items.len() {
+                return None;
+            }
+            if self.back == 0 {
+                self.draft = current.to_owned();
+            }
+            self.back += 1;
+        } else {
+            if self.back == 0 {
+                return None;
+            }
+            self.back -= 1;
+        }
+        Some(if self.back == 0 {
+            self.draft.clone()
+        } else {
+            self.items[self.items.len() - self.back].clone()
+        })
+    }
+}
+
+/// The input line: Enter runs its text in the page's main world,
+/// Shift+Enter starts a new line, and Up in its first line and Down in its
+/// last go through the commands it ran. Its commands and results go into
+/// the panel, never into the recorder an automation client reads.
+fn input_line(console: &Rc<Console>) -> gtk4::Box {
+    let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    line.set_margin_start(6);
+    line.set_margin_end(6);
+    line.set_margin_top(6);
+    line.set_margin_bottom(6);
+    let prompt = gtk4::Image::builder()
+        .icon_name("go-next-symbolic")
+        .pixel_size(16)
+        .valign(gtk4::Align::Start)
+        .margin_top(2)
         .build();
+    prompt.add_css_class("dim-label");
+    line.append(&prompt);
+    let input = gtk4::TextView::builder()
+        .monospace(true)
+        .wrap_mode(gtk4::WrapMode::WordChar)
+        .accepts_tab(false)
+        .hexpand(true)
+        .tooltip_text(
+            "Enter runs the JavaScript in this tab. Shift+Enter starts a new line. \
+             Up and Down go through earlier commands.",
+        )
+        .build();
+    input.set_widget_name("console-input");
     input.add_css_class("monospace");
+    input.add_css_class("devtools-input");
     input.update_property(&[gtk4::accessible::Property::Label("JavaScript")]);
-    let web = view.web.downgrade();
-    let history = Rc::new(RefCell::new(VecDeque::<String>::new()));
+    // Up to about eight lines, then it scrolls to the cursor. A scroll bar
+    // would make even one line as tall as the bar.
+    let scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::External)
+        .propagate_natural_height(true)
+        .max_content_height(160)
+        .hexpand(true)
+        .child(&input)
+        .build();
+    line.append(&scroll);
+
+    let history = Rc::new(RefCell::new(History::default()));
     let keys = gtk4::EventControllerKey::new();
-    let saved = history.clone();
-    let pos = Rc::new(Cell::new(0usize));
-    let index = pos.clone();
-    keys.connect_key_pressed(move |controller, key, _, _| {
-        let items = saved.borrow();
+    // Before the text view puts a new line in for Enter.
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let panel = Rc::downgrade(console);
+    keys.connect_key_pressed(move |controller, key, _, state| {
+        let Some(input) = controller.widget().and_downcast::<gtk4::TextView>() else {
+            return glib::Propagation::Proceed;
+        };
+        let buffer = input.buffer();
+        let text = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string();
         match key {
-            gtk4::gdk::Key::Up => index.set((index.get() + 1).min(items.len())),
-            gtk4::gdk::Key::Down => index.set(index.get().saturating_sub(1)),
-            _ => return glib::Propagation::Proceed,
+            gtk4::gdk::Key::Return | gtk4::gdk::Key::KP_Enter | gtk4::gdk::Key::ISO_Enter
+                if !state.contains(gtk4::gdk::ModifierType::SHIFT_MASK) =>
+            {
+                if !text.trim().is_empty() {
+                    history.borrow_mut().push(&text);
+                    buffer.set_text("");
+                    if let Some(console) = panel.upgrade() {
+                        run(&console, text);
+                    }
+                }
+                glib::Propagation::Stop
+            }
+            gtk4::gdk::Key::Up | gtk4::gdk::Key::Down => {
+                let older = key == gtk4::gdk::Key::Up;
+                let row = buffer.iter_at_mark(&buffer.get_insert()).line();
+                let edge = if older { 0 } else { buffer.line_count() - 1 };
+                if row != edge {
+                    return glib::Propagation::Proceed;
+                }
+                if let Some(shown) = history.borrow_mut().step(older, &text) {
+                    buffer.set_text(&shown);
+                    buffer.place_cursor(&buffer.end_iter());
+                }
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
         }
-        if let Some(entry) = controller.widget().and_downcast::<gtk4::Entry>() {
-            entry.set_text(
-                items
-                    .get(items.len() - index.get())
-                    .map_or("", String::as_str),
-            );
-            entry.set_position(-1);
-        }
-        glib::Propagation::Stop
     });
     input.add_controller(keys);
+    line
+}
+
+/// The script world that tells an expression from other code.
+const CHECK_WORLD: &str = "bitter-console-check";
+
+/// Compiles a command as an expression, without running it, and says
+/// whether it is one: `expression`, `script`, or `unknown` when the page's
+/// content security policy forbids compiling. A command that does not
+/// compile must never be sent to the page as a function: the page would get
+/// an error event for it.
+const CHECK: &str = r#"try {
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  new AsyncFunction("return (\n" + code + "\n);");
+  return "expression";
+} catch (error) {
+  return error instanceof SyntaxError ? "script" : "unknown";
+}"#;
+
+/// Runs a command of the input line in the page's main world. An
+/// expression runs as the body of a function, so its value, an object
+/// included, stays in the page for the tree; anything else, such as
+/// `let x = 1` or several statements, runs as a script of the page.
+fn run(console: &Rc<Console>, code: String) {
+    console.add_input(COMMAND, &code, None);
+    let Some(web) = console.web.upgrade() else {
+        return;
+    };
+    let expression = code
+        .trim_end_matches(|c: char| c == ';' || c.is_whitespace())
+        .to_owned();
+    let arguments = glib::VariantDict::new(None);
+    arguments.insert("code", expression.as_str());
     let panel = Rc::downgrade(console);
-    input.connect_activate(move |entry| {
-        let (Some(web), Some(console)) = (web.upgrade(), panel.upgrade()) else {
-            return;
-        };
-        let code = entry.text().to_string();
-        if code.trim().is_empty() {
-            return;
-        }
-        if history.borrow().len() >= 100 {
-            history.borrow_mut().pop_front();
-        }
-        history.borrow_mut().push_back(code.clone());
-        pos.set(0);
-        entry.set_text("");
-        console.add_input(COMMAND, &code);
-        let panel = Rc::downgrade(&console);
-        web.evaluate_javascript(&code, None, None, gio::Cancellable::NONE, move |result| {
+    let page = web.downgrade();
+    web.call_async_javascript_function(
+        CHECK,
+        Some(&arguments.end()),
+        Some(CHECK_WORLD),
+        None,
+        gio::Cancellable::NONE,
+        move |result| {
+            let (Some(console), Some(web)) = (panel.upgrade(), page.upgrade()) else {
+                return;
+            };
+            if result.is_ok_and(|kind| kind.to_str() == "expression") {
+                run_expression(&console, &web, &expression);
+            } else {
+                run_script(&console, &web, &code);
+            }
+        },
+    );
+}
+
+/// Runs an expression as the body of a function in the page's main world
+/// and keeps its value there, for the tree.
+fn run_expression(console: &Rc<Console>, web: &webkit6::WebView, expression: &str) {
+    let body = format!(
+        "let __bitterValue, __bitterThrown = false;\n\
+         try {{\n__bitterValue = (\n{expression}\n);\n}} catch (error) {{\n\
+         __bitterValue = error;\n__bitterThrown = true;\n}}\n\
+         return ({TREE})(\"run\", __bitterValue, __bitterThrown);"
+    );
+    let panel = Rc::downgrade(console);
+    web.call_async_javascript_function(
+        &body,
+        None,
+        None,
+        None,
+        gio::Cancellable::NONE,
+        move |result| {
             let Some(console) = panel.upgrade() else {
                 return;
             };
-            let (level, text) = match result {
-                Ok(value) if value.is_object() => (
-                    RESULT,
-                    value
-                        .to_json(2)
-                        .unwrap_or_else(|| value.to_str())
-                        .to_string(),
-                ),
-                Ok(value) => (RESULT, value.to_str().to_string()),
-                Err(error) => ("error", error.to_string()),
-            };
-            console.add_input(level, &text);
-        });
+            match result {
+                Ok(value) => {
+                    let answer: serde_json::Value =
+                        serde_json::from_str(value.to_str().as_str()).unwrap_or_default();
+                    if let Some(thrown) = answer.get("thrown") {
+                        let mut text =
+                            format!("Uncaught {}", thrown["text"].as_str().unwrap_or(""));
+                        let stack = thrown["stack"].as_str().unwrap_or("").trim_end();
+                        if !stack.is_empty() {
+                            text.push('\n');
+                            text.push_str(stack);
+                        }
+                        console.add_input("error", &text, None);
+                    } else {
+                        let value = &answer["value"];
+                        console.add_input(
+                            RESULT,
+                            value["text"].as_str().unwrap_or("undefined"),
+                            value["id"].as_u64(),
+                        );
+                    }
+                }
+                Err(error) => console.add_input("error", error.message(), None),
+            }
+        },
+    );
+}
+
+/// Runs a command as a script of the page, whose declarations last for
+/// the next commands. Its value comes back as a copy: text, no tree.
+fn run_script(console: &Rc<Console>, web: &webkit6::WebView, code: &str) {
+    let panel = Rc::downgrade(console);
+    web.evaluate_javascript(code, None, None, gio::Cancellable::NONE, move |result| {
+        let Some(console) = panel.upgrade() else {
+            return;
+        };
+        let (level, text) = match result {
+            Ok(value) if value.is_undefined() => (RESULT, "undefined".to_owned()),
+            Ok(value) if value.is_string() => (
+                RESULT,
+                serde_json::to_string(value.to_str().as_str()).unwrap_or_default(),
+            ),
+            Ok(value) if value.is_object() => (
+                RESULT,
+                value
+                    .to_json(2)
+                    .unwrap_or_else(|| value.to_str())
+                    .to_string(),
+            ),
+            Ok(value) => (RESULT, value.to_str().to_string()),
+            Err(error) => ("error", error.message().to_owned()),
+        };
+        console.add_input(level, &text, None);
     });
-    input
 }
 
 #[cfg(test)]
@@ -761,16 +1228,57 @@ mod tests {
         let filter = Filter::default();
         filter.levels.set(ERRORS | WARNINGS);
         let line = |level: &str| Line::new(0, message(level, "text"), 0);
-        let shown: Vec<_> = ["error", "warn", "info", "log", "debug", COMMAND, RESULT]
-            .into_iter()
-            .filter(|level| filter.matches(&line(level)))
-            .collect();
-        assert_eq!(shown, ["error", "warn", COMMAND, RESULT]);
+        let shown: Vec<_> = [
+            "error", "warn", "info", "log", "debug", COMMAND, RESULT, PROPERTY,
+        ]
+        .into_iter()
+        .filter(|level| filter.matches(&line(level)))
+        .collect();
+        assert_eq!(shown, ["error", "warn", COMMAND, RESULT, PROPERTY]);
         filter.levels.set(ALL_LEVELS);
         filter.text.replace("app.js".into());
         assert!(filter.matches(&line("log")), "the source matches");
         filter.text.replace("nothing".into());
         assert!(!filter.matches(&line("log")));
+    }
+
+    #[test]
+    fn the_history_goes_back_and_returns_to_the_draft() {
+        let mut history = History::default();
+        assert_eq!(history.step(true, "draft"), None, "nothing ran yet");
+        history.push("first");
+        history.push("second");
+        history.push("second");
+        assert_eq!(history.items, ["first", "second"], "no repeat in a row");
+        assert_eq!(history.step(false, "draft"), None);
+        assert_eq!(history.step(true, "draft").as_deref(), Some("second"));
+        assert_eq!(history.step(true, "second").as_deref(), Some("first"));
+        assert_eq!(history.step(true, "first"), None, "the oldest");
+        assert_eq!(history.step(false, "first").as_deref(), Some("second"));
+        assert_eq!(history.step(false, "second").as_deref(), Some("draft"));
+        for number in 0..HISTORY + 5 {
+            history.push(&number.to_string());
+        }
+        assert_eq!(history.items.len(), HISTORY);
+        assert_eq!(history.items[0], "5");
+    }
+
+    #[test]
+    fn a_tree_line_is_written_indented() {
+        let mut line = Line::new(0, message("log", "name: 1"), 0);
+        line.level = PROPERTY.into();
+        line.depth = 2;
+        line.source.clear();
+        assert!(
+            line.written().ends_with("[property]     name: 1"),
+            "{}",
+            line.written()
+        );
+        assert!(!line.expandable());
+        line.handle = Some(3);
+        assert!(line.expandable());
+        let stack = Line::new(0, message("error", "Uncaught Error\nf@x.js:1:2"), 0);
+        assert!(stack.expandable(), "a stack");
     }
 
     // Browser tests: the real window on a temporary profile, with pages
@@ -780,7 +1288,8 @@ mod tests {
     use crate::test_support::{Server, page, wait_until};
 
     /// A page that logs every level, a message over two lines, a message
-    /// three times in a row and an error no script catches.
+    /// three times in a row, an error no script catches and a promise
+    /// rejected with no handler, both from a function, for their stacks.
     const EVERY_LEVEL: &str = r#"<script>
         console.log("plain log");
         console.info("some info");
@@ -789,7 +1298,13 @@ mod tests {
         console.debug("debugging");
         console.log("first line\nsecond line");
         for (let i = 0; i < 3; i++) console.log("repeated");
-        </script><script>throw new Error("boom");</script>"#;
+        </script><script>
+        function explode() { throw new Error("boom"); }
+        explode();
+        </script><script>
+        function refuse() { return Promise.reject(new Error("refused")); }
+        refuse();
+        </script>"#;
 
     fn site() -> Server {
         Server::start(|head| {
@@ -803,6 +1318,13 @@ mod tests {
                 )
             } else if head.starts_with("GET /blank ") {
                 page("Blank", &[], "<p>blank</p>")
+            } else if head.starts_with("GET /strict ") {
+                // No script of the page may compile code at run time.
+                page(
+                    "Strict",
+                    &["Content-Security-Policy: script-src 'self'"],
+                    "<p>strict</p>",
+                )
             } else {
                 page("Console", &[], EVERY_LEVEL)
             }
@@ -877,12 +1399,120 @@ mod tests {
 
     /// The message label of a drawn row.
     fn message_of(row: &gtk4::Widget) -> gtk4::Label {
-        row.first_child()
+        below(row)
+            .into_iter()
+            .find(|widget| widget.has_css_class("devtools-message"))
+            .and_downcast()
             .unwrap()
-            .next_sibling()
+    }
+
+    /// The source button and the expander of a drawn row.
+    fn source_of(row: &gtk4::Widget) -> gtk4::Button {
+        below(row)
+            .into_iter()
+            .find(|widget| widget.has_css_class("devtools-source"))
+            .and_downcast()
             .unwrap()
-            .downcast()
+    }
+
+    fn expander_of(row: &gtk4::Widget) -> gtk4::Button {
+        below(row)
+            .into_iter()
+            .find(|widget| widget.has_css_class("devtools-expander"))
+            .and_downcast()
             .unwrap()
+    }
+
+    /// The drawn row whose message starts with `text`.
+    fn row_starting(console: &Console, text: &str) -> gtk4::Widget {
+        let mut found = None;
+        assert!(
+            wait_until(WAIT, || {
+                found = drawn(console)
+                    .into_iter()
+                    .find(|row| message_of(row).label().starts_with(text));
+                found.is_some()
+            }),
+            "no row {text}"
+        );
+        found.unwrap()
+    }
+
+    /// The input line of the Console's page.
+    fn input_of(page: &gtk4::Widget) -> gtk4::TextView {
+        named(page, "console-input")
+    }
+
+    /// Presses `key` in the input line, as the person would; whether the
+    /// input line handled it.
+    fn press(input: &gtk4::TextView, key: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> bool {
+        let keys = input
+            .observe_controllers()
+            .into_iter()
+            .filter_map(|c| c.ok()?.downcast::<gtk4::EventControllerKey>().ok())
+            .find(|keys| keys.propagation_phase() == gtk4::PropagationPhase::Capture)
+            .unwrap();
+        keys.emit_by_name::<bool>(
+            "key-pressed",
+            &[&glib::translate::IntoGlib::into_glib(key), &0u32, &state],
+        )
+    }
+
+    fn input_text(input: &gtk4::TextView) -> String {
+        let buffer = input.buffer();
+        buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string()
+    }
+
+    /// Runs `code` from the input line and waits for its result or error.
+    fn run_line(console: &Console, input: &gtk4::TextView, code: &str) -> Line {
+        let before = console.list.store.n_items();
+        input.buffer().set_text(code);
+        assert!(press(
+            input,
+            gtk4::gdk::Key::Return,
+            gtk4::gdk::ModifierType::empty()
+        ));
+        assert_eq!(input_text(input), "");
+        let answer = || {
+            (before..console.list.store.n_items())
+                .filter_map(|index| console.list.get(index))
+                .find(|line| {
+                    line.depth == 0
+                        && line.key != 0
+                        && (line.level == RESULT || line.level == "error")
+                })
+        };
+        assert!(
+            wait_until(WAIT, || answer().is_some()),
+            "no answer to {code}"
+        );
+        answer().unwrap()
+    }
+
+    /// The lines below the line with `key` in the tree, as text.
+    fn properties(console: &Console, key: u64) -> Vec<String> {
+        let all: Vec<Line> = (0..console.list.store.n_items())
+            .filter_map(|index| console.list.get(index))
+            .collect();
+        let Some(at) = all.iter().position(|line| line.key == key) else {
+            return Vec::new();
+        };
+        all[at + 1..]
+            .iter()
+            .take_while(|line| line.depth > all[at].depth)
+            .filter(|line| line.depth == all[at].depth + 1)
+            .map(|line| line.text.clone())
+            .collect()
+    }
+
+    /// Opens or closes the line with `key`, as Enter on it does.
+    fn toggle_line(console: &Rc<Console>, key: u64) {
+        let index = (0..console.list.store.n_items())
+            .find(|index| console.list.get(*index).is_some_and(|line| line.key == key))
+            .unwrap();
+        console.toggle(index);
     }
 
     fn clipboard(widget: &impl IsA<gtk4::Widget>) -> String {
@@ -918,7 +1548,14 @@ mod tests {
     }
 
     fn screenshot(label: &str) {
+        thread_local! {
+            static STYLED: Cell<bool> = const { Cell::new(false) };
+        }
         if let Ok(folder) = std::env::var("BITTER_PANEL_SHOTS") {
+            // The browser's own style sheet, which tests leave out.
+            if !STYLED.replace(true) {
+                crate::style::load();
+            }
             let _ = wait_until(Duration::from_millis(600), || false);
             assert!(
                 std::process::Command::new("import")
@@ -954,7 +1591,7 @@ mod tests {
         assert!(
             wait_until(WAIT, || texts(&console)
                 .iter()
-                .any(|text| text.contains("boom"))),
+                .any(|text| text.contains("refused"))),
             "{:?}",
             texts(&console)
         );
@@ -964,7 +1601,7 @@ mod tests {
         assert_eq!(
             levels,
             [
-                "log", "info", "warn", "error", "debug", "log", "log", "error"
+                "log", "info", "warn", "error", "debug", "log", "log", "error", "error"
             ],
             "{lines:?}"
         );
@@ -979,6 +1616,7 @@ mod tests {
             "{lines:?}"
         );
         assert!(lines[7].text.contains("Uncaught Error: boom"));
+        assert!(lines[8].text.starts_with("Unhandled rejection: refused"));
 
         // The drawn rows: icon and color per level, the repeat count.
         assert!(wait_until(WAIT, || drawn(&console).len() >= lines.len()));
@@ -1081,19 +1719,22 @@ mod tests {
         // What `bitter-cli agent console` reads.
         let recorder = f.browser.agent_watch(&view);
         f.load(&site.base, "Console");
+        // The rejection is the last message the page logs.
         assert!(wait_until(WAIT, || recorder
             .console
             .list(false)
             .0
             .iter()
-            .any(|m| m.text.contains("boom"))));
+            .any(|m| m.text.starts_with("Unhandled rejection"))));
         let recorded = || recorder.console.list(false).0;
         // The panel of an automated tab shows what the recorder holds.
         f.browser.command("diagnostics");
         let console = console_of(&view);
         let page = page_of(&view);
         let content: gtk4::Stack = named(&page, "console-content");
-        assert!(wait_until(WAIT, || texts(&console).contains(&"an error".into())));
+        assert!(wait_until(WAIT, || texts(&console)
+            .iter()
+            .any(|text| text.starts_with("Unhandled rejection"))));
 
         // The level filter.
         let checks = level_checks(&page);
@@ -1106,8 +1747,9 @@ mod tests {
             check.set_active(false);
         }
         let errors = texts(&console);
-        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert_eq!(errors.len(), 3, "{errors:?}");
         assert!(errors[0] == "an error" && errors[1].starts_with("Uncaught Error: boom"));
+        assert!(errors[2].starts_with("Unhandled rejection: refused"));
         let menu: gtk4::MenuButton = first(&page);
         assert_eq!(menu.label().as_deref(), Some("Some Levels"));
         // The text filter, which also matches sources.
@@ -1129,28 +1771,23 @@ mod tests {
             .and_downcast::<gtk4::Button>()
             .unwrap()
             .emit_clicked();
-        assert!(wait_until(WAIT, || texts(&console).len() == 8));
+        assert!(wait_until(WAIT, || texts(&console).len() == 9));
         assert!(checks.iter().all(gtk4::CheckButton::is_active));
         assert_eq!(menu.label().as_deref(), Some("All Levels"));
         search.set_text("app");
-        assert!(wait_until(WAIT, || texts(&console).len() < 8));
+        assert!(wait_until(WAIT, || texts(&console).len() < 9));
         search.set_text(":");
         assert!(
-            wait_until(WAIT, || texts(&console).len() == 8),
+            wait_until(WAIT, || texts(&console).len() == 9),
             "sources match"
         );
         search.set_text("");
-        assert!(wait_until(WAIT, || texts(&console).len() == 8));
+        assert!(wait_until(WAIT, || texts(&console).len() == 9));
 
         // The input line writes into the panel only.
-        let input = page.last_child().and_downcast::<gtk4::Entry>().unwrap();
-        input.set_text("console.info('from the line'); 6 * 7");
-        input.emit_activate();
-        assert!(wait_until(WAIT, || console
-            .list
-            .visible()
-            .iter()
-            .any(|line| line.level == RESULT && line.text == "42")));
+        let input = input_of(&page);
+        let result = run_line(&console, &input, "console.info('from the line'); 6 * 7");
+        assert_eq!(result.text, "42");
         let tail: Vec<_> = console
             .list
             .visible()
@@ -1173,7 +1810,7 @@ mod tests {
         assert!(
             recorded()
                 .iter()
-                .all(|m| m.level != COMMAND && m.level != RESULT),
+                .all(|m| m.level != COMMAND && m.level != RESULT && m.level != PROPERTY),
             "{:?}",
             recorded()
         );
@@ -1241,7 +1878,15 @@ mod tests {
         let written = console.written();
         assert!(written.contains("[error] an error"), "{written}");
         assert!(!written.contains("plain log"), "{written}");
-        assert_eq!(written.lines().count(), console.list.visible().len());
+        // One entry per row, an error's stack on the lines after it.
+        let rows: String = console
+            .list
+            .visible()
+            .iter()
+            .map(|line| format!("{}\n", line.written()))
+            .collect();
+        assert_eq!(written, rows);
+        assert!(written.contains("\nexplode@"), "{written}");
         named::<gtk4::Button>(&page, "console-copy-all").emit_clicked();
         assert_eq!(clipboard(&page), written);
         let folder = tempfile::tempdir().unwrap();
@@ -1270,6 +1915,335 @@ mod tests {
         );
         assert!(wait_until(WAIT, || texts(&console) == ["after clear"]));
         assert_eq!(recorded().len(), before.len() + 1);
+        super::super::panels::close_panels(&view);
+    }
+
+    /// Runs `code` in the page's main world and returns its value as text.
+    fn evaluate(view: &TabView, code: &str) -> String {
+        let out = Rc::new(RefCell::new(None));
+        let reply = out.clone();
+        view.web
+            .evaluate_javascript(code, None, None, gio::Cancellable::NONE, move |result| {
+                reply.replace(Some(result.map_or_else(
+                    |error| error.to_string(),
+                    |value| value.to_str().to_string(),
+                )));
+            });
+        assert!(wait_until(WAIT, || out.borrow().is_some()));
+        out.take().unwrap()
+    }
+
+    /// DEV-04.3: the input line runs expressions and scripts in the
+    /// page's main world, over several lines and with a history, shows
+    /// values as text and objects as a tree whose properties the page
+    /// lists when a line opens, and writes into the panel only.
+    #[gtk4::test]
+    fn the_input_line_runs_commands_and_shows_objects_as_a_tree() {
+        let f = Fixture::new();
+        f.window.window.set_size_request(1200, 900);
+        let site = site();
+        f.load(&format!("{}/blank", site.base), "Blank");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        let page = page_of(&view);
+        let input = input_of(&page);
+        let none = gtk4::gdk::ModifierType::empty();
+
+        // Expressions: their value as text, strings quoted, `await` allowed.
+        assert_eq!(run_line(&console, &input, "6 * 7").text, "42");
+        assert_eq!(
+            run_line(&console, &input, "'bit' + 'ter';").text,
+            "\"bitter\""
+        );
+        assert_eq!(run_line(&console, &input, "undefined").text, "undefined");
+        assert_eq!(
+            run_line(&console, &input, "await Promise.resolve(5)").text,
+            "5"
+        );
+        // A declaration runs as a script of the page and lasts.
+        assert_eq!(
+            run_line(&console, &input, "let answer = 41").text,
+            "undefined"
+        );
+        assert_eq!(run_line(&console, &input, "answer + 1").text, "42");
+        // Shift+Enter is left to the text view, which starts a new line;
+        // Enter runs every line.
+        input.buffer().set_text("answer");
+        assert!(!press(
+            &input,
+            gtk4::gdk::Key::Return,
+            gtk4::gdk::ModifierType::SHIFT_MASK
+        ));
+        assert_eq!(input_text(&input), "answer", "nothing ran");
+        let several = "const twice = (n) => n * 2;\ntwice(answer)";
+        assert_eq!(run_line(&console, &input, several).text, "82");
+        let command = console
+            .list
+            .visible()
+            .into_iter()
+            .rev()
+            .find(|line| line.level == COMMAND)
+            .unwrap();
+        assert_eq!(command.text, several);
+        assert!(command.expandable());
+
+        // The history: Up in the first line goes back, Down in the last
+        // comes forward, back to the draft.
+        let buffer = input.buffer();
+        buffer.set_text("draft");
+        assert!(press(&input, gtk4::gdk::Key::Up, none));
+        assert_eq!(input_text(&input), several);
+        assert!(
+            !press(&input, gtk4::gdk::Key::Up, none),
+            "the cursor is in the last line: Up moves it"
+        );
+        buffer.place_cursor(&buffer.start_iter());
+        assert!(press(&input, gtk4::gdk::Key::Up, none));
+        assert_eq!(input_text(&input), "answer + 1");
+        assert!(press(&input, gtk4::gdk::Key::Down, none));
+        assert_eq!(input_text(&input), several);
+        assert!(press(&input, gtk4::gdk::Key::Down, none));
+        assert_eq!(input_text(&input), "draft");
+
+        // What a command throws is an error with its stack.
+        let thrown = run_line(
+            &console,
+            &input,
+            "(function fail() { throw new TypeError('oops'); })()",
+        );
+        assert_eq!(thrown.level, "error");
+        assert!(
+            thrown.text.starts_with("Uncaught TypeError: oops\n") && thrown.text.contains("fail"),
+            "{}",
+            thrown.text
+        );
+
+        // An object is a tree: the page lists its properties when its line
+        // opens, and those that are objects open too.
+        let object = run_line(
+            &console,
+            &input,
+            "({ name: 'bitter', list: [1, 2], nested: { deep: true } })",
+        );
+        assert_eq!(
+            object.text,
+            r#"{name: "bitter", list: Array(2), nested: Object}"#
+        );
+        assert!(object.handle.is_some());
+        let row = row_starting(&console, "{name:");
+        let expander = expander_of(&row);
+        assert!(expander.is_visible());
+        assert_eq!(expander.icon_name().as_deref(), Some("pan-end-symbolic"));
+        // The expander opens the line, as Enter on it does.
+        expander.emit_clicked();
+        assert!(wait_until(WAIT, || !properties(&console, object.key).is_empty()));
+        assert_eq!(
+            properties(&console, object.key),
+            [
+                "name: \"bitter\"",
+                "list: Array(2) [1, 2]",
+                "nested: {deep: true}",
+                "[[Prototype]]: Object",
+            ]
+        );
+        assert_eq!(
+            expander_of(&row_starting(&console, "{name:"))
+                .icon_name()
+                .as_deref(),
+            Some("pan-down-symbolic")
+        );
+        let nested = console
+            .list
+            .visible()
+            .into_iter()
+            .find(|line| line.text.starts_with("nested:"))
+            .unwrap();
+        assert_eq!(nested.depth, 1);
+        toggle_line(&console, nested.key);
+        assert!(wait_until(WAIT, || properties(&console, nested.key)
+            == ["deep: true", "[[Prototype]]: Object"]));
+        let child = row_starting(&console, "deep: true");
+        assert_eq!(child.margin_start(), 2 * INDENT);
+        // A DOM node lists the getters of its kind, read on the node.
+        let body = run_line(&console, &input, "document.body");
+        assert_eq!(body.text, "<body>");
+        toggle_line(&console, body.key);
+        assert!(wait_until(WAIT, || properties(&console, body.key)
+            .contains(&"tagName: \"BODY\"".to_owned())));
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            view.dock.set_position(view.dock.height() / 3);
+        }
+        screenshot("console-input-light");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        screenshot("console-input-dark");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
+        // Closing a line removes every line below it in the tree.
+        let before = console.list.store.n_items();
+        toggle_line(&console, object.key);
+        assert!(properties(&console, object.key).is_empty());
+        assert_eq!(console.list.store.n_items(), before - 6);
+        // An object the page no longer holds says so.
+        let gone = run_line(&console, &input, "[1, 2, 3]");
+        assert_eq!(gone.text, "Array(3) [1, 2, 3]");
+        evaluate(
+            &view,
+            "window[Symbol.for('bitter.devtools.console')].objects.clear()",
+        );
+        toggle_line(&console, gone.key);
+        assert!(wait_until(WAIT, || properties(&console, gone.key)
+            == ["The page no longer holds this object."]));
+
+        // None of it reached the recorder an automation client reads, not
+        // even an error event for a command that is no expression.
+        let log = view.diagnostics.get().unwrap().0.clone();
+        assert!(
+            log.console.list(false).0.is_empty(),
+            "{:?}",
+            log.console.list(false)
+        );
+        // Clear makes the page forget the objects.
+        run_line(&console, &input, "[document]");
+        let store = "window[Symbol.for('bitter.devtools.console')].objects.size";
+        assert_ne!(evaluate(&view, store), "0");
+        named::<gtk4::Button>(&page, "console-clear").emit_clicked();
+        assert!(wait_until(WAIT, || evaluate(&view, store) == "0"));
+
+        // A page whose content security policy forbids `eval` still runs
+        // what the input line sends.
+        f.load(&format!("{}/strict", site.base), "Strict");
+        assert_eq!(
+            evaluate(&view, "try { eval('1'); 'allowed' } catch { 'forbidden' }"),
+            "forbidden"
+        );
+        assert_eq!(run_line(&console, &input, "6 * 7").text, "42");
+        assert_eq!(
+            run_line(&console, &input, "let strict = 1").text,
+            "undefined"
+        );
+        let object = run_line(&console, &input, "({ strict })");
+        assert_eq!(object.text, "{strict: 1}");
+        assert!(object.handle.is_some(), "a tree");
+        assert!(
+            log.console.list(false).0.is_empty(),
+            "{:?}",
+            log.console.list(false)
+        );
+        super::super::panels::close_panels(&view);
+    }
+
+    /// DEV-04.4: an error no script caught and a rejected promise show
+    /// their stacks, and a click on their source opens the Web Inspector.
+    #[gtk4::test]
+    fn errors_show_their_stack_and_open_the_web_inspector() {
+        let f = Fixture::new();
+        f.window.window.set_size_request(1200, 900);
+        let site = site();
+        f.load(&format!("{}/blank", site.base), "Blank");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        f.load(&site.base, "Console");
+        assert!(wait_until(WAIT, || texts(&console)
+            .iter()
+            .any(|text| text.starts_with("Unhandled rejection"))));
+        let lines = console.list.visible();
+        let uncaught = lines
+            .iter()
+            .find(|line| line.text.starts_with("Uncaught Error: boom"))
+            .unwrap();
+        assert!(uncaught.text.contains("\nexplode@"), "{}", uncaught.text);
+        assert!(uncaught.source.starts_with(&site.base), "{uncaught:?}");
+        let rejected = lines
+            .iter()
+            .find(|line| line.text.starts_with("Unhandled rejection: refused"))
+            .unwrap();
+        assert!(rejected.text.contains("\nrefuse@"), "{}", rejected.text);
+        assert!(rejected.source.starts_with(&site.base), "{rejected:?}");
+
+        // The row shows the message; its expander shows the stack.
+        let row = row_starting(&console, "Uncaught Error: boom");
+        assert!(!message_of(&row).label().contains("explode@"));
+        expander_of(&row).emit_clicked();
+        assert!(wait_until(WAIT, || message_of(&row_starting(
+            &console,
+            "Uncaught Error: boom"
+        ))
+        .label()
+        .contains("explode@")));
+        screenshot("console-errors-light");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        screenshot("console-errors-dark");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
+        // The source is a link to the Web Inspector, which cannot be sent to
+        // the line: the tooltip says so.
+        let source = source_of(&row_starting(&console, "Uncaught Error: boom"));
+        assert!(source.is_visible());
+        let tip = source.tooltip_text().unwrap();
+        assert!(tip.starts_with(&uncaught.source), "{tip}");
+        assert!(tip.contains("cannot be sent to this line"), "{tip}");
+        source.emit_clicked();
+        let inspector = view.web.inspector().unwrap();
+        assert!(
+            wait_until(WAIT, || view.panels.borrow().is_none()
+                && view.dock.end_child().is_some()
+                && view.dock.end_child()
+                    == inspector.web_view().map(|web| web.upcast())),
+            "the inspector did not open"
+        );
+        inspector.close();
+    }
+
+    /// DEV-04.6 and ADR 0002, finding 2: *Clear Browsing Data* empties
+    /// the open panels and the recorder they read, console and network.
+    #[gtk4::test]
+    fn clearing_browsing_data_empties_the_open_panels() {
+        let f = Fixture::new();
+        let site = site();
+        f.load(&format!("{}/blank", site.base), "Blank");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        f.load(&site.base, "Console");
+        assert!(wait_until(WAIT, || texts(&console).contains(&"an error".into())));
+        let log = view.diagnostics.get().unwrap().0.clone();
+        assert!(wait_until(WAIT, || !log.network.list(false).0.is_empty()));
+        // The Network panel shows its requests.
+        let stack = view.panels.borrow().as_ref().unwrap().stack.clone();
+        stack.set_visible_child_name("network");
+        let network = stack.child_by_name("network").unwrap();
+        let state = below(&network)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk4::Stack>().ok())
+            .find(|stack| stack.widget_name() == "network-content")
+            .unwrap();
+        assert!(wait_until(WAIT, || state.visible_child_name().as_deref()
+            == Some("list")));
+
+        let done = Rc::new(RefCell::new(None));
+        let seen = done.clone();
+        f.browser.hooks().clear_data(
+            crate::preferences::ClearRequest {
+                since: Some(0),
+                history: true,
+                site_data: false,
+                cache: false,
+                downloads: false,
+            },
+            Box::new(move |result| *seen.borrow_mut() = Some(result)),
+        );
+        assert!(wait_until(WAIT, || done.borrow().is_some()));
+        assert_eq!(done.take(), Some(Ok(())));
+        assert!(texts(&console).is_empty(), "{:?}", texts(&console));
+        assert!(log.console.list(false).0.is_empty());
+        assert!(log.network.list(false).0.is_empty());
+        assert!(log.sent.borrow().is_empty());
+        assert!(wait_until(WAIT, || state.visible_child_name().as_deref()
+            == Some("empty")));
+        // The panels go on recording what the page does next.
+        stack.set_visible_child_name("console");
+        evaluate(&view, "console.log('after clearing')");
+        assert!(wait_until(WAIT, || texts(&console) == ["after clearing"]));
         super::super::panels::close_panels(&view);
     }
 

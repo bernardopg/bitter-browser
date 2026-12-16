@@ -91,6 +91,17 @@ All notable changes to Bitter Browser are documented here. The format follows
   **Clear**, a navigation without **Preserve log** and the JavaScript line
   change only the panel: a program that drives the tab through automation
   still reads every message the page logged, and none of the panel's own.
+- **The Console's input line takes several lines and shows objects as a
+  tree.** Enter runs the JavaScript in the page, Shift+Enter starts a new
+  line, and Up and Down go through earlier commands. An object, an array
+  or an element opens to show its properties, which the page reads when
+  you open it, and `await` works in an expression. An error a command
+  throws shows its stack.
+- **Errors show their stack.** An error no script caught and a rejected
+  promise with no handler carry the stack of where they were made, in the
+  Console and in what automation reads; the Console shows it when you
+  open the row. A click on a message's source opens the Web Inspector,
+  which cannot be sent to the line itself, as the source's tooltip says.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
@@ -101,6 +112,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **Keys keep working after a window closes with the command palette
   open.** The palette stayed behind, unseen, and took the keys of the
   browser's other windows. It now closes with its window.
+- **Clear Browsing Data empties Bitter DevTools.** The Console and
+  Network panels of open tabs kept showing the messages, addresses and
+  bodies they had recorded after you cleared your browsing data. They are
+  now emptied with it.
 - **Throttling reaches private tabs and outlasts a change of settings.**
   The throttling of `bitter-cli agent throttle` slowed only the window's
   ordinary tabs, and a change of the network preferences turned it off.
