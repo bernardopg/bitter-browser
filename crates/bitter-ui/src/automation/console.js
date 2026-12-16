@@ -144,7 +144,10 @@
   const observe = async (response, done) => {
     let bytes;
     try {
-      if (!response.body || response.redirected || Number(response.headers.get("content-length")) > limit ||
+      // A redirected response is reported under the address the page
+      // asked for, which is the address of the recorder's entry; the
+      // entry holds the status of the last answer, as the response does.
+      if (!response.body || Number(response.headers.get("content-length")) > limit ||
           response.headers.get("content-type")?.startsWith("text/event-stream")) return;
       const reader = response.clone().body.getReader();
       const chunks = [];

@@ -71,6 +71,25 @@ pub fn document(network: &Value, started: &str) -> Value {
             if let Some(error) = entry["error"].as_str() {
                 item["response"]["_error"] = json!(error);
             }
+            // The body the page reported sending, when the list has it.
+            if let Some(body) = entry["request_body"].as_str() {
+                let mime = entry["request_headers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|header| {
+                        header[0]
+                            .as_str()
+                            .is_some_and(|name| name.eq_ignore_ascii_case("content-type"))
+                    })
+                    .and_then(|header| header[1].as_str())
+                    .unwrap_or("");
+                item["request"]["postData"] = json!({ "mimeType": mime, "text": body });
+                item["request"]["bodySize"] = json!(body.len());
+            }
+            if let Some(to) = entry["redirect_url"].as_str() {
+                item["response"]["redirectURL"] = json!(to);
+            }
             item
         })
         .collect();
@@ -99,6 +118,10 @@ mod tests {
             },
             { "id": 2, "method": "POST", "url": "nonsense", "status": 0, "mime": "", "size": 0,
               "started_ms": 9, "error": "refused" },
+            { "id": 3, "method": "POST", "url": "https://a.example/f", "status": 200, "mime": "",
+              "size": 0, "started_ms": 9, "request_body": "a=1",
+              "request_headers": [["content-type", "application/x-www-form-urlencoded"]],
+              "redirect_url": "https://a.example/done" },
         ] });
         let har = document(&network, "2026-12-06T12:00:00Z");
         let log = &har["log"];
@@ -127,6 +150,15 @@ mod tests {
         assert_eq!(second["timings"]["wait"], -1);
         assert_eq!(second["response"]["_error"], "refused");
         assert_eq!(second["request"]["queryString"], json!([]));
+        assert!(second["request"].get("postData").is_none());
+        assert_eq!(second["response"]["redirectURL"], "");
+        let third = &log["entries"][2];
+        assert_eq!(
+            third["request"]["postData"],
+            json!({ "mimeType": "application/x-www-form-urlencoded", "text": "a=1" })
+        );
+        assert_eq!(third["request"]["bodySize"], 3);
+        assert_eq!(third["response"]["redirectURL"], "https://a.example/done");
         assert_eq!(document(&json!({}), "t")["log"]["entries"], json!([]));
     }
 }

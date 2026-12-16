@@ -177,8 +177,14 @@ candidate.**
 - [x] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary. Done on
   2026-12-16, ahead of its sprint (branch `dev/dev-05-network-list`): the
   browser tests of `window::panels::network`.
-- [ ] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls.
-- [ ] DEV-05.7 — Tests of the whole panel.
+- [x] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls. Done on
+  2026-12-16, ahead of its sprint (branch `dev/dev-05-network-details`):
+  `details_show_headers_parameters_bodies_and_timing` and
+  `the_panel_sets_the_window_network_conditions` in
+  `window::panels::network`.
+- [x] DEV-05.7 — Tests of the whole panel. Done on 2026-12-16: the browser
+  tests of `window::panels::network`, with
+  `a_service_worker_and_what_the_engine_reports`.
 - [ ] Release 0.12.0. M6 review with the closed-panel measurement.
 
 **Sprints 14 and 15 — 2027-03-15 to 2027-03-28 — M7: Storage and polish.**

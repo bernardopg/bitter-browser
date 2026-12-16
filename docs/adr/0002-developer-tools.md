@@ -52,7 +52,7 @@ finished panels in DEV-09.1.
 | Network, list and timing | `WebView::resource-load-started`, then the resource's `finished` and `failed` signals: method, address, request and response headers, status, MIME type, announced size, start and duration | Browser process | While the recorder records |
 | Network, bodies | `WebResource::data` when a request finishes (2 MiB at most); for `fetch` and `XMLHttpRequest`, also a copy the page script reads from a clone of the response and posts in Base64, because WebKitGTK can discard a subresource's data before `data` runs | Browser process; web process for the copy | While the recorder records |
 | Network, request bodies | `console.js` reports what the page's `fetch`, `XMLHttpRequest`, `sendBeacon` and form posts send (64 KiB each, passwords left out) | Web process | While the recorder records |
-| Network, HAR | `bitter_agent::har::document` over the recorder's entries | Browser process | On *Copy HAR* |
+| Network, HAR | `bitter_agent::har::document` over the recorder's entries | Browser process | On *Export* |
 | Storage, cookies | The `CookieManager` of the tab's network session: every cookie whose domain covers the page's host, `HttpOnly` ones included; changes with `add_cookie` and `delete_cookie` | Network process | When the panel is shown, on *Refresh*, after each change and when the page has loaded; nothing is recorded |
 | Storage, local and session storage | `window/inspect.js` in the script world `bitter-inspection`, as below | Web process | As for cookies |
 | Storage, *Clear Site Data* | The `WebsiteDataManager` of the tab's network session: the cookies and the types of the preferences' *Cookies and site data* (`hooks::SITE_DATA`) of each site whose name covers the page's host | Network process | After the person confirms |
@@ -173,7 +173,7 @@ The raw results of both series are in
 
 | Rule | Today |
 | --- | --- |
-| Nothing a panel shows is written to disk | Holds: the recorder is in memory only; *Copy* and *Copy HAR* write to the clipboard when the person asks |
+| Nothing a panel shows is written to disk | Holds: the recorder is in memory only; *Copy* and *Copy as HAR* write to the clipboard when the person asks, and *Save as HAR…* (DEV-05.4) writes only the file the person picks, with credential headers masked |
 | Private tabs are captured only while their own panel is open | Holds, as for every ordinary tab: nothing records a tab without a panel unless a client drives it |
 | Bodies and cookies are never logged | Holds: nothing in the recorder goes to the browser's log; `Cookie`, `Set-Cookie`, `Authorization` and the other headers of `protocol::secret_header` are shown and exported as `[redacted]`. Bodies, addresses and console text can still hold secrets, and the guide says so |
 | Clearing browsing data clears the panels | **Does not hold**: *Clear browsing data* does not empty the recorders of open panels (finding 2) |

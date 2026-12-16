@@ -63,6 +63,15 @@ impl Throttle {
         format!("http://127.0.0.1:{}", self.port)
     }
 
+    /// The delay of each connection and the speed limit in kilobits per
+    /// second, as `set` gave them.
+    pub fn limits(&self) -> (u64, u64) {
+        (
+            self.limits.latency_ms.load(Ordering::Relaxed),
+            self.limits.bytes_per_second.load(Ordering::Relaxed) * 8 / 1000,
+        )
+    }
+
     /// Sets the delay of each connection and the speed limit in kilobits
     /// per second; zero means none.
     pub fn set(&self, latency_ms: u64, kbps: u64) {
