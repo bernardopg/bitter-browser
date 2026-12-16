@@ -9,6 +9,18 @@ use webkit6::WebsiteDataTypes;
 
 struct BrowserHooks(Weak<Browser>);
 
+/// What *Cookies and site data* removes besides the cookies: in the
+/// preferences' *Clear Browsing Data* and in the Storage panel's *Clear
+/// Site Data*.
+pub(super) const SITE_DATA: WebsiteDataTypes = WebsiteDataTypes::LOCAL_STORAGE
+    .union(WebsiteDataTypes::SESSION_STORAGE)
+    .union(WebsiteDataTypes::INDEXEDDB_DATABASES)
+    .union(WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS)
+    .union(WebsiteDataTypes::DOM_CACHE)
+    .union(WebsiteDataTypes::OFFLINE_APPLICATION_CACHE)
+    .union(WebsiteDataTypes::ITP)
+    .union(WebsiteDataTypes::DEVICE_ID_HASH_SALT);
+
 impl Browser {
     pub(super) fn hooks(self: &Rc<Self>) -> Rc<dyn Hooks> {
         Rc::new(BrowserHooks(Rc::downgrade(self)))
@@ -60,14 +72,7 @@ impl Browser {
         }
         let mut types = WebsiteDataTypes::empty();
         if request.site_data {
-            types |= WebsiteDataTypes::LOCAL_STORAGE
-                | WebsiteDataTypes::SESSION_STORAGE
-                | WebsiteDataTypes::INDEXEDDB_DATABASES
-                | WebsiteDataTypes::SERVICE_WORKER_REGISTRATIONS
-                | WebsiteDataTypes::DOM_CACHE
-                | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE
-                | WebsiteDataTypes::ITP
-                | WebsiteDataTypes::DEVICE_ID_HASH_SALT;
+            types |= SITE_DATA;
             if cookie_hosts.is_none() {
                 types |= WebsiteDataTypes::COOKIES;
             }
@@ -313,7 +318,7 @@ fn visited_hosts(urls: &[String]) -> Vec<String> {
 
 /// Whether WebKit's cookie domain (`example.com`, or `.example.com`) covers
 /// a visited host.
-fn covers(domain: &str, host: &str) -> bool {
+pub(super) fn covers(domain: &str, host: &str) -> bool {
     let domain = domain.trim_start_matches('.').to_ascii_lowercase();
     !domain.is_empty() && (host == domain || host.ends_with(&format!(".{domain}")))
 }
