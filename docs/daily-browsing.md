@@ -587,6 +587,20 @@ also checks that the 50-tab and
 the window becomes visible. RSS covers the browser process and excludes
 separate WebKit helper processes. These are X11 local measurements.
 
+The same command with `--wayland` after `scripts/headless-session.sh`
+runs the smoke test on a headless Weston compositor, as the CI job *Tests
+on Wayland* does (`BITTER_WESTON` names another Weston executable). There
+is no `xdotool` or X Test on Wayland, and Weston's headless backend has no
+keyboard or pointer. The harness opens addresses in a new tab and runs
+commands such as Reload, Pin and Split View through the window's actions
+on the session bus, and drives pages through the automation socket. The
+steps that need real input are skipped: typing in the address bar, a
+dialog or the command palette, clicks, and the key that allows control of
+a person's window. Each prints `skipped on Wayland:` with its reason, and
+the run ends with their count. On Wayland `--screenshots` takes no
+pictures, and a benchmark's time ends when the window's actions are on
+the session bus.
+
 Local baseline on a Core i7-1255U with WebKitGTK 2.54.2 and a debug build.
 Five fresh profiles per scenario ran serially under Xvfb. These timings
 include GTK initialization and vary with host load.
