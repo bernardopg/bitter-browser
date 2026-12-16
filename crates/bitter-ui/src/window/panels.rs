@@ -1182,11 +1182,24 @@ mod tests {
         );
         assert!(shows("storage"));
 
-        // The Web Inspector gives the dock back to the panel asked for.
+        // The Web Inspector gives the dock back to the panel asked for,
+        // once it has docked. One still opening when the test ends and
+        // its page's process is ended crashes WebKitGTK 2.52 (BACKLOG.md,
+        // "Engine limits").
         toolbar_button(&view, "devtools-inspector").emit_clicked();
         assert!(view.panels.borrow().is_none());
+        let inspector = view.web.inspector().unwrap();
+        assert!(
+            wait_until(WAIT, || view.dock.end_child().is_some()
+                && view.dock.end_child()
+                    == inspector.web_view().map(|web| web.upcast())),
+            "the inspector did not dock"
+        );
         f.browser.command("show_network");
         assert!(shows("network"));
+        assert!(wait_until(WAIT, || !inspector
+            .web_view()
+            .is_some_and(|web| web.is_visible())));
         close_panels(&view);
 
         // From the keys, as the application's accelerators. The window
