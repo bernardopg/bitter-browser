@@ -177,6 +177,16 @@ cannot open files on your computer or the browser's own pages, and a link
 for another application, such as `mailto:`, asks first. The
 [navigation policy](navigation-policy.md) lists every rule.
 
+A tab that shows a file from your computer (a `file:` address) comes
+back when the browser restarts, as other tabs do. The session keeps the
+file's path in the encrypted profile. History and quick access still leave
+local files out, and a private tab is never kept. If the file was moved or
+deleted, the tab shows "Could not load this page"; reload it when the file
+is back. The Flatpak can read only your download folder and files the
+desktop hands to it, such as a file opened with the browser from a file
+manager. After a restart, a file from elsewhere may show the same page:
+open it again the same way.
+
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
 retry; a refused certificate page says why, such as an expired certificate
