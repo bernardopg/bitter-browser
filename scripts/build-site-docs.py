@@ -57,7 +57,7 @@ GUIDES = [
     ("performance", "docs/performance.md", "Performance and soak",
      "How startup, navigation, memory and long runs are measured, and the latest results.", "Project"),
     ("support", "docs/support.md", "Release and support contract",
-     "Target systems, what is supported and what a production release needs.", "Project"),
+     "What is supported, with the CI job behind each system, runtime policy and defaults.", "Project"),
     ("threat-model", "docs/threat-model.md", "Threat model",
      "Trust boundaries, threats and what is verified.", "Project"),
     ("changelog", "CHANGELOG.md", "Changelog",
