@@ -215,6 +215,18 @@ Page forms, downloads, per-tab back/forward history and in-page state are
 outside the snapshot. Disabling restore takes effect at next launch and
 leaves the previous snapshot on disk.
 
+File addresses are left out on purpose. The profile never stores the
+location of a local file: history and quick-access pins leave them out
+too. A file may also be gone at the next start, and the Flatpak can read
+only the download folder (`--filesystem=xdg-download`) and files passed to
+it through the document portal. The snapshot marks a tab that showed a
+file (`local_file`), without its address or title. At startup the browser
+restores it as a new tab and says so in a notice. The next snapshot drops
+the mark, so the notice appears once. Private tabs are never saved and
+never counted. Tests: `session::tests::local_file_tabs_are_saved_as_marked_new_tabs`
+in `bitter-core` and the browser test
+`a_tab_on_a_local_file_comes_back_as_a_new_tab_with_a_notice`.
+
 A worker coalesces updates within 250 ms windows, writes snapshots
 atomically, and flushes queued changes on normal exit. After an abrupt exit,
 the browser loads the last complete snapshot. If that snapshot is unreadable,

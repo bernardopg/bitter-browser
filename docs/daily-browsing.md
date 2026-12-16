@@ -177,6 +177,12 @@ cannot open files on your computer or the browser's own pages, and a link
 for another application, such as `mailto:`, asks first. The
 [navigation policy](navigation-policy.md) lists every rule.
 
+A tab that shows a file from your computer (a `file:` address) is not
+kept when the browser restarts. The profile never stores the location of
+a local file, as with history and quick access, and the file may be gone
+or out of the Flatpak's reach by then. The tab comes back as a New Tab,
+and a notice at startup says so. Open the file again to see it.
+
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
 retry; a refused certificate page says why, such as an expired certificate

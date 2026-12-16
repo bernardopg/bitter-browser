@@ -364,6 +364,8 @@ impl BitterWindow {
         browser.connect(app, &window);
         browser.apply_preferences(initial);
         browser.sidebar.set_profile(&profile.name, profile.color);
+        // Tabs that showed a local file come back as new tabs: say so.
+        let local_files = restored.local_file_tabs();
         for (workspace, saved) in WorkspaceId::ALL.into_iter().zip(restored.workspaces) {
             // Folders first: tabs are placed by the folder they name.
             let split = saved.valid_split();
@@ -379,6 +381,9 @@ impl BitterWindow {
         }
         browser.sync_pins();
         browser.show_workspace(restored.workspace);
+        if let Some(message) = local_files_message(local_files) {
+            browser.toast(&message);
+        }
         {
             let browser = browser.clone();
             window.connect_close_request(move |window| {
@@ -1148,6 +1153,7 @@ impl Browser {
                 uri: new.uri.to_string(),
                 title: new.title.to_string(),
                 folder: new.folder,
+                local_file: false,
             },
             new.private,
         ));
@@ -2698,6 +2704,23 @@ fn home_title(private: bool) -> &'static str {
 /// The selected index to save when private tabs are left out of a
 /// workspace: the same tab when it is saved, otherwise the saved tab before
 /// it, or the first one.
+/// The notice for tabs that showed a local file and were restored as new
+/// tabs, or `None` when there were none.
+fn local_files_message(tabs: usize) -> Option<String> {
+    match tabs {
+        0 => None,
+        1 => Some(
+            "A tab with a local file was restored as a new tab. \
+             The browser does not save file addresses."
+                .to_owned(),
+        ),
+        tabs => Some(format!(
+            "{tabs} tabs with local files were restored as new tabs. \
+             The browser does not save file addresses."
+        )),
+    }
+}
+
 fn saved_selection(private: &[bool], selected: usize) -> usize {
     let before = private
         .iter()
@@ -3242,6 +3265,25 @@ mod tests {
         assert_eq!(
             address_text("https://example.test/"),
             "https://example.test/"
+        );
+    }
+
+    #[test]
+    fn the_local_file_notice_counts_the_tabs() {
+        assert_eq!(local_files_message(0), None);
+        assert_eq!(
+            local_files_message(1).as_deref(),
+            Some(
+                "A tab with a local file was restored as a new tab. \
+                 The browser does not save file addresses."
+            )
+        );
+        assert_eq!(
+            local_files_message(3).as_deref(),
+            Some(
+                "3 tabs with local files were restored as new tabs. \
+                 The browser does not save file addresses."
+            )
         );
     }
 

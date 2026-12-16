@@ -36,6 +36,10 @@ pub struct SavedTab {
     /// The id of the sidebar folder that holds the tab, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The tab showed a local file. Its address is not saved, so it comes
+    /// back as a new tab, and the browser says why when it restores it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_file: bool,
 }
 
 /// A sidebar folder of a workspace. It exists also when it holds no tab.
@@ -161,7 +165,14 @@ pub fn clean_name(name: &str, fallback: &str) -> String {
 }
 
 impl SavedTab {
+    /// A tab for the session. Only web addresses without credentials and
+    /// some internal pages are saved; any other address becomes a new tab.
+    /// Local files are left out on purpose: a profile never keeps the
+    /// location of a file (history and pins leave them out too), and the
+    /// file may be gone or out of reach of the Flatpak sandbox by the next
+    /// start. Such a tab is marked [`SavedTab::local_file`].
     pub fn new(uri: &str, title: &str) -> Self {
+        let local_file = !persistable(uri) && is_file_address(uri);
         let uri = if persistable(uri) { uri } else { HOME_URI };
         let title = if uri == HOME_URI { "New Tab" } else { title };
         Self {
@@ -172,6 +183,7 @@ impl SavedTab {
                 .take(256)
                 .collect(),
             folder: None,
+            local_file,
         }
     }
 
@@ -180,6 +192,12 @@ impl SavedTab {
         self.folder = folder.filter(|id| valid_id(id)).map(str::to_owned);
         self
     }
+}
+
+/// A `file:` address, in any letter case.
+fn is_file_address(uri: &str) -> bool {
+    uri.get(..5)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
 }
 
 fn persistable(uri: &str) -> bool {
@@ -226,6 +244,15 @@ pub struct Session {
 }
 
 impl Session {
+    /// How many saved tabs showed a local file and come back as new tabs.
+    pub fn local_file_tabs(&self) -> usize {
+        self.workspaces
+            .iter()
+            .flat_map(|workspace| &workspace.tabs)
+            .filter(|tab| tab.local_file)
+            .count()
+    }
+
     /// Keeps explicit pins and pinned folders when ordinary session restore is off.
     pub fn retain_pinned(&mut self) {
         for workspace in &mut self.workspaces {
@@ -322,7 +349,10 @@ pub fn load_from(store: &Store) -> io::Result<Session> {
                 .folder
                 .take()
                 .filter(|id| workspace.folders.iter().any(|folder| folder.id == *id));
+            let local_file = tab.local_file;
             *tab = SavedTab::new(&tab.uri, &tab.title).in_folder(folder.as_deref());
+            // The mark holds only for a tab that comes back as a new tab.
+            tab.local_file |= local_file && tab.uri == HOME_URI;
         }
     }
     let mut pins: Vec<SavedPin> = Vec::new();
@@ -381,7 +411,65 @@ mod tests {
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("pass"));
         assert!(!raw.contains("private"));
-        assert_eq!(load(&path).unwrap(), session);
+        assert!(!raw.contains("file:"));
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, session);
+        // Only the tab that showed a file is marked: credentials are not.
+        assert_eq!(loaded.local_file_tabs(), 1);
+    }
+
+    /// A tab on a local file is saved as a new tab, without the file's
+    /// address or title, and keeps a mark so the browser can say why when
+    /// it restores the tab. The mark holds only on a new tab.
+    #[test]
+    fn local_file_tabs_are_saved_as_marked_new_tabs() {
+        for uri in [
+            "file:///home/someone/private.html",
+            "FILE:///tmp/a.txt",
+            "file://host/share/report.pdf",
+        ] {
+            let saved = SavedTab::new(uri, "report.pdf");
+            assert_eq!(
+                (saved.uri.as_str(), saved.title.as_str(), saved.local_file),
+                (HOME_URI, "New Tab", true),
+                "{uri}"
+            );
+        }
+        for uri in [
+            "https://example.test/file:",
+            "https://user:pass@example.test/",
+            HOME_URI,
+            "bitter://history",
+            "about:blank",
+        ] {
+            assert!(!SavedTab::new(uri, "x").local_file, "{uri}");
+        }
+        assert!(!SavedTab::new("https://a.test/", "A").local_file);
+        // The mark is not written for other tabs.
+        let raw = serde_json::to_string(&SavedTab::new("https://a.test/", "A")).unwrap();
+        assert!(!raw.contains("local_file"));
+
+        // A hand-edited file cannot mark a tab that keeps its address.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"session":{"workspace":"main","workspaces":[{"tabs":[
+                {"uri":"https://a.test/","title":"A","local_file":true},
+                {"uri":"bitter://newtab","title":"New Tab","local_file":true},
+                {"uri":"file:///tmp/b.html","title":"B"}
+            ],"selected":0},{"tabs":[],"selected":0}]}}"#,
+        )
+        .unwrap();
+        let loaded = load(&path).unwrap();
+        let marks: Vec<bool> = loaded.workspaces[0]
+            .tabs
+            .iter()
+            .map(|tab| tab.local_file)
+            .collect();
+        assert_eq!(marks, [false, true, true]);
+        assert_eq!(loaded.workspaces[0].tabs[2].uri, HOME_URI);
+        assert_eq!(loaded.local_file_tabs(), 2);
     }
 
     #[test]
@@ -506,6 +594,7 @@ mod tests {
                 uri: "x".repeat(30_000),
                 title: "big".into(),
                 folder: None,
+                local_file: false,
             };
             80
         ];

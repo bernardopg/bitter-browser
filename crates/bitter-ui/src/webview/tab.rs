@@ -426,6 +426,7 @@ mod tests {
             uri: "https://example.test/".into(),
             title: "Example".into(),
             folder: None,
+            local_file: false,
         });
         assert_eq!(tab.uri(), "https://example.test/");
         assert_eq!(tab.title(), "Example");
@@ -438,6 +439,7 @@ mod tests {
                 uri: "https://example.test/other".into(),
                 title: "Other title".into(),
                 folder: None,
+                local_file: false,
             }
         );
         // Every tab has a unique id.

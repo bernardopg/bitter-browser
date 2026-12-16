@@ -24,6 +24,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Tabs with local files say why they come back empty.** A tab that
+  showed a file from your computer is still not restored after a restart,
+  because the profile never keeps file locations. It came back as a New
+  Tab without a word; now a notice at startup says that a tab with a local
+  file was restored as a new tab.
 - **Bitter DevTools opens in the tab's dock.** The panels no longer open
   in a window of their own. They take the dock where the Web Inspector
   docks, on its side and at its size, with tabs for Console, Network,

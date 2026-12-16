@@ -129,6 +129,7 @@ impl Browser {
                 uri: uri.clone(),
                 title: uri.clone(),
                 folder: None,
+                local_file: false,
             },
             opener.private,
         ));
