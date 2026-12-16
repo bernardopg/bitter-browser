@@ -37,6 +37,18 @@ documentation, the website or the brand book. Its *Packages result* job is a
 required check for `main`. See
 [Distribution and desktop integration](distribution.md).
 
+Package mirrors fail now and then, so the workflows retry them. Jobs on
+GitHub's Ubuntu runners install packages with `scripts/ci-apt-install.sh`:
+it removes the image's `packages.microsoft.com` source, which no job uses
+and which answered `403 Forbidden` to `apt-get update`, then tries
+`apt-get update` and `apt-get install` up to three times. The container
+scripts of `packaging/linux/` install openSUSE packages with
+`zypper_install` from `packaging/linux/retry.sh`, which retries
+`zypper refresh` and `zypper install` the same way after openSUSE's
+mirrors time out (`Timeout reached Curl error (28)`). Neither changes a
+signature check. A job that still fails on a mirror is rerun with
+`gh run rerun <run-id> --failed`.
+
 ## Releases
 
 1. Update the version in `Cargo.toml` (then `cargo update --workspace`),

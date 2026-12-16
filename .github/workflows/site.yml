@@ -26,8 +26,7 @@ jobs:
           persist-credentials: false
       - name: Build
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3-markdown
+          scripts/ci-apt-install.sh -qq --no-install-recommends python3-markdown
           shellcheck -s sh scripts/build-site.sh scripts/deploy-site.sh
           scripts/build-site.sh "$RUNNER_TEMP/site"
           test -s "$RUNNER_TEMP/site/docs/index.html"
