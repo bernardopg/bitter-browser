@@ -1521,6 +1521,18 @@ def run_flow(browser, base, launcher=None):
     step(keys("Escape"), lambda r: not r[2] and r[1] == width, "The page did not leave full screen")
     step(lambda: browser.plain_key(F9), lambda r: r[1] > width + 150, "F9 did not hide the sidebar")
     step(lambda: browser.plain_key(F9), lambda r: r[1] == width, "F9 did not show the sidebar again")
+    # A local file's address is never saved: its tab is kept as a marked
+    # new tab, which the next start restores with a notice.
+    local = browser.downloads.parent / "local-notes.html"
+    local.write_text("<title>Local notes</title><p>Kept on disk</p>")
+    browser.enter(local.as_uri())
+
+    def marked():
+        saved = browser.current()
+        return saved and any(tab.get("local_file") for workspace in saved["workspaces"]
+                             for tab in workspace["tabs"])
+    eventually(marked, "The tab on a local file was not saved as a marked new tab")
+    assert "local-notes" not in browser.inspect("session"), "The session kept a local file's address"
     browser.stop()
     return {"startup_ms": round(startup * 1000), "restore_ms": round(restart * 1000),
             "cli_running_instance": bool(launcher)}

@@ -224,8 +224,10 @@ file (`local_file`), without its address or title. At startup the browser
 restores it as a new tab and says so in a notice. The next snapshot drops
 the mark, so the notice appears once. Private tabs are never saved and
 never counted. Tests: `session::tests::local_file_tabs_are_saved_as_marked_new_tabs`
-in `bitter-core` and the browser test
-`a_tab_on_a_local_file_comes_back_as_a_new_tab_with_a_notice`.
+in `bitter-core`, the browser test
+`a_tab_on_a_local_file_comes_back_as_a_new_tab_with_a_notice` and the
+daily smoke test, which opens a local file in the real browser and checks
+the saved session.
 
 A worker coalesces updates within 250 ms windows, writes snapshots
 atomically, and flushes queued changes on normal exit. After an abrupt exit,
