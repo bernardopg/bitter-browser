@@ -261,14 +261,19 @@ impl BitterWindow {
         if let Some(error) = zoom_error {
             tracing::warn!("Could not read saved zoom levels: {error}");
         }
-        let network =
-            webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir));
+        let network = if profile.web_data_in_memory {
+            webkit6::NetworkSession::new_ephemeral()
+        } else {
+            webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir))
+        };
         if let Some(data) = network.website_data_manager() {
             data.set_favicons_enabled(true);
         }
         // The engine keeps cookies in memory only unless it is given a
         // file: without it, every sign-in ended with the browser.
-        if let Some(cookies) = network.cookie_manager() {
+        if !profile.web_data_in_memory
+            && let Some(cookies) = network.cookie_manager()
+        {
             cookies.set_persistent_storage(
                 &std::path::Path::new(&profile.web_data_dir)
                     .join(COOKIES_FILE)
@@ -500,6 +505,12 @@ impl BitterWindow {
     #[cfg(test)]
     pub fn shown_messages(&self) -> Vec<String> {
         self.browser.toasts.borrow().clone()
+    }
+
+    /// Whether the engine keeps the sites' data of this window in memory.
+    #[cfg(test)]
+    pub fn web_data_in_memory(&self) -> bool {
+        self.browser.network.is_ephemeral()
     }
 
     #[cfg(test)]
