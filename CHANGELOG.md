@@ -56,6 +56,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   engine refused what the page asked for, such as a notification
   permission. The page now reports the input it handled, and the browser
   asks it nothing until then.
+- **Headless mode no longer takes over a desktop's display.** The
+  browser started its private Xvfb with `-displayfd`, which turns the X
+  lock file off and takes the first display number without an abstract
+  socket. On Hyprland that is `:0`: the private server replaced the
+  desktop's Xwayland socket and deleted it when the browser ended, so new
+  X11 programs could not open the desktop's display. Headless mode now
+  starts at `:99`, skips any number with a lock file or a listening
+  socket, lets the server's own lock file decide between browsers that
+  start at the same moment, and gives the server a new cookie of its own,
+  so only the browser can connect to it.
 - Test sessions started at the same moment no longer share a display.
   `scripts/headless-session.sh` starts an Xvfb of its own on a free display
   number, with a cookie of its own, instead of `xvfb-run -a`, which on Arch
