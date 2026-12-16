@@ -1,6 +1,21 @@
 const APP_CSS: &str = r#"
 /* Motion: short, eased transitions; GTK disables them when animations are off. */
 
+/* Secondary text: a step behind the main text that still reaches 4.5:1 on
+   every background it is shown on, in the light and the dark style.
+   libadwaita's .dim-label (55%) gives 3.2:1 in the light style, so text
+   never uses it; it is for icons. With high contrast, libadwaita's
+   --dim-opacity (90%) is used instead. See branding/README.md. */
+.secondary-text {
+  color: color-mix(in srgb, currentColor 75%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  .secondary-text {
+    color: color-mix(in srgb, currentColor var(--dim-opacity), transparent);
+  }
+}
+
 /* Window chrome: one continuous surface for the toolbar and sidebar. */
 .browser-chrome headerbar {
   background-color: @window_bg_color;
@@ -422,7 +437,6 @@ window.automated {
 
 .omnibar-suggestion-detail {
   font-size: 0.9em;
-  opacity: 0.7;
 }
 
 /* Downloads. */
@@ -450,8 +464,7 @@ window.automated {
   opacity: 0.8;
 }
 
-.download-failed .download-icon,
-.download-failed .download-name {
+.download-failed .download-icon {
   opacity: 0.55;
 }
 

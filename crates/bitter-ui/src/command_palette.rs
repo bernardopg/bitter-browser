@@ -47,7 +47,7 @@ impl CommandPalette {
         list_box.update_property(&[gtk4::accessible::Property::Label("Commands")]);
         let empty = gtk4::Label::builder()
             .label("No commands match")
-            .css_classes(["dim-label", "command-palette-empty"])
+            .css_classes(["secondary-text", "command-palette-empty"])
             .build();
         list_box.set_placeholder(Some(&empty));
 
@@ -188,7 +188,7 @@ fn build_command_row(command: &Command) -> gtk4::ListBoxRow {
     if !shortcut.is_empty() {
         let shortcut = gtk4::Label::builder()
             .label(shortcut)
-            .css_classes(vec!["dim-label", "caption"])
+            .css_classes(vec!["secondary-text", "caption"])
             .build();
         row.add_suffix(&shortcut);
     }
@@ -199,6 +199,32 @@ fn build_command_row(command: &Command) -> gtk4::ListBoxRow {
 mod tests {
     use super::*;
     use crate::test_support::gtk_lock;
+
+    #[gtk4::test]
+    fn shortcuts_and_the_empty_list_are_readable() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        let parent = gtk4::Window::new();
+        let palette = CommandPalette::new(&parent);
+        palette.show();
+        let shown = palette.window.clone();
+        assert!(crate::test_support::wait_until(
+            std::time::Duration::from_secs(5),
+            || shown.is_mapped()
+        ));
+        // The palette's window draws `@window_bg_color`, as `.background`
+        // does; the measure sees only what the window's children draw.
+        palette.window.child().unwrap().add_css_class("background");
+        rebuild_command_rows(&palette.list_box, &palette.visible_commands, "zoom");
+        crate::contrast::assert_secondary_text_readable("command palette", &palette.list_box);
+        rebuild_command_rows(&palette.list_box, &palette.visible_commands, "nothing");
+        crate::contrast::assert_secondary_text_readable(
+            "command palette, empty",
+            &palette.list_box,
+        );
+        palette.window.destroy();
+        parent.destroy();
+    }
 
     #[gtk4::test]
     fn palette_filters_selects_and_runs_commands() {
