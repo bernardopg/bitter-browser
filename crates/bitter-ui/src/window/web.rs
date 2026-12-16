@@ -661,6 +661,13 @@ impl Browser {
             .map(|store| store.manual_proxy().clone())
             .unwrap_or_default();
         apply_proxy(session, preferences.proxy, &manual);
+        // While the network is slowed down, the traffic goes through the
+        // throttling proxy instead, also after a change of preferences
+        // and in a private session opened later.
+        if let Some(address) = self.throttle_proxy() {
+            let settings = webkit6::NetworkProxySettings::new(Some(&address), &[]);
+            session.set_proxy_settings(webkit6::NetworkProxyMode::Custom, Some(&settings));
+        }
     }
 
     /// Searches the active page's selected text in a new tab.

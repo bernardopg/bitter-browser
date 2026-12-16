@@ -956,6 +956,27 @@ impl Browser {
                         log.keep_body(&entry, bytes, false);
                     });
                 });
+                // A redirect: the engine sends the request again, to the
+                // address the answer named. The signal also comes for the
+                // first request, without an answer.
+                let redirected = Rc::downgrade(&entry);
+                resource.connect_local("sent-request", false, move |values| {
+                    let request = values.get(1)?.get::<webkit6::URIRequest>().ok()?;
+                    let answer = values
+                        .get(2)?
+                        .get::<Option<webkit6::URIResponse>>()
+                        .ok()
+                        .flatten()?;
+                    let entry = redirected.upgrade()?;
+                    let mut entry = entry.borrow_mut();
+                    if entry.redirects.len() < 20 {
+                        entry.redirects.push((
+                            answer.status_code(),
+                            clip(request.uri().as_deref().unwrap_or("")),
+                        ));
+                    }
+                    None
+                });
                 let failing = Rc::downgrade(&entry);
                 resource.connect_failed(move |resource, error| {
                     let Some(entry) = failing.upgrade() else {

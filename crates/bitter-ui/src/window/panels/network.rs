@@ -1,15 +1,33 @@
-//! The Network panel of Bitter DevTools (DEV-05.1, DEV-05.2 and DEV-05.6):
-//! a tab's requests in a virtualized list, filters by type, status and
-//! text, and a summary line.
+//! The Network panel of Bitter DevTools (DEV-05): a tab's requests in a
+//! virtualized list, filters by type, status and text, a summary line,
+//! the details of a request, export as HAR and `curl`, and the network
+//! conditions automation has: throttling, offline mode and blocked
+//! addresses.
 //!
 //! The panel reads the tab's recorder (ADR 0002) and never changes it.
 //! *Clear*, and a navigation while *Preserve log* is off, hide what was
 //! recorded so far from this panel only, so an automation client that
-//! reads the same recorder still sees it.
+//! reads the same recorder still sees it. The network conditions are the
+//! window's, shared with automation: the throttling proxy serves the
+//! window's network sessions, and the blocking filter every tab.
 use super::*;
 use crate::webview::agent_log::Request;
 use gtk4::glib::BoxedAnyObject;
+use gtk4::{gdk, graphene};
 use std::f64::consts::PI;
+
+mod details;
+mod export;
+mod highlight;
+
+/// The throttling profiles: name, delay of each connection in
+/// milliseconds and speed limit in kbit/s.
+const PROFILES: [(&str, u64, u64); 4] = [
+    ("Fast 4G", 40, 9_000),
+    ("Slow 4G", 150, 1_600),
+    ("3G", 300, 750),
+    ("Slow 3G", 400, 400),
+];
 
 /// What a request fetched, as the type filter groups it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,7 +121,12 @@ impl Kind {
             }
             _ => {}
         }
-        let path = url::Url::parse(&request.url)
+        Self::of_url(&request.url)
+    }
+
+    /// What an address names, by its file name's extension.
+    fn of_url(address: &str) -> Self {
+        let path = url::Url::parse(address)
             .map(|url| url.path().to_ascii_lowercase())
             .unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or("");
@@ -245,6 +268,9 @@ struct Row {
     started_ms: u64,
     duration_ms: Option<u64>,
     error: Option<String>,
+    /// The status of the first redirect and the address the request
+    /// ended at, when it was redirected.
+    redirect: Option<(u32, String)>,
 }
 
 /// The name of an address: its last path segment, or its host.
@@ -304,6 +330,11 @@ impl Row {
             started_ms: request.started_ms,
             duration_ms: request.duration_ms,
             error: request.error.clone(),
+            redirect: request
+                .redirects
+                .first()
+                .zip(request.redirects.last())
+                .map(|((status, _), (_, to))| (*status, to.clone())),
         }
     }
 
@@ -456,8 +487,17 @@ struct Network {
     dropped: gtk4::Box,
     dropped_text: gtk4::Label,
     summary: gtk4::Label,
-    details_view: gtk4::ScrolledWindow,
-    details_text: gtk4::TextView,
+    pane: Rc<details::Pane>,
+    list: gtk4::ColumnView,
+    /// The window, for the network conditions it shares with automation.
+    browser: Weak<Browser>,
+    web: glib::WeakRef<webkit6::WebView>,
+    offline: gtk4::CheckButton,
+    throttling: gtk4::DropDown,
+    unblock: gtk4::Button,
+    /// True while the controls are set from the window's state, so their
+    /// handlers do not set it back.
+    syncing: Cell<bool>,
     /// The cells and rows the list made, to fill again when their request
     /// changes.
     cells: RefCell<Vec<(glib::WeakRef<glib::Object>, Fill)>>,
@@ -516,6 +556,24 @@ fn column(
         };
         let (widget, fill) = make();
         item.set_child(Some(&widget));
+        // A right click selects the row and opens its menu.
+        let click = gtk4::GestureClick::builder().button(3).build();
+        let (network, held) = (weak.clone(), item.downgrade());
+        click.connect_pressed(move |gesture, _, x, y| {
+            let (Some(network), Some(item)) = (network.upgrade(), held.upgrade()) else {
+                return;
+            };
+            gesture.set_state(gtk4::EventSequenceState::Claimed);
+            network.selection.set_selected(item.position());
+            let at = gesture
+                .widget()
+                .and_then(|cell| {
+                    cell.compute_point(&network.list, &graphene::Point::new(x as f32, y as f32))
+                })
+                .map(|point| (f64::from(point.x()), f64::from(point.y())));
+            network.popup_menu(at);
+        });
+        widget.add_controller(click);
         watch(&weak, object, fill);
     });
     let column = gtk4::ColumnViewColumn::new(Some(title), Some(factory));
@@ -694,6 +752,146 @@ impl Network {
         }
         self.content.set_visible_child_name(state);
         self.show_details();
+        self.sync_controls();
+    }
+
+    /// Sets the controls of the network conditions from the window's
+    /// state, which automation and the panels of other tabs change too.
+    fn sync_controls(&self) {
+        let Some(browser) = self.browser.upgrade() else {
+            return;
+        };
+        self.syncing.set(true);
+        self.offline.set_active(browser.is_offline());
+        let current = browser.throttling();
+        let list = self
+            .throttling
+            .model()
+            .and_downcast::<gtk4::StringList>()
+            .expect("a list of names");
+        let custom = PROFILES.len() as u32 + 1;
+        let at = if current == (0, 0) {
+            Some(0)
+        } else {
+            PROFILES
+                .iter()
+                .position(|(_, latency, kbps)| (*latency, *kbps) == current)
+                .map(|at| at as u32 + 1)
+        };
+        let name = format!("Custom: {} ms, {} kbit/s", current.0, current.1);
+        match at {
+            Some(at) => {
+                if list.n_items() > custom {
+                    list.remove(custom);
+                }
+                self.throttling.set_selected(at);
+            }
+            None => {
+                if list.string(custom).as_deref() != Some(name.as_str()) {
+                    list.splice(custom, list.n_items() - custom, &[name.as_str()]);
+                }
+                self.throttling.set_selected(custom);
+            }
+        }
+        let blocked = browser.blocked_patterns().len();
+        self.unblock.set_visible(blocked > 0);
+        self.unblock
+            .set_label(&format!("{} blocked", grouped(blocked)));
+        self.syncing.set(false);
+    }
+
+    /// Blocks the address of the selected request in every tab of the
+    /// window, or lets it through again.
+    fn block_selected(&self, block: bool) {
+        let (Some(browser), Some(entry)) = (self.browser.upgrade(), self.selected()) else {
+            return;
+        };
+        let url = entry.borrow().url.clone();
+        let mut patterns = browser.blocked_patterns();
+        patterns.retain(|pattern| *pattern != url);
+        if block {
+            patterns.push(url.clone());
+        }
+        let message = if block {
+            format!("Requests to {} are blocked", short(&url))
+        } else {
+            format!("Requests to {} are no longer blocked", short(&url))
+        };
+        self.change_conditions(&browser, message, async move |browser| {
+            browser.set_blocked(patterns).await
+        });
+    }
+
+    /// Changes the window's network conditions, says so, and sets the
+    /// controls from the outcome.
+    fn change_conditions<F>(&self, browser: &Rc<Browser>, done: String, change: F)
+    where
+        F: AsyncFnOnce(Rc<Browser>) -> Result<(), bitter_agent::protocol::RpcError> + 'static,
+    {
+        let browser = browser.clone();
+        let unblock = self.unblock.downgrade();
+        glib::spawn_future_local(async move {
+            let outcome = change(browser.clone()).await;
+            browser.toast(&match outcome {
+                Ok(()) => done,
+                Err(error) => error.message,
+            });
+            // The next refresh sets the controls; the button now.
+            if let Some(unblock) = unblock.upgrade() {
+                let blocked = browser.blocked_patterns().len();
+                unblock.set_visible(blocked > 0);
+                unblock.set_label(&format!("{} blocked", grouped(blocked)));
+            }
+        });
+    }
+
+    /// The menu of the selected request.
+    fn row_menu(&self) -> gio::Menu {
+        let menu = gio::Menu::new();
+        let copy = gio::Menu::new();
+        copy.append(
+            Some("Copy as cURL Without Cookies or Authorization"),
+            Some("network.copy-curl"),
+        );
+        copy.append(
+            Some("Copy as cURL With Cookies and Authorization"),
+            Some("network.copy-curl-secrets"),
+        );
+        copy.append(Some("Copy Address"), Some("network.copy-address"));
+        menu.append_section(None, &copy);
+        let blocked =
+            self.selected()
+                .zip(self.browser.upgrade())
+                .is_some_and(|(entry, browser)| {
+                    browser.blocked_patterns().contains(&entry.borrow().url)
+                });
+        let block = gio::Menu::new();
+        if blocked {
+            block.append(Some("Unblock Request Address"), Some("network.unblock"));
+        } else {
+            block.append(Some("Block Request Address"), Some("network.block"));
+        }
+        menu.append_section(None, &block);
+        menu
+    }
+
+    /// Opens the menu of the selected request at `at` in the list.
+    fn popup_menu(&self, at: Option<(f64, f64)>) {
+        if self.selected().is_none() {
+            return;
+        }
+        let popover = gtk4::PopoverMenu::from_model(Some(&self.row_menu()));
+        popover.set_parent(&self.list);
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk4::Align::Start);
+        if let Some((x, y)) = at {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        }
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
     }
 
     /// Makes the store hold `rows`, keeping the items of requests it
@@ -786,55 +984,61 @@ impl Network {
             .find(|request| request.borrow().id == id)
     }
 
-    /// *Details*: the headers and body of the selected request.
+    /// *Details* of the selected request.
     fn show_details(&self) {
         let on = self.details.is_active();
-        self.details_view.set_visible(on);
-        if !on {
-            return;
+        self.pane.root.set_visible(on);
+        if on {
+            self.pane.update(self);
         }
-        let Some(request) = self.selected() else {
-            show(
-                &self.details_text,
-                "Select a request to see its headers and body.",
-            );
-            return;
-        };
-        let request = request.borrow();
-        let row = Row::of(&request);
-        let mut out = format!(
-            "{} {}\n{} · {} · {} · {}\n",
-            row.method,
-            row.url,
-            row.status.text(),
-            if row.mime.is_empty() {
-                row.kind.label()
-            } else {
-                &row.mime
-            },
-            size(row.size),
-            row.time()
-        );
-        if let Some(error) = &row.error {
-            let _ = writeln!(out, "{error}");
-        }
-        for (section, pairs) in [
-            ("Request", &request.request_headers),
-            ("Response", &request.response_headers),
-        ] {
-            let _ = writeln!(out, "\n{section}");
-            for (name, value) in headers(pairs) {
-                let _ = writeln!(out, "    {name}: {value}");
-            }
-        }
-        if let Some(bytes) = &request.kept {
-            let preview = std::str::from_utf8(bytes).map_or_else(|_| "[binary]".to_string(), clip);
-            let _ = writeln!(out, "\nBody\n{preview}");
-        }
-        show(&self.details_text, &out);
     }
 
-    /// The requests after the mark as HAR, for *Copy HAR*.
+    /// The body the page reported sending with `request`: of the reports
+    /// of its method and address, the one in the same place among them as
+    /// `request` among the requests.
+    fn sent_body(&self, request: &Request) -> Option<String> {
+        let same = |method: &str, url: &str| method == request.method && url == request.url;
+        let place = self
+            .log
+            .network
+            .list(false)
+            .0
+            .iter()
+            .take_while(|entry| entry.borrow().id != request.id)
+            .filter(|entry| {
+                let entry = entry.borrow();
+                same(&entry.method, &entry.url)
+            })
+            .count();
+        let sent = self.log.sent.borrow();
+        let reports: Vec<&String> = sent
+            .iter()
+            .filter(|(method, url, _)| same(method, url))
+            .map(|(_, _, body)| body)
+            .collect();
+        reports
+            .get(place)
+            .or(reports.last())
+            .map(|body| (*body).clone())
+    }
+
+    /// The selected request as a `curl` command; with `secrets`, also its
+    /// cookies and authorization.
+    fn curl(&self, secrets: bool) -> Option<String> {
+        let entry = self.selected()?;
+        let request = entry.borrow();
+        let body = self.sent_body(&request);
+        Some(export::curl(
+            &request.method,
+            &request.url,
+            &request.request_headers,
+            body.as_deref(),
+            secrets,
+        ))
+    }
+
+    /// The requests after the mark as HAR, with secret headers left out
+    /// and the request bodies the page reported.
     fn har(&self) -> String {
         let rows: Vec<Value> = self
             .requests()
@@ -842,9 +1046,16 @@ impl Network {
             .iter()
             .map(|entry| {
                 let r = entry.borrow();
-                json!({"id":r.id,"url":r.url,"method":r.method,"status":r.status,"mime":r.mime,"size":r.size,
+                let mut row = json!({"id":r.id,"url":r.url,"method":r.method,"status":r.status,"mime":r.mime,"size":r.size,
                 "started_ms":r.started_ms,"duration_ms":r.duration_ms,"error":r.error,
-                "request_headers":headers(&r.request_headers),"response_headers":headers(&r.response_headers)})
+                "request_headers":headers(&r.request_headers),"response_headers":headers(&r.response_headers)});
+                if let Some(body) = self.sent_body(&r) {
+                    row["request_body"] = json!(body);
+                }
+                if let Some((_, to)) = r.redirects.first() {
+                    row["redirect_url"] = json!(to);
+                }
+                row
             })
             .collect();
         let start = glib::DateTime::now_utc()
@@ -871,8 +1082,85 @@ impl Network {
     }
 }
 
+/// The actions of the panel's menus, in the group `network` of `page`.
+fn actions(network: &Rc<Network>, page: &gtk4::Box) {
+    let group = gio::SimpleActionGroup::new();
+    let add = |name: &str, run: fn(&Network, &gtk4::Box)| {
+        let action = gio::SimpleAction::new(name, None);
+        let weak = Rc::downgrade(network);
+        let held = page.downgrade();
+        action.connect_activate(move |_, _| {
+            if let (Some(network), Some(page)) = (weak.upgrade(), held.upgrade()) {
+                run(&network, &page);
+            }
+        });
+        group.add_action(&action);
+    };
+    fn copied(network: &Network, page: &gtk4::Box, text: Option<String>, what: &str) {
+        if let Some(text) = text {
+            page.clipboard().set_text(&text);
+            if let Some(browser) = network.browser.upgrade() {
+                browser.toast(&format!("Copied {what}"));
+            }
+        }
+    }
+    add("copy-curl", |network, page| {
+        copied(network, page, network.curl(false), "as cURL");
+    });
+    add("copy-curl-secrets", |network, page| {
+        copied(
+            network,
+            page,
+            network.curl(true),
+            "as cURL, with cookies and authorization",
+        );
+    });
+    add("copy-address", |network, page| {
+        let url = network.selected().map(|entry| entry.borrow().url.clone());
+        copied(network, page, url, "the address");
+    });
+    add("menu", |network, _| network.popup_menu(None));
+    add("block", |network, _| network.block_selected(true));
+    add("unblock", |network, _| network.block_selected(false));
+    add("copy-har", |network, page| {
+        copied(network, page, Some(network.har()), "as HAR");
+    });
+    add("save-har", |network, page| {
+        let host = network
+            .web
+            .upgrade()
+            .and_then(|web| web.uri())
+            .and_then(|uri| url::Url::parse(&uri).ok())
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| "requests".to_owned());
+        let dialog = gtk4::FileDialog::builder()
+            .title("Save as HAR")
+            .accept_label("Save")
+            .modal(true)
+            .initial_name(format!("{host}.har"))
+            .build();
+        let har = network.har();
+        let browser = network.browser.clone();
+        let window = page.root().and_downcast::<gtk4::Window>();
+        dialog.save(window.as_ref(), gio::Cancellable::NONE, move |result| {
+            let Some(path) = result.ok().and_then(|file| file.path()) else {
+                return;
+            };
+            let message = match std::fs::write(&path, har) {
+                Ok(()) => format!("Saved {}", path.display()),
+                Err(error) => format!("Could not save {}: {error}", path.display()),
+            };
+            if let Some(browser) = browser.upgrade() {
+                browser.toast(&message);
+            }
+        });
+    });
+    page.insert_action_group("network", Some(&group));
+}
+
 /// The Network panel of a tab.
 pub(super) fn panel(
+    browser: &Rc<Browser>,
     view: &Rc<TabView>,
     log: &Rc<AgentLog>,
     preserve: &gtk4::CheckButton,
@@ -906,13 +1194,40 @@ pub(super) fn panel(
     let copy = icon_button("edit-copy-symbolic", "Copy");
     copy.set_widget_name("network-copy");
     row.append(&copy);
-    let har = gtk4::Button::with_label("Copy HAR");
-    har.add_css_class("flat");
-    har.set_widget_name("network-har");
-    row.append(&har);
+    let exports = gio::Menu::new();
+    exports.append(Some("Save as HAR…"), Some("network.save-har"));
+    exports.append(Some("Copy as HAR"), Some("network.copy-har"));
+    let export = gtk4::MenuButton::builder()
+        .icon_name("document-save-symbolic")
+        .tooltip_text("Export")
+        .menu_model(&exports)
+        .build();
+    export.add_css_class("flat");
+    export.set_widget_name("network-export");
+    export.update_property(&[gtk4::accessible::Property::Label("Export")]);
+    row.append(&export);
     let clear = icon_button("edit-clear-all-symbolic", "Clear");
     clear.set_widget_name("network-clear");
     row.append(&clear);
+    // The network conditions of the window, shared with automation.
+    row.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    let offline = gtk4::CheckButton::with_label("Offline");
+    offline.set_widget_name("network-offline");
+    offline.set_tooltip_text(Some("Cut every tab of this window off from the network"));
+    row.append(&offline);
+    let mut names = vec!["No throttling"];
+    names.extend(PROFILES.iter().map(|(name, _, _)| *name));
+    let throttling = gtk4::DropDown::from_strings(&names);
+    throttling.set_widget_name("network-throttling");
+    throttling.set_tooltip_text(Some("Slow the network of every tab of this window down"));
+    throttling.update_property(&[gtk4::accessible::Property::Label("Throttling")]);
+    row.append(&throttling);
+    let unblock = gtk4::Button::with_label("0 blocked");
+    unblock.add_css_class("flat");
+    unblock.set_widget_name("network-unblock");
+    unblock.set_tooltip_text(Some("Unblock every address blocked in this window"));
+    unblock.set_visible(false);
+    row.append(&unblock);
     page.append(&scrolling(&row));
 
     let dropped = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -945,12 +1260,12 @@ pub(super) fn panel(
         .vexpand(true)
         .child(&list)
         .build();
-    let (details_view, details_text) = output();
-    details_view.set_visible(false);
+    let pane = details::Pane::new();
+    pane.root.set_visible(false);
     let split = gtk4::Paned::builder()
         .orientation(gtk4::Orientation::Vertical)
         .start_child(&scroll)
-        .end_child(&details_view)
+        .end_child(&pane.root)
         .resize_start_child(true)
         .shrink_end_child(false)
         .vexpand(true)
@@ -1001,8 +1316,14 @@ pub(super) fn panel(
         dropped,
         dropped_text,
         summary,
-        details_view,
-        details_text,
+        pane,
+        list: list.clone(),
+        browser: Rc::downgrade(browser),
+        web: view.web.downgrade(),
+        offline: offline.clone(),
+        throttling: throttling.clone(),
+        unblock: unblock.clone(),
+        syncing: Cell::new(false),
         cells: RefCell::default(),
         bars: RefCell::default(),
         scale: Rc::new(Cell::new((0, 0))),
@@ -1058,6 +1379,9 @@ pub(super) fn panel(
                     Status::Done(0) => Some("No HTTP status: the address is not an HTTP one."),
                     _ => None,
                 });
+                if let Some((status, to)) = &row.redirect {
+                    shown.set_tooltip_text(Some(&format!("Redirected ({status}) to {to}")));
+                }
                 if let Some(error) = &row.error {
                     shown.set_tooltip_text(Some(error));
                 }
@@ -1189,12 +1513,83 @@ pub(super) fn panel(
             button.clipboard().set_text(&network.text());
         }
     });
+    actions(&network, &page);
+
+    // The network conditions.
     let weak = Rc::downgrade(&network);
-    har.connect_clicked(move |button| {
-        if let Some(network) = weak.upgrade() {
-            button.clipboard().set_text(&network.har());
+    offline.connect_toggled(move |check| {
+        let Some(network) = weak.upgrade() else {
+            return;
+        };
+        let Some(browser) = network.browser.upgrade() else {
+            return;
+        };
+        if network.syncing.get() {
+            return;
         }
+        let on = check.is_active();
+        let message = if on {
+            "Every tab of this window is offline"
+        } else {
+            "Tabs of this window reach the network again"
+        };
+        network.change_conditions(&browser, message.to_owned(), async move |browser| {
+            browser.set_offline(on).await
+        });
     });
+    let weak = Rc::downgrade(&network);
+    throttling.connect_selected_notify(move |dropdown| {
+        let Some(network) = weak.upgrade() else {
+            return;
+        };
+        let Some(browser) = network.browser.upgrade() else {
+            return;
+        };
+        if network.syncing.get() {
+            return;
+        }
+        let at = dropdown.selected() as usize;
+        let (latency, kbps) = match at {
+            0 => (0, 0),
+            _ => match PROFILES.get(at - 1) {
+                Some((_, latency, kbps)) => (*latency, *kbps),
+                // The custom limits automation set stay.
+                None => return,
+            },
+        };
+        if let Err(error) = browser.set_throttling(latency, kbps) {
+            browser.toast(&error.message);
+        }
+        network.sync_controls();
+    });
+    let weak = Rc::downgrade(&network);
+    unblock.connect_clicked(move |_| {
+        let Some(network) = weak.upgrade() else {
+            return;
+        };
+        let Some(browser) = network.browser.upgrade() else {
+            return;
+        };
+        network.change_conditions(
+            &browser,
+            "No address is blocked".to_owned(),
+            async move |browser| browser.set_blocked(Vec::new()).await,
+        );
+    });
+
+    // The menu of a request: a right click on its row, or the menu key.
+    let weak = Rc::downgrade(&network);
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
+        let menu = key == gdk::Key::Menu
+            || (key == gdk::Key::F10 && modifiers.contains(gdk::ModifierType::SHIFT_MASK));
+        if menu && let Some(network) = weak.upgrade() {
+            network.popup_menu(None);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    list.add_controller(keys);
 
     // A navigation hides the requests before it, unless *Preserve log*
     // is on. The main document starts after this.
@@ -1420,6 +1815,109 @@ Promise.allSettled([fetch("/api"), fetch("/missing"), fetch("/boom"), fetch("CLO
         })
         .and_downcast()
         .unwrap()
+    }
+
+    /// The text of the text view named `name`.
+    fn read(page: &gtk4::Widget, name: &str) -> String {
+        let buffer = named::<gtk4::TextView>(page, name).buffer();
+        buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string()
+    }
+
+    /// The names of the tags at the start of `needle` in the text view
+    /// named `name`.
+    fn tags_at(page: &gtk4::Widget, name: &str, needle: &str) -> Vec<String> {
+        let text = read(page, name);
+        let Some(at) = text.find(needle) else {
+            return Vec::new();
+        };
+        let buffer = named::<gtk4::TextView>(page, name).buffer();
+        buffer
+            .iter_at_offset(text[..at].chars().count() as i32)
+            .tags()
+            .iter()
+            .filter_map(|tag| tag.name().map(|name| name.to_string()))
+            .collect()
+    }
+
+    /// Selects the row of the request to `want`.
+    fn select(page: &gtk4::Widget, want: &str) {
+        let at = listed(page)
+            .iter()
+            .position(|row| path(row) == want)
+            .unwrap_or_else(|| panic!("no row of {want}: {:?}", paths(page)));
+        named::<gtk4::ColumnView>(page, "network-list")
+            .model()
+            .and_downcast::<gtk4::SingleSelection>()
+            .unwrap()
+            .set_selected(at as u32);
+    }
+
+    /// What the clipboard holds now.
+    fn clipboard(widget: &impl IsA<gtk4::Widget>) -> String {
+        let copied = Rc::new(RefCell::new(None));
+        let reply = copied.clone();
+        widget
+            .clipboard()
+            .read_text_async(gio::Cancellable::NONE, move |text| {
+                reply.replace(Some(
+                    text.ok()
+                        .flatten()
+                        .map(|text| text.to_string())
+                        .unwrap_or_default(),
+                ));
+            });
+        assert!(wait_until(WAIT, || copied.borrow().is_some()));
+        copied.take().unwrap()
+    }
+
+    /// Runs an action of the panel's menus, as a click on its item does,
+    /// and returns what it copied.
+    fn copy_with(page: &gtk4::Widget, action: &str) -> String {
+        page.clipboard().set_text("");
+        assert!(
+            page.activate_action(&format!("network.{action}"), None)
+                .is_ok(),
+            "{action}"
+        );
+        let mut copied = String::new();
+        assert!(
+            wait_until(WAIT, || {
+                copied = clipboard(page);
+                !copied.is_empty()
+            }),
+            "{action} copied nothing"
+        );
+        copied
+    }
+
+    /// The items of the selected request's menu, opened as the menu key
+    /// opens it.
+    fn menu(page: &gtk4::Widget) -> Vec<String> {
+        assert!(page.activate_action("network.menu", None).is_ok());
+        let list = named::<gtk4::ColumnView>(page, "network-list");
+        let popover = below(list.upcast_ref(), &|widget| {
+            widget.is::<gtk4::PopoverMenu>()
+        })
+        .and_downcast::<gtk4::PopoverMenu>()
+        .expect("the menu");
+        let model = popover.menu_model().unwrap();
+        popover.popdown();
+        popover.unparent();
+        let mut labels = Vec::new();
+        for section in 0..model.n_items() {
+            let items = model.item_link(section, "section").unwrap();
+            for at in 0..items.n_items() {
+                labels.push(
+                    items
+                        .item_attribute_value(at, "label", None)
+                        .and_then(|label| label.get::<String>())
+                        .unwrap(),
+                );
+            }
+        }
+        labels
     }
 
     /// Saves a screenshot of the screen when `BITTER_PANEL_SHOTS` names a
@@ -1773,27 +2271,16 @@ Promise.allSettled([fetch("/api"), fetch("/missing"), fetch("/boom"), fetch("CLO
             .and_downcast::<gtk4::SingleSelection>()
             .unwrap()
             .set_selected(at as u32);
-        let details = below(&page, &|widget| widget.is::<gtk4::Paned>())
-            .and_downcast::<gtk4::Paned>()
-            .unwrap()
-            .end_child()
-            .unwrap();
-        let text = below(&details, &|widget| widget.is::<gtk4::TextView>())
-            .and_downcast::<gtk4::TextView>()
-            .unwrap();
-        let read = || {
-            let buffer = text.buffer();
-            buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                .to_string()
-        };
         assert!(
-            wait_until(WAIT, || details.is_visible()
-                && read().contains("application/json")
-                && read().contains("Sec-Fetch-Dest: empty")
-                && read().contains("answer")),
-            "{}",
-            read()
+            wait_until(WAIT, || named::<gtk4::Box>(&page, "network-details-pane")
+                .is_visible()
+                && read(&page, "network-headers")
+                    .contains("Type: fetch (application/json)")
+                && read(&page, "network-headers").contains("Sec-Fetch-Dest: empty")
+                && read(&page, "network-body-text").contains("\"answer\": 42")),
+            "{}\n{}",
+            read(&page, "network-headers"),
+            read(&page, "network-body-text")
         );
         screenshot("network-details");
         filter.set_text("/missing");
@@ -2016,6 +2503,607 @@ Promise.allSettled([fetch("/api"), fetch("/missing"), fetch("/boom"), fetch("CLO
             .iter()
             .any(|(_, _, body)| body == "heard")));
         assert!(!log.console.list(false).0.iter().any(|m| m.text == "quiet"));
+        close_panels(&view);
+    }
+
+    /// The page of the details fixtures: a query, a form post with an
+    /// authorization header, a picture, a binary body, a large JSON body,
+    /// one over the panel's limit, a redirect, a 404 and code to color.
+    const DETAILS: &str = r#"<!doctype html><title>Details</title>
+<img src=/pic.png alt=picture>
+<script>
+Promise.allSettled([
+  fetch("/api?q=a+b&n=%C3%A9"),
+  fetch("/form", { method: "POST", body: "user=me&note=x%26y",
+    headers: { "Authorization": "Bearer t0ken", "Content-Type": "application/x-www-form-urlencoded" } }),
+  fetch("/bin"), fetch("/large.json"), fetch("/huge"), fetch("/hop"), fetch("/missing"),
+  fetch("/app.js"),
+]).then(() => { document.title = "Details done"; });
+</script>"#;
+
+    /// A PNG of 3 × 2 white pixels.
+    fn png() -> Vec<u8> {
+        let pixels = glib::Bytes::from_owned(vec![255u8; 3 * 2 * 4]);
+        gdk::MemoryTexture::new(3, 2, gdk::MemoryFormat::R8g8b8a8, &pixels, 12)
+            .save_to_png_bytes()
+            .to_vec()
+    }
+
+    /// The JSON body of `/large.json`: about 1.2 MB.
+    fn large_json() -> String {
+        let items: Vec<Value> = (0..20_000)
+            .map(|n| json!({ "n": n, "name": format!("item {n}"), "tags": ["a", "b"] }))
+            .collect();
+        serde_json::to_string(&items).unwrap()
+    }
+
+    fn details_site() -> Server {
+        let (png, large) = (png(), large_json());
+        Server::start(move |head| {
+            let target = head.split(' ').nth(1).unwrap_or("/");
+            let path = target.split('?').next().unwrap_or("/");
+            let answer = |status: u16, kind: &str, body: &[u8]| {
+                let mut out = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+                     Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .into_bytes();
+                out.extend_from_slice(body);
+                out
+            };
+            match path {
+                "/" => answer(200, "text/html", DETAILS.as_bytes()),
+                "/api" => answer(200, "application/json", br#"{"answer":42,"list":["a","b"]}"#),
+                "/api2" => answer(200, "application/json", br#"{"hop":true}"#),
+                "/form" => answer(200, "text/plain", b"ok"),
+                "/pic.png" => answer(200, "image/png", &png),
+                "/bin" => answer(200, "application/octet-stream", &(0..=255u8).collect::<Vec<_>>()),
+                "/large.json" => answer(200, "application/json", large.as_bytes()),
+                "/huge" => answer(200, "text/plain", &vec![b'h'; 3 * 1024 * 1024]),
+                "/app.js" => answer(200, "text/javascript", b"const a = 'x'; // note\n"),
+                "/hop" => b"HTTP/1.1 302 Found\r\nLocation: /api2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                "/blocked.js" => answer(200, "text/javascript", b"window.ran = 1;"),
+                "/redir" => b"HTTP/1.1 302 Found\r\nLocation: /blocked.js\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                "/slow" => answer(200, "text/html", b"<!doctype html><title>Slow</title>"),
+                "/worker" => answer(200, "text/html", WORKER_PAGE.as_bytes()),
+                "/sw.js" => answer(200, "text/javascript", WORKER.as_bytes()),
+                _ => answer(404, "text/plain", b"nothing here"),
+            }
+        })
+    }
+
+    /// Selects `want` and waits until its details show `ready` in the
+    /// text view `view`.
+    fn details_of(page: &gtk4::Widget, want: &str, view: &str, ready: &str) {
+        select(page, want);
+        assert!(
+            wait_until(WAIT, || read(page, view).contains(ready)
+                && (view != "network-body-text" || body_shown(page) == "text")),
+            "{want}: {view}: {} ({})",
+            read(page, view),
+            body_message(page)
+        );
+    }
+
+    fn body_shown(page: &gtk4::Widget) -> String {
+        named::<gtk4::Stack>(page, "network-body")
+            .visible_child_name()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn body_message(page: &gtk4::Widget) -> String {
+        named::<gtk4::Label>(page, "network-body-message")
+            .text()
+            .to_string()
+    }
+
+    /// DEV-05.3, DEV-05.4 and DEV-05.7: the details of each kind of
+    /// request (headers, query and form, bodies with colors, a picture, a
+    /// binary body, a large one and one over the limit, a redirect, a
+    /// 404, timing), and *Copy as cURL* and HAR.
+    #[gtk4::test]
+    fn details_show_headers_parameters_bodies_and_timing() {
+        let f = Fixture::new();
+        let site = details_site();
+        f.window.window.set_size_request(1400, 960);
+        let view = f.active().view().unwrap();
+        let page = open(&f, &view);
+        f.load(&format!("{}/", site.base), "Details done");
+        let wanted = [
+            "/",
+            "/pic.png",
+            "/api",
+            "/form",
+            "/bin",
+            "/large.json",
+            "/huge",
+            "/hop",
+            "/missing",
+            "/app.js",
+        ];
+        assert!(
+            wait_until(WAIT, || {
+                let rows = listed(&page);
+                wanted.iter().all(|want| {
+                    rows.iter()
+                        .any(|row| path(row) == *want && row.status != Status::Pending)
+                })
+            }),
+            "{:?}",
+            listed(&page)
+        );
+        named::<gtk4::CheckButton>(&page, "network-details").set_active(true);
+        let pages = named::<gtk4::Stack>(&page, "network-details-pages");
+
+        // Headers and query of a fetch, and its JSON body formatted, with
+        // the accent on keys and the success color on text.
+        details_of(&page, "/api", "network-headers", "Sec-Fetch-Dest: empty");
+        let headers = read(&page, "network-headers");
+        assert!(headers.starts_with("General\nAddress: "), "{headers}");
+        assert!(headers.contains("Method: GET\nStatus: 200\n"), "{headers}");
+        assert!(headers.contains("\nResponse headers\n"), "{headers}");
+        assert!(
+            headers.contains("Content-Type: application/json"),
+            "{headers}"
+        );
+        assert_eq!(
+            tags_at(&page, "network-headers", "Request headers"),
+            ["heading"]
+        );
+        assert!(read(&page, "network-payload").starts_with("Query string\nq: a b\nn: é\n"));
+        details_of(&page, "/api", "network-body-text", "\"answer\": 42");
+        assert_eq!(body_shown(&page), "text");
+        assert_eq!(
+            named::<gtk4::Label>(&page, "network-body-note").text(),
+            "JSON shown formatted."
+        );
+        assert_eq!(tags_at(&page, "network-body-text", "\"answer\""), ["name"]);
+        assert_eq!(tags_at(&page, "network-body-text", "\"a\""), ["text"]);
+        let colors = |page: &gtk4::Widget| {
+            let table = named::<gtk4::TextView>(page, "network-body-text")
+                .buffer()
+                .tag_table();
+            ["name", "text"].map(|tag| table.lookup(tag).unwrap().foreground_rgba().unwrap())
+        };
+        let probes = |page: &gtk4::Widget| {
+            ["accent", "success"]
+                .map(|class| named::<gtk4::Label>(page, &format!("network-probe-{class}")).color())
+        };
+        assert_eq!(colors(&page), probes(&page));
+        pages.set_visible_child_name("response");
+        screenshot("network-details-json-light");
+        // The colors follow the dark style.
+        let light = colors(&page);
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        assert!(
+            wait_until(WAIT, || colors(&page) != light
+                && colors(&page) == probes(&page)),
+            "{:?} {:?}",
+            colors(&page),
+            probes(&page)
+        );
+        screenshot("network-details-json-dark");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
+
+        // Timing: the phases the page measured.
+        details_of(&page, "/api", "network-timing", "Waiting for the server: ");
+        assert!(read(&page, "network-timing").starts_with("Request\nStarted: "));
+
+        // A form post: its fields, the secret header redacted.
+        details_of(
+            &page,
+            "/form",
+            "network-payload",
+            "Form data\nuser: me\nnote: x&y\n",
+        );
+        assert!(read(&page, "network-headers").contains("Authorization: [redacted]"));
+
+        // Copy as cURL, without and with the authorization.
+        let curl = copy_with(&page, "copy-curl");
+        assert!(
+            curl.starts_with(&format!("curl '{}/form'", site.base)),
+            "{curl}"
+        );
+        assert!(curl.contains("--data-raw 'user=me&note=x%26y'"), "{curl}");
+        assert!(
+            !curl.contains("t0ken") && !curl.contains("Authorization"),
+            "{curl}"
+        );
+        let secret = copy_with(&page, "copy-curl-secrets");
+        assert!(
+            secret.contains("-H 'Authorization: Bearer t0ken'"),
+            "{secret}"
+        );
+        assert_eq!(
+            copy_with(&page, "copy-address"),
+            format!("{}/form", site.base)
+        );
+        assert!(
+            f.browser
+                .toasts
+                .borrow()
+                .iter()
+                .any(|toast| toast == "Copied as cURL"),
+            "{:?}",
+            f.browser.toasts.borrow()
+        );
+        // The menu says which copy leaves the secrets out.
+        assert_eq!(
+            menu(&page),
+            [
+                "Copy as cURL Without Cookies or Authorization",
+                "Copy as cURL With Cookies and Authorization",
+                "Copy Address",
+                "Block Request Address",
+            ]
+        );
+
+        // A picture is shown, with its size.
+        select(&page, "/pic.png");
+        assert!(
+            wait_until(WAIT, || body_shown(&page) == "image"),
+            "{}",
+            body_message(&page)
+        );
+        let picture = named::<gtk4::Picture>(&page, "network-body-picture")
+            .paintable()
+            .unwrap();
+        assert_eq!(
+            (picture.intrinsic_width(), picture.intrinsic_height()),
+            (3, 2)
+        );
+        assert!(
+            named::<gtk4::Label>(&page, "network-body-caption")
+                .text()
+                .starts_with("3 × 2 pixels, "),
+        );
+        pages.set_visible_child_name("response");
+        screenshot("network-details-image");
+
+        // A binary body, a large one and one over the limit.
+        select(&page, "/bin");
+        assert!(
+            wait_until(WAIT, || body_message(&page)
+                .contains("not text (application/octet-stream)")),
+            "{}",
+            body_message(&page)
+        );
+        select(&page, "/huge");
+        assert!(
+            wait_until(WAIT, || body_message(&page)
+                .contains("bitter-cli agent body")),
+            "{}",
+            body_message(&page)
+        );
+        let started = std::time::Instant::now();
+        details_of(
+            &page,
+            "/large.json",
+            "network-body-text",
+            "\"name\": \"item 19999\"",
+        );
+        eprintln!(
+            "A body of {} shown in {:?}",
+            size(large_json().len() as u64),
+            started.elapsed()
+        );
+        assert!(
+            named::<gtk4::Label>(&page, "network-body-note")
+                .text()
+                .contains("Colors stop after the first")
+        );
+
+        // A redirect: the entry keeps the first address and says where it
+        // ended; a 404 shows its body; JavaScript has colors.
+        let hop = listed(&page)
+            .into_iter()
+            .find(|row| path(row) == "/hop")
+            .unwrap();
+        assert_eq!(hop.status, Status::Done(200));
+        assert_eq!(hop.redirect, Some((302, format!("{}/api2", site.base))));
+        details_of(
+            &page,
+            "/hop",
+            "network-headers",
+            &format!("Redirected: 302 to {}/api2", site.base),
+        );
+        details_of(&page, "/hop", "network-body-text", "\"hop\": true");
+        details_of(&page, "/missing", "network-body-text", "nothing here");
+        assert!(read(&page, "network-headers").contains("Status: 404"));
+        details_of(&page, "/app.js", "network-body-text", "const a");
+        assert_eq!(tags_at(&page, "network-body-text", "const"), ["name"]);
+        assert_eq!(tags_at(&page, "network-body-text", "'x'"), ["text"]);
+        assert_eq!(tags_at(&page, "network-body-text", "// note"), ["comment"]);
+
+        // HAR: the panel's requests, secrets left out, with the body the
+        // page sent and the redirect.
+        let har: Value = serde_json::from_str(&copy_with(&page, "copy-har")).unwrap();
+        let entries = har["log"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), listed(&page).len());
+        let entry = |want: &str| {
+            entries
+                .iter()
+                .find(|entry| entry["request"]["url"] == format!("{}{want}", site.base))
+                .unwrap_or_else(|| panic!("no HAR entry of {want}"))
+        };
+        assert_eq!(
+            entry("/form")["request"]["postData"]["text"],
+            "user=me&note=x%26y"
+        );
+        assert!(
+            entry("/form")["request"]["headers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|header| header["name"] == "Authorization" && header["value"] == "[redacted]")
+        );
+        assert_eq!(
+            entry("/hop")["response"]["redirectURL"],
+            format!("{}/api2", site.base)
+        );
+        close_panels(&view);
+    }
+
+    /// The colors of names and quoted text in the details are readable on
+    /// the text view's background in the light and the dark style.
+    #[gtk4::test]
+    fn syntax_colors_are_readable_in_light_and_dark() {
+        let _guard = crate::test_support::gtk_lock();
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
+        let view = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        view.add_css_class("view");
+        let labels = ["accent", "success"].map(|class| {
+            let label = gtk4::Label::new(Some("\"name\": \"text\""));
+            label.add_css_class("monospace");
+            label.add_css_class(class);
+            view.append(&label);
+            label
+        });
+        let window = crate::contrast::in_window(&view);
+        crate::contrast::assert_readable("network syntax colors", &view, &labels);
+        window.destroy();
+    }
+
+    /// Runs `body` as an async function in the page and returns what it
+    /// returns, as text.
+    fn js(view: &TabView, body: &str) -> String {
+        let outcome = Rc::new(RefCell::new(None));
+        let slot = outcome.clone();
+        view.web.call_async_javascript_function(
+            body,
+            None,
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |result| {
+                slot.replace(Some(match result {
+                    Ok(value) => value.to_str().to_string(),
+                    Err(error) => format!("error: {}", error.message()),
+                }));
+            },
+        );
+        assert!(wait_until(WAIT, || outcome.borrow().is_some()), "{body}");
+        outcome.take().unwrap()
+    }
+
+    /// DEV-05.5 and DEV-05.7: throttling, offline mode and a blocked
+    /// address set from the panel are the window's, as automation's are;
+    /// the panel shows limits automation set; nothing starts recording or
+    /// automation.
+    #[gtk4::test]
+    fn the_panel_sets_the_window_network_conditions() {
+        let f = Fixture::new();
+        let site = details_site();
+        f.window.window.set_size_request(1400, 960);
+        let view = f.active().view().unwrap();
+        let page = open(&f, &view);
+        f.load(&format!("{}/slow", site.base), "Slow");
+
+        // A throttling profile slows every connection down.
+        let throttling = named::<gtk4::DropDown>(&page, "network-throttling");
+        let slow = PROFILES
+            .iter()
+            .position(|(name, _, _)| *name == "Slow 3G")
+            .unwrap();
+        throttling.set_selected(slow as u32 + 1);
+        assert_eq!(f.browser.throttling(), (400, 400));
+        f.load(&format!("{}/slow", site.base), "Slow");
+        let slowed = |page: &gtk4::Widget| {
+            listed(page)
+                .into_iter()
+                .find(|row| path(row) == "/slow")
+                .and_then(|row| row.duration_ms)
+        };
+        assert!(
+            wait_until(WAIT, || slowed(&page).is_some()),
+            "{:?}",
+            listed(&page)
+        );
+        // The engine reports the start a moment after the connection
+        // began to wait (399 ms for 400 seen on 2026-12-16).
+        assert!(slowed(&page).unwrap() >= 350, "{:?}", slowed(&page));
+        screenshot("network-throttled");
+        // Limits set elsewhere, as by automation, show as custom.
+        f.browser.set_throttling(123, 0).unwrap();
+        assert!(
+            wait_until(WAIT, || throttling.selected() as usize
+                == PROFILES.len() + 1),
+            "{}",
+            throttling.selected()
+        );
+        let names = throttling
+            .model()
+            .and_downcast::<gtk4::StringList>()
+            .unwrap();
+        assert_eq!(
+            names.string(PROFILES.len() as u32 + 1).as_deref(),
+            Some("Custom: 123 ms, 0 kbit/s")
+        );
+        throttling.set_selected(0);
+        assert_eq!(f.browser.throttling(), (0, 0));
+        assert!(wait_until(WAIT, || names.n_items() as usize == PROFILES.len() + 1));
+
+        // Offline: requests fail and the page is told.
+        let offline = named::<gtk4::CheckButton>(&page, "network-offline");
+        let said = |toast: &str| {
+            f.browser
+                .toasts
+                .borrow()
+                .iter()
+                .filter(|shown| *shown == toast)
+                .count()
+        };
+        offline.set_active(true);
+        // The filter is compiled when the toast says so.
+        assert!(wait_until(WAIT, || said(
+            "Every tab of this window is offline"
+        ) == 1));
+        assert!(f.browser.is_offline());
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/api').then(() => 'ok', () => 'failed')"
+            ),
+            "failed"
+        );
+        assert_eq!(js(&view, "return String(navigator.onLine)"), "false");
+        offline.set_active(false);
+        assert!(wait_until(WAIT, || said(
+            "Tabs of this window reach the network again"
+        ) == 1));
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/api').then(() => 'ok', () => 'failed')"
+            ),
+            "ok"
+        );
+
+        // Blocking a request's address from its menu.
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/blocked.js').then((r) => String(r.status))"
+            ),
+            "200"
+        );
+        assert!(wait_until(WAIT, || paths(&page).contains(&"/blocked.js".to_owned())));
+        select(&page, "/blocked.js");
+        assert_eq!(menu(&page).last().unwrap(), "Block Request Address");
+        assert!(page.activate_action("network.block", None).is_ok());
+        let address = format!("{}/blocked.js", site.base);
+        assert!(wait_until(WAIT, || said(
+            "Requests to blocked.js are blocked"
+        ) == 1));
+        assert_eq!(f.browser.blocked_patterns(), std::slice::from_ref(&address));
+        let unblock = named::<gtk4::Button>(&page, "network-unblock");
+        assert!(wait_until(WAIT, || unblock.is_visible()
+            && unblock.label().as_deref() == Some("1 blocked")));
+        assert_eq!(menu(&page).last().unwrap(), "Unblock Request Address");
+        // The engine reports a blocked request only after a redirect.
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/redir').then(() => 'ok', () => 'failed')"
+            ),
+            "failed"
+        );
+        assert!(
+            wait_until(WAIT, || listed(&page)
+                .iter()
+                .any(|row| path(row) == "/redir" && row.status == Status::Blocked)),
+            "{:?}",
+            listed(&page)
+        );
+        screenshot("network-conditions");
+        unblock.emit_clicked();
+        assert!(wait_until(WAIT, || said("No address is blocked") == 1
+            && !unblock.is_visible()));
+        assert!(f.browser.blocked_patterns().is_empty());
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/redir').then((r) => String(r.status))"
+            ),
+            "200"
+        );
+        // None of this put the tab under automation.
+        assert!(view.agent.get().is_none());
+        close_panels(&view);
+        assert!(!view.recording.get());
+    }
+
+    /// A page that registers a service worker, which answers `/from-sw`.
+    const WORKER_PAGE: &str = r#"<!doctype html><title>Worker</title><script>
+navigator.serviceWorker.register("/sw.js")
+  .then(() => navigator.serviceWorker.ready)
+  .then(() => { document.title = "Worker ready"; })
+  .catch((error) => { document.title = "No worker: " + error; });
+</script>"#;
+    const WORKER: &str = r#"self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (event) => {
+  const path = new URL(event.request.url).pathname;
+  if (path === "/from-sw") {
+    event.respondWith(new Response("from the worker", { headers: { "Content-Type": "text/plain" } }));
+  } else if (path === "/through-sw") {
+    // The worker fetches another address itself.
+    event.respondWith(fetch("/api2"));
+  }
+});"#;
+
+    /// DEV-05.7: what the engine reports of a service worker. Its script
+    /// is listed; a request of the page the worker answers is listed as
+    /// an ordinary request, with the worker's answer; the worker's own
+    /// requests are not reported (WebKitGTK 2.54, 2026-12-16).
+    #[gtk4::test]
+    fn a_service_worker_and_what_the_engine_reports() {
+        let f = Fixture::new();
+        let site = details_site();
+        f.window.window.set_size_request(1400, 960);
+        let view = f.active().view().unwrap();
+        let page = open(&f, &view);
+        f.load(&format!("{}/worker", site.base), "Worker ready");
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/from-sw').then((r) => r.text())"
+            ),
+            "from the worker"
+        );
+        // The worker answers with what it fetched itself.
+        assert_eq!(
+            js(
+                &view,
+                "return await fetch('/through-sw').then((r) => r.text())"
+            ),
+            r#"{"hop":true}"#
+        );
+        let row = |want: &str| listed(&page).into_iter().find(|row| path(row) == want);
+        assert!(
+            wait_until(WAIT, || row("/through-sw")
+                .is_some_and(|row| row.status != Status::Pending)),
+            "{:?}",
+            paths(&page)
+        );
+        let script = row("/sw.js").expect("the worker's script");
+        assert_eq!(
+            (script.kind, script.status),
+            (Kind::Script, Status::Done(200))
+        );
+        let answered = row("/from-sw").unwrap();
+        assert_eq!(
+            (answered.kind, answered.status),
+            (Kind::Fetch, Status::Done(200))
+        );
+        assert_eq!(row("/through-sw").unwrap().mime, "application/json");
+        assert!(row("/api2").is_none(), "{:?}", paths(&page));
+        named::<gtk4::CheckButton>(&page, "network-details").set_active(true);
+        details_of(&page, "/from-sw", "network-body-text", "from the worker");
         close_panels(&view);
     }
 }

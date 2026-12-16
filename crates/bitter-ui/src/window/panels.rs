@@ -630,7 +630,7 @@ impl Browser {
         for (name, title) in PANELS {
             let page = match name {
                 "console" => log_panel(view, &log, false),
-                "network" => network::panel(view, &log, &preserve),
+                "network" => network::panel(self, view, &log, &preserve),
                 _ => inspection_panel(view, title),
             };
             stack.add_titled(&page, Some(name), title);
@@ -913,20 +913,14 @@ mod tests {
         find::<gtk4::CheckButton>(&row, None)
             .unwrap()
             .set_active(true);
-        let clear = row
-            .last_child()
-            .unwrap()
-            .downcast::<gtk4::Button>()
-            .unwrap();
-        let copy = clear
-            .prev_sibling()
-            .unwrap()
-            .downcast::<gtk4::Button>()
-            .unwrap();
-        copy.emit_clicked();
+        let clear = find::<gtk4::Button>(&row, Some("network-clear")).unwrap();
+        // *Export*, *Copy as HAR*.
+        let page = panel(&view, "network");
+        page.clipboard().set_text("");
+        page.activate_action("network.copy-har", None).unwrap();
         let copied = Rc::new(RefCell::new(String::new()));
         let reply = copied.clone();
-        copy.clipboard()
+        page.clipboard()
             .read_text_async(gio::Cancellable::NONE, move |s| {
                 reply.replace(s.unwrap().unwrap().to_string());
             });

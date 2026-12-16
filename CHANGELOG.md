@@ -40,6 +40,20 @@ All notable changes to Bitter Browser are documented here. The format follows
   font, fetch and XHR, media, other), by status or by text. A line at the
   bottom counts the requests, the bytes transferred and decoded, and the
   load time, with "3 of 12 requests" when a filter is on.
+- **The Network panel shows the details of a request.** Select a request
+  and turn on **Details**: *Headers* lists the address, status, redirects,
+  type, size and time and both sets of headers; *Payload* the query
+  string and the form fields or body the page sent; *Response* the body,
+  with colors for JSON, HTML, CSS and JavaScript (JSON is formatted), a
+  picture for an image, and a message for a binary body or one over
+  2 MiB; *Timing* the phases the page measured. The menu of a row (right
+  click, or the menu key) copies the request as a `curl` command, without
+  cookies or authorization unless you choose the item that includes them,
+  copies its address, and blocks or unblocks its address. **Export** saves
+  or copies the requests as HAR, with the bodies the page sent and secret
+  headers masked. **Offline** and a throttling profile (Fast 4G, Slow 4G,
+  3G, Slow 3G) slow the window's tabs down, as `bitter-cli agent offline`
+  and `agent throttle` do, and the panel shows limits a program set.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
@@ -47,6 +61,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Throttling reaches private tabs and outlasts a change of settings.**
+  The throttling of `bitter-cli agent throttle` slowed only the window's
+  ordinary tabs, and a change of the network preferences turned it off.
+  It now covers the private session too and stays until it is ended.
+- **The body of a redirected `fetch` can be read.** The page's copy of a
+  response that followed a redirect was dropped, so `bitter-cli agent
+  body` and the Network panel often had no body for it.
 - **Clear in the Network panel no longer empties what a program reads.**
   It hid the requests from an automation client that watched the same
   tab. It now hides them in the panel only, and so does a navigation

@@ -279,8 +279,15 @@ Rules:
   (`.shortcut-keys`).
 - **Bars.** Waterfall bars are 6 px high in Comfortable and 4 px in the
   other densities, with round ends, like the download progress bars.
-- Syntax colors in response bodies are DEV-05.3's; they follow the same
-  rules and checks.
+- **Syntax colors** in response bodies and request bodies (DEV-05.3):
+  keys, tags, properties and keywords in `@accent_color`, quoted text in
+  `@success_color`, comments in italic in the text color; numbers and
+  punctuation stay plain. The colors come from the style in use, so they
+  follow the dark style and the accent. Measured on the text view's
+  background (`window::panels::network::tests::syntax_colors_are_readable_in_light_and_dark`,
+  blue accent, 2026-12-16): accent 6.1:1 and success 5.3:1 in light,
+  10.0:1 and 11.2:1 in dark. Colors stop after the first 512 KiB of a
+  body.
 
 **Contrast.** WCAG 2.2 ratios, against the list background, the toolbar
 background and a selected row (the lowest of the nine accent colors):

@@ -90,6 +90,10 @@ pub struct Request {
     /// The body, kept when the request finished, so it can be read after
     /// its page is gone. Only small bodies are kept.
     pub kept: Option<glib::Bytes>,
+    /// The redirects the request followed, in order: the status of each
+    /// redirect and the address it sent the request to. The entry keeps
+    /// the first address; its status and headers are the last answer's.
+    pub redirects: Vec<(u32, String)>,
 }
 
 /// The largest body that is kept when its request finishes.

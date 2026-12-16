@@ -724,29 +724,37 @@ with its tests.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. DEV-05.1, DEV-05.2 and DEV-05.6 are done (branch
-`dev/dev-05-network-list`, 2026-12-16): a `GtkColumnView`
-(`window/panels/network.rs`) with name, method, status, type, initiator,
-size, time and waterfall columns, rows per density and status icons and
-colors as the brand book gives them; filters by type, status class and
-text; *Preserve log*, and *Clear* that hides entries in the panel only;
-the summary line. The type comes from the engine's `Sec-Fetch-Dest`,
-else the MIME type, else the address; "transferred" is the announced
-length, the decoded size that of the kept body. The panel lists the same
-entries as `page.network` (`bitter-cli agent network`) for the same page.
-Closing the panels pauses the console script in the document on screen
-(and its same-origin frames), so it stops copying `fetch` responses;
-frames of other sites stop when they navigate. Known limits: a request a
-content filter blocks before it starts is never reported by the engine,
-so only a block after a redirect is listed as *Blocked* (`BACKLOG.md`,
-engine limits). *Details* is still a text view of the selected request's
-headers and body, and *Copy HAR* exports the panel's requests since the
-last *Clear*; DEV-05.3 and DEV-05.4 replace them. Missing: query and form
-parameters, colored bodies and images, copy as `curl`, the controls of
-DEV-05.5 and the tests of DEV-05.7. *Clear browsing data* still does not
-empty the recorders of open panels (DEV-04.6 tests it).
-`scripts/devtools-bench.py` still times the old text rendering of the
-network; DEV-09.1 measures the list.
+**Status:** In progress: the seven subtasks are done (pull request #185,
+branch `dev/dev-05-network-list`, and branch `dev/dev-05-network-details`,
+2026-12-16), and the task waits for one rule of ADR 0002 that DEV-04.6
+brings: clearing browsing data must empty the recorders of open panels
+(finding 2) before DEV-04 and DEV-05 close. `window/panels/network.rs`
+reads the tab's recorder and lists the same entries as `page.network`
+(`bitter-cli agent network`) for the same page: a `GtkColumnView` with
+name, method, status, type, initiator, size, time and waterfall columns;
+filters by type, status class and text; *Preserve log*, and *Clear* that
+hides entries in the panel only; the summary line. *Details*
+(`network/details.rs`) has four pages: *Headers* (with the redirects the
+recorder now keeps for each request; secret headers masked), *Payload*
+(query string, and the form fields or body the page reported),
+*Response* (text up to the 2 MiB of DEV-03.2, syntax colors on the first
+512 KiB from a lexer of its own in `network/highlight.rs`, in the accent
+and success colors of the style, measured at 6.1 and 5.3:1 in light and
+10.0 and 11.2:1 in dark; JSON formatted; an image as a picture; a message
+for a binary or larger body) and *Timing* (the phases of the page's own
+timing entries). The row menu copies a request as `curl`
+(`network/export.rs`, quoted for a POSIX shell, without cookies and
+authorization unless the person chooses the item that says it includes
+them), copies its address, and blocks or unblocks it; *Export* saves or
+copies HAR through `bitter_agent::har`, which now also writes the request
+body and the redirect. *Offline*, the throttling profiles and the blocked
+addresses call automation's own functions (`Browser::set_offline`,
+`set_throttling`, `set_blocked`), so they hold for the whole window as
+automation's do (decision log, 2026-12-16); the panel shows limits a
+program set. Engine limits found: a request a filter blocks before it
+starts, and a service worker's own requests, are never reported
+(`BACKLOG.md`). `scripts/devtools-bench.py` still times the old text
+rendering of the network; DEV-09.1 measures the list.
 
 - [x] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
   time and a waterfall column, virtualized; failed and blocked requests
@@ -761,23 +769,42 @@ network; DEV-09.1 measures the list.
   the filters,
   `window::panels::network::tests::preserve_log_keeps_requests_and_a_closed_panel_stops_the_page_reports`
   and the second test above for *Preserve log* and *Clear*.
-- [ ] **DEV-05.3 — Details.** Request and response headers, query and
+- [x] **DEV-05.3 — Details.** Request and response headers, query and
   form parameters, timing, and the response body: text with syntax colors
   for JSON, HTML, CSS and JavaScript, images shown, up to the limit of
-  DEV-03.2.
-- [ ] **DEV-05.4 — Export.** HAR (the automation layer's `har.rs`) and
-  copy as `curl`.
-- [ ] **DEV-05.5 — Controls.** For the tab, what automation already has:
-  throttling profiles, offline, and blocking a request's address from its
-  menu.
+  DEV-03.2. Done on 2026-12-16:
+  `window::panels::network::tests::details_show_headers_parameters_bodies_and_timing`,
+  `window::panels::network::tests::syntax_colors_are_readable_in_light_and_dark`
+  and the unit tests of `window::panels::network::details` and
+  `window::panels::network::highlight`.
+- [x] **DEV-05.4 — Export.** HAR (the automation layer's `har.rs`) and
+  copy as `curl`. Done on 2026-12-16:
+  `details_show_headers_parameters_bodies_and_timing` (HAR, `curl` with
+  and without secrets, the words of the menu),
+  `window::panels::network::export::tests::a_curl_command_leaves_secrets_out_unless_asked`,
+  `window::panels::network::export::tests::quotes_survive_a_shell` and
+  `har::tests::requests_become_har_entries`.
+- [x] **DEV-05.5 — Controls.** What automation already has: throttling
+  profiles, offline, and blocking a request's address from its menu. For
+  the window, shared with automation (decision log, 2026-12-16). Done on
+  2026-12-16:
+  `window::panels::network::tests::the_panel_sets_the_window_network_conditions`.
 - [x] **DEV-05.6 — Summary.** Requests, transferred and total size, load
   time. Done on 2026-12-16:
   `window::panels::network::tests::statuses_rows_and_the_summary_read_the_recorder`
   and the summary checks of
   `the_network_panel_lists_types_and_statuses_and_filters_them`.
-- [ ] **DEV-05.7 — Tests.** Browser tests against loopback fixtures:
+- [x] **DEV-05.7 — Tests.** Browser tests against loopback fixtures:
   redirects, 404, blocked, throttled, a large body, a binary body, and a
-  service worker if the engine reports it.
+  service worker if the engine reports it. Done on 2026-12-16: redirects,
+  404, a large body (958 kB of JSON, shown in 0.4 s), one over the limit
+  and a binary body in `details_show_headers_parameters_bodies_and_timing`;
+  blocked and throttled in `the_panel_sets_the_window_network_conditions`
+  and `the_panel_lists_what_automation_reads_and_clears_only_itself`; the
+  service worker in
+  `window::panels::network::tests::a_service_worker_and_what_the_engine_reports`,
+  which records what WebKitGTK 2.54.5 reports: the worker's script and the
+  page's requests it answers, not the worker's own requests.
 
 *Done when* the seven pass their tests and the panel lists the same
 entries as `bitter-cli agent network` for the same page. Two pull
