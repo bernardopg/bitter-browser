@@ -107,7 +107,8 @@ design.**
 - [ ] UI-02.1 — Window contract and closing audit of tabs.
 - [x] TEST-01.1 — Audit of bug-fix pull requests. Done early, on
   2026-12-16.
-- [ ] TEST-01.2 — Tests for the gaps.
+- [x] TEST-01.2 — Tests for the gaps. Done on 2026-12-16; evidence in
+  `docs/completed-tasks.md` (TEST-01).
 - [ ] Release 0.10.0. M4 review.
 
 **Sprint 8 — 2027-02-01 to 2027-02-07 — M5: logs, response, updates.**

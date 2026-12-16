@@ -46,7 +46,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
 | [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
 | [UI-02](#ui-02--tabs-and-workspaces) | Tabs and workspaces | P0 | M4 | Agent | In progress |
-| [TEST-01](#test-01--regression-tests-for-fixed-bugs) | Regression tests for fixed bugs | P0 | M4 | Agent | In progress |
 | [SEC-08](#sec-08--secrets-telemetry-and-logging) | Secrets, telemetry and logging | P0 | M5 | Agent | In progress |
 | [SEC-09](#sec-09--security-verification-and-response) | Security verification and response | P0 | M5 | Both | In progress |
 | [OPS-03](#ops-03--updates-and-vulnerability-monitoring) | Updates and vulnerability monitoring | P0 | M5 | Both | In progress |
@@ -525,31 +524,6 @@ profile, which is now the product's contract (roadmap, 2026-12-12).
   list: close-last-tab, reorder, background tabs, pop-ups, workspace
   switch and keyboard behavior. *Done when* the table of behavior and
   test is in the pull request.
-
-### TEST-01 — Regression tests for fixed bugs
-
-P0 · M4 · Depends: none · Agent
-
-**Status:** In progress. 525 tests at v0.9.0 over URL handling, settings,
-storage, records, backups, filter conversion, HTTPS upgrades, the
-navigation policy, failure paths, the automation protocol and the browser
-window, with isolated profiles. The audit of TEST-01.1
-([docs/regression-audit.md](docs/regression-audit.md)) found 8 fixes with
-no test and 5 with a partial one; TEST-01.2 closes them.
-
-- [x] **TEST-01.1 — Audit.** List every merged pull request and changelog
-  entry that fixed a bug, and the test that would fail without the fix.
-  *Done when* the list is in `docs/regression-audit.md`.
-  *Evidence (2026-12-16):* [docs/regression-audit.md](docs/regression-audit.md)
-  lists the 39 *Fixed* and *Security* entries of the changelog from 0.1.1
-  to 0.9.1 with the pull request and commit that fixed each, and the 27
-  merged pull requests that fixed the build, the release or a test. Of the
-  39: 20 have a test that fails without the fix, 6 are checked by a
-  workflow or `cargo audit`, 5 only in part and 8 by nothing.
-- [ ] **TEST-01.2 — Close the gaps.** A test for each fix that has none,
-  or a line saying why it cannot be tested. *Done when* the list has no
-  empty row. From then on the pull request template asks for the test of
-  a fix.
 
 ---
 
