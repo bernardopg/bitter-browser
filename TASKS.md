@@ -83,16 +83,17 @@ are active in each package the project ships. The threat model names this
 task as the place where that is verified.
 
 **Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
-#151; SEC-01.4, .5 and .7 open).
+#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 and .7
+open).
 [docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
 every web process of version 0.9.0 had all ten layers (bubblewrap; user,
 mount, PID and network namespaces; a seccomp filter; no new privileges; no
 home directory, no profile and no direct session bus) in a build of the
 repository and in the `.deb`, `.rpm`, pacman and portable packages on
 x86-64 under X11, and on 2026-12-15 in CI for every native package on
-x86-64 and aarch64 (SEC-01.3). Not checked yet: the Flatpak, Wayland and
-Broadway. Found on the
-way, each in the document's [Findings](docs/sandbox.md#findings):
+x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
+all ten under X11, Wayland and Broadway (SEC-01.5). Not checked yet: the
+Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
   (SEC-01.6).
@@ -178,10 +179,21 @@ way, each in the document's [Findings](docs/sandbox.md#findings):
   the browser needs and remove what it does not. *Done when* the report is
   in CI and every permission of the manifest has a reason in
   `docs/sandbox.md`.
-- [ ] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
+- [x] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
   Wayland compositor and Broadway (headless without Xvfb). *Done when*
   each has a row, or a reason why it cannot be run in CI and a line in the
   release record checklist instead.
+  *Evidence (2026-12-15):* the three rows of 2026-12-15 in
+  [Results](docs/sandbox.md#results): the development build with
+  WebKitGTK 2.54.5, bubblewrap 0.13.1 and GTK 4.24.2 had every layer on
+  every web process under Xvfb, Weston 15.0.1 (headless) and
+  `gtk4-broadwayd`. All three run in CI, so no release checklist line is
+  needed: X11 in *Rust checks and coverage*, Wayland and Broadway in
+  *Tests on Wayland*. `scripts/headless-session.sh --broadway` is new;
+  the probe links the session's Wayland or Broadway socket into the
+  browser's runtime directory, and reports whether a web process can
+  reach the display's socket: yes under X11 and Wayland, no under
+  Broadway.
 - [x] **SEC-01.6 — Failure behavior.** Find what happens when the sandbox
   cannot start (no user namespaces, no `bwrap`): the browser must show
   why and load no page, never run a page unconfined. *Done when* a test

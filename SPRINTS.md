@@ -49,7 +49,8 @@ browser on the development machine and in every native package.
 
 - [ ] SEC-01.4 — The probe on the installed Flatpak; permissions with
   reasons.
-- [ ] SEC-01.5 — X11, Wayland and Broadway.
+- [x] SEC-01.5 — X11, Wayland and Broadway. Done on 2026-12-15
+  (branch `sec/sec-01-5-displays`): every layer on each, in CI.
 - [ ] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
 - [ ] SEC-04.1 — Trusted test authority.
 - [ ] SEC-04.2 — Invalid certificates.

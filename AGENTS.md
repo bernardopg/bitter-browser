@@ -137,7 +137,11 @@ Xvfb, with its socket in the same private runtime directory, and sets
 `scripts/wayland-check.sh` checks that the browser starts there. The
 CI job *Tests on Wayland* runs the whole suite in that mode; a part that
 needs X11 input returns early through `test_support::skipped_on_wayland`.
-The smoke test needs X11 (`xdotool`, X Test). The protections are:
+The smoke test needs X11 (`xdotool`, X Test). With `--broadway` it runs
+GTK's Broadway daemon (`gtk4-broadwayd`; `BITTER_BROADWAYD` names another)
+instead, with its sockets in the private runtime directory and no TCP
+port, and sets `GDK_BACKEND=broadway`; the sandbox probe runs there in
+CI. The protections are:
 
 - **A private, temporary `XDG_RUNTIME_DIR`** (mode 0700, removed at exit).
   `dbus-run-session` creates a new bus, but the services that bus activates
