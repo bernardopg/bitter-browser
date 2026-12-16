@@ -2,8 +2,11 @@
 # Installs a published release the way users do and checks the result.
 # Run as root in a container of the target distribution.
 #
-# Usage: packaging/linux/verify-published.sh METHOD VERSION
+# Usage: packaging/linux/verify-published.sh METHOD VERSION [PREVIOUS]
 #
+# apt-update, dnf-update: install the package of release PREVIOUS, which
+#   adds the repository, then update the system and check that the
+#   repository took it to VERSION, as a person's machine does (DIST-06.1).
 # deb, rpm, pacman, tarball: the one-line installer, then (for the native
 #   packages) an update check through the repository the package set up.
 # apt-repo, dnf-repo, pacman-repo: the repository alone, set up by hand as
@@ -15,6 +18,32 @@ version=${2:?}
 repo=bernardopg/bitter-browser
 base=https://github.com/$repo/releases/download/v$version
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+case $method in
+    apt-update|dnf-update)
+        previous=${3:?usage: verify-published.sh $method VERSION PREVIOUS}
+        old=https://github.com/$repo/releases/download/v$previous
+        if [ "$method" = apt-update ]; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates
+            curl -fL --proto =https --tlsv1.2 --retry 3 -o /tmp/previous.deb \
+                "$old/bitter-browser_$previous-1_$(dpkg --print-architecture).deb"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/previous.deb
+            test "$(dpkg-query -W -f='${Version}' bitter-browser)" = "$previous-1"
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+            test "$(dpkg-query -W -f='${Version}' bitter-browser)" = "$version-1"
+        else
+            dnf install -y "$old/bitter-browser-$previous-1.fc$(rpm -E %fedora).$(uname -m).rpm"
+            test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$previous"
+            dnf upgrade -y --refresh bitter-browser < /dev/null
+            test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$version"
+        fi
+        test "$(bitter-cli --version)" = "Bitter Browser $version"
+        echo "Release $previous updates to $version through $method"
+        exit 0
+        ;;
+esac
 
 case $method in
     deb|apt-repo) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates ;;
