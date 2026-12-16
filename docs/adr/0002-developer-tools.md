@@ -270,8 +270,15 @@ Found by the slice on 2026-12-16 and left to the tasks that own them:
    on screen keeps its wrapped console and `fetch`: it still copies every
    `fetch` response it receives and posts it to the browser, which drops
    it, until the tab navigates. Not measured; owner: DEV-05.
-4. **The panel window costs about 22 MiB.** Measured again when the panel
-   moves into the dock (DEV-08.1) and in DEV-09.1.
+4. **The panel window costs about 22 MiB.** In the dock it costs less:
+   measured again on 2026-12-16 after DEV-08.1, on the same machine and
+   versions with a 1-minute load average of 7.5 to 16 (median about 9),
+   opening the panels grew the browser process by 14.6 MiB (median of 5
+   runs, 10.7 to 15.8) with the plain page and with the flood, against
+   21.9 and 21.8 MiB for the window. Load times, stalls, the web process
+   and the limits behaved as in the table above
+   ([raw results](../assets/benchmark/2026-12-16/devtools-cost-dock.json)).
+   Measured again on the finished panels in DEV-09.1.
 
 ## When to look again
 
@@ -279,5 +286,6 @@ Found by the slice on 2026-12-16 and left to the tasks that own them:
   network events without a web process extension.
 - A panel needs more than the limits above, such as a console that keeps
   10,000 messages.
-- The panel moves into the dock (DEV-08.1): run `scripts/devtools-bench.py`
-  again and update the table.
+- A panel changes what it draws, such as the virtualized lists of
+  DEV-04.1 and DEV-05.1: run `scripts/devtools-bench.py` again and update
+  the table. The move into the dock (DEV-08.1) was measured in finding 4.
