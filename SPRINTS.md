@@ -160,7 +160,9 @@ candidate.**
 - [x] DEV-03.3 — Design specification. Done on 2026-12-16, ahead of its
   sprint (branch `dev/dev-03-3-design-spec`): the section
   [Bitter DevTools](branding/README.md#bitter-devtools) of the brand book.
-- [ ] DEV-08.1 — Panel frame.
+- [x] DEV-08.1 — Panel frame. Done on 2026-12-16, ahead of its sprint
+  (branch `dev/dev-08-1-panel-frame`): the browser test
+  `the_panels_dock_and_keep_their_tab_and_size_after_a_restart`.
 
 **Sprint 11 — 2027-02-22 to 2027-02-28 — M6: Console.**
 

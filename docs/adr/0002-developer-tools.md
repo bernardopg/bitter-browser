@@ -36,11 +36,11 @@ when it opens; automation calls it through `agent_watch` when a client
 first touches the tab. Whichever comes first creates the recorder, and
 the other uses it.
 
-The panels live in a window of their own, not in the dock of DEV-02.
-Where the panel is drawn does not change where its data comes from, so the
-slice answers both questions; moving it into the dock is DEV-08.1, and
-the closed-panel measurement is repeated on the finished panels in
-DEV-09.1.
+The panels of the slice lived in a window of their own, not in the dock
+of DEV-02. Where the panel is drawn does not change where its data comes
+from, so the slice answers both questions. DEV-08.1 moved them into the
+dock (2026-12-16), and the closed-panel measurement is repeated on the
+finished panels in DEV-09.1.
 
 ## Data sources per panel
 
