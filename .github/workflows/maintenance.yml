@@ -3,20 +3,91 @@ name: Branch cleanup and main verification
 #
 # Merges made by auto-merge use GITHUB_TOKEN, and GitHub does not start
 # workflows for events caused by GITHUB_TOKEN: no `closed` event, no push to
-# main. Repository auto-delete is skipped for those merges too. This scheduled
-# job deletes the head branch of every merged pull request and starts CI and
-# CodeQL for a main commit that has not been checked yet.
+# main. Repository auto-delete is skipped for those merges too.
+#
+# `workflow_run` and `workflow_dispatch` are the exceptions to that rule.
+# GitHub merges a pull request right after its last required check passes,
+# so when a check workflow of a pull request completes, `after-merge` waits
+# for the merge, starts CI, CodeQL and the website deploy on the merge
+# commit and deletes the head branch. The hourly run is the safety net: it
+# deletes the head branch of every merged pull request and starts the same
+# workflows for a main commit that has not been checked yet.
 on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: [CI, CodeQL, Dependency review, Packages]
+    types: [completed]
 permissions: {}
 concurrency:
-  group: maintenance
+  # One pending run per pull request is enough: the newest completion is
+  # the one that can see the merge.
+  group: maintenance-${{ github.event_name }}-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: false
 jobs:
+  after-merge:
+    name: Start main workflows after an auto-merge
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Wait for the merge, then check the merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          DEFAULT_BRANCH=$(gh api "repos/$GH_REPO" --jq .default_branch)
+          # GitHub merges seconds after the last required check passes. While
+          # a check still runs or one failed, a later completion handles it.
+          for _ in $(seq 1 30); do
+            read -r state base sha branch auto <<< "$(gh pr view "$PR" \
+              --json state,baseRefName,mergeCommit,headRefName,autoMergeRequest \
+              --jq '"\(.state) \(.baseRefName) \(.mergeCommit.oid // "-") \(.headRefName) \(.autoMergeRequest != null)"')"
+            [ "$state" = OPEN ] || break
+            buckets=$(gh pr checks "$PR" --json bucket --jq '[.[].bucket] | unique | join(" ")' || true)
+            case " $buckets " in
+              *" fail "*|*" cancel "*|*" pending "*) auto=false ;;
+            esac
+            if [ "$auto" != true ]; then
+              echo "Pull request #$PR is not about to merge (checks: $buckets)"
+              exit 0
+            fi
+            sleep 10
+          done
+          if [ "$state" != MERGED ] || [ "$base" != "$DEFAULT_BRANCH" ]; then
+            echo "Pull request #$PR is $state into $base: nothing to start"
+            exit 0
+          fi
+          for workflow in ci.yml codeql.yml site.yml; do
+            runs=$(gh run list --workflow "$workflow" --commit "$sha" --json databaseId --jq length)
+            if [ "$runs" = 0 ]; then
+              gh workflow run "$workflow" --ref "$DEFAULT_BRANCH"
+              echo "Started $workflow for $sha (#$PR)"
+            fi
+          done
+          # The head branch, once its tip is on the default branch and no
+          # open pull request uses it.
+          gh api "repos/$GH_REPO/git/ref/heads/$branch" >/dev/null 2>&1 || exit 0
+          open=$(gh pr list --state open --head "$branch" --json number --jq length)
+          status=$(gh api "repos/$GH_REPO/compare/$DEFAULT_BRANCH...$branch" --jq .status)
+          if [ "$open" = 0 ] && { [ "$status" = behind ] || [ "$status" = identical ]; }; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch"
+            echo "Deleted $branch"
+          fi
+
   cleanup:
     name: Delete merged branches
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -54,6 +125,7 @@ jobs:
 
   verify-main:
     name: Check the newest main commit
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
