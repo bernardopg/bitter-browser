@@ -1,7 +1,96 @@
 //! HTTPS-only mode: plain HTTP page loads are retried over HTTPS, and the
 //! user is asked before a site that has no secure version is opened.
+//!
+//! The upgrade is the engine's: a content filter ([`filter_rules`]) asks
+//! for the HTTPS version of every page loaded over plain HTTP, in the web
+//! process, before the request is sent. Only that place knows whether a
+//! navigation is the page's own or one of a frame inside it, which the
+//! browser's navigation policy cannot tell apart.
 
 use std::net::IpAddr;
+
+/// The name of the content filter of HTTPS-only mode.
+pub const FILTER_ID: &str = "bitter-https-only";
+
+/// The content filter of HTTPS-only mode, for WebKit to compile.
+///
+/// A page (the top document of a tab, never a frame inside it) asked for
+/// over plain HTTP is asked for over HTTPS instead. The engine changes
+/// addresses on the default port only; one with another port is blocked
+/// instead, and the browser asks for its HTTPS version itself. Hosts that
+/// [`is_local`] names, and the `allowed` hosts the user chose to open
+/// over HTTP, are left alone. Addresses are matched as the engine writes
+/// them: scheme and host in lower case, a path after the host.
+pub fn filter_rules(allowed: &[String]) -> String {
+    let rule = |filter: String, action: &str| {
+        serde_json::json!({
+            "trigger": { "url-filter": filter, "resource-type": ["top-document"] },
+            "action": { "type": action },
+        })
+    };
+    // The start of an address up to its host, with any user name.
+    const START: &str = "^http://([^/@]*@)?";
+    // The end of a host: a final dot, then a port or the path.
+    const END: &str = "\\.?[:/]";
+    let mut rules = vec![
+        rule("^http:".to_owned(), "make-https"),
+        rule(format!("{START}[^/]*:[0-9]+/"), "block"),
+    ];
+    let mut local: Vec<String> = vec![
+        // A name without dots.
+        "[^./:@\\[]+".to_owned(),
+        "127\\.[0-9]+\\.[0-9]+\\.[0-9]+".to_owned(),
+        "10\\.[0-9]+\\.[0-9]+\\.[0-9]+".to_owned(),
+        "192\\.168\\.[0-9]+\\.[0-9]+".to_owned(),
+        "172\\.1[6-9]\\.[0-9]+\\.[0-9]+".to_owned(),
+        "172\\.2[0-9]\\.[0-9]+\\.[0-9]+".to_owned(),
+        "172\\.3[01]\\.[0-9]+\\.[0-9]+".to_owned(),
+        "169\\.254\\.[0-9]+\\.[0-9]+".to_owned(),
+        "0\\.0\\.0\\.0".to_owned(),
+        "\\[::1?\\]".to_owned(),
+        // Unique local (fc00::/7) and link-local (fe80::/10) addresses: the
+        // engine writes each group without leading zeros, so these have four
+        // digits.
+        "\\[f[cd][0-9a-f][0-9a-f]:[^/]*\\]".to_owned(),
+        "\\[fe[89ab][0-9a-f]:[^/]*\\]".to_owned(),
+    ];
+    local.extend(
+        LOCAL_SUFFIXES
+            .iter()
+            .map(|suffix| format!("[^/:@]*{}", escape(suffix))),
+    );
+    local.extend(allowed.iter().map(|host| escape(host)));
+    rules.extend(
+        local
+            .into_iter()
+            .map(|host| rule(format!("{START}{host}{END}"), "ignore-previous-rules")),
+    );
+    serde_json::Value::Array(rules).to_string()
+}
+
+/// `text` as a pattern of the engine's regular expressions that matches
+/// only itself.
+fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if !(character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | ':' | '%')) {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// Name endings of hosts that cannot get a public certificate.
+const LOCAL_SUFFIXES: [&str; 7] = [
+    ".localhost",
+    ".local",
+    ".lan",
+    ".home",
+    ".internal",
+    ".home.arpa",
+    ".test",
+];
 
 /// The HTTPS address to load instead of `uri`, when it must be upgraded.
 /// Sites the user chose to open over HTTP keep their address.
@@ -56,18 +145,7 @@ pub fn is_local(host: &str) -> bool {
         };
     }
     let host = host.trim_end_matches('.');
-    !host.contains('.')
-        || [
-            ".localhost",
-            ".local",
-            ".lan",
-            ".home",
-            ".internal",
-            ".home.arpa",
-            ".test",
-        ]
-        .iter()
-        .any(|suffix| host.ends_with(suffix))
+    !host.contains('.') || LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
 }
 
 #[cfg(test)]
@@ -147,6 +225,55 @@ mod tests {
             None,
             "trailing-dot localhost should stay on http"
         );
+    }
+
+    #[test]
+    fn the_filter_upgrades_pages_and_leaves_local_and_allowed_hosts_alone() {
+        let rules: serde_json::Value =
+            serde_json::from_str(&filter_rules(&["legacy.example.com".to_owned()])).unwrap();
+        let rules = rules.as_array().unwrap();
+        let action = |rule: &serde_json::Value| rule["action"]["type"].as_str().unwrap().to_owned();
+        let filter =
+            |rule: &serde_json::Value| rule["trigger"]["url-filter"].as_str().unwrap().to_owned();
+        // Pages only: frames, scripts and images are the engine's.
+        for rule in rules {
+            assert_eq!(
+                rule["trigger"]["resource-type"],
+                serde_json::json!(["top-document"])
+            );
+        }
+        assert_eq!(
+            (action(&rules[0]), filter(&rules[0])),
+            ("make-https".into(), "^http:".into())
+        );
+        assert_eq!(
+            (action(&rules[1]), filter(&rules[1])),
+            ("block".into(), "^http://([^/@]*@)?[^/]*:[0-9]+/".into())
+        );
+        // Every exception comes after the rules it cancels.
+        assert!(
+            rules[2..]
+                .iter()
+                .all(|rule| action(rule) == "ignore-previous-rules")
+        );
+        let exceptions: Vec<String> = rules[2..].iter().map(filter).collect();
+        assert!(
+            exceptions
+                .contains(&"^http://([^/@]*@)?127\\.[0-9]+\\.[0-9]+\\.[0-9]+\\.?[:/]".to_owned())
+        );
+        assert!(exceptions.contains(&"^http://([^/@]*@)?[^/:@]*\\.home\\.arpa\\.?[:/]".to_owned()));
+        assert_eq!(
+            exceptions.last().map(String::as_str),
+            Some("^http://([^/@]*@)?legacy\\.example\\.com\\.?[:/]")
+        );
+        assert_eq!(rules.len(), 2 + 12 + LOCAL_SUFFIXES.len() + 1);
+    }
+
+    #[test]
+    fn allowed_hosts_match_only_themselves() {
+        assert_eq!(escape("a-b.example"), "a-b\\.example");
+        assert_eq!(escape("[fd12::1]"), "\\[fd12::1\\]");
+        assert_eq!(escape("xn--bcher-kva.example"), "xn--bcher-kva\\.example");
     }
 
     #[test]

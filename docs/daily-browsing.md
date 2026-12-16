@@ -415,9 +415,10 @@ that WebKit cannot express (regular expressions, scriptlets, `$csp`,
 `$redirect` and similar) are skipped rather than approximated. Turn blocking
 off for a site from the address bar icon.
 
-**HTTPS-only mode** (off by default) loads `http:` pages over HTTPS. A
-secure page that redirects to `http:` is asked for over HTTPS instead,
-before the plain request is sent. When a site has no secure version, or
+**HTTPS-only mode** (off by default) loads `http:` pages over HTTPS: the
+secure version is asked for instead, before any plain request is sent,
+whether you type the address, follow a link or a bookmark, go back, or a
+page redirects or sends a form there. When a site has no secure version, or
 sends the browser back to HTTP, a warning page offers to try again or
 continue over HTTP for that site until the browser closes. Local names (`localhost`, single-label hosts, `.local`,
 `.lan`, `.home.arpa`, `.internal`, `.test`) and private or loopback

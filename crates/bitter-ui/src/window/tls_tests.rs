@@ -19,24 +19,24 @@ fn authority(test: &str) -> Option<Authority> {
     tls::authority_or_rerun(&format!("window::tls_tests::{test}"))
 }
 
-const SECURE_ICON: &str = "channel-secure-symbolic";
-const INSECURE_ICON: &str = "channel-insecure-symbolic";
+pub(super) const SECURE_ICON: &str = "channel-secure-symbolic";
+pub(super) const INSECURE_ICON: &str = "channel-insecure-symbolic";
 
 impl Fixture {
     /// The icon at the start of the address bar.
-    fn security_icon(&self) -> Option<String> {
+    pub(super) fn security_icon(&self) -> Option<String> {
         self.entry()
             .primary_icon_name()
             .map(|name| name.to_string())
     }
 
     /// The problem page's title and description, while it is shown.
-    fn problem(&self) -> Option<(String, String)> {
+    pub(super) fn problem(&self) -> Option<(String, String)> {
         let view = self.active().view()?;
         Some((view.problem_title()?, view.problem_description()?))
     }
 
-    fn use_proxy(&self, port: u16, https_only: bool) {
+    pub(super) fn use_proxy(&self, port: u16, https_only: bool) {
         use bitter_core::config::{ManualProxy, ProxyMode};
         let preferences = Preferences {
             proxy: ProxyMode::Manual,
@@ -69,7 +69,7 @@ fn gif() -> Vec<u8> {
     answer
 }
 
-fn redirect(location: &str) -> Vec<u8> {
+pub(super) fn redirect(location: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\
          Cache-Control: no-store\r\nConnection: close\r\n\r\n"
@@ -444,8 +444,20 @@ fn a_secure_page_that_redirects_to_plain_http() {
     assert_eq!(tab.uri(), "http://secure.example/insecure-only");
     assert!(view.failed.get());
     assert_ne!(f.security_icon().as_deref(), Some(SECURE_ICON));
-    assert_eq!(
-        proxy.lines()[before..],
-        ["https GET /start-insecure-only", "https GET /insecure-only"]
+    // No plain request has left. Each redirect back to HTTP is upgraded
+    // again before it leaves, so the engine asks for the HTTPS address
+    // again until the browser sees the redirect and stops the load; how
+    // many times depends on timing (up to three on a CI runner, 2026-12-16).
+    // What holds: every request is HTTPS, and the loop ends well before
+    // the engine's own redirect limit (20).
+    settle_for(Duration::from_millis(300));
+    let lines = proxy.lines()[before..].to_vec();
+    assert!(
+        lines.starts_with(&["https GET /start-insecure-only".to_owned()])
+            && (2..=10).contains(&lines.len())
+            && lines[1..]
+                .iter()
+                .all(|line| line == "https GET /insecure-only"),
+        "{lines:?}"
     );
 }

@@ -14,6 +14,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   after the plain request had already been sent, so the address and any
   cookies not marked secure crossed the network in the clear. The redirect
   is now replaced before the plain request is sent.
+- **HTTPS-only mode upgrades every page before the first request.** An
+  `http:` address you typed or chose, a link, a script, a form, a bookmark,
+  Back and Forward, a restored tab and an address from another application
+  first went out over plain HTTP, and the browser asked for the HTTPS
+  version only after that; a script on a page that had been upgraded could
+  even load the plain page. The engine now asks for the HTTPS version
+  instead, before any request is sent, and a form keeps what it sends.
 
 ### Changed
 

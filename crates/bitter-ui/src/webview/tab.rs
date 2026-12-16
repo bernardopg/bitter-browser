@@ -77,12 +77,18 @@ pub struct TabView {
     problem: adw::StatusPage,
     problem_action: gtk4::Button,
     alternative: Alternative,
-    /// The `http:` address an HTTPS-only upgrade replaced, while loading it.
-    pub upgraded_from: RefCell<Option<String>>,
+    /// The `http:` addresses this tab was sent to that HTTPS-only mode
+    /// upgrades, until the load ends: when the HTTPS version fails, the
+    /// browser offers the one that was asked for. Frames of the page add
+    /// theirs too, as the engine does not say which frame a navigation is
+    /// for.
+    pub upgrades: RefCell<Vec<String>>,
     /// The tab that opened this one with `window.open`.
     pub opener: RefCell<Option<String>>,
     /// The filter revision and blocking state last given to `content`.
     pub filter_state: Cell<Option<(u64, bool)>>,
+    /// The revision of the HTTPS-only filter last given to `content`.
+    pub https_filter: Cell<u64>,
     pub failed: Cell<bool>,
     pub cancelled: Cell<bool>,
     /// The navigation policy refused where the loading page redirected to.
@@ -309,9 +315,10 @@ impl TabView {
             problem,
             problem_action,
             alternative,
-            upgraded_from: RefCell::default(),
+            upgrades: RefCell::default(),
             opener: RefCell::default(),
             filter_state: Cell::new(None),
+            https_filter: Cell::new(0),
             failed: Cell::new(false),
             cancelled: Cell::new(false),
             redirect_refused: Cell::new(false),
@@ -376,6 +383,12 @@ impl TabView {
         (self.pages.visible_child_name().as_deref() == Some("problem"))
             .then(|| self.problem.description().map(|text| text.to_string()))
             .flatten()
+    }
+
+    /// Presses the problem page's button, as a person would.
+    #[cfg(test)]
+    pub fn choose_alternative(&self) {
+        self.problem_action.emit_clicked();
     }
 
     pub fn show_problem(&self, title: &str, description: &str, icon: &str) {
