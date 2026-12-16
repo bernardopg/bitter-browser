@@ -577,7 +577,7 @@ impl Row {
             .build();
         let status = gtk4::Label::builder()
             .xalign(0.0)
-            .css_classes(["caption", "dim-label", "numeric"])
+            .css_classes(["caption", "secondary-text", "numeric"])
             .build();
         let progress = gtk4::ProgressBar::builder()
             .css_classes(["download-progress"])
@@ -698,6 +698,7 @@ impl Row {
         self.cancel.set_visible(false);
         if self.failed.get() {
             self.row.add_css_class("download-failed");
+            self.name.add_css_class("secondary-text");
         }
     }
 }
@@ -711,6 +712,45 @@ mod tests {
     fn download_directory_is_absolute() {
         let directory = download_directory();
         assert!(directory.is_absolute(), "{}", directory.display());
+    }
+
+    #[gtk4::test]
+    fn the_status_and_a_failed_name_are_readable() {
+        let _guard = crate::test_support::gtk_lock();
+        adw::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let list_path = dir.path().join("downloads.json");
+        let existing = dir.path().join("report.pdf");
+        std::fs::write(&existing, b"hello").unwrap();
+        let (mut history, _) = DownloadList::open(list_path.clone());
+        for (path, outcome) in [
+            (existing, DownloadOutcome::Completed),
+            (dir.path().join("failed.zip"), DownloadOutcome::Failed),
+        ] {
+            history
+                .push(DownloadRecord {
+                    path,
+                    source: "https://example.test/file".into(),
+                    size: 5,
+                    finished: i64::MAX,
+                    outcome,
+                })
+                .unwrap();
+        }
+        let preferences = Rc::new(RefCell::new(ConfigStore::open(
+            dir.path().join("config.toml"),
+        )));
+        let downloads = Downloads::new(&adw::ToastOverlay::new(), preferences, list_path);
+        let window = crate::contrast::in_window(downloads.widget());
+        downloads.popover.popup();
+        let shown = downloads.popover.clone();
+        assert!(crate::test_support::wait_until(
+            std::time::Duration::from_secs(5),
+            || shown.is_mapped()
+        ));
+        crate::contrast::assert_secondary_text_readable("downloads", &downloads.list);
+        downloads.popover.popdown();
+        window.destroy();
     }
 
     #[gtk4::test]
