@@ -67,7 +67,7 @@ workflow named in the row; the sandbox results with their versions are in
 | Channel | Distribution | Architecture | Checked by | Missing |
 | --- | --- | --- | --- | --- |
 | `.rpm` | Fedora Rawhide | x86-64 | *Packages*: `install` and `sandbox` on `fedora:rawhide` | Rawhide is Fedora's development branch and changes every day. It is an early warning for the next Fedora |
-| Flatpak bundle (GNOME 51 runtime) | Any distribution with Flatpak | x86-64, aarch64 | *Packages*: `flatpak` builds the bundle offline, installs it, starts it and drives it over MCP on a loopback page, on both architectures | The sandbox inside the Flatpak is not probed yet (SEC-01.4), and its portals are not driven by a test (TEST-07). SEC-01.7 decides whether it becomes supported. It has no repository yet (DIST-06.3): a new release is installed by hand |
+| Flatpak bundle (GNOME 51 runtime) | Any distribution with Flatpak | x86-64, aarch64 | *Packages*: `flatpak` builds the bundle offline, installs it, starts it and drives it over MCP on a loopback page, on both architectures | The sandbox inside the Flatpak is probed in CI on both architectures (SEC-01.4), but its portals are not driven by a test (TEST-07). SEC-01.7 decides whether it becomes supported. It has no repository yet (DIST-06.3): a new release is installed by hand |
 | Build from this repository | Ubuntu 26.04 (the CI runner) | x86-64 | *CI*: `test` runs the whole test suite, the smoke test and the sandbox probe; `wayland` runs the test suite and the probe on Wayland | A build for contributors, not a channel. Its libraries are whatever the build machine has |
 
 Inside the Flatpak, the host's Flatpak portal makes the sandbox of each web
