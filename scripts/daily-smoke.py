@@ -1521,18 +1521,25 @@ def run_flow(browser, base, launcher=None):
     step(keys("Escape"), lambda r: not r[2] and r[1] == width, "The page did not leave full screen")
     step(lambda: browser.plain_key(F9), lambda r: r[1] > width + 150, "F9 did not hide the sidebar")
     step(lambda: browser.plain_key(F9), lambda r: r[1] == width, "F9 did not show the sidebar again")
-    # A local file's address is never saved: its tab is kept as a marked
-    # new tab, which the next start restores with a notice.
+    # A tab on a local file is saved with its address and title, and the
+    # next start restores and loads it: the file's picture comes from the
+    # test server, so each load of the file is counted.
     local = browser.downloads.parent / "local-notes.html"
-    local.write_text("<title>Local notes</title><p>Kept on disk</p>")
+    pixel = "/control-pixel.png?local-file"
+    local.write_text(f'<title>Local notes</title><p>Kept on disk</p><img src="{base}{pixel}">')
     browser.enter(local.as_uri())
+    expect(pixel)
 
-    def marked():
+    def saved_file():
         saved = browser.current()
-        return saved and any(tab.get("local_file") for workspace in saved["workspaces"]
-                             for tab in workspace["tabs"])
-    eventually(marked, "The tab on a local file was not saved as a marked new tab")
-    assert "local-notes" not in browser.inspect("session"), "The session kept a local file's address"
+        return saved and any(tab["uri"] == local.as_uri() and tab["title"] == "Local notes"
+                             for workspace in saved["workspaces"] for tab in workspace["tabs"])
+    eventually(saved_file, "The tab on a local file was not saved with its address")
+    loads = Fixture.count(pixel)
+    browser.stop()
+    browser.start()
+    expect(pixel, loads + 1)
+    eventually(saved_file, "The tab on a local file was not restored")
     browser.stop()
     return {"startup_ms": round(startup * 1000), "restore_ms": round(restart * 1000),
             "cli_running_instance": bool(launcher)}

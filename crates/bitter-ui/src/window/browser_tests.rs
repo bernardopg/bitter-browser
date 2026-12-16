@@ -3069,12 +3069,12 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     );
 }
 
-/// A tab on a local file is not restored: the profile never keeps a file's
-/// address, and the file may be gone or out of the sandbox's reach by the
-/// next start. It comes back as a new tab, once with a notice that says
-/// why. A private tab on a file is neither saved nor counted.
+/// A tab on a local file is saved with its address and restored, as in
+/// Firefox. Like any restored tab it loads when it is first shown. A
+/// private tab on the same file is not saved. When the file is gone, the
+/// tab keeps its address and shows the usual page for a failed load.
 #[gtk4::test]
-fn a_tab_on_a_local_file_comes_back_as_a_new_tab_with_a_notice() {
+fn a_tab_on_a_local_file_is_restored() {
     let f = Fixture::new();
     let main = WorkspaceId::Main;
     let dir = tempfile::tempdir().unwrap();
@@ -3082,38 +3082,59 @@ fn a_tab_on_a_local_file_comes_back_as_a_new_tab_with_a_notice() {
     std::fs::write(&file, "<title>Local notes</title><p>Kept on disk</p>").unwrap();
     let uri = url::Url::from_file_path(&file).unwrap().to_string();
     f.load(&uri, "Local notes");
-    f.browser.new_tab(main, SITE_A, false);
     f.browser.command("new_private_tab");
     f.load(&uri, "Local notes");
+    // The last tab shown is a web page, so the file's tab is restored
+    // without a view.
+    f.browser.new_tab(main, SITE_A, true);
     assert_eq!(f.uris(main).iter().filter(|tab| **tab == uri).count(), 2);
-    assert!(f.toasts().is_empty());
 
     let again = f.reopen();
-    let mut uris = again.uris(main);
-    uris.sort();
-    assert_eq!(uris, [HOME_URI, SITE_A]);
-    let restored = again.browser.workspaces.borrow()[main.index()]
-        .tabs
-        .iter()
-        .find(|tab| tab.uri() == HOME_URI)
-        .cloned()
-        .unwrap();
-    assert_eq!(restored.title(), "New Tab");
-    assert_eq!(
-        again.toasts(),
-        ["A tab with a local file was restored as a new tab. \
-          The browser does not save file addresses."]
+    assert_eq!(again.uris(main), [uri.as_str(), SITE_A]);
+    let restored = again.browser.workspaces.borrow()[main.index()].tabs[0].clone();
+    assert_eq!(restored.title(), "Local notes");
+    assert!(
+        restored.view().is_none(),
+        "the file loaded before it was shown"
     );
+    assert!(again.toasts().is_empty());
     let text = again.saved_session().unwrap();
-    assert!(!text.contains("local-notes"), "{text}");
-    assert!(!text.contains("file:"), "{text}");
+    assert!(text.contains(&uri), "{text}");
 
-    // The notice is shown once: the next snapshot no longer marks the tab.
-    again.window.window.close();
+    again.browser.select(main, 0);
+    assert!(
+        wait_until(WAIT, || restored.view().is_some_and(|view| {
+            !view.web.is_loading() && view.web.uri().as_deref() == Some(uri.as_str())
+        }) && restored.title() == "Local notes"),
+        "the restored file did not load: {:?}",
+        restored.title()
+    );
+    assert_eq!(again.problem(), None);
+
+    // The file is gone at the next start: the tab shows why it is empty.
+    // Closing the second window saves the file's tab as the selected one.
+    std::fs::remove_file(&file).unwrap();
+    drop(again);
+    let last = f.reopen();
+    assert_eq!(last.uris(main), [uri.as_str(), SITE_A]);
+    assert_eq!(last.active().uri(), uri);
+    assert!(
+        wait_until(WAIT, || last.problem().is_some()),
+        "a missing file showed no problem page"
+    );
+    assert_eq!(
+        last.problem(),
+        Some((
+            "Could not load this page".to_owned(),
+            "Check your connection and try again.".to_owned()
+        ))
+    );
+    assert_eq!(last.active().uri(), uri);
+    // The tab keeps its address for the next start.
+    last.window.window.close();
     settle();
-    let stored = session::load_from(&again.vault.store("session.json")).unwrap();
-    assert_eq!(stored.local_file_tabs(), 0);
-    assert_eq!(stored.workspaces[main.index()].tabs.len(), 2);
+    let stored = session::load_from(&last.vault.store("session.json")).unwrap();
+    assert_eq!(stored.workspaces[main.index()].tabs[0].uri, uri);
 }
 
 #[gtk4::test]
