@@ -191,6 +191,8 @@ impl Browser {
         }
         if !docked {
             close_window(view);
+            // The inspector takes the dock's place from the panels.
+            super::panels::close_panels(view);
             if inspector_view.parent().is_some() {
                 // Not the browser's: leave it to WebKit.
                 return false;
@@ -202,9 +204,15 @@ impl Browser {
         true
     }
 
-    /// Takes the inspector out of the dock of a tab view.
+    /// Takes the inspector out of the dock of a tab view. The panels stay
+    /// when they hold the dock: WebKit says the inspector closed after
+    /// they took its place.
     fn undock(&self, view: &TabView) {
-        if view.dock.end_child().is_some() {
+        if view
+            .dock
+            .end_child()
+            .is_some_and(|child| !super::panels::docked(view, &child))
+        {
             view.dock.set_end_child(None::<&gtk4::Widget>);
         }
     }
@@ -334,11 +342,25 @@ impl Browser {
         self.inspector_save.set(Some(source));
     }
 
-    /// The "Move Inspector to the Other Side" command.
+    /// The "Move Inspector to the Other Side" command. It moves the
+    /// panels when they hold the dock.
     pub(super) fn switch_inspector_side(&self) {
         let Some(view) = self.active().and_then(|tab| tab.view()) else {
             return;
         };
+        if view
+            .dock
+            .end_child()
+            .is_some_and(|child| super::panels::docked(&view, &child))
+        {
+            let side = dock_side(&view.dock).other();
+            if let Err(error) = self.inspector_layout.borrow_mut().set_side(side) {
+                tracing::warn!("Could not save where the inspector docks: {error}");
+            }
+            let share = self.inspector_layout.borrow().share(side);
+            place(&view, side, share);
+            return;
+        }
         let Some(inspector) = self.active_inspector() else {
             return;
         };
@@ -374,22 +396,22 @@ impl Browser {
     }
 }
 
-/// Whether a tab view's inspector shows, docked or in a window: the memory
-/// saver keeps such tabs loaded.
+/// Whether a tab view's inspector or panels show, docked or in a window:
+/// the memory saver keeps such tabs loaded.
 pub(super) fn inspector_open(view: &TabView) -> bool {
     view.panels.borrow().is_some()
         || view.dock.end_child().is_some()
         || view.inspector_window.borrow().is_some()
 }
 
-fn dock_side(dock: &gtk4::Paned) -> Side {
+pub(super) fn dock_side(dock: &gtk4::Paned) -> Side {
     match dock.orientation() {
         gtk4::Orientation::Horizontal => Side::Right,
         _ => Side::Bottom,
     }
 }
 
-fn dock_length(dock: &gtk4::Paned) -> i32 {
+pub(super) fn dock_length(dock: &gtk4::Paned) -> i32 {
     match dock_side(dock) {
         Side::Bottom => dock.height(),
         Side::Right => dock.width(),
@@ -399,7 +421,7 @@ fn dock_length(dock: &gtk4::Paned) -> i32 {
 /// Lays the dock out for a side and gives the inspector its share once
 /// the dock has its size for that side. Until then, positions the dock
 /// reports are the browser's, not the person's.
-fn place(view: &TabView, side: Side, share: f64) {
+pub(super) fn place(view: &TabView, side: Side, share: f64) {
     view.placing_inspector.set(true);
     view.dock.set_orientation(match side {
         Side::Bottom => gtk4::Orientation::Vertical,

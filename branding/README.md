@@ -266,8 +266,9 @@ it.
 
 The panels follow the browser's three densities. The density class is on
 the window's root (`density-compact`, `density-ultra-compact`; see
-`chrome::density_class`), so a panel inside the dock gets it. The panel
-window of 0.9.1 does not; DEV-08.1 moves the panels into the dock.
+`chrome::density_class`), so a panel inside the dock gets it. Since
+DEV-08.1 the panels live in the dock, and their toolbars follow the
+heights below; the lists follow them with DEV-04.1 and DEV-05.1.
 
 | Density | List row (minimum) | Data text | Panel toolbar (minimum) | Waterfall bar |
 | --- | --- | --- | --- | --- |
