@@ -308,6 +308,14 @@ impl ContentBlocker {
             });
     }
 
+    /// Compiles `list` in place of the first maintained list, as if it had
+    /// been downloaded: tests block loopback addresses with it.
+    #[cfg(test)]
+    pub fn install_test_list(self: &Rc<Self>, list: &str) {
+        let id = Self::compiled_id(REMOTE_LISTS[0].id);
+        self.compile(id, list.to_owned(), self.generation.get());
+    }
+
     /// One compilation that `compile` began has ended.
     fn compiled(&self) {
         self.compiles_pending

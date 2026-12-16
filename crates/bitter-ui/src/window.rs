@@ -1920,9 +1920,12 @@ impl Browser {
                                 Some("http" | "https")
                             )
                         });
+                    // Content-blocking filters are not chosen here: for a
+                    // navigation the page started, the engine still reports
+                    // the page being left at this moment. The address
+                    // notification and the document's response choose them.
                     if let Some(uri) = web.uri().filter(|_| !away) {
                         *view.requested.borrow_mut() = uri.to_string();
-                        browser.apply_filters(view, &uri);
                         // HTTPS-only mode: a redirect back to plain HTTP on
                         // a host whose HTTPS version was already asked for
                         // means the site has no secure version. The engine
@@ -2090,6 +2093,11 @@ impl Browser {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
                 && let Some(uri) = web.uri().filter(|uri| !uri.is_empty())
             {
+                // The filters follow the address the page is loading or
+                // showing, and go back with it when a load fails.
+                if let Some(view) = tab.view_for(web) {
+                    browser.apply_filters(&view, &uri);
+                }
                 if browser.is_active(&tab) && !browser.toolbar.omnibar().editing() {
                     browser.toolbar.omnibar().set_text(address_text(&uri));
                 }
@@ -2222,7 +2230,22 @@ impl Browser {
         view.web.connect_decide_policy(move |web, decision, kind| {
             use webkit6::PolicyDecisionType::*;
             if kind == Response {
-                return decide_response(decision);
+                if decide_response(decision) {
+                    return true;
+                }
+                // The page's document arrived: its filters are set before
+                // the engine is told to show it, so they are in place for
+                // everything it loads. Earlier, the address the view
+                // reports can still be that of the page before. The
+                // engine chose the document's element hiding when it asked
+                // for the page; see BACKLOG.md.
+                if let Some(uri) = main_document_uri(decision)
+                    && let Some((browser, tab)) = upgrade(&weak, &weak_tab)
+                    && let Some(view) = tab.view_for(web)
+                {
+                    browser.apply_filters(&view, &uri);
+                }
+                return false;
             }
             if !matches!(kind, NavigationAction | NewWindowAction) {
                 return false;
@@ -2802,6 +2825,21 @@ fn decide_response(decision: &webkit6::PolicyDecision) -> bool {
     false
 }
 
+/// The address of a page's document, after any redirects, when `decision`
+/// is about one.
+fn main_document_uri(decision: &webkit6::PolicyDecision) -> Option<String> {
+    let policy = decision.downcast_ref::<webkit6::ResponsePolicyDecision>()?;
+    if !policy.is_main_frame_main_resource() {
+        return None;
+    }
+    policy
+        .response()
+        .and_then(|response| response.uri())
+        .or_else(|| policy.request().and_then(|request| request.uri()))
+        .map(|uri| uri.to_string())
+        .filter(|uri| !uri.is_empty())
+}
+
 fn is_attachment(disposition: &str) -> bool {
     disposition.trim().eq_ignore_ascii_case("attachment")
 }
@@ -2963,6 +3001,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod browser_tests;
+#[cfg(test)]
+mod content_blocking_tests;
 #[cfg(test)]
 mod https_only_tests;
 #[cfg(test)]

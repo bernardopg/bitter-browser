@@ -574,7 +574,14 @@ impl Browser {
     pub(super) fn apply_filters_everywhere(&self) {
         for tab in self.loaded_tabs() {
             if let Some(view) = tab.view() {
-                self.apply_filters(&view, &tab.uri());
+                // The tab's own address changes only when a page commits:
+                // during a load it still names the page before.
+                let uri = view
+                    .web
+                    .uri()
+                    .filter(|uri| !uri.is_empty())
+                    .map_or_else(|| tab.uri(), |uri| uri.to_string());
+                self.apply_filters(&view, &uri);
             }
         }
     }

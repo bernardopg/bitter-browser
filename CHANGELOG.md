@@ -31,6 +31,15 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **"Allow ads on this site" stays on its own site.** The browser chose a
+  page's content-blocking filters from the address the engine reported
+  when the load started, and for a link or a script that leaves one site
+  for another the engine still reports the page being left at that moment.
+  A site where blocking was turned off could pass that exception to the
+  next site, and a site's own exception could be missed. The filters are
+  now chosen when the page's document arrives, from its own address, so
+  what the page loads is blocked or allowed for the right site. Element
+  hiding on such a page still follows the page before (see the backlog).
 - **A restored tab opens at its site's zoom.** A tab restored after a
   restart, reopened, opened as a new tab or loaded again after being
   unloaded took its site's saved zoom only once the page had started to
