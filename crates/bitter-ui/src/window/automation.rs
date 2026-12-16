@@ -64,6 +64,9 @@ const TOO_LARGE_MARK: &str = "bitter-agent-value-too-large:";
 
 /// The script message handler the console script reports to.
 const CONSOLE_HANDLER: &str = "bitterAgentConsole";
+/// The script message with which the page script reports, in its own
+/// world, the real input a document handled.
+const INPUT_HANDLER: &str = "bitterAgentInput";
 /// The user message with which the web process extension reports what the
 /// engine wrote to a page's console.
 const ENGINE_CONSOLE: &str = "bitter-console";
@@ -263,12 +266,24 @@ pub(super) struct InputWatch {
     watch: LoadWatch,
     refused: u64,
     before: Vec<String>,
+    /// How many button releases and key releases the page had reported.
+    released: (u64, u64),
 }
 
 impl InputWatch {
     /// Whether a load began since the input.
     pub(super) fn load_began(&self) -> bool {
         self.watch.started.get()
+    }
+
+    /// How many real input events of `kind` the page had reported when
+    /// the watch was made.
+    pub(super) fn input_seen(&self, kind: &str) -> u64 {
+        match kind {
+            "mouseup" => self.released.0,
+            "keyup" => self.released.1,
+            _ => 0,
+        }
     }
 }
 
@@ -879,19 +894,16 @@ impl Browser {
                     ..Request::default()
                 }));
                 network.network.push(entry.clone());
-                network.began();
+                let open = network.began(&entry);
                 // The resource's handlers hold the log and the entry weakly:
                 // the entry holds the resource, and the resource holds the
                 // engine's page. Strong links would form a cycle that kept
                 // every closed page, and its web process, alive.
-                let open = Rc::new(Cell::new(true));
                 let ended = {
-                    let (log, open) = (Rc::downgrade(&network), open);
+                    let log = Rc::downgrade(&network);
                     move || {
-                        if open.replace(false)
-                            && let Some(log) = log.upgrade()
-                        {
-                            log.ended();
+                        if let Some(log) = log.upgrade() {
+                            log.ended(&open);
                         }
                     }
                 };
@@ -942,6 +954,17 @@ impl Browser {
                 });
             });
 
+        // A new load makes the engine forget the requests under way: the
+        // log forgets them too (see `AgentLog::abandon_open`).
+        let forgetting = Rc::downgrade(&log);
+        view.web.connect_load_changed(move |_, event| {
+            if event == webkit6::LoadEvent::Started
+                && let Some(log) = forgetting.upgrade()
+            {
+                log.abandon_open();
+            }
+        });
+
         let _ = view.diagnostics.set((log.clone(), script));
         log
     }
@@ -987,6 +1010,18 @@ impl Browser {
             &[],
             &[],
         ));
+
+        // The real input each document handled, as the page script
+        // reports it (see `page_handled`).
+        view.content
+            .register_script_message_handler(INPUT_HANDLER, Some(WORLD));
+        let reported = Rc::downgrade(&log);
+        view.content
+            .connect_script_message_received(Some(INPUT_HANDLER), move |_, value| {
+                if let Some(log) = reported.upgrade() {
+                    log.note_input(value.to_str().as_str());
+                }
+            });
 
         // What the client changed about the network holds for this page.
         self.agent_refilter(view);
@@ -2352,8 +2387,10 @@ impl Browser {
     /// Starts watching what an input does: a load, a refused navigation,
     /// a new tab.
     pub(super) fn begin_input(&self, view: &TabView) -> InputWatch {
+        let seen = |kind| view.agent.get().map_or(0, |log| log.input_seen(kind));
         InputWatch {
             watch: LoadWatch::new(view),
+            released: (seen("mouseup"), seen("keyup")),
             refused: self.agent.refused.get(),
             before: self
                 .all_tabs()
@@ -2698,6 +2735,11 @@ document.getElementById("slow").addEventListener("click", (event) => {
                     &[],
                     "<p>busy</p><script>fetch('/slow.json').then(() => { document.title = 'Done'; });</script>",
                 ),
+                "/hanging" => page(
+                    "Hanging",
+                    &[],
+                    "<p>hanging</p><script>fetch('/forever');</script>",
+                ),
                 "/forever" => {
                     std::thread::sleep(Duration::from_secs(20));
                     page("Forever", &[], "<p>late</p>")
@@ -2794,6 +2836,46 @@ document.getElementById("slow").addEventListener("click", (event) => {
         value
             .as_str()
             .unwrap_or_else(|| panic!("not text: {value}"))
+    }
+
+    #[gtk4::test]
+    fn requests_the_engine_forgets_at_a_new_load_leave_the_network_idle() {
+        let server = site();
+        let f = Fixture::new();
+        load(
+            &f,
+            "page.navigate",
+            json!({ "url": format!("{}/hanging", server.base) }),
+        );
+        let view = f.active().view().unwrap();
+        let log = view.agent.get().unwrap().clone();
+        assert!(log.in_flight.get() >= 1, "/forever is under way");
+        // On a busy computer, the start of the next load can reach the
+        // browser before the end of a request of the page it replaces.
+        // The engine forgets its requests when a load starts, so it never
+        // reports that end: the same happens here when the signal comes
+        // while /forever is still under way (seen on 2026-12-16).
+        view.web
+            .emit_by_name::<()>("load-changed", &[&webkit6::LoadEvent::Started]);
+        assert_eq!(log.in_flight.get(), 0);
+        assert_eq!(
+            text(
+                &ok(
+                    &f,
+                    "page.wait",
+                    json!({ "network_idle": true, "timeout_ms": 5000 })
+                )["message"]
+            ),
+            "The network is idle."
+        );
+        let listed = ok(&f, "page.network", json!({}));
+        let slow = listed["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|request| text(&request["url"]).ends_with("/forever"))
+            .expect("the request is listed");
+        assert!(text(&slow["error"]).contains("next page"), "{slow}");
     }
 
     #[gtk4::test]
@@ -5412,6 +5494,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
             ErrorKind::Unauthorized
         );
         assert_eq!(ask("127.0.0.1"), "denied");
+        // The page reported the click: the browser waited for that, and
+        // asked the page nothing between the press and the click.
+        let log = f.active().view().unwrap().agent.get().unwrap().clone();
+        assert_eq!(log.input_seen("mouseup"), 1);
         let seen = ok(&f, "browser.permissions", json!({ "clear": true }));
         assert_eq!(
             seen["requests_seen"],

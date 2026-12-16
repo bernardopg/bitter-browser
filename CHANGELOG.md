@@ -40,6 +40,22 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **Clearing browsing data now notes in the log when it is done.** Site
   data is removed after the history, in the engine's network process; the
   log line says when all of it is gone.
+- **A program's wait for an idle network no longer hangs after a page
+  change on a busy computer.** WebKitGTK forgets the requests under way
+  when a new page starts loading, so it never reports the end of a
+  request the old page cancelled if that news comes after the start of
+  the new load. The browser counted such a request as under way for
+  good, and `page.wait` with `network_idle` ran out after 30 seconds.
+  Those requests now end when the new load starts, and the network log
+  says why.
+- **A click by a program keeps what only a person's gesture allows.**
+  After a real click the browser asked the page every few milliseconds
+  whether it had handled the click. When the click took longer than a
+  moment to arrive, as on a busy computer, a question came between the
+  press and the click, took the click's user activation away, and the
+  engine refused what the page asked for, such as a notification
+  permission. The page now reports the input it handled, and the browser
+  asks it nothing until then.
 
 ## [0.9.1] - 2026-12-16
 
