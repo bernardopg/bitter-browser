@@ -137,7 +137,11 @@ Xvfb, with its socket in the same private runtime directory, and sets
 `scripts/wayland-check.sh` checks that the browser starts there. The
 CI job *Tests on Wayland* runs the whole suite in that mode; a part that
 needs X11 input returns early through `test_support::skipped_on_wayland`.
-The smoke test needs X11 (`xdotool`, X Test). With `--broadway` it runs
+The smoke test runs there too, in the same job: without `xdotool` and X
+Test it drives the window through its actions on the session bus
+(`org.gtk.Actions`, what its shortcuts run) and the automation socket,
+and prints `skipped on Wayland:` with the reason for each step that needs
+real input, then their count. With `--broadway` it runs
 GTK's Broadway daemon (`gtk4-broadwayd`; `BITTER_BROADWAYD` names another)
 instead, with its sockets in the private runtime directory and no TCP
 port, and sets `GDK_BACKEND=broadway`; the sandbox probe runs there in

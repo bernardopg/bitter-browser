@@ -212,7 +212,8 @@ This installs `bitter-ui`, the `bitter-cli` launcher, its shell completions
 and its manual page.
 
 The browser needs a graphical session. The end-to-end WebKit smoke test runs
-under Xvfb; see [daily browsing](docs/daily-browsing.md#verification).
+under Xvfb and, with the steps that need real input skipped, on a headless
+Weston; see [daily browsing](docs/daily-browsing.md#verification).
 
 ## Documentation
 

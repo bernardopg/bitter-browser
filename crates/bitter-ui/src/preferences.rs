@@ -1491,6 +1491,11 @@ mod tests {
     #[gtk4::test]
     fn the_empty_permission_list_is_readable() {
         let _guard = crate::test_support::gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         adw::init().unwrap();
         let profile = tempfile::tempdir().unwrap();
         let state = Rc::new(RefCell::new(ConfigStore::open(
