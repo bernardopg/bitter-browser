@@ -5,20 +5,24 @@ page can still reach, and how each statement is checked. This is the
 evidence for SEC-01 in the [task list](../TASKS.md); the
 [threat model](threat-model.md) says which threats it answers.
 
-**State on 2026-12-15:** native packages on x86-64 under X11 are checked,
+**State on 2026-12-16:** native packages on x86-64 under X11 are checked,
 and so is what the browser does when the sandbox cannot start. The
 development build is checked under X11 (Xvfb), Wayland (Weston) and
-Broadway, by hand and in continuous integration. The Flatpak is not yet
-(SEC-01.4). The results on aarch64 and on a real Ubuntu kernel come from
-continuous integration and are not recorded here until its first run.
+Broadway, by hand and in continuous integration. The Flatpak is checked
+on x86-64 by hand, with every permission of its manifest given a reason
+[below](#inside-the-flatpak); continuous integration runs the same probe on
+the installed bundle on x86-64 and aarch64, and its results are recorded
+after the first run. The results on aarch64 and on a real Ubuntu kernel
+come from continuous integration and are not recorded here until its
+first run.
 
 ## The processes
 
 | Process | Runs | Confined by |
 | --- | --- | --- |
 | `bitter-ui`, the browser | The window, the profile, the navigation policy, permission answers | Nothing: it is the person's program, with their account's access |
-| `WebKitWebProcess`, one or more per site | Pages: HTML, scripts, layout, media decoding | bubblewrap, a seccomp filter and a bus proxy; see the layers below |
-| `WebKitNetworkProcess`, one per profile session | HTTP, TLS, cookies, cache, web storage on disk | **Nothing.** WebKitGTK does not sandbox its network process: it has the namespaces, the file system and the session bus of the browser |
+| `WebKitWebProcess`, one or more per site | Pages: HTML, scripts, layout, media decoding | bubblewrap, a seccomp filter and a bus proxy; see the layers below. Inside the Flatpak, a sandbox that Flatpak makes for it |
+| `WebKitNetworkProcess`, one per profile session | HTTP, TLS, cookies, cache, web storage on disk | **Nothing.** WebKitGTK does not sandbox its network process: it has the namespaces, the file system and the session bus of the browser. Inside the Flatpak that is the application sandbox |
 | `xdg-dbus-proxy`, one per web process | Filters what a web process may say on the session bus and the accessibility bus | bubblewrap and a seccomp filter of its own |
 | Image loaders (`glycin-*`, on systems where GTK uses glycin) | Decode images for the browser's own interface | Their own bubblewrap sandbox |
 
@@ -107,6 +111,138 @@ The network process is outside all of this. It reads what sites send
 WebKitGTK's design and the browser cannot change it; the threat model
 counts it as part of the trusted base.
 
+## Inside the Flatpak
+
+In the Flatpak there are two sandboxes. The **application sandbox** holds
+the browser and its network process, with the permissions of the
+manifest (`flatpak/br.com.bebitterbebetter.browser.Bitter.json`). Each
+**web process** gets a sandbox of its own inside it. A Flatpak cannot run
+bubblewrap itself, so WebKitGTK asks Flatpak's portal for that sandbox:
+the browser starts `flatpak-spawn --sandbox --no-network --expose-pids
+--watch-bus` with the flags `share-gpu`, `share-display`, `share-sound`,
+`allow-a11y` and `allow-dbus`, and the portal starts the web process on
+the host through `flatpak run --sandbox`, with the host's bubblewrap. The
+web process gets none of the application's files or permissions except
+what those flags name, and never the network.
+
+**When the portal cannot make that sandbox, WebKitGTK starts the web
+process without one.** At its first web process WebKitGTK runs
+`flatpak-spawn --sandbox --directory=/ --sandbox-expose-path-ro-try=/this_path_doesnt_exist echo`
+(`isFlatpakSpawnUsable` in `ProcessLauncherGLib.cpp`). If that fails, it
+prints "flatpak-spawn --sandbox is not usable. Sandboxed processes will be
+spawned without a sandbox." and starts every web process as a plain child
+of the browser: inside the application sandbox only, with the browser's
+mount, PID and network namespaces, its files (the profile included) and
+its session bus. Nothing else tells the person or the browser.
+
+One cause is known, found on 2026-12-16. Flatpak's portal (`flatpak-portal`,
+started by the session bus) runs `flatpak run --sandbox`, which finds the
+application by its installation. Before Flatpak 1.15.6 (stable: 1.16.0)
+it does so with the portal's own environment; from then on with the
+environment of the `flatpak run` that started the browser (Flatpak's
+NEWS: "For subsandboxes started by flatpak-portal, inherit environment
+variables from the `flatpak run` that started the original instance",
+#5278). With Flatpak 1.14, when the session's environment points at
+another user installation than the browser was started with
+(`FLATPAK_USER_DIR`, `XDG_DATA_HOME` or `HOME` set differently),
+`flatpak run` answers "app/br.com.bebitterbebetter.browser.Bitter/… not
+installed" and every web process runs without a sandbox of its own. An
+installation from Flathub in `~/.local/share/flatpak` or
+`/var/lib/flatpak`, started from a session whose environment was not
+changed, finds the same installation: Flatpak 1.14.6 then gives every
+layer (checked in an Ubuntu 24.04 container). So the sandbox of a web
+process needs host Flatpak 1.16.0 or later, or Flatpak 1.14 with the same
+installation in the session's environment and the browser's. Any other
+failure of the portal (no `flatpak-portal`, a host older than 1.5.2, which
+WebKit names as its floor) ends the same way. The probe runs WebKit's test
+itself, prints what it answered, and fails on it and on WebKit's warning
+in the browser's log; the open questions are in the
+[backlog](../BACKLOG.md).
+
+`scripts/sandbox-probe.py --flatpak` checks both, from outside, on the
+installed application. Checked by hand on 2026-12-16 with Flatpak 1.18.6,
+bubblewrap 0.13.1 and the GNOME 51 runtime (WebKitGTK 2.54.4) on Arch
+Linux, x86-64, under X11: every layer of both.
+
+### The application sandbox
+
+| Layer | What the probe reads |
+| --- | --- |
+| Runs in a Flatpak sandbox | `/.flatpak-info` exists in the browser's file system |
+| User, mount and PID namespaces | Each differs from the probe's, on the host |
+| Seccomp filter, no new privileges | `Seccomp: 2`, `NoNewPrivs: 1` |
+| Home directory hidden | The probe's canary file does not exist there. The account's home does not exist either, or holds only the empty directories down to Flatpak's user installation, which is itself empty: Flatpak hides that installation (`FLATPAK_USER_DIR`, by default `~/.local/share/flatpak`) with an empty directory at its path, and bubblewrap creates the directories above it (`flatpak-context.c`, "Hide the flatpak dir by default"). Any file, link or other directory there fails the probe |
+| Session bus proxied | Its bus socket is Flatpak's proxy, not the session bus, which does not exist there |
+| Permissions | `flatpak info --show-permissions` gives exactly the manifest's `finish-args`, and each has a reason in the table below |
+
+The network namespace is the host's: the network process needs it. The
+browser can write to its own data in `~/.var/app/br.com.bebitterbebetter.browser.Bitter`
+and to the downloads directory, and sees no other file of the account.
+
+### The web process inside the Flatpak
+
+The probe checks the same ten layers as on a native install. Five of them
+are made differently, and the probe expects that:
+
+| Layer | Inside the Flatpak | Why |
+| --- | --- | --- |
+| Started through bubblewrap | A bubblewrap of its own, below the application's | Flatpak's portal starts it; WebKit's own bubblewrap command is not used |
+| User namespace | **The application's**, in which the web process holds no capability (`CapEff` is 0); never the host's | Flatpak places the web process in the browser's PID namespace (`--expose-pids`), so WebKit can follow it, and for that it joins the application's user namespace. The probe checks both conditions instead of a namespace of its own |
+| Seccomp filter | Flatpak's filter | WebKit's own filter is not added there. The probe reads `Seccomp: 2`, as on a native install |
+| Session bus proxied | `/run/flatpak/bus`, the same path as the browser's, but a proxy of its own that lets it reach portals only | The probe compares the sockets the two paths are, not the addresses |
+| Home directory hidden | As in the application sandbox: the empty directories down to the hidden user installation may be there, nothing else | `flatpak run --sandbox` hides the installation the same way. On a native install the home directory must not exist at all |
+
+What a web process reaches there, read on 2026-12-16:
+
+- **Files:** the runtime (`/usr`) and the application (`/app`), read only.
+  Nothing of the account's home and nothing of the application's data,
+  cache or downloads: everything it can write is a temporary file system
+  of its own. The GStreamer registry and the media keys directory of a
+  native install are not there.
+- **Devices:** `/dev/dri` (the `share-gpu` flag), `/dev/snd` (with the
+  sound socket) and `/dev/udmabuf` and `/dev/ntsync` where the machine has
+  them. No camera device: a camera goes through the camera portal.
+- **The display, the sound server and the accessibility bus:** the X11 or
+  Wayland socket, PulseAudio's socket and a proxy of the accessibility bus,
+  from the flags above.
+- **The host's IPC namespace**, because the application has
+  `--share=ipc`; on a native install the web process shares it too.
+- **No network** of its own, no other process outside its sandbox.
+
+### Permissions of the manifest
+
+Every permission of the manifest, with the reason it is there. The probe
+fails when the installed application has a permission this table does not
+name, and its self-test fails when the manifest has one without a reason
+here. Checked on 2026-12-16; none could be removed without losing a
+feature.
+
+| Permission | Needed for | Decision |
+| --- | --- | --- |
+| `--share=network` | The network process fetches every page. Web processes do not get it (`--no-network`) | Kept |
+| `--share=ipc` | X11's shared memory extension (MIT-SHM), which GTK, cairo and Mesa use under X11. Flatpak's linter refuses X11 without it (`finish-args-x11-without-ipc`). Web processes inherit it; on a native install they share the host's IPC namespace as well | Kept |
+| `--socket=wayland` | Showing the window on a Wayland desktop | Kept |
+| `--socket=fallback-x11` | Showing the window on an X11 desktop. Flatpak gives the X11 socket only where there is no Wayland, so a Wayland session never has both. Flatpak before 1.17 stores it as `x11` and `fallback-x11` (so that a Flatpak that does not know `fallback-x11` still gives X11), and `flatpak info --show-permissions` then lists both; every Flatpak that knows `fallback-x11` lets it decide. The probe accepts `x11` only next to `fallback-x11`, and only while the manifest asks for `fallback-x11` alone | Kept |
+| `--device=dri` | The graphics card: GTK's renderer, WebKit's accelerated compositing, WebGL and video decoding. Web processes get it through `share-gpu` | Kept |
+| `--socket=pulseaudio` | Sound of pages, and the microphone a site asks for, which the browser grants per site. It also brings `/dev/snd` | Kept |
+| `--filesystem=xdg-download` | Downloads are saved straight to the downloads directory unless the person chose to be asked, and the downloads list opens them there. Read and write to that directory only; web processes do not see it | Kept |
+| `--talk-name=org.freedesktop.secrets` | The key of a profile protected by the system keyring (`crates/bitter-ui/src/keyring.rs` speaks the Secret Service API). This reaches every item of an unlocked keyring: the widest permission of the manifest. The Secret portal would give the browser a secret of its own instead; recorded in the [backlog](../BACKLOG.md) | Kept |
+
+These need no permission of the manifest:
+
+- **The file chooser** (asking where to save, uploads, importing): GTK
+  uses the file chooser portal, and the document portal gives the browser
+  the chosen file only.
+- **Printing** through the print portal, **notifications** through the
+  notification portal, and **opening a downloaded file or its folder**
+  through the portal that opens files.
+- **The camera**, which WebKit asks for through the camera portal.
+- **The automation socket.** `bitter-cli agent` and the MCP server find
+  the browser in `$XDG_RUNTIME_DIR/app/br.com.bebitterbebetter.browser.Bitter/bitter-browser`,
+  the part of the runtime directory that Flatpak shares between the
+  application's instances and the host.
+- **The keyring's own unlock dialog**, which the keyring daemon shows.
+
 ## What a page can reach
 
 Checked by two browser tests and a smoke scenario with a page opened from
@@ -153,7 +289,12 @@ ten layers above on every web process.
 | `.rpm`, Fedora Rawhide | x86-64 | X11 | | | Not run yet | *Packages* workflow |
 | `.deb`, `.rpm` and portable archive | aarch64 | X11 | | | Not run yet | *Packages* workflow |
 | `.deb` on a real Ubuntu 26.04 kernel (AppArmor limits user namespaces) | x86-64 | X11 | | | Not run yet | *Packages* and *CI* workflows, on the runner itself |
-| Flatpak | both | | | | Not checked | SEC-01.4 |
+| Flatpak bundle (GNOME 51 runtime), Arch Linux host, Flatpak 1.18.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer of the application sandbox and of each web process | 2026-12-16, development machine, user installation in a temporary directory |
+| Flatpak bundle, Ubuntu 26.04 runner, Flatpak 1.16.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.11.1 | Every layer of the application sandbox and of each web process. The first run failed the application on the home directory and on `--socket=x11`, both misread by the probe ([Inside the Flatpak](#inside-the-flatpak)) | 2026-12-16, *Packages* runs 49727907131 (first) and 49734206664 |
+| Flatpak bundle, Ubuntu 24.04 runner, Flatpak 1.14.6 | aarch64 | X11 (Xvfb) | 2.54.4 | 0.9.0 | **No sandbox of its own for any web process**: WebKit's test of `flatpak-spawn --sandbox` failed (the portal looked in the test session's installation) | 2026-12-16, *Packages* run 49727907131; the job moved to Ubuntu 26.04 |
+| Flatpak bundle built on the development machine, Ubuntu 24.04 container, Flatpak 1.14.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.9.0 | The same failure, "not installed"; every layer once `FLATPAK_USER_DIR` named the installation for the whole session | 2026-12-16, container on the development machine, as a user that is not root |
+| The same bundle, Ubuntu 26.04 container, Flatpak 1.16.6, installation in `~/.local/share/flatpak` | x86-64 | X11 (Xvfb) | 2.54.4 | 0.11.1 | Every layer of the application sandbox and of each web process | 2026-12-16, container on the development machine, as a user that is not root |
+| Flatpak bundle, Ubuntu 26.04 runner, Flatpak 1.16.6 | aarch64 | X11 (Xvfb) | 2.54.4 | 0.11.1 | Every layer of the application sandbox and of each web process | 2026-12-16, *Packages* run 49734206664 |
 | Build from this repository, Arch Linux | x86-64 | X11 (Xvfb) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Rust checks and coverage* |
 | Build from this repository, Arch Linux | x86-64 | Wayland (Weston 15.0.1, headless) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Tests on Wayland* |
 | Build from this repository, Arch Linux | x86-64 | Broadway (`gtk4-broadwayd`) | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, development machine; *CI*, job *Tests on Wayland* |
@@ -194,6 +335,9 @@ Found while writing the probe, on 2026-12-12.
 | A web process has the sound, camera and graphics devices whatever a site was allowed | Not the browser's to change; the browser decides what a page may use |
 | The portable archive installed on a system without a font, where GTK then ends with a segmentation fault | Fixed: its installer says so and stops |
 | Root in a container with `systempaths=unconfined` changes kernel settings of the host | The check was rewritten; see the warning below |
+| Inside the Flatpak, the browser can read every item of an unlocked keyring (`--talk-name=org.freedesktop.secrets`) | Open: the Secret portal would avoid it; in the [backlog](../BACKLOG.md) (found 2026-12-16) |
+| Inside the Flatpak, when `flatpak-spawn --sandbox` fails WebKitGTK starts every web process without a sandbox of its own and only prints a warning. With Flatpak 1.14 it fails when the session's environment finds the application in another installation; it did on the aarch64 runner (Ubuntu 24.04) | Open, in the [backlog](../BACKLOG.md): what the browser should do is the owner's decision. The probe fails on it; *Packages* runs on Flatpak 1.16 (found 2026-12-16) |
+| Inside the Flatpak, in a locale the runtime does not have, `flatpak-spawn` refuses its arguments, every web process fails and the browser aborts. Flatpak sets `PS1` with a character outside ASCII, WebKit passes the environment on, and without the locale the arguments are read as ASCII | Open, in the [backlog](../BACKLOG.md) (found 2026-12-16 in a test installation without the Locale extension; the probe runs in `C.UTF-8`) |
 
 ## Running the checks
 
@@ -211,6 +355,15 @@ python3 scripts/sandbox-probe.py --summarize sandbox-probe.json
 # (needs gtk4-broadwayd, in libgtk-4-bin on Debian and Ubuntu).
 scripts/headless-session.sh --wayland -- python3 scripts/sandbox-probe.py target/debug/bitter-ui
 scripts/headless-session.sh --broadway -- python3 scripts/sandbox-probe.py target/debug/bitter-ui
+
+# The installed Flatpak (the application sandbox, each web process and
+# the permissions). The probe looks for a user installation in
+# ~/.local/share/flatpak of the account, because the session hides
+# XDG_DATA_HOME; FLATPAK_USER_DIR names another one. With Flatpak 1.14
+# export FLATPAK_USER_DIR before the session starts, so that Flatpak's
+# portal, which the session's bus starts, finds the same installation.
+scripts/headless-session.sh -- python3 scripts/sandbox-probe.py --flatpak \
+  --label "Flatpak" --json sandbox-probe-flatpak.json
 
 # What a page can reach.
 GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo \
@@ -275,6 +428,10 @@ In continuous integration:
   package on its distributions and both architectures, with the report in
   the job summary and as an artifact. It is part of the required
   *Packages result*.
+- *Packages*, job *Flatpak bundle*: the probe with `--flatpak` on the
+  installed bundle, on x86-64 and aarch64, both on Ubuntu 26.04 runners
+  (Flatpak 1.16), with the report in the job summary and as an artifact. It is part of the required *Packages
+  result*.
 - *Packages*, job *smoke*: the page boundaries in
   `scripts/daily-smoke.py`, and the probe on the installed `.deb` on the
   Ubuntu runner itself.
@@ -295,7 +452,12 @@ In continuous integration:
   every layer.
 - `scripts/sandbox-probe.py --self-test`: each layer removed from a
   made-up process tree fails the probe by name; a value that cannot be
-  read fails; a browser without a web process fails.
+  read fails; a browser without a web process fails. The same for a
+  made-up Flatpak tree, the application sandbox and the permissions;
+  Flatpak's hidden installation in a real directory tree (only empty
+  directories pass); `x11` next to `fallback-x11`; WebKit's test of
+  `flatpak-spawn` and its warning; and every `finish-args` entry of the
+  manifest must have a reason in the table of permissions above.
 - `window::sandbox_tests::a_local_page_reads_no_other_file_and_opens_no_browser_page`
   and `window::sandbox_tests::a_web_page_loads_nothing_from_the_file_system`:
   every row of the table above, in the real window on a temporary
