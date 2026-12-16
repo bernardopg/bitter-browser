@@ -839,6 +839,15 @@ impl Session {
         // The filters of every profile, the person's and automation's.
         unlocked.data.filter_lists = self.roots.filters.lists.clone();
         unlocked.data.compiled_filters = self.roots.filters.compiled.clone();
+        // A temporary profile is removed when its session ends. The
+        // engine's network process writes the sites' data on its own
+        // schedule, also after that removal, and made the directories
+        // again: the sites' data of a temporary profile stays in memory.
+        unlocked.data.web_data_in_memory = self
+            .automation
+            .borrow()
+            .as_ref()
+            .is_some_and(|automation| automation.temporary);
         crate::startup_step("profile unlocked");
         if let Some(registry) = self.registry.borrow_mut().as_mut() {
             for result in [
@@ -2073,6 +2082,14 @@ mod tests {
                 .as_ref()
                 .map(|current| current.entry.name.clone())
         };
+        // Whether the engine keeps the sites' data of the window in memory.
+        let in_memory = |session: &Session| {
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .map(|current| current.window.web_data_in_memory())
+        };
         let places = |part: &str| {
             let roots = system().below(Path::new(part));
             [roots.config, roots.data, roots.cache]
@@ -2102,6 +2119,9 @@ mod tests {
         default.start();
         assert!(!setup.failed.get(), "{:?}", default.failures.borrow());
         assert_eq!(name_of(&default).as_deref(), Some(AGENT_PROFILE));
+        // Profiles that are kept keep the sites' data on disk.
+        assert_eq!(in_memory(&session), Some(false));
+        assert_eq!(in_memory(&default), Some(false));
         default.end_automation();
         quit(default);
         session.end_automation();
@@ -2127,6 +2147,9 @@ mod tests {
         session.start();
         assert!(!setup.failed.get(), "{:?}", session.failures.borrow());
         assert_eq!(name_of(&session).as_deref(), Some("Agent temporary"));
+        // The engine writes nothing of the sites into it: its network
+        // process could do so after the removal below.
+        assert_eq!(in_memory(&session), Some(true));
         for place in places(&own).iter().chain(&places("automation/temporary/1")) {
             assert!(place.is_dir(), "{}", place.display());
         }
