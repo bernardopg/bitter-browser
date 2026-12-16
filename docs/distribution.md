@@ -376,7 +376,11 @@ from the *Release* workflow:
    `bitter-browser-bin` with `makepkg`, runs `namcap`, writes each `.SRCINFO`
    and installs both packages. On a release, `packaging/arch/make-repo.sh`
    signs the package and builds the signed pacman repository.
-5. **flatpak**: builds the bundle offline, installs it and checks the version.
+5. **flatpak**: builds the bundle offline, installs it, checks the version,
+   drives it over MCP, and checks the application sandbox, the sandbox of
+   each web process and the installed permissions against the manifest
+   with `scripts/sandbox-probe.py --flatpak`; see
+   [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
 6. **install**: installs each package on Debian 13, Ubuntu 26.04, Linux Mint
    23, Fedora 44, Fedora Rawhide, Arch and openSUSE Tumbleweed, checks the
    installed files, then removes it (`packaging/linux/test-install.sh`).

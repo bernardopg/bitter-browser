@@ -83,7 +83,8 @@ are active in each package the project ships. The threat model names this
 task as the place where that is verified.
 
 **Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
-#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 and .7
+#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 written
+on branch `sec/sec-01-4-flatpak` and waiting for its first CI run; .7
 open).
 [docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
 every web process of version 0.9.0 had all ten layers (bubblewrap; user,
@@ -92,8 +93,10 @@ home directory, no profile and no direct session bus) in a build of the
 repository and in the `.deb`, `.rpm`, pacman and portable packages on
 x86-64 under X11, and on 2026-12-15 in CI for every native package on
 x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
-all ten under X11, Wayland and Broadway (SEC-01.5). Not checked yet: the
-Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
+all ten under X11, Wayland and Broadway (SEC-01.5). On 2026-12-16 the
+Flatpak bundle on x86-64 had every layer of the application sandbox and
+of the sandbox Flatpak makes for each web process, by hand (SEC-01.4); not
+yet in CI. Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
   (SEC-01.6).
@@ -105,6 +108,9 @@ Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#fin
 - WebKitGTK's network process is not confined at all, and a web process
   has the sound, camera and graphics devices: stated in the document and
   the threat model; not the browser's to change.
+- Inside the Flatpak, `--talk-name=org.freedesktop.secrets` reaches every
+  item of an unlocked keyring, and a locale the runtime lacks stops every
+  web process from starting: both in `BACKLOG.md` (SEC-01.4).
 
 - [x] **SEC-01.1 — Spike and probe.** Find how to observe the sandbox of a
   running browser from outside, on the development machine (Arch, native):
@@ -179,6 +185,28 @@ Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#fin
   the browser needs and remove what it does not. *Done when* the report is
   in CI and every permission of the manifest has a reason in
   `docs/sandbox.md`.
+  *State (2026-12-16):* written and run by hand; the box waits for the
+  first run of the workflow. `scripts/sandbox-probe.py --flatpak` starts
+  the installed application through `flatpak run`, checks the application
+  sandbox around the browser against the host, checks each web process,
+  whose sandbox Flatpak's portal makes (`flatpak-spawn --sandbox
+  --expose-pids`), and compares `flatpak info --show-permissions` with the
+  manifest's `finish-args`. Inside Flatpak the web process shares the
+  application's user namespace with no capability, its seccomp filter is
+  Flatpak's and its bus proxy has the same path as the browser's; the
+  probe expects that, with the reasons in
+  [Inside the Flatpak](docs/sandbox.md#inside-the-flatpak). Every
+  permission has a reason there, and `--self-test` fails when one has
+  none. None was removed: a feature needs each one, and the table says
+  which.
+  Run by hand on 2026-12-16 with the bundle built from this branch in a
+  temporary user installation (Arch, Flatpak 1.18.6, GNOME 51, WebKitGTK
+  2.54.4, x86-64, X11): every layer of both sandboxes; with a
+  `--filesystem=home` override the probe failed on the home directory and
+  on the permission, by name. The *Flatpak bundle* job of the *Packages*
+  workflow now runs the probe on x86-64 and aarch64 and uploads the report
+  (`sandbox-probe-flatpak-<arch>`); the box is ticked when that run passes
+  on both.
 - [x] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
   Wayland compositor and Broadway (headless without Xvfb). *Done when*
   each has a row, or a reason why it cannot be run in CI and a line in the

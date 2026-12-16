@@ -42,6 +42,17 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   ([docs/distribution.md](docs/distribution.md#not-shipped-yet)).
 - The GitHub social preview image, uploaded by hand in the repository
   settings (owner).
+- The Flatpak's keyring: keep the profile key through the Secret portal
+  (`org.freedesktop.portal.Secret`) instead of the Secret Service, so the
+  manifest can drop `--talk-name=org.freedesktop.secrets`, which reaches
+  every item of an unlocked keyring. Found in SEC-01.4 on 2026-12-16; it
+  changes where existing Flatpak profiles keep their key.
+- The Flatpak in a locale its runtime lacks: `flatpak-spawn` reads its
+  arguments as ASCII, refuses the `PS1` that Flatpak sets (it holds a
+  character outside ASCII and WebKit passes the environment on), and no
+  web process starts. Seen on 2026-12-16 in a test installation without
+  the Locale extension (SEC-01.4); the browser could drop `PS1` before
+  WebKit starts.
 
 ## Developer tools
 

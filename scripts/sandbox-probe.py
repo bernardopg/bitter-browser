@@ -4,6 +4,8 @@
     scripts/headless-session.sh [--wayland | --broadway] -- \
         python3 scripts/sandbox-probe.py BINARY
         [--label TEXT] [--json FILE] [--timeout SECONDS]
+    scripts/headless-session.sh -- \
+        python3 scripts/sandbox-probe.py --flatpak [APP_ID] [--label TEXT] [--json FILE]
     python3 scripts/sandbox-probe.py --summarize REPORT.json
     python3 scripts/sandbox-probe.py --self-test
 
@@ -17,6 +19,18 @@ without the home directory, and a filtering proxy in front of the session
 bus. Each of these is a layer the probe checks on every web process. The
 network process is not confined by WebKitGTK; the probe reports that and
 does not fail on it. See docs/sandbox.md for what each layer protects.
+
+With --flatpak the probe starts the installed Flatpak through `flatpak run`
+instead (FLATPAK_USER_DIR names a user installation elsewhere). Inside
+Flatpak WebKit does not run bubblewrap itself: it asks Flatpak's portal for
+a sandbox for each web process (`flatpak-spawn --sandbox --expose-pids`).
+That sandbox joins the user namespace of the application, because Flatpak
+needs it to place the web process in the browser's PID namespace, so there
+the user-namespace layer means a namespace other than the host's in which
+the web process holds no capability. The probe also checks the application
+sandbox around the browser itself, and compares the permissions of the
+installed application with the manifest's `finish-args`, each of which
+needs a reason in docs/sandbox.md.
 
 The display is the session's: X11 (Xvfb) by default, a Wayland compositor
 with --wayland, GTK's Broadway daemon with --broadway. The report says
@@ -41,13 +55,15 @@ from pathlib import Path
 
 APP_ID = "br.com.bebitterbebetter.browser.Bitter"
 REPOSITORY = Path(__file__).resolve().parent.parent
+MANIFEST = REPOSITORY / "flatpak" / f"{APP_ID}.json"
+SANDBOX_DOCUMENT = REPOSITORY / "docs" / "sandbox.md"
 NAMESPACES = ("user", "mnt", "pid", "net", "ipc", "uts", "cgroup")
 
 # The layers every web process must have, in the order they are reported.
 # Each entry: name, what it means for a person reading the report.
 LAYERS = (
     ("bubblewrap", "started through bwrap"),
-    ("user_namespace", "a user namespace of its own"),
+    ("user_namespace", "a user namespace of its own (in Flatpak: not the host's, no capability)"),
     ("mount_namespace", "a mount namespace of its own"),
     ("pid_namespace", "a PID namespace of its own"),
     ("network_namespace", "a network namespace of its own (no network)"),
@@ -57,6 +73,25 @@ LAYERS = (
     ("profile_hidden", "the profile's databases are not in its file system"),
     ("session_bus_proxied", "the session bus is reached through a proxy only"),
 )
+
+# The layers of the Flatpak application sandbox around the browser itself,
+# checked against the probe's own process on the host.
+APPLICATION_LAYERS = (
+    ("flatpak", "runs in a Flatpak sandbox"),
+    ("user_namespace", "a user namespace other than the host's"),
+    ("mount_namespace", "a mount namespace other than the host's"),
+    ("pid_namespace", "a PID namespace other than the host's"),
+    ("seccomp_filter", "a seccomp filter"),
+    ("no_new_privileges", "no new privileges"),
+    ("home_hidden", "the home directory is not in its file system"),
+    ("session_bus_proxied", "the session bus is reached through Flatpak's proxy only"),
+    ("permissions", "the permissions are the manifest's, each with a reason in docs/sandbox.md"),
+)
+
+# How `flatpak info --show-permissions` names what a finish-arg grants.
+CONTEXT_OPTIONS = {"shared": "--share", "sockets": "--socket", "devices": "--device",
+                   "filesystems": "--filesystem", "features": "--allow", "persistent": "--persist"}
+BUS_OPTIONS = {"Session Bus Policy": "", "System Bus Policy": "system-"}
 
 
 # --- reading /proc ---------------------------------------------------------
@@ -201,18 +236,39 @@ def link_display(env, outer, runtime):
             os.symlink(source, path)
 
 
+def socket_identity(pid, address):
+    """The device and inode of the bus socket the process reaches at
+    `address`, as it sees its file system, or None.
+
+    Inside Flatpak the browser and a web process both use
+    `/run/flatpak/bus`, but each path is a different proxy's socket.
+    """
+    path = bus_path(address)
+    if not path or not path.startswith("/"):
+        return None
+    try:
+        info = os.stat(f"/proc/{pid}/root{path}")
+    except OSError:
+        return None
+    return [info.st_dev, info.st_ino]
+
+
 def snapshot(pid, secrets):
     """Everything the checks need about one process, as plain data."""
     status = status_fields(pid)
     mount_points = mounts(pid)
     env = environment(pid)
+    bus = None if env is None else env.get("DBUS_SESSION_BUS_ADDRESS")
     return {
         "pid": pid,
         "exe": executable(pid),
         "seccomp": status.get("Seccomp"),
         "no_new_privs": status.get("NoNewPrivs"),
+        "capabilities": status.get("CapEff"),
         "namespaces": namespaces(pid),
-        "bus": None if env is None else env.get("DBUS_SESSION_BUS_ADDRESS"),
+        "bus": bus,
+        "bus_socket": socket_identity(pid, bus),
+        "flatpak": visible(pid, "/.flatpak-info", mount_points),
         "sees": {name: visible(pid, path, mount_points) for name, path in secrets.items() if path},
         "writable": sorted({m["point"] for m in mount_points or [] if m["writable"]
                             and not m["point"].startswith(("/dev", "/proc", "/sys"))}),
@@ -240,15 +296,51 @@ def process_tree(root, secrets):
 
 # --- the checks ------------------------------------------------------------
 
-def check_web_process(web, browser):
-    """One result per layer: True, False, or None when it could not be read."""
+def no_capabilities(entry):
+    value = entry.get("capabilities")
+    return None if value is None else int(value, 16) == 0
+
+
+def bus_proxied(own, other, secret):
+    """Whether `own` reaches the session bus through a socket other than
+    `other`'s, and `secret` (the real bus) is not in its file system."""
+    if own["bus"] is None or own["sees"].get(secret) is None:
+        return None
+    if not other["bus"]:
+        # No session bus to protect: nothing a web process could reach.
+        return True
+    if own.get("bus_socket") and other.get("bus_socket"):
+        different = own["bus_socket"] != other["bus_socket"]
+    else:
+        different = own["bus"] != other["bus"]
+    return different and not own["sees"][secret]
+
+
+def check_web_process(web, browser, host=None):
+    """One result per layer: True, False, or None when it could not be read.
+
+    `host` is the probe's own process, outside every sandbox. It matters
+    only when the browser runs in Flatpak.
+    """
     own = web["namespaces"]
     shared = browser["namespaces"]
 
-    def separate(name):
-        if own.get(name) is None or shared.get(name) is None:
+    def separate(name, other=shared):
+        if own.get(name) is None or other.get(name) is None:
             return None
-        return own[name] != shared[name]
+        return own[name] != other[name]
+
+    def user_namespace():
+        if not browser.get("flatpak"):
+            return separate("user")
+        # Flatpak's sandbox for a web process joins the application's user
+        # namespace (needed for --expose-pids). What the layer gives is then
+        # a namespace other than the host's, with no capability in it.
+        outside = separate("user", (host or {}).get("namespaces", {}))
+        unprivileged = no_capabilities(web)
+        if outside is None or unprivileged is None:
+            return None
+        return outside and unprivileged
 
     def hidden(*names):
         seen = [web["sees"].get(name) for name in names]
@@ -256,17 +348,11 @@ def check_web_process(web, browser):
             return None
         return not any(seen)
 
-    def proxied():
-        if web["bus"] is None or web["sees"].get("session_bus") is None:
-            return None
-        if not browser["bus"]:
-            # No session bus to protect: nothing a web process could reach.
-            return True
-        return web["bus"] != browser["bus"] and not web["sees"]["session_bus"]
-
     return {
-        "bubblewrap": "bwrap" in web["above"],
-        "user_namespace": separate("user"),
+        # A bubblewrap of its own: inside Flatpak the browser is below
+        # Flatpak's bwrap too.
+        "bubblewrap": web["above"].count("bwrap") > browser["above"].count("bwrap"),
+        "user_namespace": user_namespace(),
         "mount_namespace": separate("mnt"),
         "pid_namespace": separate("pid"),
         "network_namespace": separate("net"),
@@ -274,17 +360,59 @@ def check_web_process(web, browser):
         "no_new_privileges": None if web["no_new_privs"] is None else web["no_new_privs"] == "1",
         "home_hidden": hidden("home", "canary"),
         "profile_hidden": hidden("profile"),
-        "session_bus_proxied": proxied(),
+        "session_bus_proxied": bus_proxied(web, browser, "session_bus"),
     }
 
 
-def evaluate(tree):
-    """The report for a process tree; `tree[0]` is the browser."""
+def check_application(browser, host, permissions):
+    """The Flatpak sandbox around the browser, against the host.
+
+    `permissions` is the list of problems found with the permissions, or
+    None when they could not be read.
+    """
+    def separate(name):
+        own, outside = browser["namespaces"].get(name), host["namespaces"].get(name)
+        return None if own is None or outside is None else own != outside
+
+    seen = [browser["sees"].get(name) for name in ("home", "canary")]
+    return {
+        "flatpak": browser.get("flatpak"),
+        "user_namespace": separate("user"),
+        "mount_namespace": separate("mnt"),
+        "pid_namespace": separate("pid"),
+        "seccomp_filter": None if browser["seccomp"] is None else browser["seccomp"] == "2",
+        "no_new_privileges": None if browser["no_new_privs"] is None else browser["no_new_privs"] == "1",
+        "home_hidden": None if None in seen else not any(seen),
+        "session_bus_proxied": bus_proxied(browser, host, "session_bus"),
+        "permissions": None if permissions is None else not permissions,
+    }
+
+
+def evaluate(tree, host=None, permissions=None):
+    """The report for a process tree; `tree[0]` is the browser.
+
+    `host` is the probe's own process; with it the browser is expected in
+    a Flatpak sandbox, and `permissions` lists what is wrong with the
+    application's permissions.
+    """
     browser = tree[0]
     web = [entry for entry in tree if entry["exe"] == "WebKitWebProcess"]
-    report = {"web_processes": [], "other_processes": [], "problems": []}
+    report = {"channel": "native" if host is None else "flatpak",
+              "web_processes": [], "other_processes": [], "problems": []}
+    if host is not None:
+        layers = check_application(browser, host, permissions)
+        report["application"] = {"pid": browser["pid"], "layers": layers,
+                                 "writable": browser["writable"], "devices": browser["devices"]}
+        for name, _ in APPLICATION_LAYERS:
+            if name == "permissions" and permissions:
+                continue  # each difference is named below
+            if layers[name] is False:
+                report["problems"].append(f"application sandbox: missing {name}")
+            elif layers[name] is None:
+                report["problems"].append(f"application sandbox: {name} could not be read")
+        report["problems"] += [f"application sandbox: {problem}" for problem in permissions or []]
     for entry in web:
-        layers = check_web_process(entry, browser)
+        layers = check_web_process(entry, browser, host)
         report["web_processes"].append({
             "pid": entry["pid"], "layers": layers,
             "writable": entry["writable"], "devices": entry["devices"],
@@ -298,7 +426,9 @@ def evaluate(tree):
             elif layers[name] is None:
                 report["problems"].append(f"web process {entry['pid']}: {name} could not be read")
     for entry in tree[1:]:
-        if entry["exe"] in ("WebKitWebProcess", "bwrap"):
+        # The browser's helpers; inside Flatpak the tree also holds the
+        # launcher and bubblewrap above the browser.
+        if entry["exe"] in ("WebKitWebProcess", "bwrap") or browser["exe"] not in entry["above"]:
             continue
         confined = (entry["namespaces"].get("mnt") != browser["namespaces"].get("mnt")
                     and entry["seccomp"] == "2")
@@ -333,7 +463,7 @@ def tool_version(*command):
     return lines[0] if done.returncode == 0 and lines else None
 
 
-def host_facts(binary, env):
+def host_facts(command, env, flatpak=None):
     facts = {"architecture": platform.machine(), "kernel": platform.release()}
     for line in (read("/etc/os-release") or "").splitlines():
         if line.startswith("PRETTY_NAME="):
@@ -351,22 +481,56 @@ def host_facts(binary, env):
     if facts["display"] == "wayland":
         facts["compositor"] = tool_version(os.environ.get("BITTER_WESTON") or "weston", "--version")
     try:
-        info = subprocess.run([binary, "--debug-info"], env=env, text=True, capture_output=True, timeout=30)
+        info = subprocess.run(command + ["--debug-info"], env=env, text=True, capture_output=True, timeout=60)
         facts["browser"] = [line for line in info.stdout.splitlines() if line.strip()]
     except (OSError, subprocess.TimeoutExpired):
         facts["browser"] = []
+    if flatpak:
+        # The runtime brings WebKitGTK; bubblewrap and the bus proxy are
+        # the host's, run by Flatpak.
+        facts["flatpak"] = tool_version("flatpak", "--version")
+        runtime = subprocess.run(["flatpak", "info", "--show-runtime", flatpak], env=env,
+                                 text=True, capture_output=True, check=False)
+        facts["flatpak_runtime"] = runtime.stdout.strip() or None
     if not any("bubblewrap" in line for line in facts["browser"]):
         facts["bubblewrap"] = tool_version("bwrap", "--version")
     facts["xdg-dbus-proxy"] = tool_version("xdg-dbus-proxy", "--version")
     return facts
 
 
-def probe(binary, timeout):
-    """Start the browser, wait for its web processes and report on them."""
+def flatpak_permissions(app_id, env):
+    """What is wrong with the permissions of the installed application, or
+    None when they could not be read."""
+    shown = subprocess.run(["flatpak", "info", "--show-permissions", app_id], env=env,
+                           text=True, capture_output=True, check=False)
+    if shown.returncode != 0:
+        return None
+    try:
+        manifest = json.loads(MANIFEST.read_text())["finish-args"]
+        document = SANDBOX_DOCUMENT.read_text()
+    except (OSError, ValueError, KeyError):
+        return None
+    return permission_problems(permissions_from_metadata(shown.stdout), manifest, document)
+
+
+def browser_first(tree):
+    """The tree with the browser first. Under `flatpak run` the launcher and
+    Flatpak's bubblewrap come before it."""
+    browser = next((entry for entry in tree if entry["exe"] == "bitter-ui"), None)
+    return [browser] + [entry for entry in tree if entry is not browser] if browser else []
+
+
+def probe(binary, timeout, flatpak=None):
+    """Start the browser, wait for its web processes and report on them.
+
+    With `flatpak`, an application ID, `binary` is ignored and the browser
+    is the installed Flatpak.
+    """
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     directory = Path(tempfile.mkdtemp(prefix="bitter-sandbox-probe."))
     outer_runtime = os.environ.get("XDG_RUNTIME_DIR")
+    account_home = pwd.getpwuid(os.getuid()).pw_dir
     env = os.environ | {
         "HOME": str(directory / "home"),
         "XDG_CONFIG_HOME": str(directory / "config"),
@@ -382,10 +546,27 @@ def probe(binary, timeout):
     env.setdefault("GDK_BACKEND", "x11")
     for name in ("home", "config", "data", "cache", "runtime"):
         (directory / name).mkdir(mode=0o700)
-    link_display(env, outer_runtime, env["XDG_RUNTIME_DIR"])
+    profile = directory / "data" / "bitter-browser"
+    if flatpak:
+        command = ["flatpak", "run", flatpak]
+        # Flatpak keeps the application's data in ~/.var/app, below the
+        # probe's home directory. The installation stays where it is.
+        profile = directory / "home" / ".var" / "app" / flatpak / "data" / "bitter-browser"
+        env["FLATPAK_USER_DIR"] = os.environ.get("FLATPAK_USER_DIR") \
+            or os.path.join(account_home, ".local/share/flatpak")
+        # Flatpak's portal starts each web process's sandbox and finds the
+        # application's instance in the session's runtime directory, so the
+        # browser keeps that one.
+        env["XDG_RUNTIME_DIR"] = outer_runtime or env["XDG_RUNTIME_DIR"]
+        # flatpak-spawn refuses its arguments in a locale the runtime does
+        # not have (no Locale extension in a test installation).
+        env["LC_ALL"] = "C.UTF-8"
+    else:
+        command = [binary]
+        link_display(env, outer_runtime, env["XDG_RUNTIME_DIR"])
     # A build from this checkout has no installed settings schema.
     schemas = REPOSITORY / "crates/bitter-ui/data"
-    if not Path(binary).resolve().is_relative_to("/usr") and schemas.is_dir() \
+    if not flatpak and not Path(binary).resolve().is_relative_to("/usr") and schemas.is_dir() \
             and shutil.which("glib-compile-schemas"):
         (directory / "schemas").mkdir()
         subprocess.run(["glib-compile-schemas", "--targetdir", str(directory / "schemas"), str(schemas)],
@@ -394,16 +575,16 @@ def probe(binary, timeout):
     canary = directory / "home" / "canary.txt"
     canary.write_text("Nothing a web page may read.\n")
     secrets = {
-        "home": pwd.getpwuid(os.getuid()).pw_dir,
+        "home": account_home,
         "canary": str(canary),
-        "profile": str(directory / "data" / "bitter-browser"),
+        "profile": str(profile),
         "session_bus": bus_path(env.get("DBUS_SESSION_BUS_ADDRESS")) or "/nonexistent",
         "display": display_socket(env, env["XDG_RUNTIME_DIR"])[1],
     }
     log = directory / "browser.log"
-    report = {"host": host_facts(binary, env)}
+    report = {"host": host_facts(command, env, flatpak), "channel": "flatpak" if flatpak else "native"}
     with log.open("wb") as output:
-        process = subprocess.Popen([binary, f"http://127.0.0.1:{server.server_port}/"],
+        process = subprocess.Popen(command + [f"http://127.0.0.1:{server.server_port}/"],
                                    env=env, stdout=output, stderr=output)
     try:
         deadline = time.monotonic() + timeout
@@ -413,7 +594,7 @@ def probe(binary, timeout):
             tree = process_tree(process.pid, secrets)
             count = sum(entry["exe"] == "WebKitWebProcess" for entry in tree)
             # The profile exists only once the browser has opened it.
-            ready = count and (directory / "data" / "bitter-browser").exists()
+            ready = count and profile.exists()
             steady = steady + 1 if ready else 0
             if steady >= 4:
                 break
@@ -421,7 +602,15 @@ def probe(binary, timeout):
             report |= {"passed": False, "web_processes": [], "other_processes": [],
                        "problems": [f"the browser exited with status {process.returncode}"]}
         else:
-            report |= evaluate(tree or process_tree(process.pid, secrets))
+            tree = browser_first(tree or process_tree(process.pid, secrets))
+            if not tree:
+                report |= {"passed": False, "web_processes": [], "other_processes": [],
+                           "problems": ["no browser process was found"]}
+            elif flatpak:
+                host = snapshot(os.getpid(), secrets) | {"above": []}
+                report |= evaluate(tree, host, flatpak_permissions(flatpak, env))
+            else:
+                report |= evaluate(tree)
     finally:
         if process.poll() is None:
             subprocess.run(["gapplication", "action", APP_ID, "quit"], env=env,
@@ -429,6 +618,9 @@ def probe(binary, timeout):
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
+                if flatpak:
+                    subprocess.run(["flatpak", "kill", flatpak], env=env, capture_output=True,
+                                   timeout=10, check=False)
                 process.kill()
                 process.wait(timeout=5)
         server.shutdown()
@@ -438,11 +630,60 @@ def probe(binary, timeout):
     return report
 
 
+# --- the Flatpak's permissions ---------------------------------------------
+
+def permissions_from_metadata(text):
+    """The finish-args that a `flatpak info --show-permissions` text grants.
+
+    What the probe does not know how to name is kept as it is, so it can
+    never match the manifest by accident.
+    """
+    found, group = [], None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            group = line[1:-1]
+            continue
+        key, separator, value = line.partition("=")
+        if not separator:
+            continue
+        if group == "Context" and key in CONTEXT_OPTIONS:
+            found += [f"{CONTEXT_OPTIONS[key]}={item}" for item in value.split(";") if item]
+        elif group in BUS_OPTIONS:
+            found.append(f"--{BUS_OPTIONS[group]}{value}-name={key}")
+        elif group == "Environment":
+            found.append(f"--env={key}={value}")
+        else:
+            found.append(f"[{group}] {key}={value}")
+    return sorted(found)
+
+
+def permission_problems(granted, manifest, document):
+    """The differences between what the installed application is granted
+    and the manifest's finish-args, and the finish-args that
+    docs/sandbox.md gives no reason for (as `--option=value`)."""
+    problems = [f"{item} is granted but is not in the manifest" for item in sorted(set(granted) - set(manifest))]
+    problems += [f"{item} is in the manifest but not granted" for item in sorted(set(manifest) - set(granted))]
+    problems += [f"{item} has no reason in docs/sandbox.md" for item in sorted(set(manifest))
+                 if f"`{item}`" not in document]
+    return problems
+
+
 # --- output ----------------------------------------------------------------
 
 MARK = {True: "yes", False: "NO", None: "unknown"}
 # The display's socket is not a layer: neither answer is a failure.
 REACH = {True: "yes", False: "no", None: "unknown"}
+
+
+def helper_state(report, other):
+    if other["confined"]:
+        return "confined"
+    # Inside Flatpak a helper WebKit does not confine still runs in the
+    # application sandbox.
+    return "only in the application sandbox" if report.get("channel") == "flatpak" else "not confined"
 
 
 def text_report(report, label):
@@ -451,9 +692,15 @@ def text_report(report, label):
              f"  system: {host.get('system', '?')}, {host['architecture']}, kernel {host['kernel']}"
              f"{', in a container' if host.get('container') else ''}, display {host['display']}"]
     lines += [f"  {line}" for line in host.get("browser", [])]
-    for name in ("bubblewrap", "xdg-dbus-proxy", "compositor"):
+    for name in ("flatpak", "flatpak_runtime", "bubblewrap", "xdg-dbus-proxy", "compositor"):
         if host.get(name):
             lines.append(f"  {host[name]}")
+    if report.get("application"):
+        lines.append(f"  application sandbox around the browser {report['application']['pid']}:")
+        lines += [f"    {MARK[report['application']['layers'][name]]:8}{meaning}"
+                  for name, meaning in APPLICATION_LAYERS]
+        lines.append(f"    writable: {', '.join(report['application']['writable']) or 'nothing'}")
+        lines.append(f"    devices: {', '.join(report['application']['devices']) or 'none'}")
     for web in report["web_processes"]:
         lines.append(f"  web process {web['pid']}:")
         lines += [f"    {MARK[web['layers'][name]]:8}{meaning}" for name, meaning in LAYERS]
@@ -461,7 +708,7 @@ def text_report(report, label):
         lines.append(f"    devices: {', '.join(web['devices']) or 'none'}")
         lines.append(f"    display socket reachable: {REACH[web.get('display_socket')]}")
     for other in report["other_processes"]:
-        lines.append(f"  {other['exe']} {other['pid']}: {'confined' if other['confined'] else 'not confined'}")
+        lines.append(f"  {other['exe']} {other['pid']}: {helper_state(report, other)}")
     lines += [f"  PROBLEM: {problem}" for problem in report["problems"]]
     lines.append("  result: " + ("every layer is present" if report["passed"] else "FAILED"))
     return "\n".join(lines)
@@ -472,7 +719,13 @@ def markdown_summary(report, label):
     lines = [f"### Sandbox probe: {label or host.get('system', '?')}", "",
              f"{host.get('system', '?')}, {host['architecture']}, display {host['display']}"
              f"{', in a container' if host.get('container') else ''}. "
-             + "; ".join(host.get("browser", [])) + ".", ""]
+             + "; ".join(host.get("browser", []) + [host[name] for name in ("flatpak", "flatpak_runtime")
+                                                     if host.get(name)]) + ".", ""]
+    if report.get("application"):
+        lines += ["| Application sandbox | Browser |", "| --- | --- |"]
+        lines += [f"| {meaning} | {MARK[report['application']['layers'][name]]} |"
+                  for name, meaning in APPLICATION_LAYERS]
+        lines.append("")
     if report["web_processes"]:
         lines += ["| Layer | " + " | ".join(f"Web process {i + 1}" for i in range(len(report["web_processes"]))) + " |",
                   "| --- |" + " --- |" * len(report["web_processes"])]
@@ -482,8 +735,7 @@ def markdown_summary(report, label):
         lines.append("| *not a layer:* the display's socket is reachable | "
                      + " | ".join(REACH[web.get("display_socket")] for web in report["web_processes"]) + " |")
         lines.append("")
-    lines += [f"- {other['exe']}: {'confined' if other['confined'] else 'not confined'}"
-              for other in report["other_processes"]]
+    lines += [f"- {other['exe']}: {helper_state(report, other)}" for other in report["other_processes"]]
     lines += [f"- **Problem:** {problem}" for problem in report["problems"]]
     lines += ["", "**Result:** " + ("every layer is present." if report["passed"] else "failed.")]
     return "\n".join(lines) + "\n"
@@ -577,12 +829,136 @@ def self_test():
     assert bus_path("unix:abstract=/tmp/dbus-2") == "unix:abstract=/tmp/dbus-2"
     summary = markdown_summary(good | {"host": {"architecture": "x86_64", "kernel": "1", "display": "x11"}}, "made up")
     assert "| a seccomp filter | yes |" in summary and "every layer is present" in summary, summary
+    self_test_flatpak()
     print("sandbox-probe self-test passed")
+
+
+def self_test_flatpak():
+    """The Flatpak channel: the application sandbox, the web process's
+    sandbox made by Flatpak's portal, and the permissions."""
+    outside = {name: f"{name}:[1]" for name in NAMESPACES}
+    app = outside | {name: f"{name}:[5]" for name in ("user", "mnt", "pid")}
+    bus = "unix:path=/run/flatpak/bus"
+
+    def flatpak_tree(application=None, **change):
+        # As Flatpak 1.18 shows them: the launcher, Flatpak's bubblewrap and
+        # the sandbox's first process above the browser; the web process's
+        # own bubblewrap below that first process.
+        host = {"pid": 1, "exe": "python3", "above": [], "seccomp": "0", "no_new_privs": "0",
+                "capabilities": "0000000000000000", "namespaces": outside,
+                "bus": "unix:path=/tmp/dbus-1", "bus_socket": [1, 100], "flatpak": False,
+                "sees": {}, "writable": [], "devices": []}
+        browser = {"pid": 10, "exe": "bitter-ui", "above": ["flatpak", "bwrap", "bwrap"],
+                   "seccomp": "2", "no_new_privs": "1", "capabilities": "0000000000000000",
+                   "namespaces": app, "bus": bus, "bus_socket": [1, 200], "flatpak": True,
+                   "sees": {"home": False, "canary": False, "profile": True, "session_bus": False},
+                   "writable": ["/run/user/1000"], "devices": ["/dev/dri"]}
+        web = {"pid": 30, "exe": "WebKitWebProcess", "above": ["flatpak", "bwrap", "bwrap", "bwrap"],
+               "seccomp": "2", "no_new_privs": "1", "capabilities": "0000000000000000",
+               # The user namespace is the application's: Flatpak joins it.
+               "namespaces": app | {name: f"{name}:[6]" for name in ("mnt", "pid", "net")},
+               "bus": bus, "bus_socket": [1, 300], "flatpak": True,
+               "sees": {"home": False, "canary": False, "profile": False, "session_bus": False},
+               "writable": ["/"], "devices": ["/dev/dri"]}
+        for key, value in change.items():
+            if key in ("home", "canary", "profile", "session_bus"):
+                web["sees"] = web["sees"] | {key: value}
+            elif key in NAMESPACES:
+                web["namespaces"] = web["namespaces"] | {key: value}
+            else:
+                web[key] = value
+        for key, value in (application or {}).items():
+            if key in ("home", "canary", "session_bus"):
+                browser["sees"] = browser["sees"] | {key: value}
+            elif key in NAMESPACES:
+                browser["namespaces"] = browser["namespaces"] | {key: value}
+            else:
+                browser[key] = value
+        network = browser | {"pid": 20, "exe": "WebKitNetworkProcess",
+                             "above": ["flatpak", "bwrap", "bwrap", "bitter-ui"]}
+        launcher = host | {"pid": 5, "exe": "flatpak"}
+        return [browser, launcher, network, web], host
+
+    def run(permissions=(), **change):
+        tree, host = flatpak_tree(**change)
+        return evaluate(tree, host, list(permissions))
+
+    good = run()
+    assert good["passed"] and not good["problems"], good
+    # The launcher above the browser is not one of its helpers.
+    assert [other["exe"] for other in good["other_processes"]] == ["WebKitNetworkProcess"], good
+    assert "only in the application sandbox" in text_report(
+        good | {"host": {"architecture": "x86_64", "kernel": "1", "display": "x11"}}, "made up")
+    web_broken = {
+        # Only the application's bubblewrap above it.
+        "bubblewrap": {"above": ["flatpak", "bwrap", "bwrap", "bitter-ui"]},
+        # A capability in the shared user namespace, or the host's namespace.
+        "user_namespace": {"capabilities": "0000000000200000"},
+        "mount_namespace": {"mnt": "mnt:[5]"},
+        "pid_namespace": {"pid": "pid:[5]"},
+        "network_namespace": {"net": "net:[1]"},
+        "seccomp_filter": {"seccomp": "0"},
+        "no_new_privileges": {"no_new_privs": "0"},
+        "home_hidden": {"canary": True},
+        "profile_hidden": {"profile": True},
+        # The same path as the browser's is fine; the same socket is not.
+        "session_bus_proxied": {"bus_socket": [1, 200]},
+    }
+    assert set(web_broken) == {name for name, _ in LAYERS}
+    for layer, change in web_broken.items():
+        report = run(**change)
+        assert report["problems"] == [f"web process 30: missing {layer}"], (layer, report["problems"])
+    assert run(user="user:[1]")["problems"] == ["web process 30: missing user_namespace"]
+    assert run(capabilities=None)["problems"] == ["web process 30: user_namespace could not be read"]
+    application_broken = {
+        "flatpak": {"flatpak": False},
+        "user_namespace": {"user": "user:[1]"},
+        "mount_namespace": {"mnt": "mnt:[1]"},
+        "pid_namespace": {"pid": "pid:[1]"},
+        "seccomp_filter": {"seccomp": "0"},
+        "no_new_privileges": {"no_new_privs": "0"},
+        "home_hidden": {"canary": True},
+        "session_bus_proxied": {"bus_socket": [1, 100]},
+    }
+    for layer, change in application_broken.items():
+        report = run(application=change)
+        assert f"application sandbox: missing {layer}" in report["problems"], (layer, report["problems"])
+    # A web process that shares the application's user namespace outside
+    # Flatpak has no user namespace of its own.
+    native = run(application={"flatpak": False})
+    assert "web process 30: missing user_namespace" in native["problems"], native["problems"]
+    # The permissions: each difference is a problem by name.
+    assert run(permissions=["--share=network is granted but is not in the manifest"])["problems"] \
+        == ["application sandbox: --share=network is granted but is not in the manifest"]
+    tree, host = flatpak_tree()
+    assert evaluate(tree, host, None)["problems"] == ["application sandbox: permissions could not be read"]
+    shown = ("[Context]\nshared=network;ipc;\nsockets=x11;wayland;\ndevices=dri;\nfilesystems=xdg-download;\n\n"
+             "[Session Bus Policy]\norg.freedesktop.secrets=talk\norg.example.Own=own\n\n"
+             "[System Bus Policy]\norg.freedesktop.UPower=talk\n\n[Environment]\nA=b\n\n[Other]\nkey=value\n")
+    granted = permissions_from_metadata(shown)
+    assert granted == sorted(["--share=network", "--share=ipc", "--socket=x11", "--socket=wayland",
+                              "--device=dri", "--filesystem=xdg-download",
+                              "--talk-name=org.freedesktop.secrets", "--own-name=org.example.Own",
+                              "--system-talk-name=org.freedesktop.UPower", "--env=A=b",
+                              "[Other] key=value"]), granted
+    assert permission_problems(["--share=network", "--device=all"], ["--share=network", "--socket=wayland"],
+                               "`--share=network`") == [
+        "--device=all is granted but is not in the manifest",
+        "--socket=wayland is in the manifest but not granted",
+        "--socket=wayland has no reason in docs/sandbox.md"]
+    # Every permission of this repository's manifest has a reason in
+    # docs/sandbox.md (SEC-01.4).
+    if MANIFEST.exists() and SANDBOX_DOCUMENT.exists():
+        manifest = json.loads(MANIFEST.read_text())["finish-args"]
+        missing = permission_problems(manifest, manifest, SANDBOX_DOCUMENT.read_text())
+        assert not missing, missing
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("binary", nargs="?", help="the bitter-ui executable to probe")
+    parser.add_argument("--flatpak", metavar="APP_ID", nargs="?", const=APP_ID,
+                        help=f"probe the installed Flatpak instead (default {APP_ID})")
     parser.add_argument("--label", default="", help="a name for this configuration in the report")
     parser.add_argument("--json", metavar="FILE", help="also write the full report as JSON")
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for a web process")
@@ -597,17 +973,25 @@ def main():
         report = json.loads(Path(options.summarize).read_text())
         print(markdown_summary(report, report.get("label", "")))
         return 0
-    if not options.binary:
+    if options.flatpak:
+        if options.binary:
+            parser.error("give BINARY or --flatpak, not both")
+        if not shutil.which("flatpak"):
+            print("sandbox-probe: flatpak is not installed", file=sys.stderr)
+            return 2
+        binary = None
+    elif not options.binary:
         parser.error("BINARY is required")
-    binary = shutil.which(options.binary) or options.binary
-    if not os.access(binary, os.X_OK):
-        print(f"sandbox-probe: {options.binary} is not an executable", file=sys.stderr)
-        return 2
+    else:
+        binary = shutil.which(options.binary) or options.binary
+        if not os.access(binary, os.X_OK):
+            print(f"sandbox-probe: {options.binary} is not an executable", file=sys.stderr)
+            return 2
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
             or os.environ.get("BROADWAY_DISPLAY")):
         print("sandbox-probe: no display; run it through scripts/headless-session.sh", file=sys.stderr)
         return 2
-    report = probe(os.path.abspath(binary), options.timeout)
+    report = probe(binary and os.path.abspath(binary), options.timeout, options.flatpak)
     report["label"] = options.label
     print(text_report(report, options.label))
     if not report["passed"] and report.get("browser_log"):

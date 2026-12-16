@@ -52,7 +52,7 @@ Published on the website.
 | --- | --- | --- | --- | --- |
 | [support.md](support.md) | Supported systems, default privacy behavior, what production needs | Yes | Stale: the matrix is from version 0.4 (DOC-01.1) | The supported set or a default changes |
 | [threat-model.md](threat-model.md) | Trust boundaries, threats, controls, what is verified | Yes | Stale in its scope paragraph (DOC-01.2); independent review open (PRD-02) | A boundary, control or verification changes |
-| [sandbox.md](sandbox.md) | What confines the web processes, what a page and a web process can still reach, results per configuration | No | In progress: native packages on x86-64 under X11 checked; Flatpak, Wayland and aarch64 open (SEC-01) | The probe is run on a new configuration, or a layer or a finding changes |
+| [sandbox.md](sandbox.md) | What confines the web processes, what a page and a web process can still reach, the Flatpak's sandboxes and the reason for each permission of its manifest, results per configuration | No | In progress: native packages on x86-64 under X11, and the development build under X11, Wayland and Broadway, checked; the Flatpak checked by hand on x86-64, in CI open (SEC-01) | The probe is run on a new configuration, or a layer or a finding changes |
 | [release-gates.md](release-gates.md) | What a production release must show | No | Current; to be aligned with the support matrix (PRD-04.1) | A gate changes |
 | [security-logging.md](security-logging.md) | What is logged; no telemetry | No | Draft until SEC-08 | A log line or policy changes |
 | [diagnostics-incident.md](diagnostics-incident.md) | Bug reports, crashes, incidents, rollback | No | Draft until OPS-04 | The procedure changes |
