@@ -56,6 +56,9 @@ pub struct DevtoolsPanels {
     /// The panels' handlers on the page's view, disconnected when they
     /// close.
     pub handlers: Vec<gtk4::glib::SignalHandlerId>,
+    /// What the panels keep while they are open, such as the Console's
+    /// state; their pages hold it weakly.
+    pub keep: Vec<std::rc::Rc<dyn std::any::Any>>,
 }
 
 impl Drop for InspectorWindow {
