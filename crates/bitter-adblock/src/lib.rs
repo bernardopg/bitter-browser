@@ -6,12 +6,19 @@
 //! first/third-party and `domain=` options, element hiding) and drops filters
 //! whose meaning WebKit cannot express, rather than approximating them in a
 //! way that could block too much.
+//!
+//! Element hiding is a list of its own. WebKit picks the rules of a
+//! document when it requests it, with the filters of the page that started
+//! the navigation, so the browser cannot switch hiding per site in time; the
+//! sites where the user turned blocking off are compiled into the hiding
+//! rules instead ([`with_site_exceptions`]), which WebKit matches against
+//! the address of the document it loads.
 
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bumped whenever the generated rules change, so compiled filters are rebuilt.
-pub const CONVERTER_VERSION: u32 = 1;
+pub const CONVERTER_VERSION: u32 = 2;
 
 /// WebKit refuses rule lists above this size.
 pub const MAX_RULES: usize = 150_000;
@@ -45,20 +52,21 @@ pub const REMOTE_LISTS: [RemoteList; 2] = [
 
 #[derive(Debug)]
 pub struct Conversion {
-    /// The rules as a WebKit content blocker JSON array.
+    /// The network rules as a WebKit content blocker JSON array.
     pub json: String,
     pub rules: usize,
+    pub hiding: Hiding,
     /// Filters skipped because WebKit cannot express them.
     pub skipped: usize,
 }
 
-/// Which parts of a list to convert.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scope {
-    /// Network blocking and element hiding.
-    Full,
-    /// Network blocking only, for when a list's selectors fail to compile.
-    NetworkOnly,
+/// A list's element hiding, as WebKit content blocker rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hiding {
+    /// A JSON array; empty when the list hides nothing.
+    pub json: String,
+    /// Rules that hide elements.
+    pub rules: usize,
 }
 
 /// Checks that `text` looks like an Adblock Plus list before it replaces a
@@ -68,12 +76,41 @@ pub fn looks_like_filter_list(text: &str) -> bool {
         && text.lines().filter(|line| !line.starts_with('!')).count() > 10
 }
 
-pub fn convert(list: &str, scope: Scope) -> Conversion {
+/// Converts a whole list: network rules and element hiding.
+pub fn convert(list: &str) -> Conversion {
+    parse(list, true)
+}
+
+/// Converts only the element hiding of a list.
+pub fn element_hiding(list: &str) -> Hiding {
+    parse(list, false).hiding
+}
+
+/// Adds sites where element hiding must not apply, the hosts where the user
+/// turned blocking off, to a list's hiding rules. Each host matches itself
+/// only, not its subdomains, as the browser's exceptions do; hosts WebKit
+/// could not match are left out. Returns no rules when nothing is hidden.
+pub fn with_site_exceptions(hiding: &Hiding, hosts: &[String]) -> String {
+    let hosts: Vec<String> = hosts.iter().filter_map(|host| valid_domain(host)).collect();
+    if hiding.rules == 0 || hosts.is_empty() {
+        return hiding.json.clone();
+    }
+    let exception = json!({
+        "trigger": {"url-filter": ".*", "if-domain": hosts},
+        "action": {"type": "ignore-previous-rules"},
+    });
+    let rules = hiding.json.strip_suffix(']').unwrap_or("[");
+    format!("{rules},{exception}]")
+}
+
+fn parse(list: &str, network: bool) -> Conversion {
     let mut blocks = Vec::new();
     let mut exceptions = Vec::new();
     let mut generic_selectors = BTreeSet::new();
     let mut specific: BTreeMap<(Vec<String>, Vec<String>), BTreeSet<String>> = BTreeMap::new();
     let mut hidden_exceptions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // `@@||site^$document`: the whole list is off on a site.
+    let mut sites_off = Vec::new();
     let mut skipped = 0;
 
     for line in list.lines() {
@@ -82,9 +119,6 @@ pub fn convert(list: &str, scope: Scope) -> Conversion {
             continue;
         }
         if let Some((domains, kind, selector)) = split_cosmetic(line) {
-            if scope == Scope::NetworkOnly {
-                continue;
-            }
             let Some(selector) = supported_selector(selector) else {
                 skipped += 1;
                 continue;
@@ -115,9 +149,21 @@ pub fn convert(list: &str, scope: Scope) -> Conversion {
             }
             continue;
         }
+        // Without network rules, only those that turn the list off matter.
+        if !network && !(line.starts_with("@@") && line.contains("doc")) {
+            continue;
+        }
         match network_rule(line) {
             Some(Network::Block(rule)) => blocks.push(rule),
             Some(Network::Allow(rule)) => exceptions.push(rule),
+            Some(Network::SiteOff(domain)) => {
+                let rule = json!({
+                    "trigger": {"url-filter": ".*", "if-domain": [format!("*{domain}")]},
+                    "action": {"type": "ignore-previous-rules"},
+                });
+                exceptions.push(rule.clone());
+                sites_off.push(rule);
+            }
             None => skipped += 1,
         }
     }
@@ -159,16 +205,33 @@ pub fn convert(list: &str, scope: Scope) -> Conversion {
 
     // Exceptions must follow the rules they lift.
     let mut rules: Vec<Value> = Vec::new();
-    for rule in blocks.into_iter().chain(hiding).chain(exceptions) {
+    for rule in blocks.into_iter().chain(exceptions) {
         if rules.len() == MAX_RULES {
             skipped += 1;
             continue;
         }
         rules.push(rule);
     }
+    // Leave room for the browser's site exceptions.
+    let mut hiding_rules: Vec<Value> = Vec::new();
+    for rule in hiding {
+        if hiding_rules.len() == MAX_RULES - 1 - sites_off.len() {
+            skipped += 1;
+            continue;
+        }
+        hiding_rules.push(rule);
+    }
+    let hidden = hiding_rules.len();
+    if hidden > 0 {
+        hiding_rules.extend(sites_off);
+    }
     Conversion {
         rules: rules.len(),
         json: Value::Array(rules).to_string(),
+        hiding: Hiding {
+            json: Value::Array(hiding_rules).to_string(),
+            rules: hidden,
+        },
         skipped,
     }
 }
@@ -268,6 +331,8 @@ fn hide_rule(selector: &str, include: &[String], exclude: &[String]) -> Value {
 enum Network {
     Block(Value),
     Allow(Value),
+    /// `@@||example.com^$document`: the list is off on that site.
+    SiteOff(String),
 }
 
 /// Resource types WebKit understands in every supported release.
@@ -309,11 +374,7 @@ fn network_rule(line: &str) -> Option<Network> {
         let domain = pattern
             .strip_prefix("||")?
             .trim_end_matches(['^', '|', '/']);
-        let domain = valid_domain(domain)?;
-        return Some(Network::Allow(json!({
-            "trigger": {"url-filter": ".*", "if-domain": [format!("*{domain}")]},
-            "action": {"type": "ignore-previous-rules"},
-        })));
+        return valid_domain(domain).map(Network::SiteOff);
     }
 
     let url_filter = url_filter(pattern, options.match_case)?;
@@ -531,8 +592,13 @@ fn url_filter(pattern: &str, match_case: bool) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Network rules, then hiding rules.
     fn rules(list: &str) -> Vec<Value> {
-        serde_json::from_str(&convert(list, Scope::Full).json).unwrap()
+        let conversion = convert(list);
+        let mut rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
+        let hiding: Vec<Value> = serde_json::from_str(&conversion.hiding.json).unwrap();
+        rules.extend(hiding);
+        rules
     }
 
     fn regex(filter: &str) -> regex_lite::Regex {
@@ -656,16 +722,49 @@ mod tests {
             .iter()
             .map(|rule| rule["action"]["type"].as_str().unwrap())
             .collect();
+        // Network rules, then the hiding list, which the document
+        // exception turns off on the site as well.
         assert_eq!(
             actions,
             [
                 "block",
-                "css-display-none",
                 "ignore-previous-rules",
+                "ignore-previous-rules",
+                "css-display-none",
                 "ignore-previous-rules"
             ]
         );
-        assert_eq!(rules[3]["trigger"]["if-domain"], json!(["*trusted.test"]));
+        assert_eq!(rules[2]["trigger"]["if-domain"], json!(["*trusted.test"]));
+        assert_eq!(rules[4]["trigger"]["if-domain"], json!(["*trusted.test"]));
+        // Hiding alone is the same, and a list that hides nothing has no
+        // hiding rules, not even the exception.
+        let list = "||cdn.test^\n@@||trusted.test^$third-party,document\n##.ad\n";
+        assert_eq!(element_hiding(list), convert(list).hiding);
+        assert_eq!(element_hiding(list).rules, 1);
+        let nothing = convert("||cdn.test^\n@@||trusted.test^$document\n").hiding;
+        assert_eq!((nothing.json.as_str(), nothing.rules), ("[]", 0));
+    }
+
+    #[test]
+    fn site_exceptions_follow_the_hiding_rules() {
+        let hiding = convert("##.ad\nnews.test##.promo\n").hiding;
+        let hosts = [
+            "news.test".to_owned(),
+            "127.0.0.1".to_owned(),
+            "bad host".to_owned(),
+        ];
+        let rules: Vec<Value> =
+            serde_json::from_str(&with_site_exceptions(&hiding, &hosts)).unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[2]["action"]["type"], "ignore-previous-rules");
+        // Exact hosts, as the browser's exceptions are.
+        assert_eq!(
+            rules[2]["trigger"]["if-domain"],
+            json!(["news.test", "127.0.0.1"])
+        );
+        assert_eq!(with_site_exceptions(&hiding, &[]), hiding.json);
+        let nothing = convert("||ads.test^\n").hiding;
+        assert_eq!(with_site_exceptions(&nothing, &hosts), "[]");
     }
 
     #[test]
@@ -674,21 +773,21 @@ mod tests {
                     ||y.test^$redirect=noop.js\nsite.test#?#div:-abp-has(.ad)\n\
                     site.test#$#abort-on-property-read x\n##div:has-text(Sponsored)\n\
                     ||z.test^$domain=a.test|~b.test\n*\n||\n||é.test^\n";
-        let conversion = convert(list, Scope::Full);
+        let conversion = convert(list);
         assert_eq!(conversion.rules, 0, "{}", conversion.json);
         assert_eq!(conversion.skipped, 10);
     }
 
     #[test]
     fn network_only_scope_drops_element_hiding() {
-        let conversion = convert("||ads.test^\n##.ad\n", Scope::NetworkOnly);
+        let conversion = convert("||ads.test^\n##.ad\n");
         assert_eq!(conversion.rules, 1);
         assert!(!conversion.json.contains("css-display-none"));
     }
 
     #[test]
     fn builtin_list_converts_completely() {
-        let conversion = convert(BUILTIN_LIST, Scope::Full);
+        let conversion = convert(BUILTIN_LIST);
         assert!(conversion.rules > 50);
         assert_eq!(conversion.skipped, 0);
         assert!(looks_like_filter_list(BUILTIN_LIST));
@@ -697,10 +796,8 @@ mod tests {
 
     #[test]
     fn generated_filters_use_only_webkit_regex_features() {
-        let conversion = convert(
-            "||a.test^\n|https://b.test/x*y^z|\n/p/a+t(h)?/\n||c.test/$image\n",
-            Scope::Full,
-        );
+        let conversion =
+            convert("||a.test^\n|https://b.test/x*y^z|\n/p/a+t(h)?/\n||c.test/$image\n");
         let rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
         for rule in rules {
             let filter = rule["trigger"]["url-filter"].as_str().unwrap();
@@ -813,7 +910,7 @@ mod tests {
             "@@||a.test^$document,script",
             "@@||a.test^$~document",
         ] {
-            let conversion = convert(line, Scope::Full);
+            let conversion = convert(line);
             assert_eq!(conversion.rules, 0, "{line}");
         }
     }
@@ -831,7 +928,7 @@ mod tests {
         assert_eq!(rules[0]["trigger"]["unless-domain"], json!(["*shop.test"]));
         assert_eq!(rules[1]["trigger"]["resource-type"], json!(["raw"]));
         // Both party filters in one rule cannot be expressed.
-        assert_eq!(convert("||a.test^$script,~image", Scope::Full).rules, 0);
+        assert_eq!(convert("||a.test^$script,~image").rules, 0);
     }
 
     #[test]
@@ -864,29 +961,29 @@ mod tests {
         );
         // A negated object type is ignored; a positive object type is unsupported.
         assert_eq!(rules[3]["trigger"].get("resource-type"), None);
-        assert_eq!(convert("||e.test^$object", Scope::Full).rules, 0);
-        assert_eq!(convert("||f.test^$object-subrequest", Scope::Full).rules, 0);
+        assert_eq!(convert("||e.test^$object").rules, 0);
+        assert_eq!(convert("||f.test^$object-subrequest").rules, 0);
     }
 
     #[test]
     fn cosmetic_edge_cases_are_counted_or_dropped() {
         // Unsupported selector in a cosmetic rule is skipped.
-        let conversion = convert("##+js(abort-on-property-read, x)\n", Scope::Full);
+        let conversion = convert("##+js(abort-on-property-read, x)\n");
         assert_eq!(conversion.rules, 0);
         assert_eq!(conversion.skipped, 1);
 
         // A hiding exception with both include and exclude domains is unsupported.
-        let conversion = convert("a.test,~b.test#@#.ad\n", Scope::Full);
+        let conversion = convert("a.test,~b.test#@#.ad\n");
         assert_eq!(conversion.rules, 0);
         assert_eq!(conversion.skipped, 1);
 
         // Domains containing '/' or '#' in the cosmetic domain part are not cosmetics.
-        let conversion = convert("foo/bar##.ad\na#b##.ad\n", Scope::Full);
+        let conversion = convert("foo/bar##.ad\na#b##.ad\n");
         assert_eq!(conversion.rules, 0);
         assert_eq!(conversion.skipped, 2);
 
         // A negated domain= option is rejected.
-        assert_eq!(convert("||a.test^$~domain=x.test", Scope::Full).rules, 0);
+        assert_eq!(convert("||a.test^$~domain=x.test").rules, 0);
         // Excluded domains in a domain= option are accepted.
         let rules = rules("||a.test^$domain=~x.test\n");
         assert_eq!(rules[0]["trigger"]["unless-domain"], json!(["*x.test"]));
@@ -899,9 +996,10 @@ mod tests {
         for index in 0..(SELECTORS_PER_RULE + 1) {
             list.push_str(&format!("##.ad-{index}\n"));
         }
-        let conversion = convert(&list, Scope::Full);
-        let rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
+        let conversion = convert(&list);
+        let rules: Vec<Value> = serde_json::from_str(&conversion.hiding.json).unwrap();
         assert_eq!(conversion.skipped, 0);
+        assert_eq!((conversion.rules, conversion.hiding.rules), (0, 2));
         assert_eq!(rules.len(), 2);
         assert_eq!(rules[0]["action"]["type"], "css-display-none");
 
@@ -910,7 +1008,7 @@ mod tests {
         for index in 0..(MAX_RULES + 1) {
             many.push_str(&format!("||block{index}.test^\n"));
         }
-        let conversion = convert(&many, Scope::Full);
+        let conversion = convert(&many);
         assert_eq!(conversion.rules, MAX_RULES);
         assert_eq!(conversion.skipped, 1);
     }
@@ -926,7 +1024,7 @@ mod tests {
     #[test]
     fn remaining_option_and_cosmetic_branches() {
         // Unsupported selector in a cosmetic rule increments skipped.
-        let conversion = convert("##+js(abort-on-property-read, x)\n", Scope::Full);
+        let conversion = convert("##+js(abort-on-property-read, x)\n");
         assert_eq!(conversion.skipped, 1);
 
         // document option is accepted.
@@ -945,11 +1043,8 @@ mod tests {
 
     #[test]
     fn invalid_cosmetic_domain_does_not_become_a_global_rule() {
-        let conversion = convert(
-            "good.test,~.broken.test##.important\n##.banner\n",
-            Scope::Full,
-        );
-        let rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
+        let conversion = convert("good.test,~.broken.test##.important\n##.banner\n");
+        let rules: Vec<Value> = serde_json::from_str(&conversion.hiding.json).unwrap();
 
         assert_eq!(conversion.skipped, 1);
         assert_eq!(rules.len(), 1);
@@ -963,10 +1058,10 @@ mod tests {
             list.push_str(&format!("Example.TEST##.ad-{index:03}\n"));
         }
         list.push_str("example.test##.ad-000\n~shop.test##.ad-000\n");
-        let conversion = convert(&list, Scope::Full);
-        let rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
+        let conversion = convert(&list);
+        let rules: Vec<Value> = serde_json::from_str(&conversion.hiding.json).unwrap();
         assert_eq!(conversion.skipped, 0);
-        assert_eq!(conversion.rules, 3);
+        assert_eq!(conversion.hiding.rules, 3);
         let scoped: Vec<_> = rules
             .iter()
             .filter(|rule| rule["trigger"]["if-domain"] == json!(["*example.test"]))
@@ -991,16 +1086,24 @@ mod tests {
     }
 
     #[test]
-    fn rule_limit_counts_displaced_hiding_and_exceptions() {
+    fn rule_limit_counts_displaced_exceptions_and_hiding() {
         let mut list = String::from("@@||allowed.test^\n##.ad\n");
         for index in 0..MAX_RULES {
             list.push_str(&format!("||block{index}.test^\n"));
         }
-        let conversion = convert(&list, Scope::Full);
+        let conversion = convert(&list);
         let rules: Vec<Value> = serde_json::from_str(&conversion.json).unwrap();
         assert_eq!(conversion.rules, MAX_RULES);
-        assert_eq!(conversion.skipped, 2);
+        assert_eq!(conversion.skipped, 1);
         assert!(rules.iter().all(|rule| rule["action"]["type"] == "block"));
+        // Hiding is a list of its own, with room left for the exceptions.
+        assert_eq!(conversion.hiding.rules, 1);
+        let mut hiding = String::new();
+        for index in 0..=MAX_RULES {
+            hiding.push_str(&format!("x{index}.test##.ad\n"));
+        }
+        let hiding = element_hiding(&hiding);
+        assert_eq!(hiding.rules, MAX_RULES - 1);
     }
 
     #[test]
