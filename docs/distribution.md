@@ -49,7 +49,7 @@ table repeats its state and adds the channel to choose.
 | Fedora 44 | RPM repository | Supported, x86-64 and aarch64 |
 | openSUSE Tumbleweed | portable archive | Supported, x86-64 and aarch64; updates by hand |
 | Fedora Rawhide | RPM repository | Built and tested, not supported |
-| Any distribution with Flatpak | Flatpak | Built and tested, not supported until its sandbox is checked (SEC-01.4) |
+| Any distribution with Flatpak | Flatpak | Built and tested, not supported until SEC-01.7 decides; its sandbox is checked in CI (SEC-01.4) |
 | Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages; the Flatpak row applies |
 | EndeavourOS, Manjaro, CachyOS, Pop!_OS, other releases of Ubuntu and Fedora, other distributions | the native package of the distribution they follow, or Flatpak | Not tested |
 
@@ -382,7 +382,11 @@ from the *Release* workflow:
    `bitter-browser-bin` with `makepkg`, runs `namcap`, writes each `.SRCINFO`
    and installs both packages. On a release, `packaging/arch/make-repo.sh`
    signs the package and builds the signed pacman repository.
-5. **flatpak**: builds the bundle offline, installs it and checks the version.
+5. **flatpak**: builds the bundle offline, installs it, checks the version,
+   drives it over MCP, and checks the application sandbox, the sandbox of
+   each web process and the installed permissions against the manifest
+   with `scripts/sandbox-probe.py --flatpak`; see
+   [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
 6. **install**: installs each package on Debian 13, Ubuntu 26.04, Linux Mint
    23, Fedora 44, Fedora Rawhide, Arch and openSUSE Tumbleweed, checks the
    installed files, then removes it (`packaging/linux/test-install.sh`).
