@@ -279,11 +279,18 @@ with the panel you looked at last. **Move Inspector to the Other Side**
 moves them too. Each tab has its own panels. Reload the page to capture
 startup messages and requests. Close the panels with the close button of
 their toolbar to stop recording in an ordinary tab. An automation client
-that is already watching a tab shares the log, including clears.
+that is already watching a tab shares the log. The Console's **Clear**
+empties only the panel, and the client keeps reading every message.
 
-- **Console** groups adjacent identical messages from the same source.
-  Filter by text, source or level. Type JavaScript and press Enter to
-  evaluate it. Up and Down recall commands. Only execute code you trust.
+- **Console** lists each message with its level, source, time and repeat
+  count; adjacent identical messages from the same source make one row.
+  A long message shows its first line: press Enter or double-click the
+  row for all of it. Filter by text or source, and choose the levels in
+  the **All Levels** menu. Ctrl+C or the row's menu copies a message;
+  **Copy All** and **Save as Text** take the rows the filter shows. Type
+  JavaScript and press Enter to evaluate it: the command and its result
+  appear in the panel only. Up and Down recall commands. Only execute
+  code you trust.
 - **Network** shows timing bars, status, method, content type and URL.
   Filter by URL or status, then turn on **Details** for headers and a
   preview of retained text responses. **Copy HAR** copies the full log,
@@ -299,8 +306,9 @@ that is already watching a tab shares the log, including clears.
 - **Performance** takes a snapshot of navigation timing, node count
   and up to 100 recent performance entries. Refresh after an interaction.
 
-The log holds the last 500 messages and 500 requests. **Preserve log**
-keeps them across navigation. Bodies are limited to 2 MiB each and
+The log holds the last 500 messages and 500 requests; the Console says
+how many older messages it dropped. **Preserve log** keeps them across
+navigation. Bodies are limited to 2 MiB each and
 32 MiB in total. Text previews stop at 2,000 characters. The
 **Web Inspector** button of the toolbar closes the panels and opens the
 Web Inspector in the same dock, for the full tree, JavaScript

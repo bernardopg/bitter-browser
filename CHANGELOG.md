@@ -39,6 +39,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   inspector in the same place. Empty lists, a filter that hides every
   row, storage that cannot be read and pages of the browser itself each
   say so.
+- **The Console is a list.** Each message is a row with an icon and a
+  color for its level, its source, the time and how many times it
+  repeated; a long message shows its first line, and all of it on Enter or
+  a double click. Messages can be filtered by level as well as by text.
+  **Copy Message** (Ctrl+C or the row's menu), **Copy All** and **Save as
+  Text** take the messages the filter shows. When a page logs more than
+  the panel keeps, the list says how many older messages were dropped.
+  **Clear**, a navigation without **Preserve log** and the JavaScript line
+  change only the panel: a program that drives the tab through automation
+  still reads every message the page logged, and none of the panel's own.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
