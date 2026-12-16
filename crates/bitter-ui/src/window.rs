@@ -136,6 +136,8 @@ struct Browser {
     sites: RefCell<SiteSettings>,
     /// Hosts the user chose to open over HTTP in HTTPS-only mode, this session.
     insecure_allowed: Rc<RefCell<HashSet<String>>>,
+    /// The content filter that makes HTTPS-only mode upgrade pages.
+    https: web::HttpsFilter,
     menu_actions: OnceCell<MenuActions>,
     workspaces: RefCell<[WorkspaceTabs; 2]>,
     /// Quick-access pins, shared by both workspaces of the profile.
@@ -331,6 +333,7 @@ impl BitterWindow {
             blocker,
             sites: RefCell::new(sites),
             insecure_allowed: Default::default(),
+            https: Default::default(),
             menu_actions: OnceCell::new(),
             workspaces: Default::default(),
             pins: RefCell::new(std::mem::take(&mut restored.pins)),
@@ -1684,7 +1687,7 @@ impl Browser {
     /// Zen Mode: the sidebar and the toolbar both hide until the pointer
     /// reaches their window edge. Turning it off docks both again. The
     /// choice is saved like the two switches in Preferences.
-    fn toggle_zen_mode(&self) {
+    fn toggle_zen_mode(self: &Rc<Self>) {
         let mut next = preferences::current(&self.preferences);
         let on = !(next.auto_hide_sidebar && next.auto_hide_toolbar);
         next.auto_hide_sidebar = on;
@@ -1898,8 +1901,17 @@ impl Browser {
                         });
                     if let Some(uri) = web.uri().filter(|_| !away) {
                         *view.requested.borrow_mut() = uri.to_string();
-                        if browser.main_frame_started(&tab, view, &uri) {
-                            return;
+                        browser.apply_filters(view, &uri);
+                        // HTTPS-only mode: a redirect back to plain HTTP on
+                        // a host whose HTTPS version was already asked for
+                        // means the site has no secure version. The engine
+                        // asks no policy for a redirect it saw before, so
+                        // this is the place that sees each one.
+                        if event == webkit6::LoadEvent::Redirected {
+                            if browser.downgraded_again(&tab, view, &uri) {
+                                return;
+                            }
+                            browser.note_upgrade(view, &uri);
                         }
                     }
                 }
@@ -1910,10 +1922,9 @@ impl Browser {
                     }
                 }
                 webkit6::LoadEvent::Finished if !view.failed.get() => {
-                    // A cancelled load (such as the HTTP page an upgrade
-                    // replaced) also finishes; keep the upgrade pending.
+                    // A cancelled load also finishes; keep its upgrades.
                     if !view.cancelled.get() {
-                        view.upgraded_from.replace(None);
+                        view.upgrades.borrow_mut().clear();
                     }
                     if let Some(uri) = web.uri() {
                         let title = web.title().filter(|title| !title.trim().is_empty());
@@ -2267,19 +2278,6 @@ impl Browser {
                     crate::navigation::decide(&source, target, gesture)
                 };
                 match verdict {
-                    // HTTPS-only mode: a page that redirects to plain HTTP
-                    // is asked for over HTTPS instead, before the plain
-                    // request leaves. During a main-frame redirect the view
-                    // already reports the target.
-                    crate::navigation::Decision::Allow
-                        if action.is_redirect()
-                            && kind == NavigationAction
-                            && web.uri().as_deref() == Some(target)
-                            && browser.main_frame_started(&tab, &view, target) =>
-                    {
-                        decision.ignore();
-                        return true;
-                    }
                     crate::navigation::Decision::Allow => {}
                     crate::navigation::Decision::Refuse(refusal) => {
                         tracing::warn!("Refused a page navigation: {refusal:?}");
@@ -2302,14 +2300,26 @@ impl Browser {
                     }
                 }
             }
+            // HTTPS-only mode upgrades a page in the engine, before it is
+            // asked for (see `https_only::filter_rules`); the browser notes
+            // it to offer the plain page if the secure one fails. Redirects
+            // are noted when the main frame follows them.
+            if kind == NavigationAction
+                && !action.is_redirect()
+                && let Some(target) = request_uri.as_deref()
+                && let Some(view) = tab.view()
+            {
+                browser.note_upgrade(&view, target);
+            }
+            let target = request_uri.as_deref();
             let Some((workspace, _)) = browser.tab_position(&tab.id) else {
-                return false;
+                return browser.hold_for_https_filter(decision, target);
             };
             let modifiers = gtk4::gdk::ModifierType::from_bits_truncate(action.modifiers());
             let background = action.mouse_button() == 2
                 || modifiers.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
             if kind != NewWindowAction && !background {
-                return false;
+                return browser.hold_for_https_filter(decision, target);
             }
             if action.is_user_gesture()
                 && action.navigation_type() == webkit6::NavigationType::LinkClicked
@@ -2330,7 +2340,7 @@ impl Browser {
             }
             // Script-opened windows become tabs through the `create` signal,
             // keeping `window.opener` for sign-in and payment pop-ups.
-            false
+            browser.hold_for_https_filter(decision, target)
         });
         self.connect_web_features(tab, view);
         if let Some(view) = tab.view() {
@@ -2932,6 +2942,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod browser_tests;
+#[cfg(test)]
+mod https_only_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

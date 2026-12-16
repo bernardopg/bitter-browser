@@ -28,7 +28,7 @@ page served with a certificate from a trusted test authority loads, and
 what the engine does with mixed content is recorded and tested. The
 documents no longer describe the browser of version 0.4.
 
-**Tasks.** SEC-01, SEC-04, DOC-01, and the first recorded update through
+**Tasks.** SEC-01, SEC-04, SEC-10, DOC-01, and the first recorded update through
 `apt` and `dnf` (DIST-06.1).
 
 **Exit criteria.**

@@ -1115,26 +1115,28 @@ fn https_only_mode_warns_when_a_site_has_no_secure_version() {
     let f = Fixture::new();
     let tab = f.active();
     let view = tab.view().unwrap();
-    let insecure = "http://plain.example.test/login";
-    let secure = "https://plain.example.test/login";
+    let insecure = "http://plain.example.com/login";
+    let secure = "https://plain.example.com/login";
 
     // Without an upgrade in progress a failure is an ordinary one.
     assert!(!f.browser.secure_upgrade_failed(&tab, &view, secure));
-    view.upgraded_from.replace(Some(insecure.to_owned()));
+    view.upgrades.replace(vec![insecure.to_owned()]);
     assert!(
         !f.browser
-            .secure_upgrade_failed(&tab, &view, "https://other.example.test/")
+            .secure_upgrade_failed(&tab, &view, "https://other.example.com/")
     );
     assert!(f.browser.secure_upgrade_failed(&tab, &view, secure));
     assert!(view.failed.get());
     assert_eq!(tab.uri(), insecure);
     assert_eq!(*view.requested.borrow(), insecure);
-    assert!(view.upgraded_from.borrow().is_none());
+    assert!(view.upgrades.borrow().is_empty());
     assert_eq!(f.browser.toolbar.omnibar().text(), insecure);
     assert!(f.browser.insecure_allowed.borrow().is_empty());
 
     // With the mode off, and for local addresses, loads are left alone.
-    assert!(!f.browser.main_frame_started(&tab, &view, insecure));
+    assert_eq!(f.browser.https_upgrade(insecure), None);
+    f.browser.note_upgrade(&view, insecure);
+    assert!(view.upgrades.borrow().is_empty());
     let mut preferences = preferences::current(&f.browser.preferences);
     preferences.https_only = true;
     f.browser
@@ -1144,13 +1146,19 @@ fn https_only_mode_warns_when_a_site_has_no_secure_version() {
         .unwrap()
         .save(preferences)
         .unwrap();
-    assert!(!f.browser.main_frame_started(&tab, &view, WEB.as_str()));
-    assert!(!f.browser.main_frame_started(&tab, &view, secure));
+    assert_eq!(f.browser.https_upgrade(insecure).as_deref(), Some(secure));
+    f.browser.note_upgrade(&view, insecure);
+    f.browser.note_upgrade(&view, insecure);
+    f.browser.note_upgrade(&view, WEB.as_str());
+    f.browser.note_upgrade(&view, secure);
+    assert_eq!(*view.upgrades.borrow(), [insecure]);
+    assert_eq!(f.browser.https_upgrade(WEB.as_str()), None);
+    assert_eq!(f.browser.https_upgrade(secure), None);
     f.browser
         .insecure_allowed
         .borrow_mut()
-        .insert("plain.example.test".into());
-    assert!(!f.browser.main_frame_started(&tab, &view, insecure));
+        .insert("plain.example.com".into());
+    assert_eq!(f.browser.https_upgrade(insecure), None);
 }
 
 #[gtk4::test]

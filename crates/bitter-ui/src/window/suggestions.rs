@@ -449,7 +449,7 @@ fn label(value: &str, class: &str) -> gtk4::Label {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn suggestion(title: &str, uri: &str, icon: &'static str) -> Suggestion {
@@ -524,7 +524,7 @@ mod tests {
     const GUIDE: &str = "http://127.0.0.1:9/guide";
 
     /// The suggestion list inside the address bar's popover.
-    fn popover(f: &Fixture) -> (gtk4::Popover, gtk4::ListBox) {
+    pub(in crate::window) fn popover(f: &Fixture) -> (gtk4::Popover, gtk4::ListBox) {
         fn list_in(widget: &gtk4::Widget) -> Option<gtk4::ListBox> {
             if let Some(list) = widget.downcast_ref::<gtk4::ListBox>() {
                 return Some(list.clone());

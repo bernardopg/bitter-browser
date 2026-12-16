@@ -70,8 +70,9 @@ The same rules apply to frames inside a page.
   failure page) at the address of the page that redirected, never at the
   refused one, so trying again asks the site again and the saved session
   never holds the refused address.
-- HTTPS-only mode, when on, upgrades `http:` pages and asks before falling
-  back; see [Daily browsing](daily-browsing.md#privacy).
+- HTTPS-only mode, when on, upgrades `http:` pages before they are asked
+  for and asks before falling back; see [HTTPS-only mode](#https-only-mode)
+  and [Daily browsing](daily-browsing.md#privacy).
 - A response the engine cannot display, or one marked as an attachment,
   becomes a download with a safe file name. A file is never opened by the
   browser on its own.
@@ -141,16 +142,54 @@ A trusted `https:` page that redirects to `http:`:
 
 - **HTTPS-only mode off:** the redirect is followed, and the address bar
   shows the plain page as not secure.
-- **HTTPS-only mode on:** the redirect is replaced before the plain request
-  is sent, and the HTTPS version of the target is asked for. If that
-  answers, the page loads as secure. If it sends the browser back to HTTP
-  again, the site has no secure version: "Secure connection unavailable"
-  asks before the plain page is opened, and no plain request has left.
-  Addresses on loopback and private networks are never upgraded (see
-  [Daily browsing](daily-browsing.md#privacy)).
-- **Limit:** for an `http:` address you type, or a link or script that
-  goes to one, HTTPS-only mode acts once the load has started, so the first
-  plain request is still sent before the HTTPS version is asked for.
+- **HTTPS-only mode on:** the HTTPS version of the target is asked for
+  instead, and no plain request is sent. If that answers, the page loads
+  as secure. If it sends the browser back to HTTP again, the site has no
+  secure version: "Secure connection unavailable" asks before the plain
+  page is opened, and no plain request has left. Addresses on loopback
+  and private networks are never upgraded (see
+  [HTTPS-only mode](#https-only-mode)).
+
+### HTTPS-only mode
+
+With the mode on, a page asked for over plain HTTP is asked for over HTTPS
+instead, before any request leaves, whichever way it was opened: an
+address typed or chosen from the address bar's suggestions, a bookmark or
+a history entry, a link, a script or a form of a page, Back and Forward, a
+tab restored or brought back after it was put away, an address another
+application sends, a new tab or window a page opens, and automation. A
+form keeps its method and what it sends.
+
+- **How.** The upgrade is the engine's. A content filter of the mode
+  (`https_only::filter_rules`) is in every page and turns each top
+  document asked for over plain HTTP into its HTTPS version in the web
+  process, before the request is made. The engine changes addresses on
+  the default port only: one with another port is blocked instead, and the
+  browser asks for its HTTPS version itself. While the filter is being
+  compiled, when the browser starts or the mode is turned on, navigations
+  to plain pages wait for it. If it cannot be made, they are refused and a
+  notice says so.
+- **Why not the navigation policy.** WebKitGTK asks the browser about a
+  frame's navigation exactly as about the page's own (same type, same
+  addresses, no frame), and it reports that a page load started only after
+  the request was sent, with the previous page's address when the page
+  itself started the navigation. The browser upgraded there until
+  2026-12-16: the first plain request of each page was sent, and a script
+  on a page that had been upgraded could load the plain page.
+- **When the secure version fails.** The failure (no answer, a refused
+  certificate, a redirect back to HTTP on the same host) shows "Secure
+  connection unavailable" with the plain address. *Continue to HTTP Site*
+  adds the host to the mode's exceptions until the browser closes, and the
+  plain page opens once the filter has the exception.
+- **Exceptions.** Local names (`localhost`, single-label hosts, `.local`,
+  `.lan`, `.home`, `.home.arpa`, `.internal`, `.test`), loopback, private
+  and link-local addresses, and the hosts the user chose above, stay on
+  HTTP.
+- **Frames and subresources** are the engine's, as on any page: on a
+  secure page the [mixed content](#mixed-content) rules apply, and a frame
+  of a local page that is served over plain HTTP loads over plain HTTP.
+- **Back and Forward** to a page the engine still keeps in memory show it
+  without asking the network, as it was when it was kept.
 
 ### A trusted test authority
 
@@ -217,6 +256,14 @@ is written: the smoke test checks both after its run.
     through a loopback proxy, and the address bar before and after the form.
   - `a_secure_page_that_redirects_to_plain_http`: the downgrade with
     HTTPS-only mode off and on, and the site without a secure version.
+- `window::https_only_tests` (also under `scripts/test-authority.sh`,
+  through a loopback proxy that records every request): each way of
+  opening a page listed under [HTTPS-only mode](#https-only-mode) shows the
+  HTTPS page and sends no plain request, including an address on another
+  port and a page opened at once after the mode was turned on;
+  `a_site_without_a_secure_version_is_opened_over_http_only_after_a_question`
+  holds the question, the plain page after it, the exceptions and the
+  frame of a local page.
 - `scripts/daily-smoke.py`, scenario `trusted_authority`: the real browser
   loads a page signed by a disposable authority through
   `scripts/test-authority.sh`; afterwards the system's TLS client refuses

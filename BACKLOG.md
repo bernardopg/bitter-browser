@@ -28,15 +28,11 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
-- HTTPS-only mode lets the first plain request leave for a typed `http:`
-  address and for a link or script navigation to `http:`: the mode acts on
-  the engine's "load started" event, after the request was sent. A script
-  navigation to `http:` on a site already upgraded in the same tab even
-  loaded over plain HTTP. Found with a loopback proxy on 2026-12-16 while
-  closing SEC-04.4, which fixed the same problem for redirects by deciding
-  in the navigation policy, before the request; typed addresses need the
-  upgrade before they are loaded, and page navigations a way to tell the
-  main frame from a subframe in that policy.
+- Site exceptions of content blocking may follow the wrong site: the
+  browser picks a page's filters when its load starts, from the address
+  the view reports then, and for a navigation the page itself started
+  (a link, a script) the engine still reports the previous page there
+  (seen in a probe on 2026-12-16 while working on SEC-10; no test yet).
 
 ## Distribution
 
@@ -152,3 +148,9 @@ engine's minor version changes.
 - The `insecure-content-detected` signal was not emitted for any mixed
   content case, including an image loaded over plain HTTP from loopback
   (SEC-04.3).
+- The navigation policy does not tell a frame's navigation from the
+  page's own: same type, same addresses and no frame (SEC-10). The
+  browser's own upgrades therefore live in a content filter.
+- A content filter's `make-https` changes addresses on the default port
+  only; HTTPS-only mode blocks the others and asks for them over HTTPS
+  itself (SEC-10).
