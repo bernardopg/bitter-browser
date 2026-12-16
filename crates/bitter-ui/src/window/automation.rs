@@ -5095,6 +5095,9 @@ document.getElementById("slow").addEventListener("click", (event) => {
 
     #[gtk4::test]
     fn on_its_own_display_input_is_real() {
+        if crate::test_support::skipped_on_wayland("real input needs X Test") {
+            return;
+        }
         let server = site();
         let f = Fixture::new();
         // The test display is nobody's: real input may be sent to it.
@@ -6074,6 +6077,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
 
     #[gtk4::test]
     fn layout_shifts_long_tasks_and_slow_interactions_are_measured() {
+        if crate::test_support::skipped_on_wayland("event timing needs real input, through X Test")
+        {
+            return;
+        }
         let server = site();
         let f = Fixture::new();
         // Event timing reports what a person does, not script events.
@@ -6194,6 +6201,11 @@ document.getElementById("slow").addEventListener("click", (event) => {
 
         // A touch screen: taps, a coarse pointer and a sharper screen in
         // the style sheets and in matchMedia.
+        if crate::test_support::skipped_on_wayland(
+            "touch emulation: without a seat the page already has a coarse pointer",
+        ) {
+            return;
+        }
         assert_eq!(color("m"), "rgb(0, 0, 0)");
         ok(&f, "browser.emulate", json!({ "touch": true, "scale": 2 }));
         load(&f, "page.reload", json!({}));
