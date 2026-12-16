@@ -20,7 +20,9 @@ case $method in
     deb|apt-repo) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates ;;
     rpm|dnf-repo) dnf install -y curl ;;
     pacman|pacman-repo) pacman -Syu --noconfirm --needed curl ;;
-    tarball) zypper --non-interactive install curl tar xz findutils libwebkitgtk-6_0-4 libadwaita-1-0 glib2-tools ;;
+    # The image has no font, and install.sh stops on a system without one
+    # (test-install.sh checks that refusal); a person's system has a font.
+    tarball) zypper --non-interactive install curl tar xz findutils libwebkitgtk-6_0-4 libadwaita-1-0 glib2-tools dejavu-fonts ;;
 esac
 
 if [ "$method" = pacman-repo ]; then
