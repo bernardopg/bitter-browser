@@ -80,11 +80,81 @@
       // The request must go out when the report cannot be sent.
     }
   };
+  // WebKit can discard fetch/XHR data before WebResource.get_data runs.
+  // Observe a bounded copy without replaying the request. Overlapping loads
+  // of the same URL cannot be identified by URL alone, so skip both.
+  const limit = 2 * 1024 * 1024;
+  const active = new Map();
+  const begin = (method, address) => {
+    const target = new URL(String(address), document.baseURI);
+    target.hash = "";
+    const url = target.href;
+    const key = method + " " + url;
+    const group = active.get(key) || { count: 0, ambiguous: false };
+    group.count += 1;
+    if (group.count > 1) group.ambiguous = true;
+    active.set(key, group);
+    return (status, bytes) => {
+      group.count -= 1;
+      if (!group.count) active.delete(key);
+      if (!bytes || group.ambiguous || bytes.length > limit || !status) return;
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 16384) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      }
+      handler.postMessage(JSON.stringify({ response: { method, url, status, data: btoa(binary) } }));
+    };
+  };
+  const observe = async (response, done) => {
+    let bytes;
+    try {
+      if (!response.body || response.redirected || Number(response.headers.get("content-length")) > limit ||
+          response.headers.get("content-type")?.startsWith("text/event-stream")) return;
+      const reader = response.clone().body.getReader();
+      const chunks = [];
+      let size = 0;
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.length;
+        if (size > limit) {
+          reader.cancel().catch(() => {});
+          return;
+        }
+        chunks.push(part.value);
+      }
+      bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+    } finally {
+      done(response.status, bytes);
+    }
+  };
   const realFetch = window.fetch;
   window.fetch = function (input, init) {
     const request = input instanceof Request ? input : null;
-    sent(init?.method ?? request?.method ?? "GET", request?.url ?? input, init?.body);
-    return realFetch.apply(this, arguments);
+    const method = String(init?.method ?? request?.method ?? "GET").toUpperCase();
+    const address = request?.url ?? input;
+    sent(method, address, init?.body);
+    const result = realFetch.apply(this, arguments);
+    try {
+      const done = begin(method, address);
+      return result.then(
+        (response) => {
+          observe(response, done).catch(() => {});
+          return response;
+        },
+        (error) => {
+          done();
+          throw error;
+        },
+      );
+    } catch {
+      return result;
+    }
   };
   const opened = new WeakMap();
   const realOpen = XMLHttpRequest.prototype.open;
@@ -96,7 +166,33 @@
   XMLHttpRequest.prototype.send = function (body) {
     const [method, address] = opened.get(this) || ["GET", location.href];
     sent(method, address, body);
-    return realSend.apply(this, arguments);
+    let done;
+    try {
+      done = begin(String(method).toUpperCase(), address);
+    } catch {
+      return realSend.apply(this, arguments);
+    }
+    const finish = () => {
+      let bytes;
+      try {
+        if (this.responseType === "arraybuffer" && this.response) {
+          bytes = new Uint8Array(this.response);
+        } else if ((!this.responseType || this.responseType === "text") &&
+                   this.responseText.length <= limit) {
+          bytes = new TextEncoder().encode(this.responseText);
+        }
+      } finally {
+        done(this.status, bytes);
+      }
+    };
+    this.addEventListener("loadend", finish, { once: true });
+    try {
+      return realSend.apply(this, arguments);
+    } catch (error) {
+      this.removeEventListener("loadend", finish);
+      done();
+      throw error;
+    }
   };
   if (navigator.sendBeacon) {
     const realBeacon = navigator.sendBeacon;

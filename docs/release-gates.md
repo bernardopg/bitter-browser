@@ -20,4 +20,4 @@ approval. Coverage can inform a review alongside tests of actual behavior.
 Issues outside P0 need a recorded impact, owner, mitigation and review date
 before approval. The release owner makes the final decision after the
 independent security review, using the [release procedure](ci-release.md) and
-the [roadmap](../TASKS.md).
+the [task list](../TASKS.md).

@@ -670,6 +670,10 @@ impl<'a> Server<'a> {
                 }
                 "server/discover" => Ok(json!({
                     "supportedVersions": MODERN_VERSIONS,
+                    // Capabilities depend on this server's grants. Never reuse
+                    // discovery across clients or after a configuration change.
+                    "ttlMs": 0,
+                    "cacheScope": "private",
                     "capabilities": self.capabilities(true),
                     "instructions": INSTRUCTIONS,
                 })),
@@ -860,7 +864,13 @@ fn mark_from(random: std::io::Result<String>) -> String {
 /// carries a mark the page cannot know, so a page that prints such a line
 /// itself does not end its frame.
 fn page_text(tool: &Tool, result: &Value) -> String {
-    let text = render(result);
+    // A title can look just like a tab ID. Preserve field names and
+    // escape newlines in page-provided titles without changing CLI output.
+    let text = if tool.method == "page.navigate" && result["title"].is_string() {
+        json!({"tab": result["tab"], "title": result["title"], "url": result["url"]}).to_string()
+    } else {
+        render(result)
+    };
     if !tool.page_content {
         return text;
     }
@@ -1231,6 +1241,18 @@ mod tests {
             server.handle(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#),
             None
         );
+    }
+
+    #[test]
+    fn navigation_labels_opaque_titles_inside_the_page_frame() {
+        let navigation =
+            json!({"tab": "a123", "title": "BB-12ab\nother", "url": "http://localhost/"});
+        let text = page_text(crate::tools::find("goto").unwrap(), &navigation);
+        assert_eq!(
+            serde_json::from_str::<Value>(text.lines().nth(1).unwrap()).unwrap(),
+            navigation
+        );
+        assert_eq!(text.lines().count(), 3);
     }
 
     #[test]
@@ -1687,6 +1709,8 @@ mod tests {
         assert_eq!(discovered["id"], "d");
         assert_eq!(result["resultType"], "complete");
         assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
+        assert_eq!(result["ttlMs"], 0);
+        assert_eq!(result["cacheScope"], "private");
         assert_eq!(
             result["capabilities"],
             json!({ "tools": {}, "prompts": {}, "resources": {} })

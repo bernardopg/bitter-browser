@@ -1,5 +1,10 @@
 # Set up Bitter Browser for AI agents
 
+Check the [installed package results](agent-benchmark.md#installed-package-check)
+for tested versions and known failures. The configuration examples show
+how to register the server. Verify a tool call in your client before
+depending on it.
+
 This guide connects Bitter Browser to the agent tools you use: Claude
 Code, Codex, Gemini CLI, pi, Cursor, VS Code, Zed, OpenCode, Amp, Crush
 and others. Every one of them starts the same MCP server,
@@ -48,9 +53,10 @@ flatpak run --command=bitter-cli br.com.bebitterbebetter.browser.Bitter agent mc
 ```
 
 The browser and the server then run in the same sandbox, and headless
-mode uses the Broadway display because the runtime has no Xvfb. This
-command was not yet run against the published package: report what you
-find in an issue.
+mode uses the Broadway display because the runtime has no Xvfb. On 15 December 2026 the published x86-64 package started
+and reported console errors and request status codes. Use a build with
+the [discovery and response fixes](agent-benchmark.md#client-compatibility)
+for Codex and response text.
 
 ## 2. Choose how the server runs
 
@@ -121,6 +127,20 @@ on it:
 Check it with `claude mcp list`.
 
 ### Codex (OpenAI)
+
+**Version check.** The published 0.9.0 server registers but fails
+discovery with Codex CLI 0.177.4. A build from the corrected source passed
+[discovery and tool calls](agent-benchmark.md#client-compatibility).
+Until you have an updated package, build both binaries and register
+the absolute path to the new launcher. ChatGPT uses a separate remote
+connection.
+
+```sh
+cargo build --locked -p bitter-cli -p bitter-ui
+codex mcp add bitter-browser -- "$PWD/target/debug/bitter-cli" agent mcp --headless --temporary --own
+```
+
+For an updated package on your path, use the following instead.
 
 ```sh
 codex mcp add bitter-browser -- bitter-cli agent mcp --headless --prewarm

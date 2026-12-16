@@ -50,7 +50,7 @@ any unresolved barriers documented as release blockers.
 
 The release owner must record a clean install, upgrade and launch for each
 packaging path, verify core browsing and profile recovery, and confirm that the
-security, compatibility and quality gates in the [roadmap](../TASKS.md) have
+security, compatibility and quality gates in the [task list](../TASKS.md) have
 evidence. Automated CI, dependency audit and signed release artifacts are
 required. A missing or failing P0 gate blocks the production designation. See
 [CI and releases](ci-release.md) for the release procedure.

@@ -9,7 +9,7 @@ organize tabs and share the same site data and permission decisions.
 
 | Boundary | Threat and assets at risk | Current controls and verification needed |
 | --- | --- | --- |
-| Remote page or popup → web process → native UI | A malicious page tries to reach another origin's data, local files or native commands. | WebKit enforces web origins and supplies the web-process sandbox. Native navigation and popup policy govern dispatch and related tabs. Verify isolation and the effective package permissions on both display backends (SEC-01, SEC-02). |
+| Remote page or popup → web process → native UI | A malicious page tries to reach another origin's data, local files or native commands. | WebKit enforces web origins and supplies the web-process sandbox: bubblewrap, a seccomp filter and a bus proxy around every web process, without the home directory, the profile or a network of its own. The browser drops the variables that would turn it off and does not start where it cannot be made. WebKit's network process, which reads what sites send, is **not** confined and has the account's access; it is part of the trusted base. Native navigation and popup policy govern dispatch and related tabs. Checked for the native packages on x86-64 under X11; the Flatpak, Wayland and aarch64 are open ([Sandbox and page boundaries](sandbox.md), SEC-01, SEC-02). |
 | Saved web titles and URLs → generated internal pages → native actions | A page supplies text that later renders in history or bookmarks, or attempts to invoke a native history action. | Generated pages escape saved text and attributes. The history deletion handler checks the internal history source. Validate internal page isolation and the action boundary in the actual browser (SEC-03). |
 | Remote network → navigation and subresources | A network intermediary serves an untrusted certificate or attempts a secure-to-insecure downgrade. | WebKit validates certificates and the browser provides a blocking error view. Optional HTTPS-only mode upgrades HTTP. Verify valid and invalid chains, downgrade behavior and mixed content (SEC-04). |
 | Web origin → device and notification requests | A site tries to capture location, camera, mic or screen data, or inherit another origin's consent. | The browser mediates supported requests, remembers supported decisions by origin and never remembers screen-sharing consent. Verify denial, revocation and origin separation (SEC-05). |
@@ -44,5 +44,5 @@ and reporting are described in [Security logging](security-logging.md) and the
 An independent reviewer must check this model against the navigation, profile,
 WebKit and packaging implementations, including the assumptions about internal
 page origin, sandbox and portal access. Record findings and dispositions under
-PRD-02 and the linked security tasks in the [roadmap](../TASKS.md). Runtime
+PRD-02 and the linked security tasks in the [task list](../TASKS.md). Runtime
 verification and review remain production release gates.

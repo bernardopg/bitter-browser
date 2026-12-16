@@ -1,11 +1,190 @@
 # Automation benchmark
 
+## Installed package check
+
+**15 December 2026 · Arch Linux x86-64 · Bitter Browser 0.9.0-1.**
+The installed server completed 50 of 50 local form submissions. Two
+problems affect development work. Codex 0.177.4 could register the
+server but could not start a tool session. In a separate test the
+browser saw both HTTP responses, but the body tool returned a NUL byte
+for each. Start with these checks before relying on the server to
+diagnose an application.
+
+### Client compatibility
+
+**Retest on 15 December 2026.** A native debug build and an installed
+x86-64 Flatpak built from the corrected source both worked directly
+with Codex CLI 0.177.4. The published 0.9.0 binaries predate these fixes.
+The Codex probe used no model turn. No signed-in website or live ChatGPT connection was used.
+
+| Client | Published 0.9.0 | Corrected source |
+| --- | --- | --- |
+| Codex app-server | Registration succeeded, discovery returned zero tools | 50 tools, navigation, JavaScript, network log and exact fetch body on native and Flatpak |
+| Claude Code 2.1.347 | Connected | Claude Haiku 5.5 called `browser_goto` and returned the exact random title after the navigation result gained field names. |
+| MCP Inspector 2.18.0 | 8/8 passed | 8/8 passed on native. Six stdio checks and two HTTP checks. |
+| ChatGPT | Untested | [OpenAI's setup guide](https://help.openai.com/en/articles/12584461) describes remote MCP and Secure MCP Tunnel. |
+
+The separate Claude Pro test used two short prompts with one navigation
+each, low effort, no built-in tools and a temporary loopback browser.
+The first answer mistook the opaque title for an ID. After the fix, the
+second answer matched the fresh title exactly. The client reported 248
+and 78 output tokens respectively. The connection check in CI uses no
+model and does not repeat this subscription test.
+
+The timing client sends `initialize` with MCP 2025-06-18. Codex first
+sent `server/discover` with 2026-07-28. The original server omitted the
+required cache fields. Returning `ttlMs: 0` and `cacheScope: private`
+allows direct discovery without the diagnostic relay or shared caching.
+
+### JavaScript debugger check
+
+On 15 December 2026, Codex app-server discovered all 11 tools of
+the optional debugger on x86-64 Linux. A conditional breakpoint at
+line 7 skipped the first call and stopped in the second with `next`
+equal to 21. Stepping into `double` and over its assignment exposed
+`total` equal to 42. Resuming left the document title at `42!`.
+The [Python MCP test](../scripts/mcp-js-check.py) also verifies the
+caller frame, step out, removal of a breakpoint, pause on a caught
+exception, and rejection of invalid lines and frames. These checks
+exercise WebKit, independently of the Claude navigation test.
+
+### Development application and native panels
+
+**15 December 2026 · Linux x86-64 · WebKitGTK 2.54.5 · local debug build.**
+The [application check](../scripts/mcp-app-check.py) compiled a TypeScript
+5.9.3 fixture twice. An external map served with a static build and an
+inline map served by a local backend both resolved the breakpoint to
+`app.ts` line 4 from `app.js` line 3. In each case the test switched between two tabs, reloaded
+the first, paused in `launch`, read `x = 42` and resumed to the title
+`42`. The backend also answered a POST with HTTP 201 and the page
+received the expected text. The tests inspected DOM, changed and
+removed inline CSS, wrote and removed local storage, session storage
+and cookies, checked resource timing and read console and network logs.
+
+![Round-trip latency of six DevTools operations](assets/benchmark/2026-12-15/devtools.svg)
+
+The [samples](assets/benchmark/2026-12-15/devtools.json) cover 20 rounds
+of six sequential MCP stdio calls on the warm static page. Each call
+had a content check. Times include the Python client, server and response
+delivery. The median uses the middle pair and p95 the 19th sorted value.
+The test excludes startup, compilation, model inference and time spent
+paused. Other local tests ran concurrently. These numbers describe the
+fixture on one machine. They do not predict large application latency.
+
+To regenerate the samples and chart, follow the [debugger setup](agents.md#javascript-breakpoints-in-a-local-file)
+and pass an output directory as the second argument to `mcp-app-check.py`.
+The GTK test `native_panels_follow_their_tab_and_stop_recording` runs in
+the workspace suite. It exercises [Bitter DevTools](daily-browsing.md#bitter-devtools)
+against a loopback page and verifies the JSON response, filtered headers,
+HAR, console evaluation, CSS and storage edits, timing and capture on close.
+
+### Debugging a failed request
+
+**Original package.**
+
+A local page fetched two 15-byte plain-text responses, one HTTP 200
+and one HTTP 503. It put both texts into the title, logged an error and
+threw inside a promise. After the title matched and the network went
+idle, the check looked up each request by URL and status and read its
+body by ID. Three separate browser starts gave the same results.
+
+| Evidence | Passed |
+| --- | ---: |
+| Explicit console error | 3/3 |
+| Unhandled promise rejection | 3/3 |
+| Request URL and HTTP status | 6/6 |
+| Exact response text from `browser_body` | **0/6** |
+
+The expected text was `fixture-offline`. The tool returned a single
+NUL byte inside the page-content markers. A successful MCP response
+alone would have missed the error. The 50 advertised tools include
+console, network, evaluation and snapshots. For breakpoints in an existing tab, use Web Inspector. For a local
+script or build, see the [separate debugger](agents.md#javascript-breakpoints-in-a-local-file).
+
+**Corrected build.** The new check distinguishes a UTF-8 success
+response, a 503 response and a separate XHR response. It verifies each
+request ID, status and text, a console error and an unhandled rejection.
+Across three fresh sessions per build, the native debug build passed
+24/24 checks and the installed x86-64 Flatpak passed 24/24. Each build
+returned nine exact bodies. The [capture limits](agents.md#limits) apply.
+The Flatpak check uses stdio from the host. The launcher and browser
+share the application sandbox.
+
+The [native debug retest](assets/benchmark/2026-12-15/debug-retest.json)
+completed 50/50 form tasks over ten starts. Median first page was
+1,370 ms and median form completion was 296 ms. Coverage compilation
+overlapped this run. Use it for functional verification only. The
+published package results below came from a different build and load.
+
+### How long calls took in the published package
+
+On a Core i7-1255U with WebKitGTK 2.54.5, the median time to the first
+page was **789 ms** including startup. After a separate prewarm, the
+median wait for the first page was **422 ms** across five starts, with
+a median **536 ms** to open the socket beforehand. These intervals
+start at different points. Median peak process-tree PSS was 532 MiB.
+
+![Median and 95th percentile in milliseconds for nine operations](assets/benchmark/2026-12-15/mcp-latency.svg)
+
+| Operation | Samples | Median (ms) | p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First page with startup | 10 | 789 | 899 |
+| Navigation | 260 | 65.1 | 224 |
+| Snapshot | 250 | 5.4 | 81.5 |
+| Evaluate JavaScript | 250 | 1.2 | 15.2 |
+| Screenshot | 160 | 40.4 | 81.0 |
+| Fill | 50 | 30.0 | 41.9 |
+| Button click | 50 | 124 | 139 |
+| Follow link | 50 | 109 | 118 |
+| Complete form and verify title | 50 | 233 | 348 |
+
+![Median snapshot sizes for the form, article and large table](assets/benchmark/2026-12-15/mcp-context-size.svg)
+
+The form took 432 characters, the article 27,706 and the 1,500-row
+table 177,686. Scope large reads to the elements you need. These are
+characters measured with a raised snapshot limit of two million.
+Token counts depend on the model.
+
+### Reproduce the package check
+
+Run from the source tree. The tests use temporary profiles and loopback
+pages. The [original samples](assets/benchmark/2026-12-15/samples.json) cover
+the timed run only. After one warm-up, the runner started ten servers
+with five rounds each. Percentiles interpolate sorted samples pooled
+across runs. Calls within a run share a process. The small startup
+sample makes its p95 approximate. No model or internet latency is included.
+The older comparison below used a different run.
+
+```sh
+cli=/usr/bin/bitter-cli
+scripts/headless-session.sh -- python3 scripts/agent-benchmark.py \
+  --server bitter --launcher "$cli" --runs 10 --rounds 5 --prewarm-runs 5 --output samples.json
+python3 scripts/benchmark-report.py samples.json --charts charts
+scripts/headless-session.sh -- scripts/mcp-inspector-check.sh "$cli"
+```
+
+For the retest, compile both binaries in the same directory. The
+published 0.9.0 package fails the direct Codex and response checks.
+The optional `--legacy` argument simulates a server without discovery.
+A pass with that option alone is insufficient.
+
+```sh
+cargo build -p bitter-ui -p bitter-cli --locked
+cli=target/debug/bitter-cli
+scripts/headless-session.sh -- timeout 90 python3 scripts/mcp-debug-check.py "$cli"
+scripts/headless-session.sh -- timeout 45 python3 scripts/mcp-codex-check.py "$cli"
+scripts/headless-session.sh -- timeout 90 scripts/mcp-claude-check.sh "$cli"
+# With the updated Flatpak installed for the current user
+scripts/headless-session.sh -- timeout 120 python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
+```
+
+## Four-server comparison · 10 December 2026
+
 How the MCP server of Bitter Browser compares with three other browser
 servers for AI agents, on the same pages and the same steps:
 [Playwright MCP](https://github.com/microsoft/playwright-mcp),
 [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-and [Lightpanda](https://github.com/lightpanda-io/browser). Every number
-here comes from `scripts/agent-benchmark.py`. Run it yourself before you
+and [Lightpanda](https://github.com/lightpanda-io/browser). Every number in this comparison comes from `scripts/agent-benchmark.py`. Run it yourself before you
 quote one, and read [What the numbers do not say](#what-the-numbers-do-not-say).
 
 ## In short

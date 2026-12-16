@@ -1,0 +1,104 @@
+# Roadmap
+
+Where Bitter Browser is, where it goes next and why in that order. This
+file holds direction and decisions only. The other planning documents hold
+the rest, and each fact lives in one of them:
+
+| Document | Holds | Changes when |
+| --- | --- | --- |
+| [ROADMAP.md](ROADMAP.md) | Goal, priorities, phases, decision log | A priority or a decision changes |
+| [MILESTONES.md](MILESTONES.md) | Each milestone's outcome, tasks, exit criteria and release | A milestone is planned, changed or closed |
+| [SPRINTS.md](SPRINTS.md) | The weekly plan and the sprint in progress | Every sprint, and when a pull request merges |
+| [TASKS.md](TASKS.md) | Every open task: scope, subtasks, acceptance, status | A task's status or scope changes |
+| [BACKLOG.md](BACKLOG.md) | Work that is not scheduled, and engine limits | An idea is recorded, promoted or dropped |
+| [docs/completed-tasks.md](docs/completed-tasks.md) | Closed tasks with their evidence | A task closes |
+| [docs/task-playbook.md](docs/task-playbook.md) | How to take, do and close a task | The way of working changes |
+
+## Goal
+
+A Linux web browser (GTK 4, libadwaita, WebKitGTK 6) that a person can use
+every day and that a program or an AI agent can drive, released as
+**production** only when every gate in
+[docs/release-gates.md](docs/release-gates.md) has evidence. Until then
+every release is experimental, and the documentation says so.
+
+## State on 2026-12-12 (v0.9.0)
+
+| Area | State |
+| --- | --- |
+| Browsing | Profiles, tabs in two workspaces with folders and pins, split view, memory saver, layout densities and Zen Mode, private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs, a hosted Web Inspector, editable shortcuts, a New Tab page, printing. |
+| Privacy and security | Per-site permissions with expiry, ad and tracker blocking, HTTPS-only mode, tracking prevention, third-party cookie policy, a written and enforced navigation policy, clearing browsing data. No sandbox review and no independent review yet. |
+| Data | Profiles with SQLCipher-encrypted databases, keys in the system keyring or behind a password, locked XDG directories, versioned migrations. Website data kept by WebKit is separate per profile and not encrypted. |
+| Packaging | Offline Flatpak, `.deb`, `.rpm` and a portable archive for x86-64 and aarch64, a signed pacman repository, three AUR packages, signed APT and RPM repositories, signed tags, SBOMs, checksums and provenance attestations. |
+| Verification | v0.9.0 passed 525 automated tests at 91.90% line coverage, with coverage floors per crate and an Xvfb smoke test in CI. No Wayland run. |
+| Automation | Complete (AGT-01 to AGT-19): control socket, `bitter-cli agent`, MCP server over standard input and output and over HTTP, headless mode. |
+| Developer tools | WebKit's Web Inspector hosted in the browser's own dock and window (DEV-02). No native panels. |
+
+Scope is Linux x86-64 and aarch64, Wayland and X11, and the documented
+install channels. No production readiness or security audit is implied.
+
+## Priorities
+
+1. **Close P0 before starting new P1 features.** Most open tasks are P0, and
+   most of those are one or two verifications away from done; each one left open
+   keeps a release gate unsigned.
+2. **Security evidence first.** The browser ships in five package formats
+   on two architectures and nobody has checked that WebKit's sandbox is
+   active in each of them. SEC-01 is the only P0 task that was never
+   started, and SEC-09 cannot close without it.
+3. **Verify the packages people install**, not only the development build:
+   Flatpak, portals, upgrade and uninstall.
+4. **Accessibility and localization before the release candidate.** String
+   externalization touches most of the user interface; every feature added
+   before it makes it larger.
+5. **Features after that**: the native developer tools, in a reduced scope.
+
+The owner's work runs beside the sprints and is listed in
+[MILESTONES.md](MILESTONES.md#owner-track): it needs a person, real
+hardware or an independent reviewer, and no agent can do it.
+
+## Phases
+
+| Phase | Milestones | Outcome | Target window |
+| --- | --- | --- | --- |
+| A — Security boundaries | M2 | The sandbox and the transport security are verified for every configuration the project supports, and the documents state what is true today | 2026-12-14 to 2026-12-27 |
+| B — Installed packages | M3 | The Flatpak and the native packages are proven where they differ from the development build | 2026-12-28 to 2027-01-10 |
+| C — Display and people | M4 | The browser runs its tests on Wayland, works at high contrast and 200% scale, and its strings can be translated | 2027-01-11 to 2027-01-31 |
+| D — Operations and candidate | M5 | Policies for logs, updates, incidents and support exist, and a release candidate is run through every gate | 2027-02-01 to 2027-02-14 |
+| E — Developer tools | M6, M7 | Native Console, Network and Storage panels | 2027-02-15 to 2027-03-28 |
+
+The windows are targets for planning, not promises. A milestone closes
+when its exit criteria have evidence, and a release is never held for a
+date. M1 (hosted inspector) closed with v0.9.0.
+
+## What "production" still needs
+
+Production is not one of the phases above: it needs the owner track too.
+The release that carries the name needs, beyond phases A to D:
+
+- an independent review of the threat model and the navigation policy
+  (PRD-02, SEC-02) and of the security fixes (SEC-09);
+- the default browser checked in five desktop sessions (DIST-04);
+- camera and microphone checked on real devices (SEC-05);
+- a review with the Orca screen reader (UI-06);
+- the gates of [docs/release-gates.md](docs/release-gates.md) signed by the
+  release owner (PRD-04).
+
+## Decision log
+
+Newest first. A decision is changed by adding an entry, never by editing an
+old one.
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-12-12 | P0 closes before the native developer tools start. Reverses the order of 2026-12-11 (native tools right after 0.9.0). | Twenty-five open P0 tasks, one never started; nine weeks of P1 would leave every security gate unsigned. |
+| 2026-12-12 | The native developer tools shrink: Console, Network and Storage (cookies, local and session storage). The Page panel and IndexedDB go to the backlog. | The Page panel repeats the site panel and the `perf`, `memory` and `emulate` tools; the Web Inspector already shows IndexedDB. |
+| 2026-12-12 | The architecture record of the developer tools (DEV-03) is written with the first working panel, not before it. | A record written without measurements fixes limits nobody tested; the spike of DEV-02 found what a design on paper would have missed. |
+| 2026-12-12 | DIST-07 no longer includes an AppImage. | Already decided in [docs/distribution.md](docs/distribution.md): WebKitGTK confines its helpers with bubblewrap at a compiled-in path, and the project ships no browser with that sandbox off. |
+| 2026-12-12 | The browser has one window per profile; "new window" and "private windows" leave UI-02 and SEC-07. | The support contract already excludes private windows; tabs, workspaces, split view and private tabs cover the use. Both are in the backlog. |
+| 2026-12-12 | TEST-01 is bounded: an audit of the pull requests that fixed a bug, with a regression test for each one that has none. | "A regression test for every bug" has no end and could never close. |
+| 2026-12-12 | Planning is split into ROADMAP, MILESTONES, SPRINTS, TASKS and BACKLOG; closed tasks move to `docs/completed-tasks.md`. | One 450-line file mixed direction, schedule, open work and history, and its "next work" list was out of date a day after the release. |
+| 2026-12-11 | The Web Inspector is hosted in the browser's dock and window (DEV-02), and native panels follow. | Review of the inspector in #143: its page cannot be styled, sized or translated from outside. |
+| 2026-12-07 | Automation rules accepted: off by default, a separate `Agent` profile, grants given only at start. | AGT-01. |
+| 2026-11-25 | Flathub submission postponed; the owner writes and submits the manifest by hand. | Flathub forbids AI-written manifests and automated submissions. |
+| 2026-11-24 | Linux distribution is the first priority. | Owner decision. |

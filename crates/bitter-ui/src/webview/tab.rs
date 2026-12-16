@@ -97,7 +97,10 @@ pub struct TabView {
     pub listed_sites: RefCell<Vec<String>>,
     /// What the page did under automation; set when a program first works
     /// with this page.
-    pub agent: std::cell::OnceCell<Rc<super::agent_log::AgentLog>>,
+    pub diagnostics: std::cell::OnceCell<(Rc<super::agent_log::AgentLog>, webkit6::UserScript)>,
+    pub recording: Rc<Cell<bool>>,
+    pub panels: RefCell<Option<gtk4::Window>>,
+    pub agent: Rc<std::cell::OnceCell<Rc<super::agent_log::AgentLog>>>,
 }
 
 impl Tab {
@@ -317,6 +320,9 @@ impl TabView {
             retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
             listed_sites: RefCell::default(),
+            diagnostics: Default::default(),
+            recording: Default::default(),
+            panels: Default::default(),
             agent: Default::default(),
         }
     }
@@ -376,6 +382,13 @@ impl TabView {
     }
 }
 
+impl Drop for TabView {
+    fn drop(&mut self) {
+        if let Some(panel) = self.panels.take() {
+            panel.destroy();
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::Tab;

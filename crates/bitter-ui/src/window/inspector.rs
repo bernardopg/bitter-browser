@@ -15,6 +15,15 @@ use bitter_core::inspector_layout::Side;
 pub(super) const PICK: &str = "inspect_element";
 
 impl Browser {
+    /// Use the same developer tools preference as the Web Inspector.
+    pub(super) fn diagnostics(self: &Rc<Self>) {
+        if self.active_inspector().is_some()
+            && let Some(view) = self.active().and_then(|tab| tab.view())
+        {
+            self.show_panels(&view);
+        }
+    }
+
     /// Shows the inspector of the active tab, or closes it when it shows.
     pub(super) fn toggle_inspector(&self) {
         let Some(inspector) = self.active_inspector() else {
@@ -368,7 +377,9 @@ impl Browser {
 /// Whether a tab view's inspector shows, docked or in a window: the memory
 /// saver keeps such tabs loaded.
 pub(super) fn inspector_open(view: &TabView) -> bool {
-    view.dock.end_child().is_some() || view.inspector_window.borrow().is_some()
+    view.panels.borrow().is_some()
+        || view.dock.end_child().is_some()
+        || view.inspector_window.borrow().is_some()
 }
 
 fn dock_side(dock: &gtk4::Paned) -> Side {

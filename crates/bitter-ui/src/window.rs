@@ -39,6 +39,7 @@ mod customize;
 mod hooks;
 mod inspector;
 mod organize;
+mod panels;
 use organize::{display_order, sidebar_rows};
 mod automation;
 mod automation_capture;
@@ -917,6 +918,7 @@ impl Browser {
                 print.run_dialog(self.window.upgrade().as_ref());
             }),
             "devtools" => self.toggle_inspector(),
+            "diagnostics" => self.diagnostics(),
             "inspect_element" => self.inspect_element(),
             "inspector_side" => self.switch_inspector_side(),
             "clear_data" => {
@@ -2880,6 +2882,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod browser_tests;
+#[cfg(test)]
+mod sandbox_tests;
 
 #[cfg(test)]
 mod tests {

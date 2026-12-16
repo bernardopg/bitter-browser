@@ -1,12 +1,18 @@
 # CI, coverage and releases
 
-CI runs on pull requests and main using a GitHub-hosted Ubuntu runner. It installs the GTK, libadwaita and WebKitGTK development packages, checks formatting and Clippy, and runs `cargo llvm-cov` across workspace targets. The LCOV artifact expires after 14 days. Coverage measures instrumented automated tests; it does not prove graphical interaction, integration with live websites, or 100% coverage. `scripts/check-coverage.py` then compares the result with the floors per crate in `scripts/coverage-floors.json` and fails the job when one is missed. See the [coverage policy](coverage.md) for the floors, the exclusions and how to raise them.
+CI runs on pull requests and main using a GitHub-hosted Ubuntu runner. It installs the GTK, libadwaita and WebKitGTK development packages, checks formatting and Clippy, and runs `cargo llvm-cov` across workspace targets. The LCOV artifact expires after 14 days. Coverage measures instrumented automated tests; it does not prove graphical interaction, integration with live websites, or 100% coverage. After the smoke test, the job runs `scripts/sandbox-probe.py` on the build: it fails when a web process lacks one of the layers of WebKit's sandbox ([Sandbox and page boundaries](sandbox.md)), and uploads its report. `scripts/check-coverage.py` then compares the result with the floors per crate in `scripts/coverage-floors.json` and fails the job when one is missed. See the [coverage policy](coverage.md) for the floors, the exclusions and how to raise them.
 
 CodeQL analyzes Rust and GitHub Actions without a build. Dependabot checks Cargo and GitHub Actions weekly; it does not track Flatpak runtimes or system packages, which maintainers must review separately. Actions are pinned to commit SHAs and Dependabot can update them. Labeling uses a metadata-only `pull_request_target` workflow: never add checkout or execution of PR code to that workflow.
 
 Workflows use the automatically supplied, scoped `GITHUB_TOKEN`; no personal access token or third-party coverage service is required. Only the *Release* workflow and the *Repositories*, *AUR* and *Website* workflows it shares secrets with read repository secrets: the AUR account and SSH key, the pacman and repository signing keys and the website SSH key, listed in [Distribution](distribution.md#secrets). Pull requests never receive them. Fork PR tokens are restricted. Local hooks are optional and must not be treated as security enforcement.
 
 Pull requests into `main` opened by the repository owner from a branch of this repository get auto-merge enabled with a merge commit. Pull requests stacked on another branch do not, because that branch has no required checks and would merge them at once. GitHub merges them only after all required checks pass and the branch is up to date with `main`; draft pull requests, forks and Dependabot are excluded. Disable it for one pull request with `gh pr merge --disable-auto`. Merges made with `GITHUB_TOKEN` start no workflows: GitHub sends no `closed` or `push` event for them, and repository auto-delete skips them. The hourly *Branch cleanup and main verification* workflow (`maintenance.yml`, also runnable with `gh workflow run maintenance.yml`) covers both gaps. It deletes the head branch of every merged pull request whose tip is already on `main` and that no open pull request uses, and it starts CI, CodeQL and the *Website* deploy for a `main` commit that has no run yet. Merged branches are always deleted, on GitHub and locally; see [AGENTS.md](../AGENTS.md#cleaning-up-merged-branches-project-default).
+
+The Rust job checks console errors and exact response bodies on a loopback
+page with the compiled MCP server. The optional MCP Inspector job also
+checks Claude Code connectivity and calls tools through Codex app-server
+using pinned clients in temporary configurations. It needs npm access.
+Neither client submits a model turn.
 
 ## Packaging
 

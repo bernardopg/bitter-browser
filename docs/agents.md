@@ -6,7 +6,7 @@ pages, reads them, clicks, types and takes screenshots in a real browser
 window, or in a browser without a window (headless).
 
 This guide covers the whole automation roadmap (AGT-01 to AGT-14 in
-[TASKS.md](../TASKS.md)), available since version 0.8.0. What the engine
+[completed tasks](completed-tasks.md)), available since version 0.8.0. What the engine
 does not allow is listed in [Limits](#limits). The
 [tool reference](agent-tools.md) lists every tool with its parameters.
 
@@ -891,6 +891,198 @@ variables, without `XDG_RUNTIME_DIR`. The server then looks for the
 control directory in `/run/user/<your user id>`, where a browser started
 from a terminal put it.
 
+### JavaScript breakpoints in a local file
+
+The optional [debugger](../scripts/mcp-js-debug.sh) provides 11 tools
+over stdio. It opens disposable Bitter tabs inside a private network
+namespace. The regular `bitter-cli agent mcp` keeps its 50 tools. To
+read your own tabs, see
+[Your own tabs](#your-own-tabs).
+
+Choose a trusted UTF-8 classic script or a web build containing
+`index.html`. The script gets a blank host page. For a directory, the
+built-in server takes a snapshot of up to 5,000 files and 128 MiB at
+launch, skipping hidden paths, symbolic links and `node_modules`. Supply
+only files intended for the client. The client can read application
+sources and execute arbitrary JavaScript in these tabs.
+
+The Inspector socket has no authentication. The launcher isolates it
+from the host network and drops setup capabilities before starting
+Bitter. Never expose the socket to a network or attach it to a personal
+profile. If user namespaces are unavailable, the launcher fails.
+
+Tested on x86-64 Linux with WebKitGTK 2.54.5. Install the regular
+[build dependencies](../README.md#build-from-source), Xvfb, D-Bus,
+iproute2, util-linux and uv. Run from the checkout.
+
+```sh
+cargo build --locked -p bitter-ui -p bitter-cli
+uv venv target/mcp-js-env
+uv pip install --python target/mcp-js-env/bin/python mcp==1.30.0 websockets==17.4 sourcemap==0.2.1
+timeout 60 target/mcp-js-env/bin/python scripts/mcp-js-check.py target/debug/bitter-cli
+# The second check requires tsc on PATH. Tested with TypeScript 5.9.3.
+timeout 90 target/mcp-js-env/bin/python scripts/mcp-app-check.py target/debug/bitter-cli
+```
+
+The test uses the Python MCP client and needs no subscription. The
+launcher runs the private display session itself. To configure a local
+stdio client, set the command to the absolute path of the shell script
+and pass two absolute paths as arguments, first the built `bitter-cli`
+and then your JavaScript file. For example, with Codex and an existing
+`example.js` in the working directory, register this separate server
+only when you want to debug that file.
+
+```sh
+codex mcp add bitter-js -- "$PWD/scripts/mcp-js-debug.sh" "$PWD/target/debug/bitter-cli" "$PWD/example.js"
+# Remove it after the session
+codex mcp remove bitter-js
+```
+
+| Tool | Usage |
+| --- | --- |
+| `js_tabs` | List debug tabs, open a build file with `open_path`, switch with `select` or close a background tab with `close`. Resume before switching. |
+| `js_sources` | List source names, map warnings and `generation`, which grows when a rebuilt script reaches the tab. Use the exact name as `source` for reading and breakpoints. |
+| `js_inspect` | Choose `panel` Elements, Storage or Performance. Use `action` read, set or remove. Elements takes a CSS selector and a property key. Storage takes an area (local, session or cookies) and a key. Supply value for set. |
+| `js_log` | Read Console or Network by `panel` in the selected running tab. Console messages from mapped scripts add their `original` position. Set `clear` to clear it after reading. |
+| `js_source` | Read numbered lines. Pass `start` and `count` for up to 100 lines, each truncated at 2,000 characters. |
+| `js_breakpoint` | Set a one-based `line` and an optional JavaScript `condition`. Use `remove: true` to clear it. A requested line must be executable to stop there. |
+| `js_exceptions` | Choose `none`, `uncaught` or `all` for `mode`. |
+| `js_run` | Run a standalone script once or reload a build. Restart a standalone script for updated sources. |
+| `js_stack` | Check for a pause and read up to 32 frames. Poll again for delayed callbacks. |
+| `js_evaluate` | Evaluate `expression` in the paused frame, or globally while running. Frame 0 is the innermost. Expressions can change state. |
+| `js_continue` | Choose `resume`, `stepInto`, `stepOver` or `stepOut` for `action`. |
+
+The tool result reports the pause seen within a short wait. An unpaused
+result does not establish that asynchronous work finished. Use a page
+assertion to check the final state. This development experiment depends
+on WebKit's internal Target and Debugger messages and target listing.
+Repeat the check after engine updates.
+
+#### Debugging a TypeScript application
+
+Pass the build directory instead of the file. For a server with an API,
+append `--server PORT COMMAND [ARG...]` to the launcher arguments. The
+command is chosen at startup and runs with your user permissions inside
+the private network namespace. It must serve the same build on
+`127.0.0.1` and stay in the foreground. Install dependencies first.
+The namespace isolates network access only. Run trusted commands and
+keep credentials out of the environment. The custom server controls
+which files are exposed. The static server's exclusions do not apply.
+
+```sh
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist"
+# Alternative for a local project whose server accepts PORT
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD/dist" --server 8156 env PORT=8156 node server.js
+# A Vite dev server: the project folder, which holds index.html
+scripts/mcp-js-debug.sh "$PWD/target/debug/bitter-cli" "$PWD" --server 5173 \
+  "$PWD/node_modules/.bin/vite" "$PWD" --port 5173 --strictPort --host 127.0.0.1
+```
+
+The debugger reads each script of the application's origin as the page
+runs it, together with the external map it names, and lists it under
+its URL path. Files of the folder that the page did not run stay listed
+as they are on disk. A dev server that serves TypeScript as JavaScript
+under `.ts` paths, as Vite does, gives names like
+`src/counter.ts::src/counter.ts`: the served code, then the original.
+A module appears with its original once the page has loaded it.
+
+1. Compile with a flat version 3 source map, external or inline. Include
+   `sourcesContent` (TypeScript `--inlineSources`) for originals outside
+   the build. Use `js_sources` to find a name like `app.js::app.ts`.
+2. Call `js_breakpoint` with that source and a one-based executable
+   line. Each tab has its own breakpoints. The debugger selects the
+   first mapped generated position for the line. Conditions and
+   expressions use runtime JavaScript names.
+3. Use `js_run` for a startup breakpoint or schedule a callback through
+   `js_evaluate`, for example `void setTimeout(() => document.querySelector('#go').click(), 0)`.
+   The timer allows evaluation to return before the debugger pauses.
+4. Read `js_stack`, inspect locals with `js_evaluate`, then call
+   `js_continue`. Mapped frames include both original and generated
+   locations.
+5. Rebuild while the session runs. The static server serves the files
+   as they are on disk, with `Cache-Control: no-store`. When the page
+   loads a rebuilt script, also under a new query such as
+   `app.js?t=2`, the debugger reads the new source map and moves each
+   breakpoint to the generated position of the same original line. The
+   page keeps its state. A map that does not parse yet leaves the
+   breakpoint where it was and shows a warning in `js_sources` until the
+   next build. Vite's HMR works the same way: it loads the changed
+   module again as `counter.ts?t=...`, and the breakpoint follows the
+   original line into the new module.
+
+This launcher expects the entry URL to stay stable during attachment.
+It does not attach to an existing host server. Indexed maps and maps on
+another origin are outside this workflow. Hot reload is tested with a
+classic script replaced under a new query and with Vite 8.4 replacing a
+TypeScript module through `import.meta.hot.accept`
+(`scripts/mcp-vite-check.py BITTER_CLI VITE_BIN`). A change that no module
+accepts makes Vite reload the whole page instead, which is not part of
+the check. Other bundlers' HMR runtimes are not tested.
+
+#### Your own tabs
+
+With `--attached` in place of the build, the debugger works in the
+window of your own browser, with the profile that is open in it:
+
+```sh
+codex mcp add bitter-tabs -- "$PWD/scripts/mcp-js-debug.sh" "$PWD/target/debug/bitter-cli" --attached
+```
+
+The first tool call shows the question of
+[`attach`](#sessions-and-profiles) in the window. Enter refuses. A call
+returns after 20 seconds while nobody answered, and the next call waits
+again for the same question. After you allow it, the tools act on the
+tab on screen; `js_tabs` with `select` chooses another one without
+putting it on screen. Private tabs are not listed and cannot be
+selected, also while one is on screen: the tools keep working on the
+tab chosen before. `js_tabs` cannot open or close your tabs. This is a
+rule of the MCP server only. The control socket that `attach` opens
+reaches every tab, as the question in the window says, so a program
+that calls `bitter-cli agent --attached` itself can list and use
+private tabs too.
+
+- `js_sources` and `js_source` read the scripts of the tab's own origin
+  and the source maps they name, through the page's network session
+  with its cookies, in an isolated script world. Scripts of other
+  origins are listed as warnings and not read. A tab gives at most 200
+  files and 16 MiB. Modules that scripts import are read too, also
+  those that Vite's HMR loads again at a new address; `js_sources`
+  then shows a new `generation`.
+- `js_evaluate`, `js_inspect` and `js_log` work as in a debug tab.
+  Console and network history begins with the first load after you
+  allowed the control: call `js_run` to reload the tab.
+- Breakpoints, stepping and pauses on exceptions are not offered in
+  this mode: `js_breakpoint`, `js_stack`, `js_continue` and
+  `js_exceptions` are absent from the tool list. They need WebKit's
+  remote inspector, which has no authentication, and Bitter never opens
+  it for a personal profile. Open [Web Inspector](daily-browsing.md#web-inspector)
+  (F12) in the tab to pause it, or debug the build with the launcher
+  above.
+
+The control ends when the MCP server exits, when you close the window
+or when you switch the profile. The window stays open. Everything the
+client reads comes from your session: sources, page values, console
+messages and request headers. Request headers that sign you in show only
+their length.
+
+To check it, with `tsc` on `PATH`, and optionally a Vite executable:
+
+```sh
+cargo build --locked -p bitter-ui -p bitter-cli
+scripts/headless-session.sh --screen 1440x1000x24 -- \
+  target/mcp-js-env/bin/python scripts/mcp-attached-check.py \
+  target/debug/bitter-ui target/debug/bitter-cli [path/to/node_modules/.bin/vite]
+```
+
+The check refuses with Enter, allows with Tab and Enter, confirms that
+the browser listens on no TCP port, reads the TypeScript source through
+its map and follows a rebuilt script without navigation. It opens a
+private tab with Ctrl+Shift+N and confirms that the tools neither list,
+select nor read it while it is on screen. With Vite it loads a dev
+server in the tab and follows a module that HMR replaces, with the
+page's state kept. Last, it confirms that the control ends with the
+server while the window stays open.
+
 ## Headless mode
 
 `bitter-ui --automation --headless` (which `bitter-cli agent start
@@ -973,7 +1165,11 @@ Without the first option the browser ends at its first page and its log
 (`agent.log` in the control directory) says `bwrap: No permissions to
 create a new namespace`; without the second, `bwrap: Can't mount proc on
 /proc: Operation not permitted`. `--privileged` works too and allows far
-more than is needed. Both options weaken the container's own confinement:
+more than is needed. [Sandbox and page boundaries](sandbox.md) lists what
+the sandbox is made of and how it is checked in a container. Run the
+browser there as a user that is not root, and nothing else as root: with
+`systempaths=unconfined`, root in the container can change kernel settings
+of the host (`/proc/sys`). Both options weaken the container's own confinement:
 give them to a container that runs the browser, not to one that also
 holds something else worth protecting.
 
@@ -1157,8 +1353,14 @@ answered in order; several clients may be connected.
   the passwords of a form, and the phases of `network --timing` are the
   page's own timing entries. A request that never connects may be missing. A response body of up to 2 MiB
   is kept when it arrives (32 MiB for a page, the oldest dropped first)
-  and can be read after its page is gone; a larger one only while its
-  page is shown.
+  and can be read after its page is gone. A larger one depends on the
+  engine retaining it while the page is shown. WebKit can return a NUL
+  byte for discarded data. For fetch and XMLHttpRequest the browser also
+  accepts a bounded copy reported by the page, without replaying the
+  request. Treat this as untrusted page data. Simultaneous requests to
+  the same method and URL can be ambiguous. The script skips those
+  copies, redirected fetches and event streams. XHR text is re-encoded
+  as UTF-8. Binary XHR capture requires an array buffer.
 - Throttling slows connections, not single requests on a connection that
   is kept open, and it holds for the whole session.
 - What a page writes to its console is recorded by a script in the page,
@@ -1210,9 +1412,11 @@ answered in order; several clients may be connected.
   and by `bitter-cli`; other programs that connect to the socket
   themselves need the same, or a shorter directory.
 - Headless mode without Xvfb has no real input and no exact window size.
-- The published Flatpak package itself was not run headless, only a
-  build inside its runtime's sandbox; reaching a browser inside Flatpak
-  from a program outside it was not tested.
+- On 15 December 2026 the published x86-64 Flatpak ran headless. The
+  [corrected local bundle](agent-benchmark.md#client-compatibility) passed
+  the external Codex test over stdio. The launcher and browser run inside
+  the same sandbox. Direct access to its Unix socket from outside the
+  sandbox and aarch64 were not tested locally.
 
 ## Verification
 

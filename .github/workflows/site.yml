@@ -61,13 +61,20 @@ jobs:
       - name: Check the live site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
+          # The page is read whole before it is searched: with `pipefail`,
+          # a `grep -q` that stops at its match can end curl with a broken
+          # pipe and fail a check that passed.
+          titled() {
+            page=$(curl -fsS "$1") || return 1
+            case $page in *"<title>$2</title>"*) return 0 ;; *) return 1 ;; esac
+          }
           for _ in 1 2 3 4 5; do
-            curl -fsS https://browser.bebitterbebetter.com.br/ | grep -q '<title>Bitter Browser — The web, unsweetened.</title>' && break
+            titled https://browser.bebitterbebetter.com.br/ 'Bitter Browser — The web, unsweetened.' && break
             sleep 10
           done
-          curl -fsS https://browser.bebitterbebetter.com.br/ | grep -q '<title>Bitter Browser — The web, unsweetened.</title>'
+          titled https://browser.bebitterbebetter.com.br/ 'Bitter Browser — The web, unsweetened.'
           curl -fsS -o /dev/null https://browser.bebitterbebetter.com.br/brand/bitter-browser-brand-book.pdf
-          curl -fsS https://browser.bebitterbebetter.com.br/docs/ | grep -q '<title>Documentation — Bitter Browser</title>'
+          titled https://browser.bebitterbebetter.com.br/docs/ 'Documentation — Bitter Browser'
           curl -fsS -o /dev/null https://browser.bebitterbebetter.com.br/docs/agents/
           location=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://browser.bebitterbebetter.com.br/install.sh)
           test "$location" = "https://github.com/bernardopg/bitter-browser/releases/latest/download/install.sh"

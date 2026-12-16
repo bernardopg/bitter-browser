@@ -259,6 +259,38 @@ its size and maximized state between launches when the GSettings schema is
 installed, as it is in Flatpak and Meson installations. Tabs show the site
 icon; restored tabs show the stored icon before their page loads.
 
+## Bitter DevTools
+
+Press **Ctrl+Shift+J** or choose **Open Bitter DevTools** in the command
+palette with developer tools enabled. Each window follows the tab that
+opened it. Reload the page to capture startup messages and requests.
+Close the window to stop recording in an ordinary tab. An automation
+client that is already watching a tab shares the log, including clears.
+
+- **Console** groups adjacent identical messages from the same source.
+  Filter by text, source or level. Type JavaScript and press Enter to
+  evaluate it. Up and Down recall commands. Only execute code you trust.
+- **Network** shows timing bars, status, method, content type and URL.
+  Filter by URL or status, then turn on **Details** for headers and a
+  preview of retained text responses. **Copy HAR** copies the full log,
+  including entries hidden by the filter. Known credential headers are
+  masked. URLs, bodies and console messages can still contain secrets.
+- **Elements** takes a selector. Refresh to see the first match, box,
+  children and computed styles. Enter a CSS property and value to set
+  an inline declaration. Remove deletes that inline declaration.
+- **Storage** reads local storage, session storage or cookies visible
+  to JavaScript. Choose an area and refresh. Set writes a key, and
+  Remove deletes it. Cookie writes use the root path. Changes affect
+  the real site and can persist after closing the panel.
+- **Performance** takes a snapshot of navigation timing, node count
+  and up to 100 recent performance entries. Refresh after an interaction.
+
+The log holds the last 500 messages and 500 requests. **Preserve log**
+keeps them across navigation. Bodies are limited to 2 MiB each and
+32 MiB in total. Text previews stop at 2,000 characters. Use the
+**Web Inspector** button for the full tree, JavaScript breakpoints,
+timeline recordings and storage beyond the page's JavaScript access.
+
 ## Web Inspector
 
 The Web Inspector is WebKit's developer tool: Elements (the page's tree,

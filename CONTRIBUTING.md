@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve Bitter Browser. For substantial changes, open an issue first to discuss the problem and scope. Search existing issues and pull requests before filing a new one. Keep changes focused and describe observable behavior and limitations.
+Thank you for helping improve Bitter Browser. For substantial changes, open an issue first to discuss the problem and scope. Search existing issues and pull requests before filing a new one. Keep changes focused and describe observable behavior and limitations. Planned work is in [TASKS.md](TASKS.md), in the order of [SPRINTS.md](SPRINTS.md); [docs/task-playbook.md](docs/task-playbook.md) describes how a task is taken and closed, and a pull request names the task it serves.
 
 ## Setup and checks
 

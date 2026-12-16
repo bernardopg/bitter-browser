@@ -64,6 +64,21 @@ HELP
     exit 1
 fi
 
+# GTK ends with a segmentation fault at start when the system has no font
+# at all, as a minimal server or container image can (found on 2026-12-12).
+# The distribution packages depend on a font; this archive cannot.
+if [ "$force" = 0 ] && command -v fc-list >/dev/null 2>&1 && [ -z "$(fc-list : family 2>/dev/null)" ]; then
+    cat >&2 <<'HELP'
+No font is installed, and the browser cannot start without one.
+Install a font first, for example:
+  Debian, Ubuntu:  sudo apt install fonts-dejavu-core
+  Fedora:          sudo dnf install dejavu-sans-fonts
+  Arch Linux:      sudo pacman -S ttf-dejavu
+  openSUSE:        sudo zypper install dejavu-fonts
+HELP
+    exit 1
+fi
+
 mkdir -p "$prefix/share/bitter-browser"
 : > "$manifest.new"
 (cd "$here" && find bin share -type f | sort) | while IFS= read -r file; do

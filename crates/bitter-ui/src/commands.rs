@@ -359,6 +359,21 @@ pub const COMMANDS: &[Command] = &[
         Group::Page,
     ),
     command(
+        "diagnostics",
+        "Open Bitter DevTools",
+        "applications-engineering-symbolic",
+        &["<Control><Shift>j"],
+        &[
+            "console",
+            "network",
+            "storage",
+            "performance",
+            "css",
+            "debug",
+        ],
+        Group::Page,
+    ),
+    command(
         "inspect_element",
         "Inspect Element",
         "find-location-symbolic",

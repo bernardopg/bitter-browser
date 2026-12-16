@@ -727,57 +727,27 @@ impl Browser {
         ))
     }
 
-    /// Starts recording what a page does, and answers its dialogs. Does
-    /// nothing for a page that is watched already.
-    pub(super) fn agent_watch(self: &Rc<Self>, view: &TabView) -> Rc<AgentLog> {
-        if let Some(log) = view.agent.get() {
+    /// Observe a tab without changing permission prompts, dialogs or network policy.
+    pub(super) fn start_diagnostics(self: &Rc<Self>, view: &TabView) -> Rc<AgentLog> {
+        let running = view.recording.replace(true);
+        if let Some((log, script)) = &view.diagnostics.get() {
+            if !running {
+                view.content.add_script(script);
+            }
             return log.clone();
         }
         let log = Rc::new(AgentLog::default());
-        let _ = view.agent.set(log.clone());
-
-        // The engine discards a script world that nothing is registered
-        // in as soon as a call ends, and with it the element references
-        // of the last snapshot. A user script keeps the world: the one
-        // that measures layout shifts, long tasks and interactions from
-        // the start of each load, which the engine does not report.
-        view.content.add_script(&webkit6::UserScript::for_world(
-            VITALS_SCRIPT,
-            webkit6::UserContentInjectedFrames::TopFrame,
-            webkit6::UserScriptInjectionTime::Start,
-            WORLD,
-            &[],
-            &[],
-        ));
-        // In frames, the page script itself, so the frames of other
-        // sites can be read and used.
-        view.content.add_script(&webkit6::UserScript::for_world(
-            &frame_script(),
-            webkit6::UserContentInjectedFrames::AllFrames,
-            webkit6::UserScriptInjectionTime::Start,
-            WORLD,
-            &[],
-            &[],
-        ));
-
-        // What the client changed about the network holds for this page.
-        self.agent_refilter(view);
-        self.agent_net_script(view, &log);
-
-        self.agent_emulate_script(view, &log);
-        self.agent_state_script(view, &log);
-        self.agent_fit(view);
-
         // Console messages, from the next page load on.
         view.content
             .register_script_message_handler(CONSOLE_HANDLER, None);
-        view.content.add_script(&webkit6::UserScript::new(
+        let script = webkit6::UserScript::new(
             CONSOLE_SCRIPT,
             webkit6::UserContentInjectedFrames::AllFrames,
             webkit6::UserScriptInjectionTime::Start,
             &[],
             &[],
-        ));
+        );
+        view.content.add_script(&script);
         // With the web process extension, what the engine itself writes to
         // the console (failed loads, security and content policy
         // messages), which no script in the page sees, is recorded too.
@@ -785,8 +755,9 @@ impl Browser {
         // script, which keeps every argument of a message.
         let engine_console = self.agent.net.extension.borrow().is_some();
         let from_engine = log.clone();
+        let active = view.recording.clone();
         view.web.connect_user_message_received(move |_, message| {
-            if message.name().as_deref() != Some(ENGINE_CONSOLE) {
+            if !active.get() || message.name().as_deref() != Some(ENGINE_CONSOLE) {
                 return false;
             }
             let Some((level, kind, text, source, line)) = message
@@ -811,16 +782,25 @@ impl Browser {
             });
             true
         });
+        let automated = Rc::downgrade(&view.agent);
         let console = log.clone();
+        let active = view.recording.clone();
         let browser = Rc::downgrade(self);
         view.content
             .connect_script_message_received(Some(CONSOLE_HANDLER), move |_, value| {
+                if !active.get() {
+                    return;
+                }
                 let Ok(message) = serde_json::from_str::<Value>(value.to_str().as_str()) else {
                     return;
                 };
                 // A page took the storage of a loaded state.
                 if let Some(key) = message.get("state_applied").and_then(Value::as_str) {
-                    if let Some(browser) = browser.upgrade() {
+                    if automated
+                        .upgrade()
+                        .is_some_and(|agent| agent.get().is_some())
+                        && let Some(browser) = browser.upgrade()
+                    {
                         let key = key.to_owned();
                         // Not while the engine delivers the message: the
                         // scripts of the page change.
@@ -843,6 +823,10 @@ impl Browser {
                         }
                         sent.push_back((word("method"), url, body));
                     }
+                    return;
+                }
+                if let Some(response) = message.get("response") {
+                    console.record_response(response);
                     return;
                 }
                 // A request's body, not a console line.
@@ -869,8 +853,12 @@ impl Browser {
 
         // Requests.
         let network = log.clone();
+        let active = view.recording.clone();
         view.web
             .connect_resource_load_started(move |_, resource, request| {
+                if !active.get() {
+                    return;
+                }
                 let headers = |list: Option<webkit6::soup::MessageHeaders>| {
                     let mut pairs = Vec::new();
                     if let Some(list) = list {
@@ -940,21 +928,7 @@ impl Browser {
                         else {
                             return;
                         };
-                        if bytes.len() > crate::webview::agent_log::KEPT_BODY_BYTES {
-                            return;
-                        }
-                        entry.borrow_mut().kept = Some(glib::Bytes::from_owned(bytes));
-                        let (requests, _) = log.network.list(false);
-                        let mut total = 0;
-                        for request in requests.iter().rev() {
-                            let mut request = request.borrow_mut();
-                            let size = request.kept.as_ref().map_or(0, |kept| kept.len());
-                            if total + size > crate::webview::agent_log::KEPT_BODIES_BYTES {
-                                request.kept = None;
-                            } else {
-                                total += size;
-                            }
-                        }
+                        log.keep_body(&entry, bytes, false);
                     });
                 });
                 let failing = Rc::downgrade(&entry);
@@ -967,6 +941,60 @@ impl Browser {
                     also_ended();
                 });
             });
+
+        let _ = view.diagnostics.set((log.clone(), script));
+        log
+    }
+
+    pub(super) fn observe_current_page(view: &TabView) {
+        view.web
+            .evaluate_javascript(CONSOLE_SCRIPT, None, None, gio::Cancellable::NONE, |_| {});
+    }
+
+    /// Starts recording what a page does, and answers its dialogs. Does
+    /// nothing for a page that is watched already.
+    pub(super) fn agent_watch(self: &Rc<Self>, view: &TabView) -> Rc<AgentLog> {
+        if let Some(log) = view.agent.get() {
+            return log.clone();
+        }
+        let log = self.start_diagnostics(view);
+        // A newly attached client must never inherit earlier private logs.
+        log.console.list(true);
+        log.network.list(true);
+        log.sent.borrow_mut().clear();
+        let _ = view.agent.set(log.clone());
+
+        // The engine discards a script world that nothing is registered
+        // in as soon as a call ends, and with it the element references
+        // of the last snapshot. A user script keeps the world: the one
+        // that measures layout shifts, long tasks and interactions from
+        // the start of each load, which the engine does not report.
+        view.content.add_script(&webkit6::UserScript::for_world(
+            VITALS_SCRIPT,
+            webkit6::UserContentInjectedFrames::TopFrame,
+            webkit6::UserScriptInjectionTime::Start,
+            WORLD,
+            &[],
+            &[],
+        ));
+        // In frames, the page script itself, so the frames of other
+        // sites can be read and used.
+        view.content.add_script(&webkit6::UserScript::for_world(
+            &frame_script(),
+            webkit6::UserContentInjectedFrames::AllFrames,
+            webkit6::UserScriptInjectionTime::Start,
+            WORLD,
+            &[],
+            &[],
+        ));
+
+        // What the client changed about the network holds for this page.
+        self.agent_refilter(view);
+        self.agent_net_script(view, &log);
+
+        self.agent_emulate_script(view, &log);
+        self.agent_state_script(view, &log);
+        self.agent_fit(view);
 
         // A file chooser would wait for a person: files are given with
         // the upload call instead.
@@ -5534,6 +5562,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
             (&json!("GET"), &json!(200), &json!("text/html"))
         );
         assert_eq!(find("/data.json")["mime"], "application/json");
+        ok(&f, "page.wait", json!({"network_idle": true}));
+        let fetched = ok(&f, "page.body", json!({"id": find("/data.json")["id"]}));
+        assert_eq!(fetched["text"], "{}");
+        assert_eq!(fetched["base64"], "e30=");
         ok(&f, "page.network", json!({ "clear": true }));
         assert_eq!(ok(&f, "page.network", json!({}))["requests"], json!([]));
 
