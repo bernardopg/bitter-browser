@@ -1,0 +1,1470 @@
+{
+  "date": "2026-12-16",
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "threads": 12,
+    "memory": "38.8 GiB",
+    "kernel": "7.3.8-arch1-1"
+  },
+  "versions": {
+    "Bitter Browser": "0.9.1",
+    "WebKitGTK": "2.54.5",
+    "GTK": "4.24.2",
+    "libadwaita": "1.10.0"
+  },
+  "settings": {
+    "runs": 7,
+    "scenarios": [
+      "closed-plain",
+      "open-plain",
+      "closed-flood",
+      "open-flood"
+    ]
+  },
+  "runs": [
+    {
+      "browser_kb": {
+        "after": 279452,
+        "before": 268072,
+        "opened": 268072
+      },
+      "load_ms": 35.288002,
+      "load_stall_ms": 19.747165,
+      "messages": 20,
+      "network_kb": {
+        "after": 62976,
+        "before": 62100,
+        "opened": 62100
+      },
+      "other_kb": 14312,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 12.798297999999999,
+      "web_kb": {
+        "after": 198236,
+        "before": 188140,
+        "opened": 188140
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        19.36,
+        20.19,
+        19.47
+      ],
+      "run": 1
+    },
+    {
+      "browser_kb": {
+        "after": 302560,
+        "before": 266608,
+        "opened": 288848
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 47.381829,
+      "load_stall_ms": 24.418417,
+      "messages": 20,
+      "network_kb": {
+        "after": 62748,
+        "before": 62244,
+        "opened": 62244
+      },
+      "other_kb": 14368,
+      "render_ms": {
+        "console": 0.010568,
+        "console_first_show": 0.079914,
+        "console_tick": 0.015023,
+        "network": 0.01997,
+        "network_details": 0.048756
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 21.653298000000003,
+      "web_kb": {
+        "after": 209136,
+        "before": 188192,
+        "opened": 195736
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        19.33,
+        20.17,
+        19.47
+      ],
+      "run": 1
+    },
+    {
+      "browser_kb": {
+        "after": 281960,
+        "before": 267848,
+        "opened": 267848
+      },
+      "load_ms": 2007.745929,
+      "load_stall_ms": 84.245833,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64024,
+        "before": 62048,
+        "opened": 62048
+      },
+      "other_kb": 14468,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 16.566738,
+      "web_kb": {
+        "after": 210788,
+        "before": 188216,
+        "opened": 188216
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        19.6,
+        20.2,
+        19.49
+      ],
+      "run": 1
+    },
+    {
+      "browser_kb": {
+        "after": 309352,
+        "before": 268544,
+        "opened": 290972
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 2728.699988,
+      "load_stall_ms": 65.400027,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64004,
+        "before": 62000,
+        "opened": 62000
+      },
+      "other_kb": 14484,
+      "render_ms": {
+        "console": 0.286974,
+        "console_first_show": 1.049487,
+        "console_tick": 0.339162,
+        "network": 0.440369,
+        "network_details": 1.081591
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 11.649843,
+      "web_kb": {
+        "after": 226380,
+        "before": 189360,
+        "opened": 196868
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        19.64,
+        20.2,
+        19.49
+      ],
+      "run": 1
+    },
+    {
+      "browser_kb": {
+        "after": 303688,
+        "before": 266244,
+        "opened": 288588
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 48.461745,
+      "load_stall_ms": 32.604253,
+      "messages": 20,
+      "network_kb": {
+        "after": 62960,
+        "before": 62128,
+        "opened": 62128
+      },
+      "other_kb": 14420,
+      "render_ms": {
+        "console": 0.009886,
+        "console_first_show": 0.069908,
+        "console_tick": 0.013518,
+        "network": 0.019735,
+        "network_details": 0.046289
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 14.247347000000001,
+      "web_kb": {
+        "after": 209312,
+        "before": 189324,
+        "opened": 196880
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        20.54,
+        20.37,
+        19.56
+      ],
+      "run": 2
+    },
+    {
+      "browser_kb": {
+        "after": 281028,
+        "before": 267816,
+        "opened": 267816
+      },
+      "load_ms": 1484.887342,
+      "load_stall_ms": 23.784399,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64260,
+        "before": 62272,
+        "opened": 62272
+      },
+      "other_kb": 14280,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 53.183491,
+      "web_kb": {
+        "after": 208380,
+        "before": 187960,
+        "opened": 187960
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        21.22,
+        20.52,
+        19.61
+      ],
+      "run": 2
+    },
+    {
+      "browser_kb": {
+        "after": 308500,
+        "before": 267740,
+        "opened": 290196
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 4162.566801,
+      "load_stall_ms": 51.643147,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64304,
+        "before": 62292,
+        "opened": 62292
+      },
+      "other_kb": 14500,
+      "render_ms": {
+        "console": 0.301102,
+        "console_first_show": 1.1213149999999998,
+        "console_tick": 0.351599,
+        "network": 0.44200100000000003,
+        "network_details": 1.099712
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 19.867686,
+      "web_kb": {
+        "after": 226856,
+        "before": 189912,
+        "opened": 197628
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        21.92,
+        20.67,
+        19.66
+      ],
+      "run": 2
+    },
+    {
+      "browser_kb": {
+        "after": 279916,
+        "before": 268496,
+        "opened": 268496
+      },
+      "load_ms": 75.792215,
+      "load_stall_ms": 37.397161999999994,
+      "messages": 20,
+      "network_kb": {
+        "after": 62640,
+        "before": 61800,
+        "opened": 61800
+      },
+      "other_kb": 14300,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 61.049122,
+      "web_kb": {
+        "after": 198288,
+        "before": 189004,
+        "opened": 189004
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.23,
+        21.69,
+        20.01
+      ],
+      "run": 2
+    },
+    {
+      "browser_kb": {
+        "after": 278848,
+        "before": 266692,
+        "opened": 266692
+      },
+      "load_ms": 1767.825922,
+      "load_stall_ms": 36.896634999999996,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64112,
+        "before": 62080,
+        "opened": 62080
+      },
+      "other_kb": 14392,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 13.116826999999999,
+      "web_kb": {
+        "after": 211544,
+        "before": 188440,
+        "opened": 188440
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.45,
+        21.81,
+        20.06
+      ],
+      "run": 3
+    },
+    {
+      "browser_kb": {
+        "after": 309104,
+        "before": 266920,
+        "opened": 289368
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 2439.358768,
+      "load_stall_ms": 35.117302,
+      "messages": 5000,
+      "network_kb": {
+        "after": 63816,
+        "before": 61796,
+        "opened": 61796
+      },
+      "other_kb": 14436,
+      "render_ms": {
+        "console": 0.298384,
+        "console_first_show": 1.14667,
+        "console_tick": 0.360435,
+        "network": 0.46836,
+        "network_details": 1.137934
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 11.770787,
+      "web_kb": {
+        "after": 228516,
+        "before": 188300,
+        "opened": 195796
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.5,
+        21.9,
+        20.1
+      ],
+      "run": 3
+    },
+    {
+      "browser_kb": {
+        "after": 279820,
+        "before": 268648,
+        "opened": 268648
+      },
+      "load_ms": 47.428974,
+      "load_stall_ms": 33.201888,
+      "messages": 20,
+      "network_kb": {
+        "after": 62780,
+        "before": 61992,
+        "opened": 61992
+      },
+      "other_kb": 14300,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 35.64107,
+      "web_kb": {
+        "after": 198156,
+        "before": 188900,
+        "opened": 188900
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        28.35,
+        22.43,
+        20.29
+      ],
+      "run": 3
+    },
+    {
+      "browser_kb": {
+        "after": 303404,
+        "before": 267964,
+        "opened": 290444
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 52.121647,
+      "load_stall_ms": 27.687547,
+      "messages": 20,
+      "network_kb": {
+        "after": 62804,
+        "before": 61964,
+        "opened": 61964
+      },
+      "other_kb": 14492,
+      "render_ms": {
+        "console": 0.010111,
+        "console_first_show": 0.067957,
+        "console_tick": 0.013035,
+        "network": 0.018661999999999998,
+        "network_details": 0.043510999999999994
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 13.156995,
+      "web_kb": {
+        "after": 209076,
+        "before": 187972,
+        "opened": 195524
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        28.56,
+        22.57,
+        20.35
+      ],
+      "run": 3
+    },
+    {
+      "browser_kb": {
+        "after": 309300,
+        "before": 267492,
+        "opened": 289824
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 1788.0044619999999,
+      "load_stall_ms": 40.173172,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64176,
+        "before": 62072,
+        "opened": 62072
+      },
+      "other_kb": 14536,
+      "render_ms": {
+        "console": 0.3085,
+        "console_first_show": 1.095207,
+        "console_tick": 0.402664,
+        "network": 0.5165909999999999,
+        "network_details": 1.346959
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 12.993289,
+      "web_kb": {
+        "after": 226284,
+        "before": 189412,
+        "opened": 196884
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        28.2,
+        22.6,
+        20.37
+      ],
+      "run": 4
+    },
+    {
+      "browser_kb": {
+        "after": 282876,
+        "before": 269488,
+        "opened": 269488
+      },
+      "load_ms": 45.541472999999996,
+      "load_stall_ms": 29.087562000000002,
+      "messages": 20,
+      "network_kb": {
+        "after": 63000,
+        "before": 62124,
+        "opened": 62124
+      },
+      "other_kb": 14516,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 12.357233,
+      "web_kb": {
+        "after": 198188,
+        "before": 189056,
+        "opened": 189056
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.45,
+        22.63,
+        20.4
+      ],
+      "run": 4
+    },
+    {
+      "browser_kb": {
+        "after": 302900,
+        "before": 267084,
+        "opened": 289196
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 57.630413,
+      "load_stall_ms": 28.455877,
+      "messages": 20,
+      "network_kb": {
+        "after": 63080,
+        "before": 62288,
+        "opened": 62288
+      },
+      "other_kb": 14516,
+      "render_ms": {
+        "console": 0.011498999999999999,
+        "console_first_show": 0.08225400000000001,
+        "console_tick": 0.014861999999999998,
+        "network": 0.021075,
+        "network_details": 0.047681
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 18.601989,
+      "web_kb": {
+        "after": 209124,
+        "before": 188172,
+        "opened": 195720
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.74,
+        22.76,
+        20.46
+      ],
+      "run": 4
+    },
+    {
+      "browser_kb": {
+        "after": 280484,
+        "before": 267836,
+        "opened": 267836
+      },
+      "load_ms": 2187.5961230000003,
+      "load_stall_ms": 29.367344,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64100,
+        "before": 62028,
+        "opened": 62028
+      },
+      "other_kb": 14300,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 18.196051,
+      "web_kb": {
+        "after": 210040,
+        "before": 189160,
+        "opened": 189160
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.6,
+        22.82,
+        20.49
+      ],
+      "run": 4
+    },
+    {
+      "browser_kb": {
+        "after": 280076,
+        "before": 268084,
+        "opened": 268084
+      },
+      "load_ms": 49.164608,
+      "load_stall_ms": 32.105683000000006,
+      "messages": 20,
+      "network_kb": {
+        "after": 63060,
+        "before": 62224,
+        "opened": 62224
+      },
+      "other_kb": 14384,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 11.642401999999999,
+      "web_kb": {
+        "after": 198088,
+        "before": 189004,
+        "opened": 189004
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.98,
+        22.84,
+        20.52
+      ],
+      "run": 5
+    },
+    {
+      "browser_kb": {
+        "after": 303404,
+        "before": 267324,
+        "opened": 289620
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 50.121514,
+      "load_stall_ms": 31.878733999999998,
+      "messages": 20,
+      "network_kb": {
+        "after": 63048,
+        "before": 62188,
+        "opened": 62188
+      },
+      "other_kb": 14332,
+      "render_ms": {
+        "console": 0.01202,
+        "console_first_show": 0.07560599999999999,
+        "console_tick": 0.013973,
+        "network": 0.023441,
+        "network_details": 0.047286
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 16.81724,
+      "web_kb": {
+        "after": 209308,
+        "before": 188328,
+        "opened": 195888
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.9,
+        22.89,
+        20.55
+      ],
+      "run": 5
+    },
+    {
+      "browser_kb": {
+        "after": 282132,
+        "before": 268224,
+        "opened": 268224
+      },
+      "load_ms": 1469.93747,
+      "load_stall_ms": 20.950732,
+      "messages": 5000,
+      "network_kb": {
+        "after": 63856,
+        "before": 61808,
+        "opened": 61808
+      },
+      "other_kb": 14520,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 19.136955,
+      "web_kb": {
+        "after": 210260,
+        "before": 190776,
+        "opened": 190776
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.83,
+        22.95,
+        20.58
+      ],
+      "run": 5
+    },
+    {
+      "browser_kb": {
+        "after": 309168,
+        "before": 266748,
+        "opened": 289200
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 2413.5576109999997,
+      "load_stall_ms": 45.340769,
+      "messages": 5000,
+      "network_kb": {
+        "after": 65808,
+        "before": 63696,
+        "opened": 63696
+      },
+      "other_kb": 14300,
+      "render_ms": {
+        "console": 0.30389700000000003,
+        "console_first_show": 1.070613,
+        "console_tick": 0.40497,
+        "network": 0.473031,
+        "network_details": 1.32809
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 15.184524,
+      "web_kb": {
+        "after": 229144,
+        "before": 188332,
+        "opened": 195876
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.68,
+        22.98,
+        20.6
+      ],
+      "run": 5
+    },
+    {
+      "browser_kb": {
+        "after": 304620,
+        "before": 268336,
+        "opened": 290864
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 61.616745,
+      "load_stall_ms": 34.650166000000006,
+      "messages": 20,
+      "network_kb": {
+        "after": 63092,
+        "before": 62284,
+        "opened": 62284
+      },
+      "other_kb": 14380,
+      "render_ms": {
+        "console": 0.009904,
+        "console_first_show": 0.070294,
+        "console_tick": 0.01441,
+        "network": 0.019488000000000002,
+        "network_details": 0.046547
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 12.399089,
+      "web_kb": {
+        "after": 209228,
+        "before": 189028,
+        "opened": 196576
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.12,
+        23.2,
+        20.7
+      ],
+      "run": 6
+    },
+    {
+      "browser_kb": {
+        "after": 281692,
+        "before": 268224,
+        "opened": 268224
+      },
+      "load_ms": 2016.383411,
+      "load_stall_ms": 29.669318999999998,
+      "messages": 5000,
+      "network_kb": {
+        "after": 64352,
+        "before": 62280,
+        "opened": 62280
+      },
+      "other_kb": 14488,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 27.510491000000002,
+      "web_kb": {
+        "after": 210292,
+        "before": 189292,
+        "opened": 189292
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.87,
+        23.21,
+        20.72
+      ],
+      "run": 6
+    },
+    {
+      "browser_kb": {
+        "after": 314128,
+        "before": 269372,
+        "opened": 291916
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 1541.222632,
+      "load_stall_ms": 39.752148,
+      "messages": 5000,
+      "network_kb": {
+        "after": 63968,
+        "before": 61984,
+        "opened": 61984
+      },
+      "other_kb": 14368,
+      "render_ms": {
+        "console": 0.287929,
+        "console_first_show": 1.099598,
+        "console_tick": 0.34582900000000005,
+        "network": 0.4995069999999999,
+        "network_details": 1.08604
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 12.701603,
+      "web_kb": {
+        "after": 229992,
+        "before": 189480,
+        "opened": 196956
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.47,
+        23.45,
+        20.82
+      ],
+      "run": 6
+    },
+    {
+      "browser_kb": {
+        "after": 280632,
+        "before": 268860,
+        "opened": 268860
+      },
+      "load_ms": 99.82456,
+      "load_stall_ms": 63.077054,
+      "messages": 20,
+      "network_kb": {
+        "after": 63136,
+        "before": 62360,
+        "opened": 62360
+      },
+      "other_kb": 14304,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 19.161687,
+      "web_kb": {
+        "after": 198372,
+        "before": 189176,
+        "opened": 189176
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.27,
+        23.48,
+        20.84
+      ],
+      "run": 6
+    },
+    {
+      "browser_kb": {
+        "after": 279972,
+        "before": 267772,
+        "opened": 267772
+      },
+      "load_ms": 3089.517731,
+      "load_stall_ms": 23.043217000000002,
+      "messages": 5000,
+      "network_kb": {
+        "after": 63832,
+        "before": 61720,
+        "opened": 61720
+      },
+      "other_kb": 14324,
+      "requests": 2000,
+      "scenario": "closed-flood",
+      "served": 2001,
+      "settle_stall_ms": 11.932191999999999,
+      "web_kb": {
+        "after": 209276,
+        "before": 188992,
+        "opened": 188992
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        26.85,
+        23.45,
+        20.85
+      ],
+      "run": 7
+    },
+    {
+      "browser_kb": {
+        "after": 313708,
+        "before": 270716,
+        "opened": 293136
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "load_ms": 1589.60094,
+      "load_stall_ms": 22.656623,
+      "messages": 5000,
+      "network_kb": {
+        "after": 63912,
+        "before": 61864,
+        "opened": 61864
+      },
+      "other_kb": 14284,
+      "render_ms": {
+        "console": 0.299609,
+        "console_first_show": 1.1156199999999998,
+        "console_tick": 0.328979,
+        "network": 0.43541100000000005,
+        "network_details": 1.056368
+      },
+      "requests": 2000,
+      "scenario": "open-flood",
+      "served": 2001,
+      "settle_stall_ms": 13.136622000000001,
+      "web_kb": {
+        "after": 227040,
+        "before": 189268,
+        "opened": 196600
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.35,
+        23.67,
+        20.95
+      ],
+      "run": 7
+    },
+    {
+      "browser_kb": {
+        "after": 279232,
+        "before": 266704,
+        "opened": 266704
+      },
+      "load_ms": 41.185375,
+      "load_stall_ms": 25.493191,
+      "messages": 20,
+      "network_kb": {
+        "after": 62972,
+        "before": 62112,
+        "opened": 62112
+      },
+      "other_kb": 14452,
+      "requests": 20,
+      "scenario": "closed-plain",
+      "served": 21,
+      "settle_stall_ms": 10.552232,
+      "web_kb": {
+        "after": 198272,
+        "before": 188228,
+        "opened": 188228
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.0,
+        23.66,
+        20.96
+      ],
+      "run": 7
+    },
+    {
+      "browser_kb": {
+        "after": 304124,
+        "before": 268024,
+        "opened": 290372
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "load_ms": 39.287137,
+      "load_stall_ms": 22.650574,
+      "messages": 20,
+      "network_kb": {
+        "after": 62892,
+        "before": 62056,
+        "opened": 62056
+      },
+      "other_kb": 14344,
+      "render_ms": {
+        "console": 0.00988,
+        "console_first_show": 0.071529,
+        "console_tick": 0.014861999999999998,
+        "network": 0.019907,
+        "network_details": 0.046694
+      },
+      "requests": 20,
+      "scenario": "open-plain",
+      "served": 21,
+      "settle_stall_ms": 11.659578,
+      "web_kb": {
+        "after": 209432,
+        "before": 189292,
+        "opened": 196848
+      },
+      "webkit": "2.54.5",
+      "load_average": [
+        27.16,
+        23.75,
+        21.0
+      ],
+      "run": 7
+    }
+  ],
+  "summary": {
+    "closed-plain": {
+      "load_ms": {
+        "median": 47.43,
+        "min": 35.29,
+        "max": 99.82,
+        "runs": 7
+      },
+      "load_stall_ms": {
+        "median": 32.11,
+        "min": 19.75,
+        "max": 63.08,
+        "runs": 7
+      },
+      "settle_stall_ms": {
+        "median": 12.8,
+        "min": 10.55,
+        "max": 61.05,
+        "runs": 7
+      },
+      "browser_panel_mib": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "runs": 7
+      },
+      "browser_page_mib": {
+        "median": 11.5,
+        "min": 10.91,
+        "max": 13.07,
+        "runs": 7
+      },
+      "browser_growth_mib": {
+        "median": 11.5,
+        "min": 10.91,
+        "max": 13.07,
+        "runs": 7
+      },
+      "web_mib": {
+        "median": 193.59,
+        "min": 193.45,
+        "max": 193.72,
+        "runs": 7
+      },
+      "web_page_mib": {
+        "median": 9.04,
+        "min": 8.87,
+        "max": 9.86,
+        "runs": 7
+      },
+      "web_growth_mib": {
+        "median": 9.04,
+        "min": 8.87,
+        "max": 9.86,
+        "runs": 7
+      },
+      "network_mib": {
+        "median": 61.5,
+        "min": 61.17,
+        "max": 61.66,
+        "runs": 7
+      },
+      "served": 21,
+      "load_average": {
+        "median": 27.0,
+        "min": 19.36,
+        "max": 28.35,
+        "runs": 7
+      }
+    },
+    "open-plain": {
+      "load_ms": {
+        "median": 50.12,
+        "min": 39.29,
+        "max": 61.62,
+        "runs": 7
+      },
+      "load_stall_ms": {
+        "median": 28.46,
+        "min": 22.65,
+        "max": 34.65,
+        "runs": 7
+      },
+      "settle_stall_ms": {
+        "median": 14.25,
+        "min": 11.66,
+        "max": 21.65,
+        "runs": 7
+      },
+      "browser_panel_mib": {
+        "median": 21.82,
+        "min": 21.59,
+        "max": 22.0,
+        "runs": 7
+      },
+      "browser_page_mib": {
+        "median": 13.43,
+        "min": 12.66,
+        "max": 14.75,
+        "runs": 7
+      },
+      "browser_growth_mib": {
+        "median": 35.23,
+        "min": 34.61,
+        "max": 36.57,
+        "runs": 7
+      },
+      "web_mib": {
+        "median": 204.32,
+        "min": 204.18,
+        "max": 204.52,
+        "runs": 7
+      },
+      "web_page_mib": {
+        "median": 13.09,
+        "min": 12.14,
+        "max": 13.23,
+        "runs": 7
+      },
+      "web_growth_mib": {
+        "median": 20.45,
+        "min": 19.52,
+        "max": 20.61,
+        "runs": 7
+      },
+      "network_mib": {
+        "median": 61.48,
+        "min": 61.28,
+        "max": 61.61,
+        "runs": 7
+      },
+      "render_console_ms": {
+        "median": 0.01,
+        "min": 0.01,
+        "max": 0.01,
+        "runs": 7
+      },
+      "render_console_first_show_ms": {
+        "median": 0.07,
+        "min": 0.07,
+        "max": 0.08,
+        "runs": 7
+      },
+      "render_console_tick_ms": {
+        "median": 0.01,
+        "min": 0.01,
+        "max": 0.02,
+        "runs": 7
+      },
+      "render_network_ms": {
+        "median": 0.02,
+        "min": 0.02,
+        "max": 0.02,
+        "runs": 7
+      },
+      "render_network_details_ms": {
+        "median": 0.05,
+        "min": 0.04,
+        "max": 0.05,
+        "runs": 7
+      },
+      "kept": {
+        "body_bytes": 4052,
+        "console": 20,
+        "console_dropped": 0,
+        "network": 21,
+        "network_dropped": 0
+      },
+      "served": 21,
+      "load_average": {
+        "median": 27.12,
+        "min": 19.33,
+        "max": 28.56,
+        "runs": 7
+      }
+    },
+    "closed-flood": {
+      "load_ms": {
+        "median": 2007.75,
+        "min": 1469.94,
+        "max": 3089.52,
+        "runs": 7
+      },
+      "load_stall_ms": {
+        "median": 29.37,
+        "min": 20.95,
+        "max": 84.25,
+        "runs": 7
+      },
+      "settle_stall_ms": {
+        "median": 18.2,
+        "min": 11.93,
+        "max": 53.18,
+        "runs": 7
+      },
+      "browser_panel_mib": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "runs": 7
+      },
+      "browser_page_mib": {
+        "median": 12.9,
+        "min": 11.87,
+        "max": 13.78,
+        "runs": 7
+      },
+      "browser_growth_mib": {
+        "median": 12.9,
+        "min": 11.87,
+        "max": 13.78,
+        "runs": 7
+      },
+      "web_mib": {
+        "median": 205.33,
+        "min": 203.5,
+        "max": 206.59,
+        "runs": 7
+      },
+      "web_page_mib": {
+        "median": 20.39,
+        "min": 19.03,
+        "max": 22.56,
+        "runs": 7
+      },
+      "web_growth_mib": {
+        "median": 20.39,
+        "min": 19.03,
+        "max": 22.56,
+        "runs": 7
+      },
+      "network_mib": {
+        "median": 62.6,
+        "min": 62.34,
+        "max": 62.84,
+        "runs": 7
+      },
+      "served": 2001,
+      "load_average": {
+        "median": 26.83,
+        "min": 19.6,
+        "max": 27.6,
+        "runs": 7
+      }
+    },
+    "open-flood": {
+      "load_ms": {
+        "median": 2413.56,
+        "min": 1541.22,
+        "max": 4162.57,
+        "runs": 7
+      },
+      "load_stall_ms": {
+        "median": 40.17,
+        "min": 22.66,
+        "max": 65.4,
+        "runs": 7
+      },
+      "settle_stall_ms": {
+        "median": 12.99,
+        "min": 11.65,
+        "max": 19.87,
+        "runs": 7
+      },
+      "browser_panel_mib": {
+        "median": 21.92,
+        "min": 21.81,
+        "max": 22.02,
+        "runs": 7
+      },
+      "browser_page_mib": {
+        "median": 19.27,
+        "min": 17.88,
+        "max": 21.69,
+        "runs": 7
+      },
+      "browser_growth_mib": {
+        "median": 41.2,
+        "min": 39.8,
+        "max": 43.71,
+        "runs": 7
+      },
+      "web_mib": {
+        "median": 221.72,
+        "min": 220.98,
+        "max": 224.6,
+        "runs": 7
+      },
+      "web_page_mib": {
+        "median": 29.73,
+        "min": 28.54,
+        "max": 32.49,
+        "runs": 7
+      },
+      "web_growth_mib": {
+        "median": 36.89,
+        "min": 36.01,
+        "max": 39.86,
+        "runs": 7
+      },
+      "network_mib": {
+        "median": 62.5,
+        "min": 62.32,
+        "max": 64.27,
+        "runs": 7
+      },
+      "render_console_ms": {
+        "median": 0.3,
+        "min": 0.29,
+        "max": 0.31,
+        "runs": 7
+      },
+      "render_console_first_show_ms": {
+        "median": 1.1,
+        "min": 1.05,
+        "max": 1.15,
+        "runs": 7
+      },
+      "render_console_tick_ms": {
+        "median": 0.35,
+        "min": 0.33,
+        "max": 0.4,
+        "runs": 7
+      },
+      "render_network_ms": {
+        "median": 0.47,
+        "min": 0.44,
+        "max": 0.52,
+        "runs": 7
+      },
+      "render_network_details_ms": {
+        "median": 1.1,
+        "min": 1.06,
+        "max": 1.35,
+        "runs": 7
+      },
+      "kept": {
+        "body_bytes": 93000,
+        "console": 500,
+        "console_dropped": 4500,
+        "network": 500,
+        "network_dropped": 1501
+      },
+      "served": 2001,
+      "load_average": {
+        "median": 26.68,
+        "min": 19.64,
+        "max": 28.2,
+        "runs": 7
+      }
+    }
+  }
+}

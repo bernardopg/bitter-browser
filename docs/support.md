@@ -1,65 +1,163 @@
 # Release and support contract
 
-Policy revision 1, effective from the 0.4 release series.
+Policy revision 2, from version 0.9.1 (written on 2026-12-16). It replaces
+revision 1 of the 0.4 release series, which named the Arch package and the
+Flatpak on x86-64 only.
 
-Bitter Browser is an experimental, local-first desktop browser for Linux users
-who want a GTK browser for everyday navigation, downloads, bookmarks and history.
-The matrix defines the configurations maintainers target for release testing.
-Each release's check record documents the configurations actually exercised.
+Bitter Browser is an experimental, local-first desktop browser for Linux.
+No release is production-ready until every
+[production release gate](release-gates.md) has evidence and a sign-off.
+This page says which systems the project supports, what that promise means,
+and which defaults a new profile starts with. How to install on each system
+is in [Distribution and desktop integration](distribution.md).
 
-| Distribution path | Architecture | Display sessions | Runtime policy |
+## What "supported" means
+
+A configuration is a package channel on a distribution and an architecture.
+It is **supported** when all of these hold:
+
+1. The *Release* workflow builds its package
+   (`.github/workflows/release.yml`, which calls
+   `.github/workflows/packages.yml`).
+2. The *Packages* workflow installs that package on a clean system of that
+   distribution and architecture, checks its files and version
+   (`packaging/linux/test-install.sh`), starts the browser, and the
+   [sandbox probe](sandbox.md) finds every layer on every web process
+   (`packaging/linux/probe-in-container.sh`). This runs on every pull
+   request that changes more than documentation and on every release;
+   *Packages result* is a required check, and a release is not published
+   when one of its jobs fails.
+3. The distribution keeps WebKitGTK, GTK and libadwaita up to date with
+   security fixes, as a maintained release of that distribution does.
+
+For a supported configuration the project promises that:
+
+- a bug that is reported there is a bug of the browser, and it is fixed in
+  the latest release ([security policy](../SECURITY.md));
+- a release that fails there is not published.
+
+**Built and tested, not supported** means that CI builds and checks the
+configuration, but one condition above is missing; the row names which.
+Reports are welcome and are fixed where the fix is the browser's, but the
+project makes no promise that the configuration keeps working, and it can
+leave the matrix without notice.
+
+Everything that is in neither list is **not tested**. It may work. Nothing
+in the repository checks it.
+
+## Matrix
+
+The state on 2026-12-16, for version 0.9.1. The evidence is the job of the
+workflow named in the row; the sandbox results with their versions are in
+[Sandbox and page boundaries](sandbox.md#results).
+
+### Supported
+
+| Channel | Distribution | Architecture | Checked by |
 | --- | --- | --- | --- |
-| Arch Linux package on up-to-date Arch Linux | x86-64 | Wayland and X11 | Use the distribution's current security-maintained WebKitGTK 6.0 package. |
-| Flatpak on desktop Linux with working user portals | x86-64 | Wayland and X11 fallback | Use the GNOME runtime pinned in the Flatpak manifest (51 for 0.4). Keep the app and runtime updated together. |
+| pacman package: the signed pacman repository and the AUR packages `bitter-browser` and `bitter-browser-bin` | Arch Linux | x86-64 | *Packages*: `arch` (builds the AUR recipes and the package from them), `install` and `sandbox` on `archlinux:latest`. *Release*: `verify` installs the published package and the repository |
+| `.deb` and the signed APT repository | Debian 13 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `debian:trixie`, both architectures. *Release* and *Repositories*: `verify` on both |
+| `.deb` and the signed APT repository | Ubuntu 26.04 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `ubuntu:26.04`, both architectures; `smoke` runs the whole smoke test and the sandbox probe on the installed `.deb` on the Ubuntu 26.04 runner itself, with its own kernel (x86-64). *Release* and *Repositories*: `verify` (x86-64) |
+| `.deb` and the signed APT repository | Linux Mint 23 | x86-64 | *Packages*: `install` and `sandbox` on the `linuxmintd/mint23-amd64` image |
+| `.rpm` and the signed RPM repository | Fedora 44 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `fedora:44`, both architectures. *Release* and *Repositories*: `verify` on both |
+| Portable archive | openSUSE Tumbleweed | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `opensuse/tumbleweed`, both architectures. *Release*: `verify` on both. It has no repository: a new release is installed by hand (an openSUSE repository is DIST-06.2) |
+
+### Built and tested, not supported
+
+| Channel | Distribution | Architecture | Checked by | Missing |
+| --- | --- | --- | --- | --- |
+| `.rpm` | Fedora Rawhide | x86-64 | *Packages*: `install` and `sandbox` on `fedora:rawhide` | Rawhide is Fedora's development branch and changes every day. It is an early warning for the next Fedora |
+| Flatpak bundle (GNOME 51 runtime) | Any distribution with Flatpak | x86-64, aarch64 | *Packages*: `flatpak` builds the bundle offline, installs it, starts it and drives it over MCP on a loopback page, on both architectures | The sandbox inside the Flatpak is not probed yet (SEC-01.4), and its portals are not driven by a test (TEST-07). SEC-01.7 decides whether it becomes supported. It has no repository yet (DIST-06.3): a new release is installed by hand |
+| Build from this repository | Ubuntu 26.04 (the CI runner) | x86-64 | *CI*: `test` runs the whole test suite, the smoke test and the sandbox probe; `wayland` runs the test suite and the probe on Wayland | A build for contributors, not a channel. Its libraries are whatever the build machine has |
 
 Inside the Flatpak, the host's Flatpak portal makes the sandbox of each web
-process. With host Flatpak older than 1.16.0 that fails when the session's
+process. With a host Flatpak older than 1.16.0 that fails when the session's
 environment finds the application in another installation, and WebKitGTK then
 runs web processes without a sandbox of their own; see
 [the sandbox](sandbox.md#inside-the-flatpak).
 
-The build uses the WebKitGTK 6.0 API with WebKitGTK 2.44 as its API floor.
-A runtime must also receive security updates from its distributor. Upgrade the
-pinned Flatpak runtime before its security support ends. When a supported runtime
-has an unpatched issue that affects the browser, document the affected path and
-withhold a production release for it until there is a fix or a verified mitigation.
-Browser-specific fixes target the latest release, as described in the
-[security policy](../SECURITY.md).
+### Not tested
 
-Source builds, other distributions using native packages, non-x86-64 systems,
-Windows, macOS and mobile are outside this matrix. The product scope excludes
-browser extensions, account sync and a password manager. Profiles with
-encrypted local data and private tabs are included; private windows are
-not. Website data kept by the engine (cookies, site storage, cache) is
-separate for each profile and is not encrypted by the browser.
-English is the initial browser UI language. Web pages use the languages they
-provide.
+- **Other distributions with the native packages**, also those built from
+  a tested one: EndeavourOS, Manjaro, CachyOS, Pop!_OS, other Ubuntu
+  releases and derivatives, Fedora releases other than 44. The packages
+  need glibc 2.41 or newer, GTK 4.14, libadwaita 1.6 and WebKitGTK 6.0
+  2.44 or newer; a system with those may run them.
+- **The portable archive** on any distribution but openSUSE Tumbleweed.
+- **Ubuntu 24.04, Linux Mint 22 and Debian 12** have a glibc and a
+  libadwaita too old for the native packages. The Flatpak is the way there,
+  with the state of its row above.
+- **The AUR package `bitter-browser-git`**, which builds the latest commit
+  of `main` on the person's machine.
+- **Not built at all:** Arch Linux on aarch64 (DIST-07.1), AppImage (the
+  reasons are in [Distribution](distribution.md#not-shipped-yet)), 32-bit
+  systems, Windows, macOS and mobile systems.
+
+## Displays
+
+| Display | State | Checked by | Not covered |
+| --- | --- | --- | --- |
+| X11 | Supported | *CI*: `test` runs the test suite, the smoke test and the sandbox probe on Xvfb. Every *Packages* `sandbox` job and the `smoke` job run the installed browser on Xvfb | A desktop session (see below) |
+| Wayland | Supported | *CI*: `wayland` runs the whole test suite, `scripts/wayland-check.sh` (a page loads on Wayland) and the sandbox probe on a headless Weston compositor | The smoke test, which needs X11 input (TEST-02.1). Installed packages run under X11 only. Three test parts that need a seat return early and say so in the job summary |
+| Broadway | Headless mode only | *CI*: `wayland` runs the sandbox probe on `gtk4-broadwayd` | Not a display for a person: headless mode uses it where Xvfb is missing, such as inside the Flatpak ([Automation](agents.md#headless-mode)) |
+
+CI uses headless display servers only. The browser on a desktop session
+(GNOME, KDE Plasma, Xfce, Cinnamon, MATE, or a Wayland compositor such as
+Hyprland or Sway) is **not verified** by any job; the owner's check of five
+desktop sessions is DIST-04.2.
+
+## Architectures
+
+x86-64 and aarch64 (64-bit ARM) are both supported where the matrix says
+so. On aarch64 CI builds each package natively on GitHub's ARM runners,
+installs it, probes its sandbox and drives the Flatpak. The test suite, the
+smoke test and the Wayland job run on x86-64 only.
+
+## Runtime policy
+
+The browser uses the WebKitGTK 6.0 API with WebKitGTK 2.44 as its floor,
+GTK 4.14 and libadwaita 1.6 (the feature flags in `Cargo.toml`). The native
+packages use the distribution's libraries, so the distribution's updates
+carry the engine's security fixes. The Flatpak uses the GNOME runtime
+pinned in its manifest (`flatpak/br.com.bebitterbebetter.browser.Bitter.json`,
+GNOME 51 for 0.9.1); the app and the runtime are updated together, and the
+pinned runtime is moved before its security support ends.
+
+When a supported configuration has an engine flaw without a fix that
+affects the browser, the release notes name the configuration, and a
+production release waits for a fix or a verified mitigation.
+Browser-specific fixes go to the latest release only
+([security policy](../SECURITY.md)).
+
+## Product scope
+
+- Included: profiles with encrypted local data, private tabs, automation
+  that is off by default ([Automation](agents.md)).
+- Not included: browser extensions, account sync and a password manager
+  (EXT-01 waits for the owner's decision), and private windows (decision
+  log of the [roadmap](../ROADMAP.md), 2026-12-12).
+- Website data kept by the engine (cookies, site storage, cache) is
+  separate for each profile and is not encrypted by the browser
+  ([Profiles and local data](profile.md#what-is-not-encrypted)).
+- The interface is in English only: no string goes through a translation
+  catalog yet (UI-06). Web pages use the languages they provide.
 
 ## Default privacy behavior
 
-A new profile stores settings, bookmarks, history, session state and website data
-locally. Session restore, content blocking, tracking prevention and third-party
-cookie protection start enabled. HTTPS-only mode starts disabled. Site
-permissions require a decision where the browser supports the request, and
-remembered decisions can be revoked. There is no product telemetry. Network
-activity includes page loads, searches sent to the configured search provider,
-and filter-list updates. See [Profiles and local data](profile.md) and
+A new profile stores settings, bookmarks, history, session state and
+website data locally. Session restore, content blocking, tracking
+prevention and blocking of third-party cookies start on; HTTPS-only mode
+starts off (`Preferences::default` in `crates/bitter-core/src/config.rs`).
+Site permissions ask first where the engine supports the request, and
+remembered answers can be revoked. There is no product telemetry. The
+browser's own network activity is page loads, searches sent to the chosen
+search provider, and filter-list updates. See
+[Profiles and local data](profile.md) and
 [Security logging](security-logging.md).
 
-## Accessibility and release criteria
+## Production release
 
-Before calling a release production-ready, verify that a keyboard user can reach
-and operate address, tab, download, settings and permission controls with visible
-focus. Verify meaningful names and state with Orca, and verify usable layout at
-200% scaling and in high contrast. Record native Wayland and X11 evidence, with
-any unresolved barriers documented as release blockers.
-
-The release owner must record a clean install, upgrade and launch for each
-packaging path, verify core browsing and profile recovery, and confirm that the
-security, compatibility and quality gates in the [task list](../TASKS.md) have
-evidence. Automated CI, dependency audit and signed release artifacts are
-required. A missing or failing P0 gate blocks the production designation. See
-[CI and releases](ci-release.md) for the release procedure.
-
-Use the [production release gates](release-gates.md) to record the candidate
-evidence and sign-off.
+What a production release must show, per gate and per configuration of
+this matrix, is in the [production release gates](release-gates.md); the
+release procedure is in [CI and releases](ci-release.md). Bringing the
+gates in line with this matrix is PRD-04.1.

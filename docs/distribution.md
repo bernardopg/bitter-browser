@@ -36,16 +36,22 @@ for the prebuilt binaries. The `.deb`, the `.rpm`, the Flatpak bundle and the
 portable archive are built for x86-64 and, since version 0.8.0, for 64-bit
 ARM (aarch64). The Arch Linux packages and the pacman repository are x86-64.
 
-| Distribution | Recommended channel | Notes |
+Which of these the project supports, what "supported" promises, and the
+CI job behind each row is the [support contract](support.md#matrix). This
+table repeats its state and adds the channel to choose.
+
+| Distribution | Recommended channel | State in the support contract |
 | --- | --- | --- |
-| Arch Linux, EndeavourOS, Manjaro, CachyOS | AUR or pacman repository | Tested on Arch in CI on every release. |
-| Debian 13 (trixie) and newer | APT repository | Tested in CI. |
-| Ubuntu 25.10, 26.04 LTS and newer | APT repository | Tested on 26.04 in CI, including a full browser smoke test. |
-| Linux Mint 23, Pop!_OS and other Ubuntu 26.04 derivatives | APT repository | Mint 23 install is tested in CI. |
-| Fedora 43, 44 and newer | RPM repository | Tested on 44 and Rawhide in CI. |
-| openSUSE Tumbleweed | portable archive or Flatpak | Tested in CI. |
-| Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages. |
-| Anything else with Flatpak | Flatpak | Brings its own libraries. |
+| Arch Linux (x86-64) | pacman repository, or the AUR's `bitter-browser` or `bitter-browser-bin` | Supported |
+| Debian 13 (trixie) | APT repository | Supported, x86-64 and aarch64 |
+| Ubuntu 26.04 LTS | APT repository | Supported, x86-64 and aarch64; the installed `.deb` also passes the whole smoke test in CI |
+| Linux Mint 23 | APT repository | Supported, x86-64 |
+| Fedora 44 | RPM repository | Supported, x86-64 and aarch64 |
+| openSUSE Tumbleweed | portable archive | Supported, x86-64 and aarch64; updates by hand |
+| Fedora Rawhide | RPM repository | Built and tested, not supported |
+| Any distribution with Flatpak | Flatpak | Built and tested, not supported until its sandbox is checked (SEC-01.4) |
+| Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages; the Flatpak row applies |
+| EndeavourOS, Manjaro, CachyOS, Pop!_OS, other releases of Ubuntu and Fedora, other distributions | the native package of the distribution they follow, or Flatpak | Not tested |
 
 ## Install
 

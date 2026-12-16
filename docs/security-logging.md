@@ -1,8 +1,12 @@
 # Security, logging, and telemetry posture (draft)
 
+> **State: draft until SEC-08.** It stays a draft until the log audit
+> (SEC-08.1) and the written policy (SEC-08.2) are done; SEC-08.2 removes
+> "(draft)" from the title. Until then it is not a policy, and the
+> [task list](../TASKS.md) holds what is missing.
+
 This document describes the current security/logging posture as implemented in
-the codebase. It is a draft for SEC-08 and should be revised when behavior or
-policy changes. It does not claim an independent security review, audit, or
+the codebase. It does not claim an independent security review, audit, or
 production telemetry program.
 
 ## Telemetry
@@ -41,9 +45,14 @@ are absent from the browser log.
 ## Secrets
 
 - No browser password manager or credential sync is implemented.
-- If secrets are stored in the future, use an appropriate OS secret service and
-  document denial/unavailable behavior. Do not store secrets in plain config or
-  logs.
+- The key of each profile is a secret the browser stores: in the Secret
+  Service, derived from a password, or, by explicit choice, in a key file
+  for the owner only ([Encryption](profile.md#encryption)). Keys never
+  reach the log (`keys_round_trip_as_hex_and_never_print_their_value` in
+  `crates/bitter-core/src/vault.rs`).
+- Under automation, the control socket's token is a file for its owner
+  only, and the browser's log of automation calls names each call without
+  its parameters ([Automation](agents.md#safety-model)).
 
 ## Current gaps
 

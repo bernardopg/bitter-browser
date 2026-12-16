@@ -104,8 +104,8 @@ the browser updates with the rest of the system. Or choose a channel:
 | --- | --- |
 | Arch Linux (AUR) | `yay -S bitter-browser` (source) or `yay -S bitter-browser-bin` (prebuilt) |
 | Arch Linux (pacman) | the installer above, or [add the signed repository](docs/distribution.md#arch-linux-pacman-repository) by hand |
-| Debian 13, Ubuntu 25.10+, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
-| Fedora 43+ | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
+| Debian 13, Ubuntu 26.04, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
+| Fedora 44 | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
 | Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.1-x86_64.flatpak` |
 | Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.1-linux-x86_64.tar.xz`, then `./install.sh` |
 
@@ -223,9 +223,9 @@ The usage guides are also on the website:
 | --- | --- |
 | [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, the Web Inspector and the command line |
 | [Profiles and local data](docs/profile.md) | Profiles, encrypted databases, key protection, file locations, migration and recovery |
-| [Architecture](docs/architecture.md) | Crate layout and current scope |
+| [Architecture](docs/architecture.md) | Crates, processes, where data lives and the main paths through the code |
 | [Component inventory](docs/components.md) | Ownership, runtime dependencies, local state and entry points |
-| [Release and support contract](docs/support.md) | Target platforms, runtime policy, defaults and production criteria |
+| [Release and support contract](docs/support.md) | What is supported, with the CI job behind each system; runtime policy and defaults |
 | [Brand book](branding/README.md) | Logo, app icon, colors, typography, slogan, campaign assets and press kit |
 | [Distribution and desktop integration](docs/distribution.md) | Install channels, supported distributions and desktops, default browser, packaging pipeline and secrets |
 | [CI and releases](docs/ci-release.md) | Checks, coverage, branch cleanup and the release process |
