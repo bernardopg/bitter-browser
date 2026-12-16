@@ -263,10 +263,13 @@ icon; restored tabs show the stored icon before their page loads.
 ## Bitter DevTools
 
 Press **Ctrl+Shift+J** or choose **Open Bitter DevTools** in the command
-palette with developer tools enabled. Each window follows the tab that
-opened it. Reload the page to capture startup messages and requests.
-Close the window to stop recording in an ordinary tab. An automation
-client that is already watching a tab shares the log, including clears.
+palette with developer tools enabled. The panels open in the tab's dock,
+where the Web Inspector docks: on the same side and at the same size, and
+with the panel you looked at last. **Move Inspector to the Other Side**
+moves them too. Each tab has its own panels. Reload the page to capture
+startup messages and requests. Close the panels with the close button of
+their toolbar to stop recording in an ordinary tab. An automation client
+that is already watching a tab shares the log, including clears.
 
 - **Console** groups adjacent identical messages from the same source.
   Filter by text, source or level. Type JavaScript and press Enter to
@@ -288,9 +291,11 @@ client that is already watching a tab shares the log, including clears.
 
 The log holds the last 500 messages and 500 requests. **Preserve log**
 keeps them across navigation. Bodies are limited to 2 MiB each and
-32 MiB in total. Text previews stop at 2,000 characters. Use the
-**Web Inspector** button for the full tree, JavaScript breakpoints,
-timeline recordings and storage beyond the page's JavaScript access.
+32 MiB in total. Text previews stop at 2,000 characters. The
+**Web Inspector** button of the toolbar closes the panels and opens the
+Web Inspector in the same dock, for the full tree, JavaScript
+breakpoints, timeline recordings and storage beyond the page's
+JavaScript access. Ctrl+Shift+J brings the panels back.
 
 ## Web Inspector
 
