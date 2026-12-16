@@ -213,3 +213,5 @@ pub fn page(title: &str, extra_headers: &[&str], body: &str) -> Vec<u8> {
         &format!("<!doctype html><title>{title}</title>{body}"),
     )
 }
+
+pub mod tls;

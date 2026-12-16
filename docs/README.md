@@ -32,7 +32,7 @@ Published on <https://browser.bebitterbebetter.com.br/docs/>.
 | [distribution.md](distribution.md) | Every install channel, verifying a download, the default browser, repositories, upgrading, uninstalling, packaging for maintainers, secrets | Current | A channel, package or desktop integration changes |
 | [profile.md](profile.md) | Where data is, encryption, key protection, moving from earlier versions, recovery | Current | A store, path or key behavior changes |
 | [backup.md](backup.md) | Export and import of bookmarks and history | Current | The formats or limits change |
-| [navigation-policy.md](navigation-policy.md) | Which addresses load and who may ask for them | Current; independent review open (SEC-02) | The policy or a scheme rule changes |
+| [navigation-policy.md](navigation-policy.md) | Which addresses load and who may ask for them; certificates, mixed content and downgrades | Current; independent review open (SEC-02) | The policy or a scheme rule changes |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed in each release | Current | A person would notice the change |
 
 ## For people and agents who automate it

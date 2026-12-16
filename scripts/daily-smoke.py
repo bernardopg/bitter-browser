@@ -4,6 +4,7 @@ import argparse
 import base64
 import ctypes
 import ctypes.util
+import hashlib
 import json
 import os
 import re
@@ -319,8 +320,10 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class Browser:
-    def __init__(self, binary, directory, screenshots):
+    def __init__(self, binary, directory, screenshots, prefix=()):
         self.binary = binary
+        # A command the browser runs under, such as scripts/test-authority.sh.
+        self.prefix = list(prefix)
         self.directory = directory
         self.screenshots = screenshots
         self.profile = directory / "data" / "bitter-browser"
@@ -376,13 +379,17 @@ class Browser:
     def start(self):
         start = time.monotonic()
         with self.log.open("ab") as log:
-            self.process = subprocess.Popen([self.binary], env=self.env, stdout=log, stderr=log)
+            self.process = subprocess.Popen([*self.prefix, self.binary], env=self.env,
+                                            stdout=log, stderr=log)
 
         def window_id():
             status = self.process.poll()
             assert status is None, f"Browser exited {status}\n{self.log.read_text()}"
+            pid = self.pid()
+            if pid is None:
+                return None
             search = subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--pid", str(self.process.pid), "--name", "^Bitter Browser$"],
+                ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Bitter Browser$"],
                 text=True, capture_output=True,
             )
             return search.stdout.splitlines()[0] if search.returncode == 0 else None
@@ -393,10 +400,36 @@ class Browser:
         self.focus_window(self.window)
         return elapsed
 
+    def pid(self):
+        """The browser's process: the one started, or under a prefix the
+        descendant that runs the binary (None until it does)."""
+        if not self.prefix:
+            return self.process.pid
+        binary = os.path.realpath(self.binary)
+        children = {}
+        for entry in os.listdir("/proc"):
+            if entry.isdigit():
+                try:
+                    with open(f"/proc/{entry}/stat", encoding="utf-8") as stat_file:
+                        parent = int(stat_file.read().rsplit(")", 1)[1].split()[1])
+                except (OSError, IndexError, ValueError):
+                    continue
+                children.setdefault(parent, []).append(int(entry))
+        pending = [self.process.pid]
+        while pending:
+            pid = pending.pop()
+            try:
+                if os.path.realpath(f"/proc/{pid}/exe") == binary:
+                    return pid
+            except OSError:
+                pass
+            pending.extend(children.get(pid, []))
+        return None
+
     def dialog(self, title=None):
         """Find a visible dialog owned by the browser, optionally by exact title."""
         def find():
-            command = ["xdotool", "search", "--onlyvisible", "--pid", str(self.process.pid)]
+            command = ["xdotool", "search", "--onlyvisible", "--pid", str(self.pid())]
             if title:
                 command += ["--all", "--name", f"^{re.escape(title)}$"]
             found = subprocess.run(command, text=True, capture_output=True).stdout.split()
@@ -1435,6 +1468,127 @@ def untrusted_certificate(browser, base, directory):
             "navigation_after_tls_failure": True}
 
 
+# Where systems keep the certificates TLS libraries trust: bundle files,
+# OpenSSL directories and p11-kit trust sources. scripts/test-authority.sh
+# covers the same list.
+TRUST_LOCATIONS = (
+    "/etc/ssl/certs", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem",
+    "/etc/ca-certificates/extracted/tls-ca-bundle.pem", "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/pki/tls/cert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/var/lib/ca-certificates/ca-bundle.pem", "/etc/ca-certificates/trust-source",
+    "/usr/share/ca-certificates/trust-source", "/etc/pki/ca-trust/source",
+    "/usr/share/pki/ca-trust-source", "/etc/pki/trust", "/usr/share/pki/trust",
+)
+
+
+def trust_store_digest():
+    """A digest of every file at the system trust locations."""
+    digest = {}
+    for location in TRUST_LOCATIONS:
+        path = Path(location)
+        if not path.exists():
+            continue
+        files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
+        for file in files:
+            try:
+                digest[str(file)] = hashlib.sha256(file.read_bytes()).hexdigest()
+            except OSError:
+                digest[str(file)] = "unreadable"
+    return digest
+
+
+def trusted_authority(binary, directory, screenshots):
+    """SEC-04.1: a page whose certificate comes from a disposable authority
+    loads in the browser, and that authority is trusted nowhere else."""
+    authority = directory / "authority"
+    authority.mkdir(parents=True)
+
+    def openssl(*args):
+        subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=authority)
+
+    label = f"Disposable test authority {os.urandom(8).hex()}"
+    openssl("req", "-x509", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+            "-nodes", "-days", "2", "-subj", f"/O=Bitter Browser tests/CN={label}",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            "-keyout", "authority.key", "-out", "authority.pem")
+    (authority / "leaf.ext").write_text(
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n")
+    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", "leaf.key")
+    openssl("req", "-new", "-key", "leaf.key", "-subj", "/CN=127.0.0.1", "-out", "leaf.csr")
+    openssl("x509", "-req", "-in", "leaf.csr", "-CA", "authority.pem", "-CAkey", "authority.key",
+            "-set_serial", f"0x{os.urandom(8).hex()}", "-days", "1", "-extfile", "leaf.ext",
+            "-out", "leaf.pem")
+
+    def trusted_here():
+        """Whether this process, outside the browser's namespace, trusts it."""
+        return any(dict(field[0] for field in cert["subject"]).get("commonName") == label
+                   for cert in ssl.create_default_context().get_ca_certs())
+
+    before = trust_store_digest()
+    assert before, "No system trust location was found"
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(authority / "leaf.pem", authority / "leaf.key")
+    handshakes = Queue()
+
+    class TlsFixture(ThreadingHTTPServer):
+        def get_request(self):
+            connection, address = super().get_request()
+            try:
+                connection.settimeout(3)
+                secure = context.wrap_socket(connection, server_side=True)
+            except OSError as error:
+                connection.close()
+                handshakes.put(error)
+                raise
+            handshakes.put(None)
+            return secure, address
+
+    script = Path(__file__).resolve().parent / "test-authority.sh"
+    browser = Browser(binary, directory / "browser", screenshots,
+                      prefix=[str(script), "--authority", str(authority), "--"])
+    path = "/trusted-authority"
+    with TlsFixture(("127.0.0.1", 0), Fixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        uri = f"https://127.0.0.1:{server.server_port}{path}"
+        try:
+            browser.start()
+            browser.enter(uri)
+            try:
+                eventually(lambda: browser.matching_history(uri, "Trusted-Authority"),
+                           "The page from the test authority did not load", timeout=20)
+            except AssertionError:
+                # A busy runner can lose the typed address (found on 2026-12-10).
+                print("The trusted page did not load; entering the address again", flush=True)
+                browser.enter(uri)
+                eventually(lambda: browser.matching_history(uri, "Trusted-Authority"),
+                           "The page from the test authority did not load", timeout=20)
+            browser.frame("trusted-authority")
+            assert Fixture.count(path) >= 1
+        finally:
+            browser.stop()
+        # Outside the browser's namespace nothing trusts the authority: the
+        # system's default context refuses the same server.
+        while not handshakes.empty():
+            handshakes.get_nowait()
+        outside = HTTPSConnection("127.0.0.1", server.server_port, timeout=3,
+                                  context=ssl.create_default_context())
+        try:
+            outside.request("GET", "/outside-the-namespace")
+            raise AssertionError("The system trusts the disposable authority")
+        except ssl.SSLCertVerificationError:
+            pass
+        finally:
+            outside.close()
+            server.shutdown()
+        assert Fixture.count("/outside-the-namespace") == 0
+    assert not trusted_here(), "The disposable authority is in the system trust store"
+    assert trust_store_digest() == before, "A system trust location changed"
+    return {"trusted_authority_page_loaded": True, "trust_stores_unchanged": True,
+            "trust_locations": len(before)}
+
+
 def dialogs_and_persistence(binary, directory, base, screenshots):
     """Save dialog, uploads, and zoom and download list after a restart."""
     browser = Browser(binary, directory, screenshots)
@@ -1986,6 +2140,8 @@ def main():
             print(json.dumps(window_geometry(args.binary, directory / "geometry")), flush=True)
             tls_browser = Browser(args.binary, directory / "tls", args.screenshots)
             print(json.dumps(untrusted_certificate(tls_browser, base, directory)), flush=True)
+            print(json.dumps(trusted_authority(args.binary, directory / "authority",
+                                               args.screenshots)), flush=True)
             print(json.dumps(dialogs_and_persistence(args.binary, directory / "dialogs", base,
                                                      args.screenshots)), flush=True)
             print(json.dumps(web_platform(args.binary, directory / "platform", base,

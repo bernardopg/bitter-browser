@@ -370,6 +370,14 @@ impl TabView {
             .then(|| self.problem.title().to_string())
     }
 
+    /// The description of the problem page, while it is shown.
+    #[cfg(test)]
+    pub fn problem_description(&self) -> Option<String> {
+        (self.pages.visible_child_name().as_deref() == Some("problem"))
+            .then(|| self.problem.description().map(|text| text.to_string()))
+            .flatten()
+    }
+
     pub fn show_problem(&self, title: &str, description: &str, icon: &str) {
         self.failed.set(true);
         self.clear_alternative();

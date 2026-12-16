@@ -52,10 +52,15 @@ browser on the development machine and in every native package.
 - [x] SEC-01.5 — X11, Wayland and Broadway. Done on 2026-12-15
   (branch `sec/sec-01-5-displays`): every layer on each, in CI.
 - [ ] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
-- [ ] SEC-04.1 — Trusted test authority.
-- [ ] SEC-04.2 — Invalid certificates.
-- [ ] SEC-04.3 — Mixed content.
-- [ ] SEC-04.4 — Downgrades.
+- [x] SEC-04.1 — Trusted test authority. Done on 2026-12-16 (branch
+  `sec/sec-04-tls-and-mixed-content`): `scripts/test-authority.sh` and the
+  smoke scenario `trusted_authority`.
+- [x] SEC-04.2 — Invalid certificates. Done on 2026-12-16 (same branch):
+  `window::tls_tests`, the reason on the blocking page.
+- [x] SEC-04.3 — Mixed content. Done on 2026-12-16 (same branch):
+  `window::tls_tests::mixed_content_on_a_secure_page`.
+- [x] SEC-04.4 — Downgrades. Done on 2026-12-16 (same branch):
+  `window::tls_tests::a_secure_page_that_redirects_to_plain_http`.
 - [ ] DOC-01.2 — Threat model up to date.
 - [ ] DOC-01.3 — Architecture.
 - [ ] DOC-01.4 — Drafts marked.

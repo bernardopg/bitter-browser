@@ -7,6 +7,21 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **HTTPS-only mode stops downgrades before they leave.** When a secure
+  page redirected to `http:`, the browser asked for the HTTPS version only
+  after the plain request had already been sent, so the address and any
+  cookies not marked secure crossed the network in the clear. The redirect
+  is now replaced before the plain request is sent.
+
+### Changed
+
+- **A refused certificate says why.** The "Secure connection failed" page
+  now names the problem: an expired certificate, one not valid yet, one
+  issued for another site, or one from an authority the system does not
+  trust. It still has no way past it.
+
 ### Fixed
 
 - **A made-up answer of the automation tools no longer reloads the page

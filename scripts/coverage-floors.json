@@ -10,6 +10,7 @@
   },
   "exclude": {
     "crates/bitter-ui/src/main.rs": "Process entry point: five lines that start the GTK application. The smoke test runs it; a unit test cannot.",
-    "crates/bitter-ui/src/test_support.rs": "Test helpers, not product code."
+    "crates/bitter-ui/src/test_support.rs": "Test helpers, not product code.",
+    "crates/bitter-ui/src/test_support/tls.rs": "Test helpers, not product code: the test authority and TLS servers of window::tls_tests."
   }
 }
