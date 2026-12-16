@@ -37,6 +37,13 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   in the navigation policy, before the request; typed addresses need the
   upgrade before they are loaded, and page navigations a way to tell the
   main frame from a subframe in that policy.
+- Check whether removing a profile while the browser runs can crash
+  WebKit's network process for the other open profiles. WebKit keeps
+  watching the `dump` file of a persistent session's disk cache after the
+  session is gone, and deleting that directory made the network process
+  crash in the test suite (`NetworkCache::dumpFileChanged`, WebKitGTK 2.52.6
+  and 2.54.5, 2026-12-16); the tests now move the cache folder aside
+  (`test_support::remove_profile`). Not reproduced in the browser itself.
 
 ## Distribution
 
@@ -167,6 +174,9 @@ What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
 engine's minor version changes.
 
 - No CPU profile, flame chart, CPU throttling or heap snapshot.
+- A persistent network session's disk cache is watched after the session
+  ends; deleting its directory crashes the network process a few seconds
+  later (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5).
 - No layout shift or interaction-to-next-paint report as Chrome's trace
   has them.
 - No video recording of a session.
