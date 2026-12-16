@@ -4,6 +4,18 @@
 #
 #   scripts/headless-session.sh [--screen WxHxD] [--wayland | --broadway] [--] command [args...]
 #
+# Each session starts an Xvfb of its own on a free display number (:99 and
+# up), with a fresh MIT-MAGIC-COOKIE in the private runtime directory, and
+# stops it at exit. The X server's lock file (/tmp/.X<n>-lock, taken with an
+# atomic link()) decides which session gets a number, so sessions started at
+# the same moment never share a display; a session that loses tries the next
+# number. Neither `xvfb-run -a` nor `Xvfb -displayfd` is used: Debian's
+# xvfb-run picks the number before Xvfb takes the lock, and -displayfd turns
+# the lock off, so Xvfb then replaces the socket of any display whose server
+# has no abstract socket (Hyprland's Xwayland on :0) and deletes it at exit.
+# --screen sets the screen (default 1280x1024x24). scripts/headless-session-check.py
+# checks that parallel sessions get displays of their own.
+#
 # --wayland runs a headless Weston compositor (kiosk shell, no screen, no
 # input devices) instead of Xvfb, and sets GDK_BACKEND=wayland. BITTER_WESTON
 # names another Weston executable.
@@ -146,9 +158,71 @@ elif [ -n "$broadway" ]; then
     done
     BROADWAY_DISPLAY=:1 GDK_BACKEND=broadway \
         dbus-run-session -- "$@" || status=$?
-elif [ -n "$screen" ]; then
-    xvfb-run -a -s "-screen 0 $screen" dbus-run-session -- "$@" || status=$?
 else
-    xvfb-run -a dbus-run-session -- "$@" || status=$?
+    # An X server of the session's own; see the top of this file.
+    command -v Xvfb >/dev/null 2>&1 || { echo "headless-session.sh needs Xvfb" >&2; exit 2; }
+    command -v xauth >/dev/null 2>&1 || { echo "headless-session.sh needs xauth" >&2; exit 2; }
+    size=${screen:-1280x1024x24}
+    # The server reads every cookie of its -auth file, whatever display the
+    # entry names, so the file can be written before the number is known.
+    touch "$runtime/xvfb-auth" "$runtime/Xauthority"
+    cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    xauth -q -f "$runtime/xvfb-auth" add :0 . "$cookie"
+    # Where setpriv can, the kernel stops the server when this script dies,
+    # also when it is killed with SIGKILL and cannot clean up.
+    stop_with_us=""
+    if setpriv --pdeathsig TERM true 2>/dev/null; then
+        stop_with_us="setpriv --pdeathsig TERM --"
+    fi
+    # Xvfb started with SIGUSR1 ignored sends SIGUSR1 to its parent when it
+    # accepts connections.
+    ready=""
+    trap 'ready=1' USR1
+    # A finished child stays a zombie until `wait`, and kill -0 still
+    # reaches it.
+    running() {
+        [ -r "/proc/$1/stat" ] && [ "$(sed 's/^.*) \(.\).*$/\1/' "/proc/$1/stat")" != Z ]
+    }
+    number=99
+    while :; do
+        if [ "$number" -gt 599 ]; then
+            echo "No free X display between :99 and :599" >&2
+            exit 1
+        fi
+        # Skip a number that has a lock file or a live socket. Some servers
+        # (Xvfb -displayfd, Xwayland) take a display without a lock file.
+        if [ -e "/tmp/.X$number-lock" ] ||
+            grep -q "/tmp/.X11-unix/X$number\$" /proc/net/unix 2>/dev/null; then
+            number=$((number + 1))
+            continue
+        fi
+        ready=""
+        # shellcheck disable=SC2086  # $stop_with_us is a command prefix
+        (trap '' USR1; exec $stop_with_us Xvfb ":$number" -screen 0 "$size" \
+            -nolisten tcp -auth "$runtime/xvfb-auth") >"$runtime/xvfb.log" 2>&1 &
+        compositor=$!
+        tries=0
+        while [ -z "$ready" ] && running "$compositor" && [ "$tries" -lt 600 ]; do
+            tries=$((tries + 1))
+            sleep 0.05
+        done
+        if [ -n "$ready" ] && ! grep -q "Failed to establish all listening sockets" "$runtime/xvfb.log"; then
+            break
+        fi
+        kill "$compositor" 2>/dev/null || true
+        wait "$compositor" 2>/dev/null || true
+        compositor=""
+        # Another session took the number first: try the next one.
+        if [ -n "$ready" ] || grep -q -e "already active" -e "listening sockets" "$runtime/xvfb.log"; then
+            number=$((number + 1))
+            continue
+        fi
+        echo "Xvfb did not start:" >&2
+        cat "$runtime/xvfb.log" >&2 2>/dev/null || true
+        exit 1
+    done
+    xauth -q -f "$runtime/Xauthority" add ":$number" . "$cookie"
+    DISPLAY=":$number" XAUTHORITY="$runtime/Xauthority" \
+        dbus-run-session -- "$@" || status=$?
 fi
 exit "$status"

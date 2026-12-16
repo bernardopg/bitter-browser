@@ -129,8 +129,8 @@ scripts/headless-session.sh --screen 1440x1000x24 -- \
   timeout 300s python3 scripts/daily-smoke.py target/debug/bitter-ui
 ```
 
-The script runs the same pair as before (Xvfb plus a new session bus from
-`dbus-run-session`) and adds two protections for runs on a developer
+The script starts an Xvfb of its own and a new session bus from
+`dbus-run-session`, and adds three protections for runs on a developer
 desktop. With `--wayland` it runs a headless Weston compositor instead of
 Xvfb, with its socket in the same private runtime directory, and sets
 `GDK_BACKEND=wayland` (`BITTER_WESTON` names another Weston executable);
@@ -159,9 +159,26 @@ CI. The protections are:
   `XDG_CURRENT_DESKTOP=Hyprland` inherited, the test bus started
   `xdg-desktop-portal-hyprland`, which segfaults without a compositor and
   left a coredump on every run.
+- **A display of its own for each session.** The script starts Xvfb on
+  the first free number from `:99`, with a fresh cookie in the private
+  runtime directory (`XAUTHORITY`), and stops it at exit; where `setpriv`
+  is installed, the kernel also stops it when the script is killed. The
+  screen is 1280x1024x24 unless `--screen` says otherwise (Arch's
+  `xvfb-run` gave 640x480x24, CI's the same 1280x1024x24). The X
+  server's lock file decides which session gets a number, and the session
+  that loses tries the next one. Arch's `xvfb-run -a` only looked for a
+  free lock file and started Xvfb without access control, so sessions
+  started at the same moment all ran on one display: 37 of 40 sessions in
+  a check on 2026-12-16, with lost and doubled clicks in parallel test
+  runs. `Xvfb -displayfd` is no fix: it turns the lock off and replaces
+  the socket of a display that has no abstract socket, such as
+  Hyprland's Xwayland on `:0`, and deletes it at exit.
+  `python3 scripts/headless-session-check.py` starts 8 sessions at once,
+  3 times, and fails if two share a display; CI runs it.
 
-CI runners have no desktop session, so CI never showed either problem. CI
-uses the script anyway, so local and CI runs are identical.
+CI runners have no desktop session and run Debian's `xvfb-run`, which
+retries a taken number, so CI never showed these problems. CI uses the
+script anyway, so local and CI runs are identical.
 
 - A crash of `bitter_ui-<hash>` (the test binary) or `bitter-ui` under
   `target/` during these runs is a failure to investigate here, not system

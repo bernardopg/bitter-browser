@@ -84,6 +84,13 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   throttling slows connections, not single requests on a kept-open
   connection.
 - Headless mode without Xvfb (Broadway) has no real input.
+- Headless mode starts Xvfb with `-displayfd`, which turns the X lock
+  file off and takes the first number that has no abstract socket. On
+  Hyprland that is `:0`: the same Xvfb command replaced the desktop's
+  `/tmp/.X11-unix/X0` (Xwayland's socket) and deleted it at exit, so new
+  X11 programs could not open the desktop's display (found on
+  2026-12-16). `scripts/headless-session.sh` starts at `:99` and lets the
+  lock file decide.
 - IndexedDB in the storage state.
 - A time zone that changes during a session.
 - Resource subscriptions over HTTP (a stream the MCP server opens without

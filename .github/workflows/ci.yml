@@ -37,6 +37,8 @@ jobs:
           tool: cargo-audit,cargo-llvm-cov
       - name: Audit dependencies
         run: cargo audit
+      - name: Check that parallel headless sessions get displays of their own
+        run: python3 scripts/headless-session-check.py
       - name: Test and collect coverage
         env:
           GTK_A11Y: none
