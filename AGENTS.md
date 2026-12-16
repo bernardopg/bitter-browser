@@ -135,7 +135,9 @@ desktop. With `--wayland` it runs a headless Weston compositor instead of
 Xvfb, with its socket in the same private runtime directory, and sets
 `GDK_BACKEND=wayland` (`BITTER_WESTON` names another Weston executable);
 `scripts/wayland-check.sh` checks that the browser starts there. The
-protections are:
+CI job *Tests on Wayland* runs the whole suite in that mode; a part that
+needs X11 input returns early through `test_support::skipped_on_wayland`.
+The smoke test needs X11 (`xdotool`, X Test). The protections are:
 
 - **A private, temporary `XDG_RUNTIME_DIR`** (mode 0700, removed at exit).
   `dbus-run-session` creates a new bus, but the services that bus activates
