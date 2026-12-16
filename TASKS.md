@@ -299,6 +299,14 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
   prove an update. *Done when* the release workflow of that release shows
   `apt` and `dnf` taking a machine from 0.9.0 to it, and the run is
   linked here.
+  *State (2026-12-16):* 0.9.1's *Release* workflow only reinstalled the
+  package through its repository, so the box stays open. By hand, with
+  `packaging/linux/verify-published.sh apt-update|dnf-update 0.9.1 0.9.0`
+  in containers on x86-64, `apt-get upgrade` took Debian 13 and Ubuntu
+  26.04 from 0.9.0-1 to 0.9.1-1 through the signed repository, and
+  `dnf upgrade` took Fedora 44 from 0.9.0-1 to 0.9.1-1. The *verify* job
+  now runs those three checks against the previous tag, so the next
+  release's run closes this box.
 - [ ] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
   openSUSE, and openSUSE is installed from the portable archive in CI.
   Decide between a `zypper` repository built from the same RPM and
