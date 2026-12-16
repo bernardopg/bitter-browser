@@ -133,6 +133,11 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   throttling slows connections, not single requests on a kept-open
   connection.
 - Headless mode without Xvfb (Broadway) has no real input.
+- The smoke test on Wayland skips 9 steps that need real input (typing in
+  the address bar, a dialog or the command palette, clicks, the key that
+  allows `attach`). Weston's headless backend has no seat; covering them
+  needs an input path there (a virtual seat) or a way to drive the
+  browser's own interface that is not a page.
 - IndexedDB in the storage state.
 - A time zone that changes during a session.
 - Resource subscriptions over HTTP (a stream the MCP server opens without
