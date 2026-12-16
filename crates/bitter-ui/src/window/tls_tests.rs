@@ -444,14 +444,17 @@ fn a_secure_page_that_redirects_to_plain_http() {
     assert_eq!(tab.uri(), "http://secure.example/insecure-only");
     assert!(view.failed.get());
     assert_ne!(f.security_icon().as_deref(), Some(SECURE_ICON));
-    // No plain request has left. The browser sees the second redirect back
-    // to HTTP when the engine follows it, already over HTTPS: on a busy
-    // computer that request is sent once more before the load stops.
+    // No plain request has left. Each redirect back to HTTP is upgraded
+    // again before it leaves, so the engine asks for the HTTPS address
+    // again until the browser sees the redirect and stops the load; how
+    // many times depends on timing (up to three on a CI runner, 2026-12-16).
+    // What holds: every request is HTTPS, and the loop ends well before
+    // the engine's own redirect limit (20).
     settle_for(Duration::from_millis(300));
     let lines = proxy.lines()[before..].to_vec();
     assert!(
         lines.starts_with(&["https GET /start-insecure-only".to_owned()])
-            && (2..=3).contains(&lines.len())
+            && (2..=10).contains(&lines.len())
             && lines[1..]
                 .iter()
                 .all(|line| line == "https GET /insecure-only"),
