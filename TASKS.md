@@ -513,11 +513,19 @@ P0 · M4 · Depends: none · Agent
 **Status:** In progress. 525 tests at v0.9.0 over URL handling, settings,
 storage, records, backups, filter conversion, HTTPS upgrades, the
 navigation policy, failure paths, the automation protocol and the browser
-window, with isolated profiles. Not every past bug has a regression test.
+window, with isolated profiles. The audit of TEST-01.1
+([docs/regression-audit.md](docs/regression-audit.md)) found 8 fixes with
+no test and 5 with a partial one; TEST-01.2 closes them.
 
-- [ ] **TEST-01.1 — Audit.** List every merged pull request and changelog
+- [x] **TEST-01.1 — Audit.** List every merged pull request and changelog
   entry that fixed a bug, and the test that would fail without the fix.
   *Done when* the list is in `docs/regression-audit.md`.
+  *Evidence (2026-12-16):* [docs/regression-audit.md](docs/regression-audit.md)
+  lists the 39 *Fixed* and *Security* entries of the changelog from 0.1.1
+  to 0.9.1 with the pull request and commit that fixed each, and the 27
+  merged pull requests that fixed the build, the release or a test. Of the
+  39: 20 have a test that fails without the fix, 6 are checked by a
+  workflow or `cargo audit`, 5 only in part and 8 by nothing.
 - [ ] **TEST-01.2 — Close the gaps.** A test for each fix that has none,
   or a line saying why it cannot be tested. *Done when* the list has no
   empty row. From then on the pull request template asks for the test of
