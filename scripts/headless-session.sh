@@ -183,17 +183,6 @@ else
     running() {
         [ -r "/proc/$1/stat" ] && [ "$(sed 's/^.*) \(.\).*$/\1/' "/proc/$1/stat")" != Z ]
     }
-    # Xvfb run by a user other than root cannot make the directory of the
-    # display sockets, which a fresh container may not have (openSUSE as
-    # the user of the sandbox probe, 2026-12-16). Anyone may make it, as
-    # the system makes it: writable by all, sticky. Xvfb then only warns
-    # that root does not own it.
-    if [ ! -d /tmp/.X11-unix ]; then
-        mkdir -m 1777 /tmp/.X11-unix 2>/dev/null || [ -d /tmp/.X11-unix ] || {
-            echo "Cannot make /tmp/.X11-unix for the display socket" >&2
-            exit 1
-        }
-    fi
     number=99
     while :; do
         if [ "$number" -gt 599 ]; then
