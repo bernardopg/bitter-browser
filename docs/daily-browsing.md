@@ -24,6 +24,7 @@
 | Print the page | Ctrl+P |
 | Open or close the Web Inspector | F12 or Ctrl+Shift+I |
 | Pick an element to inspect | Ctrl+Shift+C |
+| Show the Console, Network or Storage panel of Bitter DevTools | Ctrl+Shift+J, Ctrl+Shift+E or Shift+F9 |
 | Clear browsing data | Ctrl+Shift+Delete |
 | Show or hide the sidebar | F9 |
 | Turn Zen Mode on or off | Ctrl+Alt+Z |
@@ -262,10 +263,25 @@ icon; restored tabs show the stored icon before their page loads.
 
 ## Bitter DevTools
 
-Press **Ctrl+Shift+J** or choose **Open Bitter DevTools** in the command
-palette with developer tools enabled. The panels open in the tab's dock,
-where the Web Inspector docks: on the same side and at the same size, and
-with the panel you looked at last. **Move Inspector to the Other Side**
+Turn on developer tools first. Then open a panel with its command, from
+the command palette (Ctrl+K) or with its keys:
+
+| Command | Keys |
+| --- | --- |
+| **Show Console** | Ctrl+Shift+J |
+| **Show Network** | Ctrl+Shift+E |
+| **Show Storage** | Shift+F9 |
+| **Open Bitter DevTools** | None: it opens the panel you looked at last |
+
+Network and Storage use the keys Firefox gives its panels of the same
+name. None of the keys is used by another command, by GTK, by WebKit or
+by the Web Inspector. Change them in **Keyboard Shortcuts** (Ctrl+?), as
+any other shortcut. When the panels are open, a command switches to its
+panel and moves the keyboard into it.
+
+The panels open in the tab's dock,
+where the Web Inspector docks: on the same side and at the same size.
+**Move Inspector to the Other Side**
 moves them too. Each tab has its own panels. Reload the page to capture
 startup messages and requests. Close the panels with the close button of
 their toolbar to stop recording in an ordinary tab. An automation client
@@ -295,7 +311,7 @@ keeps them across navigation. Bodies are limited to 2 MiB each and
 **Web Inspector** button of the toolbar closes the panels and opens the
 Web Inspector in the same dock, for the full tree, JavaScript
 breakpoints, timeline recordings and storage beyond the page's
-JavaScript access. Ctrl+Shift+J brings the panels back.
+JavaScript access. A panel's command brings the panels back.
 
 ## Web Inspector
 

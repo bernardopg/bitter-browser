@@ -15,12 +15,14 @@ use bitter_core::inspector_layout::Side;
 pub(super) const PICK: &str = "inspect_element";
 
 impl Browser {
-    /// Use the same developer tools preference as the Web Inspector.
-    pub(super) fn diagnostics(self: &Rc<Self>) {
+    /// Opens Bitter DevTools of the active tab on `panel`, or on the panel
+    /// shown last. Use the same developer tools preference as the Web
+    /// Inspector.
+    pub(super) fn diagnostics(self: &Rc<Self>, panel: Option<&str>) {
         if self.active_inspector().is_some()
             && let Some(view) = self.active().and_then(|tab| tab.view())
         {
-            self.show_panels(&view);
+            self.show_panels(&view, panel);
         }
     }
 

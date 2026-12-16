@@ -656,9 +656,15 @@ Network, Storage, and the Elements and Performance pages of 0.9.1) with a
 button; `inspector.json` keeps the last tab, and the dock's size per side
 serves both. Empty lists, a filter that hides every row, storage that
 cannot be read and pages of the browser show the brand book's empty
-states. One command, *Open Bitter DevTools*, is in the palette and the
-shortcut editor with Ctrl+Shift+J, not one per panel (DEV-08.2 open).
-Keyboard, screen reader and look are not checked. Whether Elements and
+states. DEV-08.2 is done (branch `dev/dev-08-2-panel-commands`,
+2026-12-16): *Show Console* (Ctrl+Shift+J), *Show Network*
+(Ctrl+Shift+E) and *Show Storage* (Shift+F9) open the dock on their
+panel and move the focus into it, from the palette, the shortcut editor
+and their keys; *Open Bitter DevTools* stays, without a key, for the
+panel shown last. The keys are proposed defaults that take no key of the
+browser, GTK, WebKit or the Web Inspector; Network and Storage follow
+Firefox. The owner may change them. Keyboard, screen reader and look
+are not checked. Whether Elements and
 Performance stay as tabs is left to DEV-08.5 and the owner: the design
 names three panels, and the Web Inspector covers both.
 
@@ -668,10 +674,14 @@ names three panels, and the Web Inspector covers both.
   (`inspector.json`). *Done when* a browser test opens it, switches tabs,
   restarts and finds the same tab and size. Done on 2026-12-16:
   `window::panels::tests::the_panels_dock_and_keep_their_tab_and_size_after_a_restart`.
-- [ ] **DEV-08.2 — Commands and shortcuts.** *Show Console*, *Show
+- [x] **DEV-08.2 — Commands and shortcuts.** *Show Console*, *Show
   Network*, *Show Storage*, in the palette and the shortcut editor, with
   defaults that conflict with nothing (the owner picks; Ctrl+Shift+J is
   the usual one for the console). *Done when* a browser test drives each.
+  Done on 2026-12-16:
+  `window::panels::tests::each_panel_opens_from_the_palette_and_from_its_shortcut`
+  (palette and real keys through X Test) and
+  `commands::tests::default_shortcuts_collide_with_nothing`.
 - [ ] **DEV-08.3 — Keyboard.** Every control reachable, lists move with
   arrows, Ctrl+F filters, Escape clears the filter. *Done when* a browser
   test covers each panel without the pointer.
