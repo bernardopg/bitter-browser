@@ -22,11 +22,20 @@ const RULES_NAME: &str = "rules";
 /// The scheme of made-up responses.
 pub const MOCK_SCHEME: &str = "bitter-mock";
 
+/// The number of the rule and the escaped address of a made-up answer,
+/// `bitter-mock://HOST/rule/N?ADDRESS`. HOST is the host of ADDRESS: the
+/// network process ends a web process whose made-up document stands for
+/// a site the process was not given (see `webext.c`).
+fn mock_parts(uri: &str) -> Option<(&str, &str)> {
+    let rest = uri.strip_prefix(MOCK_SCHEME)?.strip_prefix("://")?;
+    let (_host, path) = rest.split_once('/')?;
+    path.strip_prefix("rule/")?.split_once('?')
+}
+
 /// The address a made-up answer stands for: what follows `?` in
-/// `bitter-mock://rule/N?ADDRESS`. None for any other address.
+/// `bitter-mock://HOST/rule/N?ADDRESS`. None for any other address.
 pub fn original_address(uri: &str) -> Option<String> {
-    let rest = uri.strip_prefix(MOCK_SCHEME)?.strip_prefix("://rule/")?;
-    let (_, escaped) = rest.split_once('?')?;
+    let (_, escaped) = mock_parts(uri)?;
     glib::Uri::unescape_string(escaped, None::<&str>).map(|original| original.to_string())
 }
 
@@ -125,7 +134,8 @@ impl WebExtension {
         let serving = Rc::downgrade(&extension);
         context.register_uri_scheme(MOCK_SCHEME, move |request| {
             let rule = serving.upgrade().and_then(|extension| {
-                let id: usize = request.path()?.trim_start_matches('/').parse().ok()?;
+                let uri = request.uri()?;
+                let id: usize = mock_parts(&uri)?.0.parse().ok()?;
                 extension.mocks.borrow().get(id).cloned()
             });
             let Some(rule) = rule else {
@@ -253,10 +263,23 @@ mod tests {
     #[test]
     fn a_made_up_answer_names_the_address_it_stands_for() {
         assert_eq!(
-            original_address("bitter-mock://rule/3?https%3A%2F%2Fshop.example%2Fa%3Fb%3D1"),
+            original_address(
+                "bitter-mock://shop.example/rule/3?https%3A%2F%2Fshop.example%2Fa%3Fb%3D1"
+            ),
             Some("https://shop.example/a?b=1".to_owned())
         );
+        assert_eq!(
+            mock_parts("bitter-mock://[::1]/rule/12?http%3A%2F%2F%5B%3A%3A1%5D%2F"),
+            Some(("12", "http%3A%2F%2F%5B%3A%3A1%5D%2F"))
+        );
+        assert_eq!(
+            original_address("bitter-mock:///rule/0?file%3A%2F%2F%2Ftmp%2Fa.html"),
+            Some("file:///tmp/a.html".to_owned())
+        );
         assert_eq!(original_address("https://shop.example/"), None);
+        // The form before the host was kept: a fixed host, which the
+        // network process does not let a page's process use.
+        assert_eq!(original_address("bitter-mock://rule/3?x"), None);
         assert_eq!(
             with_base("<html><head><title>x</title>", "https://a.example/d/"),
             "<html><head><base href=\"https://a.example/d/\"><title>x</title>"
