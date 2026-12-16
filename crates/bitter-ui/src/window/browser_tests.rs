@@ -3069,6 +3069,75 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
     );
 }
 
+/// A tab on a local file is saved with its address and restored, as in
+/// Firefox. Like any restored tab it loads when it is first shown. A
+/// private tab on the same file is not saved. When the file is gone, the
+/// tab keeps its address and shows the usual page for a failed load.
+#[gtk4::test]
+fn a_tab_on_a_local_file_is_restored() {
+    let f = Fixture::new();
+    let main = WorkspaceId::Main;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("local-notes.html");
+    std::fs::write(&file, "<title>Local notes</title><p>Kept on disk</p>").unwrap();
+    let uri = url::Url::from_file_path(&file).unwrap().to_string();
+    f.load(&uri, "Local notes");
+    f.browser.command("new_private_tab");
+    f.load(&uri, "Local notes");
+    // The last tab shown is a web page, so the file's tab is restored
+    // without a view. The page's port refuses at once: a load to port 9
+    // never ends on a CI runner and was saved as a new tab.
+    f.browser.new_tab(main, &WEB, true);
+    assert_eq!(f.uris(main).iter().filter(|tab| **tab == uri).count(), 2);
+
+    let again = f.reopen();
+    assert_eq!(again.uris(main), [uri.as_str(), WEB.as_str()]);
+    let restored = again.browser.workspaces.borrow()[main.index()].tabs[0].clone();
+    assert_eq!(restored.title(), "Local notes");
+    assert!(
+        restored.view().is_none(),
+        "the file loaded before it was shown"
+    );
+    assert!(again.toasts().is_empty());
+    let text = again.saved_session().unwrap();
+    assert!(text.contains(&uri), "{text}");
+
+    again.browser.select(main, 0);
+    assert!(
+        wait_until(WAIT, || restored.view().is_some_and(|view| {
+            !view.web.is_loading() && view.web.uri().as_deref() == Some(uri.as_str())
+        }) && restored.title() == "Local notes"),
+        "the restored file did not load: {:?}",
+        restored.title()
+    );
+    assert_eq!(again.problem(), None);
+
+    // The file is gone at the next start: the tab shows why it is empty.
+    // Closing the second window saves the file's tab as the selected one.
+    std::fs::remove_file(&file).unwrap();
+    drop(again);
+    let last = f.reopen();
+    assert_eq!(last.uris(main), [uri.as_str(), WEB.as_str()]);
+    assert_eq!(last.active().uri(), uri);
+    assert!(
+        wait_until(WAIT, || last.problem().is_some()),
+        "a missing file showed no problem page"
+    );
+    assert_eq!(
+        last.problem(),
+        Some((
+            "Could not load this page".to_owned(),
+            "Check your connection and try again.".to_owned()
+        ))
+    );
+    assert_eq!(last.active().uri(), uri);
+    // The tab keeps its address for the next start.
+    last.window.window.close();
+    settle();
+    let stored = session::load_from(&last.vault.store("session.json")).unwrap();
+    assert_eq!(stored.workspaces[main.index()].tabs[0].uri, uri);
+}
+
 #[gtk4::test]
 fn pinned_folders_keep_their_tabs_when_ordinary_restore_is_off() {
     let f = Fixture::prepared(|profile| {
