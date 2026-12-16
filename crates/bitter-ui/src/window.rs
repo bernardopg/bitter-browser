@@ -301,6 +301,7 @@ impl BitterWindow {
             Err(error) => tracing::warn!("Could not forget expired site permissions: {error}"),
         }
         let blocker = ContentBlocker::new(&profile.compiled_filters, profile.filter_lists.clone());
+        blocker.set_exceptions(sites.unblocked());
         let downloads = Downloads::new(&feedback, config.clone(), profile.store("downloads.json"));
         downloads.attach(&network);
         toolbar.pack_end(downloads.widget());
