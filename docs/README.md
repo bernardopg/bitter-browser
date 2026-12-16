@@ -59,6 +59,7 @@ Published on the website.
 | [web-compatibility.md](web-compatibility.md) | What was checked on fixtures and real sites | No | Current; many rows manual only (UI-07) | A scenario is added or run |
 | [performance.md](performance.md) | How startup, navigation, memory and soak are measured; latest results | Yes | Current as of its date | A measurement is run again |
 | [coverage.md](coverage.md) | How coverage is measured, floors, exclusions | No | Current | A floor or exclusion changes |
+| [regression-audit.md](regression-audit.md) | Every bug fix and the check that would fail without it | No | Current | A bug fix merges, or a gap is closed |
 | [flathub.md](flathub.md) | The steps the owner follows to submit to Flathub | No | Current; the submission is the owner's (DIST-05) | Flathub's process changes |
 | [../SECURITY.md](../SECURITY.md) | How to report a vulnerability | — | Current; procedure to be finished in SEC-09.1 | The process changes |
 
