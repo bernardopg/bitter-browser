@@ -136,6 +136,48 @@ follows the GNOME system font.
 Interface icons inside the browser are GNOME's symbolic icons, so the
 browser matches the desktop. Do not draw custom UI icons in the brand style.
 
+## Secondary text
+
+**Rule: secondary text uses the browser's `.secondary-text` class, never
+`.dim-label`.** Secondary text is what sits a step behind the main text:
+an address under a title, a shortcut beside a command, a count, a status,
+an empty list's message. `.secondary-text` draws it in the text color at
+75% (`color-mix(in srgb, currentColor 75%, transparent)`), and at
+libadwaita's `--dim-opacity` (90%) when the desktop asks for high
+contrast. libadwaita's `.dim-label` (55% opacity) puts text at 3.2:1 in
+the light style, below the 4.5:1 that WCAG 2.2 asks for text (1.4.3), so
+it is for icons and disabled widgets only. The class is in
+`crates/bitter-ui/src/style.rs`.
+
+Each place is measured by a test that renders it to GSK render nodes and
+composites the text node's color over the color nodes drawn under it
+(`crates/bitter-ui/src/contrast.rs`), in the light and the dark style, and
+on list rows that are hovered and selected. The tests fail below 4.5:1.
+Run them with
+`scripts/headless-session.sh -- cargo test -p bitter-ui --locked -- --nocapture readable`;
+each measure is printed on a `contrast |` line. Lowest ratio of each
+place, measured on 2026-12-16 with GTK 4.24.2 and libadwaita 1.10.0, with
+`.dim-label` before:
+
+| Place | Light | Dark | With `.dim-label`, light / dark |
+| --- | --- | --- | --- |
+| Address suggestions: the address (selected and hovered row) | 5.04:1 | 5.55:1 | 3.03:1 / 3.80:1 |
+| Command palette: shortcuts (selected and hovered row) | 5.04:1 | 5.67:1 | 3.03:1 / 3.86:1 |
+| Command palette: *No commands match* | 5.72:1 | 7.78:1 | 3.23:1 / 4.98:1 |
+| Sidebar: tab count of a folder (rose folder in light, amber in dark) | 5.15:1 | 6.93:1 | 3.11:1 / 4.85:1 |
+| Downloads: status and the name of a failed download | 5.63:1 | 7.00:1 | 3.21:1 / 4.58:1 |
+| Find bar: number of matches | 5.65:1 | 9.46:1 | 3.21:1 / 5.75:1 |
+| Keyboard shortcuts: *None* and the keys that cannot be changed | 5.54:1 | 6.66:1 | 3.21:1 / 4.69:1 |
+| Keyboard shortcuts: *Waiting for keys…* | 5.65:1 | 7.55:1 | 3.21:1 / 4.98:1 |
+| Preferences: *No site has asked for access yet* | 5.72:1 | 7.78:1 | 3.23:1 / 4.98:1 |
+
+The address under a suggestion was dimmed with its own 70% opacity, and the
+name of a failed download with 55%; both use `.secondary-text` now.
+libadwaita still dims the subtitles of its own rows and the placeholder of
+an entry; those are not the browser's classes and are not measured here.
+High contrast is not measured either: libadwaita's style manager decides
+`prefers-contrast`, and the test session cannot turn it on.
+
 ## Bitter DevTools
 
 The design of the native developer panels (Console, Network, Storage) in
@@ -167,7 +209,8 @@ are plain text.
 
 - **No dimmed text.** libadwaita's `.dim-label` (55% opacity) puts text at
   3.2:1 in the light style, below 4.5:1. Hierarchy comes from size,
-  weight, typeface and column instead. `.dim-label` is for icons only.
+  weight, typeface and column instead. `.dim-label` is for icons only
+  (see [Secondary text](#secondary-text)).
 - Addresses are cut in the middle (`PANGO_ELLIPSIZE_MIDDLE`), so the host
   and the file name stay visible. A message shows its first line, cut at
   the end, and expands to the whole text. The tooltip and *Copy* always

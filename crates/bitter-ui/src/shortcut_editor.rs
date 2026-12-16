@@ -67,10 +67,10 @@ impl Editor {
                 .set_label(if shown.is_empty() { "None" } else { &shown });
             // "None" is a word, not a key.
             if shown.is_empty() {
-                row.keys.add_css_class("dim-label");
+                row.keys.add_css_class("secondary-text");
                 row.keys.remove_css_class("shortcut-keys");
             } else {
-                row.keys.remove_css_class("dim-label");
+                row.keys.remove_css_class("secondary-text");
                 row.keys.add_css_class("shortcut-keys");
             }
             match conflicts.iter().find(|(id, _)| *id == row.id) {
@@ -141,7 +141,7 @@ impl Editor {
         question.set_response_enabled("set", false);
         let keys = gtk4::Label::builder()
             .label("Waiting for keys…")
-            .css_classes(["title-2", "dim-label"])
+            .css_classes(["title-2", "secondary-text"])
             .build();
         let note = gtk4::Label::builder()
             .wrap(true)
@@ -202,7 +202,7 @@ impl Editor {
             }
             let accelerator = gtk4::accelerator_name(key, modifiers).to_string();
             shown.set_label(&gtk4::accelerator_get_label(key, modifiers));
-            shown.remove_css_class("dim-label");
+            shown.remove_css_class("secondary-text");
             let fixed = commands::fixed(&accelerator);
             match commands::used_by(&accelerator, id) {
                 Some(other) if fixed => {
@@ -352,7 +352,7 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
         row.add_suffix(
             &gtk4::Label::builder()
                 .label(*keys)
-                .css_classes(["shortcut-keys", "dim-label"])
+                .css_classes(["shortcut-keys", "secondary-text"])
                 .valign(gtk4::Align::Center)
                 .build(),
         );
@@ -601,6 +601,51 @@ mod tests {
             keys_of(reload[0].upcast_ref()).as_deref(),
             Some("Ctrl+R or F5")
         );
+    }
+
+    #[gtk4::test]
+    fn missing_and_fixed_keys_and_the_question_are_readable() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        commands::set_changed(BTreeMap::new());
+        let memory = Rc::new(Memory::default());
+        let window = adw::Window::builder()
+            .default_width(900)
+            .default_height(760)
+            .build();
+        window.present();
+        let dialog = dialog(memory.clone(), || {});
+        dialog.present(Some(&window));
+        let page = dialog.visible_page().unwrap();
+        crate::contrast::assert_secondary_text_readable("keyboard shortcuts", &page);
+
+        let editor = Rc::new(Editor {
+            dialog: dialog.downgrade(),
+            bindings: memory,
+            rows: RefCell::default(),
+            changed: Box::new(|| {}),
+        });
+        editor.capture("new_tab");
+        crate::test_support::settle();
+        let question = find_alert(window.upcast_ref()).expect("the question is shown");
+        crate::contrast::assert_secondary_text_readable("keyboard shortcuts, question", &question);
+        question.force_close();
+        dialog.force_close();
+        window.destroy();
+    }
+
+    fn find_alert(widget: &gtk4::Widget) -> Option<adw::AlertDialog> {
+        if let Some(alert) = widget.downcast_ref::<adw::AlertDialog>() {
+            return Some(alert.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(alert) = find_alert(&current) {
+                return Some(alert);
+            }
+            child = current.next_sibling();
+        }
+        None
     }
 
     #[gtk4::test]
