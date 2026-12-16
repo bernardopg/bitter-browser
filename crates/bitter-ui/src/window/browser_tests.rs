@@ -30,7 +30,9 @@ pub(super) struct Fixture {
     /// The profile's encrypted documents, as the window uses them.
     pub(super) vault: bitter_core::vault::Vault,
     pub(super) key: bitter_core::vault::Key,
-    _dir: tempfile::TempDir,
+    /// Removed with [`crate::test_support::remove_profile`] when the
+    /// fixture ends.
+    dir: Option<tempfile::TempDir>,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -86,7 +88,7 @@ impl Fixture {
             profile,
             vault,
             key,
-            _dir: dir,
+            dir: Some(dir),
             _guard: guard,
         }
     }
@@ -182,6 +184,9 @@ impl Drop for Fixture {
         self.window.window.close();
         self.window.window.destroy();
         settle();
+        if let Some(dir) = self.dir.take() {
+            crate::test_support::remove_profile(dir);
+        }
     }
 }
 
@@ -2958,14 +2963,14 @@ fn folders_and_pins_come_back_after_the_window_is_reopened() {
         browser: reopened.browser.clone(),
         window: reopened,
         profile: Profile::open_at(
-            &f._dir.path().join("config2"),
-            &f._dir.path().join("data2"),
-            &f._dir.path().join("cache2"),
+            &f.dir.as_ref().unwrap().path().join("config2"),
+            &f.dir.as_ref().unwrap().path().join("data2"),
+            &f.dir.as_ref().unwrap().path().join("cache2"),
         )
         .unwrap(),
         vault: f.vault.clone(),
         key: f.key.clone(),
-        _dir: tempfile::tempdir().unwrap(),
+        dir: Some(tempfile::tempdir().unwrap()),
         _guard: crate::test_support::gtk_relock(),
     };
     assert_eq!(again.sidebar(main), before);

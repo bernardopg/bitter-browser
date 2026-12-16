@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [SEC-01](#sec-01--engine-and-sandbox-review) | Engine and sandbox review | P0 | M2 | Agent | In progress |
-| [SEC-04](#sec-04--tls-and-transport) | TLS and transport | P0 | M2 | Agent | In progress |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
@@ -237,38 +236,6 @@ Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
   `docs/support.md` and `docs/threat-model.md` say the same. *Done when*
   the document is published and the threat model no longer says "review
   during SEC-01".
-
-### SEC-04 — TLS and transport
-
-P0 · M2 · Depends: none · Agent
-
-**Status:** In progress. Certificate failures show a blocking page with no
-bypass (#8). HTTPS-only mode upgrades pages and handles redirect
-downgrades, unit-tested and checked against real sites (#15). The smoke
-test rejects an untrusted loopback certificate on navigation and retry,
-then loads a healthy page. Missing: the subtasks below.
-
-- [ ] **SEC-04.1 — Trusted test authority.** A disposable certificate
-  authority made for each run, trusted by the browser under test and by
-  nothing else. First find how WebKitGTK can be given a trust anchor for a
-  test (the GIO TLS database of the session, the environment the TLS
-  backend reads, or a system trust directory private to the run) and
-  record what works. *Done when* the smoke test loads an `https:` page
-  from a loopback server through that authority, and the developer's and
-  the runner's trust stores are untouched afterwards.
-- [ ] **SEC-04.2 — Invalid certificates.** With that authority: expired,
-  not yet valid, wrong host, revoked where the engine checks it, and a
-  chain with an unknown issuer. *Done when* each shows the blocking page
-  with its own reason and the server saw no request.
-- [ ] **SEC-04.3 — Mixed content.** An `https:` page that asks for an
-  `http:` script, style, image, frame, `fetch` and form target. Record
-  what the engine blocks, upgrades or allows, and what the address bar
-  shows. *Done when* a browser test holds each result and
-  [docs/navigation-policy.md](docs/navigation-policy.md) lists them.
-- [ ] **SEC-04.4 — Downgrades.** A trusted `https:` page that redirects
-  to `http:`, with HTTPS-only mode on and off. *Done when* a browser test
-  covers both and the threat model row for the network no longer says
-  "verify".
 
 ### DIST-06 — Package repositories and updates
 
