@@ -5,11 +5,11 @@
 | Any distribution | `curl -fsSL https://browser.bebitterbebetter.com.br/install.sh \| sh` (native package and automatic updates) |
 | Arch Linux (AUR) | `yay -S bitter-browser` or `yay -S bitter-browser-bin` |
 | Arch Linux (pacman) | The installer above adds the signed repository, or [add it by hand](https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md#arch-linux-pacman-repository) |
-| Debian 13, Ubuntu 25.10+, Linux Mint 23 | `sudo apt install ./bitter-browser_@VERSION@-1_amd64.deb`, then updates come with `apt upgrade` |
-| Fedora 43+ | `sudo dnf install ./bitter-browser-@VERSION@-1.fc44.x86_64.rpm`, then updates come with `dnf upgrade` |
+| Debian 13, Ubuntu 26.04, Linux Mint 23 | `sudo apt install ./bitter-browser_@VERSION@-1_amd64.deb`, then updates come with `apt upgrade` |
+| Fedora 44 | `sudo dnf install ./bitter-browser-@VERSION@-1.fc44.x86_64.rpm`, then updates come with `dnf upgrade` |
 | Flatpak | `flatpak install --user ./bitter-browser-@VERSION@-x86_64.flatpak` |
 | Other (glibc 2.41+) | `tar -xJf bitter-browser-@VERSION@-linux-x86_64.tar.xz && ./bitter-browser-@VERSION@-linux-x86_64/install.sh` |
 
 Check a download: `sha256sum -c bitter-browser-@VERSION@-sha256.txt --ignore-missing` and
 `gh attestation verify <file> --repo bernardopg/bitter-browser`.
-Every distribution and desktop: [docs/distribution.md](https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md).
+Every distribution and desktop: [docs/distribution.md](https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md). What is supported: [docs/support.md](https://github.com/bernardopg/bitter-browser/blob/main/docs/support.md).

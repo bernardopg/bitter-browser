@@ -679,4 +679,190 @@ mod tests {
         let panel = view.panels.borrow().clone().unwrap();
         panel.close();
     }
+
+    /// The memory of this process and of the engine's processes it
+    /// started, in KiB: (browser, web, network, other).
+    fn memory_kb() -> (u64, u64, u64, u64) {
+        let own = std::process::id();
+        let mut sums = (0, 0, 0, 0);
+        for (pid, name, rss) in super::super::automation_capture::process_tree(own) {
+            if pid == own {
+                sums.0 += rss;
+            } else if name.contains("WebProc") {
+                sums.1 += rss;
+            } else if name.contains("Network") {
+                sums.2 += rss;
+            } else {
+                sums.3 += rss;
+            }
+        }
+        sums
+    }
+
+    /// The median time of `run`, in milliseconds.
+    fn median_ms(mut run: impl FnMut()) -> f64 {
+        let mut times: Vec<f64> = (0..15)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                run();
+                started.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[times.len() / 2]
+    }
+
+    /// DEV-03.1: what the panels cost an ordinary tab. A measurement, not
+    /// a check: `scripts/devtools-bench.py` runs it once per scenario and
+    /// run, each in a process of its own, and reports medians.
+    /// `BITTER_DEVTOOLS_SCENARIO` is `closed-plain`, `open-plain`,
+    /// `closed-flood` or `open-flood`; the result is appended as one JSON
+    /// line to the file `BITTER_DEVTOOLS_REPORT` names.
+    #[gtk4::test]
+    #[ignore = "a measurement, run by scripts/devtools-bench.py"]
+    fn devtools_cost() {
+        let scenario =
+            std::env::var("BITTER_DEVTOOLS_SCENARIO").unwrap_or_else(|_| "open-flood".into());
+        let (open, flood) = match scenario.as_str() {
+            "closed-plain" => (false, false),
+            "open-plain" => (true, false),
+            "closed-flood" => (false, true),
+            "open-flood" => (true, true),
+            other => panic!("unknown scenario {other}"),
+        };
+        // A page of an ordinary site, and the flood of the task.
+        let (messages, requests) = if flood { (5000, 2000) } else { (20, 20) };
+        let site = Server::start(move |head| {
+            let path = head.split(' ').nth(1).unwrap_or("/");
+            if let Some(number) = path.strip_prefix("/r/") {
+                crate::test_support::response(
+                    "application/json",
+                    &[],
+                    &format!(r#"{{"request":{number},"text":"{}"}}"#, "x".repeat(160)),
+                )
+            } else if path == "/blank" {
+                page("blank", &[], "<p>blank</p>")
+            } else {
+                page(
+                    "loading",
+                    &[],
+                    &format!(
+                        "<p>measured</p><script>\
+                         for (let i = 0; i < {messages}; i++)\
+                           console.log(`message ${{i}} of the measurement`, {{ i, level: i % 7 }});\
+                         (async () => {{\
+                           for (let i = 0; i < {requests}; i += 50) {{\
+                             const batch = [];\
+                             for (let k = i; k < Math.min(i + 50, {requests}); k++)\
+                               batch.push(fetch(`/r/${{k}}`).then((r) => r.text()));\
+                             await Promise.all(batch);\
+                           }}\
+                           document.title = 'done';\
+                         }})();</script>"
+                    ),
+                )
+            }
+        });
+        let f = Fixture::new();
+        // The web process exists and has settled before anything is
+        // measured.
+        f.load(&format!("{}/blank", site.base), "blank");
+        let view = f.active().view().unwrap();
+        assert!(
+            view.agent.get().is_none(),
+            "the tab must be an ordinary one"
+        );
+        wait_until(Duration::from_secs(2), || false);
+        let before = memory_kb();
+        if open {
+            f.browser.command("diagnostics");
+            assert!(view.panels.borrow().is_some());
+            wait_until(Duration::from_millis(500), || false);
+        }
+        let opened = memory_kb();
+        // The longest the main loop went without running a 10 ms timer.
+        let stall = Rc::new(Cell::new((std::time::Instant::now(), 0.0f64)));
+        let watch = stall.clone();
+        let ticking = glib::timeout_add_local(Duration::from_millis(10), move || {
+            let (last, longest) = watch.get();
+            let gap = last.elapsed().as_secs_f64() * 1000.0;
+            watch.set((std::time::Instant::now(), longest.max(gap)));
+            glib::ControlFlow::Continue
+        });
+        let started = std::time::Instant::now();
+        f.load(&site.base, "done");
+        let load_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let load_stall_ms = stall.get().1;
+        stall.set((std::time::Instant::now(), 0.0));
+        // Two seconds with the console on screen: the panel refreshes
+        // every 300 ms.
+        wait_until(Duration::from_secs(2), || false);
+        let settle_stall_ms = stall.get().1;
+        ticking.remove();
+        let after = memory_kb();
+        let served = site.requests_for("/").len()
+            + site
+                .requests()
+                .iter()
+                .filter(|head| head.contains(" /r/"))
+                .count();
+        let mut result = json!({
+            "scenario": scenario,
+            "messages": messages,
+            "requests": requests,
+            "served": served,
+            "load_ms": load_ms,
+            "load_stall_ms": load_stall_ms,
+            "settle_stall_ms": settle_stall_ms,
+            "browser_kb": {"before": before.0, "opened": opened.0, "after": after.0},
+            "web_kb": {"before": before.1, "opened": opened.1, "after": after.1},
+            "network_kb": {"before": before.2, "opened": opened.2, "after": after.2},
+            "other_kb": after.3,
+            "webkit": format!(
+                "{}.{}.{}",
+                webkit6::functions::major_version(),
+                webkit6::functions::minor_version(),
+                webkit6::functions::micro_version()
+            ),
+        });
+        if open {
+            let log = view.diagnostics.get().unwrap().0.clone();
+            let (console, console_dropped) = log.console.list(false);
+            let (network, network_dropped) = log.network.list(false);
+            let kept_body_bytes: usize = network
+                .iter()
+                .filter_map(|entry| entry.borrow().kept.as_ref().map(|kept| kept.len()))
+                .sum();
+            let text = gtk4::TextView::new();
+            let first_show_ms = {
+                let started = std::time::Instant::now();
+                show(&text, &render(&log, false, "", false));
+                started.elapsed().as_secs_f64() * 1000.0
+            };
+            result["kept"] = json!({
+                "console": console.len(),
+                "console_dropped": console_dropped,
+                "network": network.len(),
+                "network_dropped": network_dropped,
+                "body_bytes": kept_body_bytes,
+            });
+            result["render_ms"] = json!({
+                "console": median_ms(|| drop(render(&log, false, "", false))),
+                "network": median_ms(|| drop(render(&log, true, "", false))),
+                "network_details": median_ms(|| drop(render(&log, true, "", true))),
+                "console_first_show": first_show_ms,
+                "console_tick": median_ms(|| show(&text, &render(&log, false, "", false))),
+            });
+            let panel = view.panels.borrow().clone().unwrap();
+            panel.close();
+        }
+        let report = std::env::var("BITTER_DEVTOOLS_REPORT")
+            .expect("BITTER_DEVTOOLS_REPORT names the file for the result");
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(report)
+            .unwrap();
+        std::io::Write::write_all(&mut file, format!("{result}\n").as_bytes()).unwrap();
+    }
 }

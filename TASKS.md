@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [SEC-01](#sec-01--engine-and-sandbox-review) | Engine and sandbox review | P0 | M2 | Agent | In progress |
-| [DOC-01](#doc-01--documents-that-describe-version-09) | Documents that describe version 0.9 | P0 | M2 | Agent | Not started |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
@@ -91,7 +90,9 @@ repository and in the `.deb`, `.rpm`, pacman and portable packages on
 x86-64 under X11, and on 2026-12-15 in CI for every native package on
 x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
 all ten under X11, Wayland and Broadway (SEC-01.5). Not checked yet: the
-Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
+Flatpak, which the [support contract](docs/support.md#matrix) therefore
+lists as built and tested, not supported, until SEC-01.4 and SEC-01.7
+(DOC-01.1, 2026-12-16). Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
   (SEC-01.6).
@@ -214,40 +215,6 @@ Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#fin
   `docs/support.md` and `docs/threat-model.md` say the same. *Done when*
   the document is published and the threat model no longer says "review
   during SEC-01".
-
-### DOC-01 — Documents that describe version 0.9
-
-P0 · M2 · Depends: none · Agent
-
-**Why.** Three documents still describe the browser of version 0.4 and
-contradict the rest. A reviewer of the threat model (PRD-02) would review
-the wrong browser.
-
-**Status:** Not started.
-
-- [ ] **DOC-01.1 — Support contract.** `docs/support.md` lists the Arch
-  package and the Flatpak on x86-64 only, and says other native packages
-  and architectures are outside the matrix, while the project builds,
-  installs and tests `.deb`, `.rpm` and a portable archive on x86-64 and
-  aarch64. Decide which of them are *supported* and which are *built and
-  tested, not supported*, and write one matrix. *Done when* the matrix,
-  the roadmap and `docs/distribution.md` agree.
-- [ ] **DOC-01.2 — Threat model.** It says the browser has "one persistent
-  WebKit network session shared by its workspaces" and names "the Arch or
-  Flatpak path"; profiles have a session each since profiles exist. Bring
-  the scope paragraph and the table up to date, and split the automation
-  row, which is one cell of a thousand words. *Done when* every statement
-  matches the code and names its test or task.
-- [ ] **DOC-01.3 — Architecture.** `docs/architecture.md` is ten lines.
-  Write the crates and their boundaries, the processes (browser, web,
-  network, the automation extension), where each kind of data lives, and
-  the main paths (a navigation, a download, an automation call), with a
-  diagram. *Done when* a new contributor can find the file for a change
-  from it.
-- [ ] **DOC-01.4 — Drafts.** `docs/security-logging.md` and
-  `docs/diagnostics-incident.md` are marked "(draft)". They stay drafts
-  until SEC-08 and OPS-04; say so in each with the task that finishes it.
-  *Done when* [docs/README.md](docs/README.md) shows their state.
 
 ### DIST-06 — Package repositories and updates
 
@@ -656,32 +623,38 @@ and no IndexedDB (both in the [backlog](BACKLOG.md)).
 
 P1 · M6 · Depends: M5 closed · Agent
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): a
-*Bitter DevTools* window per tab (`window/panels.rs`, Ctrl+Shift+J) with
-Console, Network, Elements, Storage and Performance, reading from the
-automation recorder of the tab (`AgentLog`). For an ordinary tab, capture
-starts when the window opens and stops when it closes; it keeps 500
-messages and 500 requests, bodies 2 MiB each and 32 MiB in all. That
-answers the question below in part: the panels read the same recorder as
-automation, without the web process extension, so a panel has no `mock` or
-`headers`. Missing: the measurements of DEV-03.1, the record of DEV-03.2
-and the design of DEV-03.3. The same pull request adds the MCP JavaScript
-debugger for developers (`scripts/mcp-js-debug.py`, see
-[docs/agents.md](docs/agents.md)), which is outside these tasks. One
-question must be answered before any panel:
-`mock` and `headers` work through a web process extension that the browser
-loads only under automation, and the capture of
-`window/automation_net.rs` and `automation_capture.rs` was built for
-automation sessions. Where an ordinary tab's panel reads from, without
-loading that extension for everyone, is not known.
+**Status:** In progress (branch `dev/dev-03-slice-and-record`). The
+slice and the record are done: the 0.9.1 panels (`window/panels.rs`,
+Ctrl+Shift+J) read an ordinary tab from the automation recorder
+(`AgentLog`), fed by WebKit's signals and a script in the page, without
+the web process extension; capture starts when the tab's panel opens and
+stops when it closes. [ADR 0002](docs/adr/0002-developer-tools.md)
+records the data sources, the limits (500 messages and 500 requests per
+tab, bodies 2 MiB each and 32 MiB in all, oldest first out) and the
+measurements of `scripts/devtools-bench.py`: memory stays bounded under
+5,000 messages and 2,000 requests, the panel window costs about 22 MiB,
+and capture of a flood costs about 9 MiB in each of the browser and web
+processes and 16 to 20 % of load time. The panels still live in a window
+of their own; the dock is DEV-08.1. Missing: the design of DEV-03.3. The
+record's findings go to DEV-04 and DEV-05: a panel's *Clear* and input
+line change what an automation client reads, clearing browsing data does
+not clear the panels, and the document on screen keeps copying `fetch`
+responses after its panel closes. Pull request #151 also added the MCP
+JavaScript debugger for developers (`scripts/mcp-js-debug.py`, see
+[docs/agents.md](docs/agents.md)), which is outside these tasks.
 
-- [ ] **DEV-03.1 — Vertical slice.** On a branch, a panel in the dock that
+- [x] **DEV-03.1 — Vertical slice.** On a branch, a panel in the dock that
   lists the console messages and the requests of an ordinary tab, read
   from one recorder shared with automation. Measure memory and load time
   with the panel closed, open, and with 5,000 messages and 2,000 requests.
   *Done when* the measurements and the answer to the question above are
-  in the pull request.
-- [ ] **DEV-03.2 — Record.** `docs/adr/0002-developer-tools.md`, from the
+  in the pull request. Done on 2026-12-16: `scripts/devtools-bench.py`
+  runs `window::panels::tests::devtools_cost`, two series of 7 runs of
+  each scenario recorded in
+  [docs/assets/benchmark/2026-12-16/](docs/assets/benchmark/2026-12-16/)
+  and in ADR 0002, which answers the question. Measured on the panel
+  window of 0.9.1, not in the dock (see the decision log of the roadmap).
+- [x] **DEV-03.2 — Record.** `docs/adr/0002-developer-tools.md`, from the
   slice: data sources per panel; cost (capture starts when a tab's panel
   opens and stops when it closes; limits per tab and what is dropped
   first); privacy (nothing a panel shows is written to disk, private tabs
@@ -690,7 +663,8 @@ loading that extension for everyone, is not known.
   for automation and panels, so a panel never changes what a client
   reads; and whether messages logged before the panel opened are kept,
   with the cost of keeping them. *Done when* the record is merged with the
-  measured limits.
+  measured limits. Done on 2026-12-16:
+  [docs/adr/0002-developer-tools.md](docs/adr/0002-developer-tools.md).
 - [ ] **DEV-03.3 — Design specification.** Typography, colors of levels
   and statuses, row heights per density, empty states and icons, in the
   brand book's terms. *Done when* it is in `branding/README.md` or the
@@ -735,7 +709,12 @@ line that evaluates JavaScript with history. Missing against the
 subtasks: a virtualized list (it is a text view), multi-line input and an
 object tree, stacks with a link to the Web Inspector, saving as text, and
 the tests of DEV-04.6; one browser test covers the panels today
-(`native_panels_follow_their_tab_and_stop_recording`).
+(`native_panels_follow_their_tab_and_stop_recording`). Found by DEV-03.1
+on 2026-12-16 ([ADR 0002](docs/adr/0002-developer-tools.md#findings)):
+*Clear* empties the recorder an automation client reads, and the input
+line writes its commands and results into it; both must stay in the
+panel (DEV-04.2, DEV-04.3). *Clear browsing data* does not empty the
+recorders of open panels, console and network alike; DEV-04.6 tests it.
 
 - [ ] **DEV-04.1 — List.** Messages with level, text, source (file and
   line), repeat count and time, in a virtualized list (`GtkListView`).
@@ -766,7 +745,12 @@ type and address; a filter by address or status; *Details* with headers
 and a preview of text bodies; *Copy HAR*; *Preserve log*; *Clear*.
 Missing: a virtualized list, filters by type, query and form parameters,
 colored bodies and images, copy as `curl`, the controls of DEV-05.5, the
-summary and the tests of DEV-05.7.
+summary and the tests of DEV-05.7. Found by DEV-03.1 on 2026-12-16
+([ADR 0002](docs/adr/0002-developer-tools.md#findings)): *Clear* empties
+the recorder an automation client reads (DEV-05.2 keeps it in the
+panel), and after the panel closes the document on screen keeps copying
+each `fetch` response to the browser, which drops it, until the tab
+navigates.
 
 - [ ] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
   time and a waterfall column, virtualized; failed and blocked requests
