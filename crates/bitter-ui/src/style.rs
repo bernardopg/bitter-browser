@@ -707,6 +707,32 @@ window.automated {
   margin: 0 4px 4px 4px;
   min-height: 28px;
 }
+
+/* Bitter DevTools in the tab's dock: toolbars on the window background,
+   panels on the view background, toolbar heights per density
+   (branding/README.md, "Row heights per density"). */
+.devtools {
+  background-color: @view_bg_color;
+}
+
+.devtools-toolbar {
+  background-color: @window_bg_color;
+  border-bottom: 1px solid alpha(currentColor, 0.07);
+  min-height: 40px;
+  padding: 0 6px;
+}
+
+.density-compact .devtools-toolbar {
+  min-height: 36px;
+}
+
+.density-ultra-compact .devtools-toolbar {
+  min-height: 32px;
+}
+
+.density-ultra-compact .devtools-toolbar button {
+  min-height: 26px;
+}
 "#;
 
 pub fn load() {

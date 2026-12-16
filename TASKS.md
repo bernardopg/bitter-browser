@@ -648,17 +648,26 @@ and no IndexedDB (both in the [backlog](BACKLOG.md)).
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): the panels open in a window of
-their own, not in the dock (DEV-08.1 open), and one command, *Open Bitter
-DevTools*, is in the palette and the shortcut editor with Ctrl+Shift+J,
-not one per panel (DEV-08.2 open). Keyboard, screen reader and look are
-not checked.
+**Status:** In progress. DEV-08.1 is done (branch
+`dev/dev-08-1-panel-frame`, 2026-12-16): the panels live in the tab's
+dock, on the inspector's side and at its size, as text tabs (Console,
+Network, Storage, and the Elements and Performance pages of 0.9.1) with a
+*Web Inspector* button that hands the dock to the inspector and a close
+button; `inspector.json` keeps the last tab, and the dock's size per side
+serves both. Empty lists, a filter that hides every row, storage that
+cannot be read and pages of the browser show the brand book's empty
+states. One command, *Open Bitter DevTools*, is in the palette and the
+shortcut editor with Ctrl+Shift+J, not one per panel (DEV-08.2 open).
+Keyboard, screen reader and look are not checked. Whether Elements and
+Performance stay as tabs is left to DEV-08.5 and the owner: the design
+names three panels, and the Web Inspector covers both.
 
-- [ ] **DEV-08.1 — Frame.** The panel lives in the dock of DEV-02 as tabs
+- [x] **DEV-08.1 — Frame.** The panel lives in the dock of DEV-02 as tabs
   (Console, Network, Storage) with a button that opens the Web Inspector
   in the same dock; it remembers the last tab and its size per profile
   (`inspector.json`). *Done when* a browser test opens it, switches tabs,
-  restarts and finds the same tab and size.
+  restarts and finds the same tab and size. Done on 2026-12-16:
+  `window::panels::tests::the_panels_dock_and_keep_their_tab_and_size_after_a_restart`.
 - [ ] **DEV-08.2 — Commands and shortcuts.** *Show Console*, *Show
   Network*, *Show Storage*, in the palette and the shortcut editor, with
   defaults that conflict with nothing (the owner picks; Ctrl+Shift+J is
@@ -682,8 +691,9 @@ filter by text, source or level, *Preserve log*, *Clear*, *Copy*, and a
 line that evaluates JavaScript with history. Missing against the
 subtasks: a virtualized list (it is a text view), multi-line input and an
 object tree, stacks with a link to the Web Inspector, saving as text, and
-the tests of DEV-04.6; one browser test covers the panels today
-(`native_panels_follow_their_tab_and_stop_recording`). Found by DEV-03.1
+the tests of DEV-04.6; two browser tests cover the panels today
+(`native_panels_follow_their_tab_and_stop_recording` and, for the dock,
+`the_panels_dock_and_keep_their_tab_and_size_after_a_restart`). Found by DEV-03.1
 on 2026-12-16 ([ADR 0002](docs/adr/0002-developer-tools.md#findings)):
 *Clear* empties the recorder an automation client reads, and the input
 line writes its commands and results into it; both must stay in the

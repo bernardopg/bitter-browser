@@ -24,6 +24,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Bitter DevTools opens in the tab's dock.** The panels no longer open
+  in a window of their own. They take the dock where the Web Inspector
+  docks, on its side and at its size, with tabs for Console, Network,
+  Storage, Elements and Performance. The dock remembers the last panel and
+  its size for each profile, and the **Web Inspector** button opens the
+  inspector in the same place. Empty lists, a filter that hides every
+  row, storage that cannot be read and pages of the browser itself each
+  say so.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
