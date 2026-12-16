@@ -1514,13 +1514,7 @@ impl BitterApp {
                 return;
             };
             for file in files {
-                let uri = file.uri();
-                if window
-                    .activate_action("win.open_uri", Some(&uri.to_variant()))
-                    .is_err()
-                {
-                    tracing::warn!("Could not dispatch an external address");
-                }
+                open_external(&window, &file.uri());
             }
         });
 
@@ -1706,6 +1700,18 @@ fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
     window.present();
 }
 
+/// Hands an address another application opened to the window. The
+/// address stays out of the log: it can carry what the person looked for
+/// or a sign-in token.
+fn open_external(window: &impl IsA<gtk4::Widget>, uri: &str) {
+    if window
+        .activate_action("win.open_uri", Some(&uri.to_variant()))
+        .is_err()
+    {
+        tracing::warn!("Could not dispatch an external address");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1715,6 +1721,59 @@ mod tests {
     use bitter_core::bookmarks::Bookmarks;
     use bitter_core::history::History;
     use std::time::Duration;
+
+    /// What a log subscriber wrote.
+    #[derive(Clone, Default)]
+    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// An address another application opens can carry a search or a
+    /// sign-in token. When the window cannot take it, such as the profile
+    /// window, the log says so without the address (44d79b3).
+    #[gtk4::test]
+    fn an_external_address_that_cannot_be_opened_stays_out_of_the_log() {
+        let _guard = gtk_lock();
+        // A window without the browser's actions.
+        let window = gtk4::ApplicationWindow::new(&crate::test_support::app());
+        let log = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(log.clone())
+            .finish();
+        let address = "https://private.example.test/search?q=diagnosis&token=s3cret";
+        tracing::subscriber::with_default(subscriber, || open_external(&window, address));
+        window.destroy();
+        let text = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
+        assert!(
+            text.contains("Could not dispatch an external address"),
+            "{text}"
+        );
+        for part in [address, "private.example.test", "diagnosis", "s3cret"] {
+            assert!(!text.contains(part), "{part} in the log: {text}");
+        }
+    }
 
     struct Setup {
         roots: TestRoots,

@@ -33,6 +33,69 @@ pub fn skipped_on_wayland(reason: &str) -> bool {
     wayland
 }
 
+/// The warnings and critical messages logged through GLib while a
+/// [`LogWatch`] is held; `None` when none is.
+static WATCHED: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+/// Collects the GLib warnings and critical messages (GTK's among them)
+/// logged while it is held. Every message still reaches GLib's default
+/// writer, as without a watch.
+///
+/// GLib takes a log writer once per process, so the writer is installed
+/// at the first watch and stays; it only collects while a watch is held,
+/// and dropping the watch restores plain logging.
+pub struct LogWatch(());
+
+impl LogWatch {
+    pub fn start() -> Self {
+        use gtk4::glib;
+        static INSTALLED: std::sync::Once = std::sync::Once::new();
+        INSTALLED.call_once(|| {
+            glib::log_set_writer_func(|level, fields| {
+                if matches!(level, glib::LogLevel::Warning | glib::LogLevel::Critical) {
+                    let field = |key: &str| {
+                        fields
+                            .iter()
+                            .find(|field| field.key() == key)
+                            .and_then(|field| field.value_str())
+                            .unwrap_or_default()
+                            .to_owned()
+                    };
+                    if let Some(seen) = WATCHED
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .as_mut()
+                    {
+                        seen.push(format!(
+                            "{level:?} {}: {}",
+                            field("GLIB_DOMAIN"),
+                            field("MESSAGE")
+                        ));
+                    }
+                }
+                glib::log_writer_default(level, fields)
+            });
+        });
+        *WATCHED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Vec::new());
+        Self(())
+    }
+
+    /// The messages logged since the watch started.
+    pub fn logged(&self) -> Vec<String> {
+        WATCHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for LogWatch {
+    fn drop(&mut self) {
+        *WATCHED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 /// Runs pending main-context work, such as idle callbacks and signals.
 pub fn settle() {
     let context = gtk4::glib::MainContext::default();

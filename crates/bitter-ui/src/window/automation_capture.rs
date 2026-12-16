@@ -549,7 +549,66 @@ impl Browser {
 
 #[cfg(test)]
 mod tests {
-    use super::process_tree;
+    use super::{ImageFormat, Pixbuf, encode, process_tree};
+
+    /// Set in the child process of the PNG test.
+    const NO_ENCODERS: &str = "BITTER_TEST_NO_PICTURE_ENCODERS";
+
+    /// PNG pictures are written by GTK, not by the picture library, whose
+    /// encoders (glycin) run in a sandbox of their own that cannot be
+    /// started everywhere: inside a Flatpak sandbox every screenshot
+    /// failed (#95). The test runs itself again in a child process whose
+    /// data directories are empty, so the picture library finds no
+    /// encoder at all, as it is when its sandbox cannot start.
+    #[test]
+    fn png_pictures_are_written_without_the_encoders_of_the_picture_library() {
+        if std::env::var_os(NO_ENCODERS).is_some() {
+            png_without_encoders();
+            return;
+        }
+        let empty = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "window::automation_capture::tests::\
+                 png_pictures_are_written_without_the_encoders_of_the_picture_library",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(NO_ENCODERS, "1")
+            .env("XDG_DATA_DIRS", empty.path())
+            .env("XDG_DATA_HOME", empty.path())
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the child ran no test: {said}");
+    }
+
+    fn png_without_encoders() {
+        use gtk4::prelude::*;
+        let picture =
+            Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, true, 8, 3, 2).expect("a picture");
+        picture.fill(0x3366_99ff);
+        // The picture library really cannot write here.
+        assert!(
+            picture.save_to_bufferv("png", &[]).is_err(),
+            "the picture library still writes PNG: the encoders were not taken away"
+        );
+        let bytes = encode(&picture, ImageFormat::Png, 80).expect("a PNG picture");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let texture = gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from(&bytes))
+            .expect("a PNG that GTK reads");
+        assert_eq!((texture.width(), texture.height()), (3, 2));
+        // Other formats still need the library, and the error says to ask
+        // for PNG.
+        let error = encode(&picture, ImageFormat::Jpeg, 80).unwrap_err();
+        assert!(error.message.contains("Ask for png"), "{}", error.message);
+    }
 
     #[test]
     fn the_process_tree_has_the_process_and_what_it_started() {

@@ -6,6 +6,12 @@
 
 <!-- The "Done when" of the task, with the evidence for each part. -->
 
+## Regression test (bug fixes)
+
+<!-- For a bug fix: the test that fails without the fix, and how you saw
+it fail (for example, by undoing the fix locally). If the fix cannot be
+tested, say why. Write "Not a fix" otherwise. -->
+
 ## Validation
 
 - [ ] Tests and checks run (include commands/results below)
