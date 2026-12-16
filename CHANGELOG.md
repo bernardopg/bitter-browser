@@ -47,6 +47,12 @@ All notable changes to Bitter Browser are documented here. The format follows
   you have open with it, if the old session had ended by then. The
   cache of a removed profile is now moved aside and emptied at once, and
   what is left is removed at the next start.
+- **Secondary text is easier to read.** Addresses under suggestions,
+  shortcuts in the command palette, tab counts of folders, download
+  statuses, the number of matches in the find bar and the messages of
+  empty lists were dimmed to about 3:1 against their background in the
+  light style, and on selected rows in the dark style too. They now reach
+  at least 5:1 in both styles, on normal, hovered and selected rows.
 - **"Allow ads on this site" stays on its own site.** The browser chose a
   page's content-blocking filters from the address the engine reported
   when the load started, and for a link or a script that leaves one site

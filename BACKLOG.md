@@ -36,11 +36,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   does not say whether the main frame or a frame navigates. Blocking of
   what the page loads already follows the new site
   (`window::content_blocking_tests`, 2026-12-16).
-- Dimmed text in the light style. libadwaita's `.dim-label` puts text at
-  3.2:1 on white (measured 2026-12-16, libadwaita 1.10.0), below the
-  4.5:1 WCAG asks for text; the browser dims secondary text in several
-  places (command palette, address suggestions). Found by DEV-03.3, whose
-  panels do not dim text; a candidate for UI-06.4.
 
 ## Distribution
 
