@@ -16,7 +16,13 @@
  *                       browser's made-up response number <id>
  *
  * A matching request is sent to the bitter-mock: scheme, which the
- * browser answers itself.
+ * browser answers itself, at bitter-mock://HOST/rule/<id>?ADDRESS, where
+ * HOST is the host of ADDRESS. The host matters: a made-up document is
+ * the first party of the requests it makes, and the network process ends
+ * a web process that sends requests for a first party whose site the
+ * process was not given. A fixed host, such as "rule", is such a site,
+ * and the engine then loaded the tab's current history entry again in a
+ * new process, at times the page before the made-up one.
  *
  * It also tells the browser every message the engine writes to the
  * console of a page (the console API, uncaught errors, network and
@@ -98,6 +104,24 @@ static void reload_rules(void)
     }
 }
 
+/* The address of made-up response <id> for the web address <uri>, with
+ * the host of <uri> as its own (see the top of this file). */
+static char *mock_address(const char *id, const char *uri)
+{
+    g_autoptr(GUri) parsed = g_uri_parse(uri, G_URI_FLAGS_ENCODED, NULL);
+    const char *host = parsed != NULL ? g_uri_get_host(parsed) : NULL;
+    g_autofree char *escaped = g_uri_escape_string(uri, NULL, FALSE);
+
+    /* An address without a host (file:, data:) has no site, and neither
+     * has bitter-mock:///rule/<id>?ADDRESS. */
+    if (host == NULL || strpbrk(host, "/?#@[]") != NULL)
+        host = "";
+    /* An IPv6 address goes in brackets. */
+    if (strchr(host, ':') != NULL)
+        return g_strdup_printf("bitter-mock://[%s]/rule/%s?%s", host, id, escaped);
+    return g_strdup_printf("bitter-mock://%s/rule/%s?%s", host, id, escaped);
+}
+
 static gboolean on_send_request(WebKitWebPage *page, WebKitURIRequest *request,
                                 WebKitURIResponse *redirected, gpointer data)
 {
@@ -125,8 +149,7 @@ static gboolean on_send_request(WebKitWebPage *page, WebKitURIRequest *request,
     for (guint i = 0; i < mocks->len; i++) {
         Mock *mock = g_ptr_array_index(mocks, i);
         if (g_regex_match(mock->regex, uri, 0, NULL)) {
-            g_autofree char *escaped = g_uri_escape_string(uri, NULL, FALSE);
-            g_autofree char *target = g_strdup_printf("bitter-mock://rule/%s?%s", mock->id, escaped);
+            g_autofree char *target = mock_address(mock->id, uri);
             webkit_uri_request_set_uri(request, target);
             return FALSE;
         }

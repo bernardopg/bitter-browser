@@ -1774,11 +1774,18 @@ def web_platform(binary, directory, base, screenshots):
         time.sleep(0.6)
         browser.frame("clear-data")
         width, height = browser.size()
+        cleared = browser.log.read_text().count("Browsing data cleared")
         # "Clear Data", the dialog's right-hand button.
         browser.click(width // 2 + 98, height // 2 + 137)
         eventually(lambda: not browser.matching_history(page, "Platform"),
                    "Clearing did not remove the history entry")
-        time.sleep(0.5)
+        # The history goes at once; cookies and site data go in the
+        # network process, after a few round trips to it. A reload before
+        # they are gone still sees the cookie (a fixed half second was too
+        # short on a loaded CI runner on 2026-12-15): wait until the
+        # browser says the clearing finished.
+        eventually(lambda: browser.log.read_text().count("Browsing data cleared") > cleared,
+                   "Clearing site data did not finish")
         since = Fixture.event_mark()
         browser.plain_key(F5)
         event("cookie", since, "none", "Clearing did not remove the site's cookie")

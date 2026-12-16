@@ -16,6 +16,15 @@ impl Browser {
 
     /// Removes the requested data. `done` gets the first error, if any.
     fn clear_data(&self, request: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>) {
+        // Site data goes in the network process, after the history: the
+        // log says when all of it is gone (the smoke test waits for it).
+        let done: Box<dyn FnOnce(Result<(), String>)> = Box::new(move |result| {
+            match &result {
+                Ok(()) => tracing::info!("Browsing data cleared"),
+                Err(error) => tracing::warn!("Some browsing data could not be cleared: {error}"),
+            }
+            done(result);
+        });
         let mut error = None;
         // WebKitGTK can only delete all cookies, not those set in a time
         // range. For a range, remove the cookies of the sites visited in it,
