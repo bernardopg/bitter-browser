@@ -183,6 +183,23 @@ else
     running() {
         [ -r "/proc/$1/stat" ] && [ "$(sed 's/^.*) \(.\).*$/\1/' "/proc/$1/stat")" != Z ]
     }
+    # Whether server $1 holds a listening socket of display $2. The SIGUSR1
+    # never arrives when this script is process 1 of a container (the
+    # sandbox probe runs it so, 2026-12-16), so the socket decides too. Only
+    # the server's own socket counts: one that lost the number to another
+    # session still runs for a moment while the winner already listens.
+    listening() {
+        inodes=$(awk -v name="/tmp/.X11-unix/X$2" \
+            '$8 == name || $8 == "@" name { print $7 }' /proc/net/unix 2>/dev/null)
+        [ -n "$inodes" ] || return 1
+        for fd in /proc/"$1"/fd/*; do
+            link=$(readlink "$fd" 2>/dev/null) || continue
+            for inode in $inodes; do
+                [ "$link" = "socket:[$inode]" ] && return 0
+            done
+        done
+        return 1
+    }
     number=99
     while :; do
         if [ "$number" -gt 599 ]; then
@@ -203,6 +220,10 @@ else
         compositor=$!
         tries=0
         while [ -z "$ready" ] && running "$compositor" && [ "$tries" -lt 600 ]; do
+            if listening "$compositor" "$number"; then
+                ready=1
+                break
+            fi
             tries=$((tries + 1))
             sleep 0.05
         done
