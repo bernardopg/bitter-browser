@@ -24,6 +24,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Tabs on local files are restored.** A tab that shows a file from
+  your computer (a `file:` address) now comes back after a restart, as in
+  Firefox, instead of as a New Tab. The session keeps the file's path and
+  title in the encrypted profile. Private tabs are still never saved, and
+  history and quick access still leave local files out. A file that is
+  gone, or that the Flatpak cannot read, shows the usual "Could not load
+  this page".
 - **Bitter DevTools opens in the tab's dock.** The panels no longer open
   in a window of their own. They take the dock where the Web Inspector
   docks, on its side and at its size, with tabs for Console, Network,

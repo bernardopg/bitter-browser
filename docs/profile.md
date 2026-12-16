@@ -208,12 +208,30 @@ Web pages opened in the background and restored tabs create their WebKit view
 on first selection. Each workspace can hold 100 tabs. Reopening a recently
 closed tab restores its address and position for the current run.
 
-Snapshots retain HTTP(S) addresses and supported internal pages. File
-addresses and URLs with embedded credentials are replaced by a local new
-tab. Session restoration opens saved addresses and web content again.
+Snapshots retain HTTP(S) addresses, local files (`file:` addresses) and
+supported internal pages. URLs with embedded credentials and other
+addresses are replaced by a local new tab. Session restoration opens saved
+addresses and web content again.
 Page forms, downloads, per-tab back/forward history and in-page state are
 outside the snapshot. Disabling restore takes effect at next launch and
 leaves the previous snapshot on disk.
+
+A tab on a local file is saved with its path and title and restored, as
+in Firefox. The session is in the encrypted vault, so the paths of open
+files are stored there like the addresses of web pages. Private tabs are
+never saved. History and quick-access pins still leave local files out.
+Like any restored tab, a file's tab loads when it is first shown. If the
+file is gone, or the browser cannot read it, the tab keeps its address and
+shows the usual page for a failed load ("Could not load this page");
+reload it once the file is back. The Flatpak can read only the download
+folder (`--filesystem=xdg-download`) and files passed to it through the
+document portal. A portal grant may not last until the next start, so a
+file outside the download folder can fail to load there after a restart.
+Tests: `session::tests::local_file_tabs_keep_their_address_and_title` and
+`sessions_with_the_old_local_file_mark_still_load` in `bitter-core`, the
+browser test `a_tab_on_a_local_file_is_restored`, and the daily smoke
+test, which opens a local file in the real browser, restarts it and
+checks that the file loads again.
 
 A worker coalesces updates within 250 ms windows, writes snapshots
 atomically, and flushes queued changes on normal exit. After an abrupt exit,
