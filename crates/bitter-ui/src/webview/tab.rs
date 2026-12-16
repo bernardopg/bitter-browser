@@ -46,6 +46,18 @@ pub struct InspectorWindow {
     pub title: adw::WindowTitle,
 }
 
+/// Bitter DevTools of a tab, docked where the Web Inspector docks.
+pub struct DevtoolsPanels {
+    /// The dock's end child: the panels' toolbar and the panels.
+    pub frame: gtk4::Box,
+    /// One page per panel, named `console`, `network`, `storage`,
+    /// `elements` and `performance`.
+    pub stack: gtk4::Stack,
+    /// The panels' handlers on the page's view, disconnected when they
+    /// close.
+    pub handlers: Vec<gtk4::glib::SignalHandlerId>,
+}
+
 impl Drop for InspectorWindow {
     /// The window goes with its tab: GTK would keep an open window alive.
     /// The inspector's view leaves it first, so WebKit can place it again.
@@ -105,7 +117,7 @@ pub struct TabView {
     /// with this page.
     pub diagnostics: std::cell::OnceCell<(Rc<super::agent_log::AgentLog>, webkit6::UserScript)>,
     pub recording: Rc<Cell<bool>>,
-    pub panels: RefCell<Option<gtk4::Window>>,
+    pub panels: RefCell<Option<DevtoolsPanels>>,
     pub agent: Rc<std::cell::OnceCell<Rc<super::agent_log::AgentLog>>>,
 }
 
@@ -403,13 +415,6 @@ impl TabView {
     }
 }
 
-impl Drop for TabView {
-    fn drop(&mut self) {
-        if let Some(panel) = self.panels.take() {
-            panel.destroy();
-        }
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::Tab;
