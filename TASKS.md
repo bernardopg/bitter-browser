@@ -719,24 +719,43 @@ with its tests.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): timing bars, status, method,
-type and address; a filter by address or status; *Details* with headers
-and a preview of text bodies; *Copy HAR*; *Preserve log*; *Clear*.
-Missing: a virtualized list, filters by type, query and form parameters,
-colored bodies and images, copy as `curl`, the controls of DEV-05.5, the
-summary and the tests of DEV-05.7. Found by DEV-03.1 on 2026-12-16
-([ADR 0002](docs/adr/0002-developer-tools.md#findings)): *Clear* empties
-the recorder an automation client reads (DEV-05.2 keeps it in the
-panel), and after the panel closes the document on screen keeps copying
-each `fetch` response to the browser, which drops it, until the tab
-navigates.
+**Status:** In progress. DEV-05.1, DEV-05.2 and DEV-05.6 are done (branch
+`dev/dev-05-network-list`, 2026-12-16): a `GtkColumnView`
+(`window/panels/network.rs`) with name, method, status, type, initiator,
+size, time and waterfall columns, rows per density and status icons and
+colors as the brand book gives them; filters by type, status class and
+text; *Preserve log*, and *Clear* that hides entries in the panel only;
+the summary line. The type comes from the engine's `Sec-Fetch-Dest`,
+else the MIME type, else the address; "transferred" is the announced
+length, the decoded size that of the kept body. The panel lists the same
+entries as `page.network` (`bitter-cli agent network`) for the same page.
+Closing the panels pauses the console script in the document on screen
+(and its same-origin frames), so it stops copying `fetch` responses;
+frames of other sites stop when they navigate. Known limits: a request a
+content filter blocks before it starts is never reported by the engine,
+so only a block after a redirect is listed as *Blocked* (`BACKLOG.md`,
+engine limits). *Details* is still a text view of the selected request's
+headers and body, and *Copy HAR* exports the panel's requests since the
+last *Clear*; DEV-05.3 and DEV-05.4 replace them. Missing: query and form
+parameters, colored bodies and images, copy as `curl`, the controls of
+DEV-05.5 and the tests of DEV-05.7. *Clear browsing data* still does not
+empty the recorders of open panels (DEV-04.6 tests it).
+`scripts/devtools-bench.py` still times the old text rendering of the
+network; DEV-09.1 measures the list.
 
-- [ ] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
+- [x] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
   time and a waterfall column, virtualized; failed and blocked requests
-  marked.
-- [ ] **DEV-05.2 — Filters.** By type (document, script, style, image,
+  marked. Done on 2026-12-16:
+  `window::panels::network::tests::the_network_panel_lists_types_and_statuses_and_filters_them`
+  and
+  `window::panels::network::tests::the_panel_lists_what_automation_reads_and_clears_only_itself`
+  (blocked).
+- [x] **DEV-05.2 — Filters.** By type (document, script, style, image,
   font, fetch and XHR, media, other), by status class and by text;
-  *Preserve log*; *Clear*.
+  *Preserve log*; *Clear*. Done on 2026-12-16: the first test above for
+  the filters,
+  `window::panels::network::tests::preserve_log_keeps_requests_and_a_closed_panel_stops_the_page_reports`
+  and the second test above for *Preserve log* and *Clear*.
 - [ ] **DEV-05.3 — Details.** Request and response headers, query and
   form parameters, timing, and the response body: text with syntax colors
   for JSON, HTML, CSS and JavaScript, images shown, up to the limit of
@@ -746,8 +765,11 @@ navigates.
 - [ ] **DEV-05.5 — Controls.** For the tab, what automation already has:
   throttling profiles, offline, and blocking a request's address from its
   menu.
-- [ ] **DEV-05.6 — Summary.** Requests, transferred and total size, load
-  time.
+- [x] **DEV-05.6 — Summary.** Requests, transferred and total size, load
+  time. Done on 2026-12-16:
+  `window::panels::network::tests::statuses_rows_and_the_summary_read_the_recorder`
+  and the summary checks of
+  `the_network_panel_lists_types_and_statuses_and_filters_them`.
 - [ ] **DEV-05.7 — Tests.** Browser tests against loopback fixtures:
   redirects, 404, blocked, throttled, a large body, a binary body, and a
   service worker if the engine reports it.

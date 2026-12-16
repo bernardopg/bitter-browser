@@ -720,6 +720,34 @@ window.automated {
 .density-ultra-compact .devtools-toolbar button {
   min-height: 26px;
 }
+
+/* The panels' lists: rows per density, and a selected row keeps the
+   color of its icon but not of its text. */
+.devtools-list > listview > row {
+  min-height: 32px;
+}
+
+.density-compact .devtools-list > listview > row {
+  min-height: 28px;
+}
+
+.density-ultra-compact .devtools-list > listview > row {
+  min-height: 24px;
+}
+
+.density-ultra-compact .devtools-list .monospace {
+  font-size: calc(var(--monospace-font-size) * 0.92);
+}
+
+.devtools-list > listview > row:selected label.error,
+.devtools-list > listview > row:selected label.warning {
+  color: @view_fg_color;
+}
+
+.devtools-summary {
+  background-color: @window_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.07);
+}
 "#;
 
 pub fn load() {

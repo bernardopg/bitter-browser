@@ -9,6 +9,8 @@ use crate::webview::tab::DevtoolsPanels;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
+mod network;
+
 fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let text = gtk4::TextView::builder()
         .editable(false)
@@ -590,6 +592,14 @@ pub(super) fn close_panels(view: &TabView) {
     {
         view.recording.set(false);
         view.content.remove_script(script);
+        // The document on screen stops reporting too (ADR 0002, finding 3).
+        view.web.evaluate_javascript(
+            "window.__bitterAgentConsole?.pause?.()",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            |_| {},
+        );
         log.console.list(true);
         log.network.list(true);
         log.sent.borrow_mut().clear();
@@ -616,10 +626,11 @@ impl Browser {
         let log = self.start_diagnostics(view);
         Self::observe_current_page(view);
         let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
+        let preserve = gtk4::CheckButton::with_label("Preserve log");
         for (name, title) in PANELS {
             let page = match name {
                 "console" => log_panel(view, &log, false),
-                "network" => log_panel(view, &log, true),
+                "network" => network::panel(view, &log, &preserve),
                 _ => inspection_panel(view, title),
             };
             stack.add_titled(&page, Some(name), title);
@@ -640,7 +651,6 @@ impl Browser {
         let bar = toolbar();
         bar.append(&gtk4::StackSwitcher::builder().stack(&stack).build());
         bar.append(&gtk4::Box::builder().hexpand(true).build());
-        let preserve = gtk4::CheckButton::with_label("Preserve log");
         bar.append(&preserve);
         let keep = preserve.downgrade();
         let observed = log.clone();
@@ -900,10 +910,7 @@ mod tests {
             .downcast::<gtk4::SearchEntry>()
             .unwrap();
         filter.set_text("/data");
-        filter
-            .next_sibling()
-            .unwrap()
-            .downcast::<gtk4::CheckButton>()
+        find::<gtk4::CheckButton>(&row, None)
             .unwrap()
             .set_active(true);
         let clear = row
@@ -929,9 +936,11 @@ mod tests {
         assert!(!copied.borrow().contains("hidden=secret"));
         screenshot("network");
         clear.emit_clicked();
-        assert!(log.network.list(false).0.is_empty());
+        // *Clear* empties the panel, not the recorder (DEV-05.2).
+        assert!(!log.network.list(false).0.is_empty());
         // An empty list says so.
-        let content = find::<gtk4::Stack>(&panel(&view, "network"), None).unwrap();
+        let content =
+            find::<gtk4::Stack>(&panel(&view, "network"), Some("network-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("empty")));
         for (i, label, expected) in [

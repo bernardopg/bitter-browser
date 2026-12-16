@@ -82,6 +82,11 @@ pub struct Request {
     pub size: u64,
     /// Why the request failed, when it did.
     pub error: Option<String>,
+    /// Whether the browser blocked it: a content filter, a blocked
+    /// address or offline mode. A request a filter blocks before it
+    /// starts is never reported by the engine, so it is not recorded;
+    /// one blocked after a redirect is.
+    pub blocked: bool,
     /// The body, kept when the request finished, so it can be read after
     /// its page is gone. Only small bodies are kept.
     pub kept: Option<glib::Bytes>,
@@ -215,6 +220,11 @@ impl AgentLog {
     /// The number of the next request.
     pub fn next_id(&self) -> u64 {
         self.next_id.replace(self.next_id.get() + 1)
+    }
+
+    /// The number of the latest request, 0 before the first.
+    pub fn last_id(&self) -> u64 {
+        self.next_id.get() - 1
     }
 
     /// A request began. The flag it returns is true until the request
@@ -356,7 +366,9 @@ mod tests {
     #[test]
     fn the_network_is_idle_some_time_after_the_last_request() {
         let log = AgentLog::default();
+        assert_eq!(log.last_id(), 0);
         assert_eq!((log.next_id(), log.next_id()), (1, 2));
+        assert_eq!(log.last_id(), 2);
         let quiet = std::time::Duration::from_millis(30);
         assert!(log.idle_for(quiet));
         let entry = Rc::new(RefCell::new(Request::default()));

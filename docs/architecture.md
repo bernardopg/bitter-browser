@@ -169,7 +169,7 @@ A new tool is added once, in `bitter-agent/src/tools.rs`, with its call in
 | Permissions, pop-ups, context menu, engine settings | `crates/bitter-ui/src/webview/permissions.rs`, `window/web.rs` |
 | Downloads | `crates/bitter-ui/src/downloads.rs`, `crates/bitter-core/src/downloads.rs` |
 | Content blocking | `crates/bitter-ui/src/content_blocking.rs`, `crates/bitter-adblock` |
-| The Web Inspector and Bitter DevTools | `window/inspector.rs`, `window/panels.rs` |
+| The Web Inspector and Bitter DevTools | `window/inspector.rs`, `window/panels.rs`, `window/panels/network.rs` |
 | A command or shortcut | `crates/bitter-ui/src/commands.rs`, `crates/bitter-core/src/keybindings.rs` |
 | The sandbox checks | `crates/bitter-ui/src/sandbox.rs`, `scripts/sandbox-probe.py` |
 | An automation tool or the MCP server | `crates/bitter-agent/src/tools.rs`, `protocol.rs`, `mcp.rs`; `crates/bitter-ui/src/window/automation*.rs` |
