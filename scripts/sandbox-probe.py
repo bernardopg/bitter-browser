@@ -30,7 +30,9 @@ the user-namespace layer means a namespace other than the host's in which
 the web process holds no capability. The probe also checks the application
 sandbox around the browser itself, and compares the permissions of the
 installed application with the manifest's `finish-args`, each of which
-needs a reason in docs/sandbox.md.
+needs a reason in docs/sandbox.md. When `flatpak-spawn --sandbox` fails,
+WebKit starts web processes with no sandbox of their own, so the probe
+also runs WebKit's test of it and reports what it answered.
 
 The display is the session's: X11 (Xvfb) by default, a Wayland compositor
 with --wayland, GTK's Broadway daemon with --broadway. The report says
@@ -156,8 +158,10 @@ def mounts(pid):
     for line in text.splitlines():
         fields = line.split()
         if len(fields) > 5:
+            # The file system type follows the " - " separator.
+            kind = fields[fields.index("-", 6) + 1] if "-" in fields[6:-1] else None
             found.append({"point": fields[4].replace("\\040", " "),
-                          "writable": "rw" in fields[5].split(",")})
+                          "writable": "rw" in fields[5].split(","), "type": kind})
     return found
 
 
@@ -181,6 +185,59 @@ def visible(pid, path, mount_points):
         point = os.path.normpath(mount["point"])
         if point != "/" and (path == point or path.startswith(point + "/")):
             return True
+    return False
+
+
+def home_visible(pid, home, mount_points, installations=()):
+    """Whether anything of the account's home directory `home` is in the
+    file system the process sees, like `visible`.
+
+    `installations` are the Flatpak user installations (FLATPAK_USER_DIR,
+    by default ~/.local/share/flatpak). Flatpak hides each from the
+    sandbox by putting an empty directory at its path, or a tmpfs where
+    that path is otherwise shared (flatpak-context.c, "Hide the flatpak dir
+    by default"); bubblewrap creates the directories above it. When the
+    installation is below the home directory, the home directory therefore
+    exists in every Flatpak sandbox. Only those empty directories may be
+    there: anything else is something of the home directory. Outside
+    Flatpak `installations` is empty and the home directory must be absent.
+    """
+    if not installations:
+        return visible(pid, home, mount_points)
+    home = os.path.normpath(home)
+    allowed = {os.path.normpath(path) for path in installations}
+    try:
+        os.stat(f"/proc/{pid}/root/.")
+    except OSError:
+        if mount_points is None:
+            return None
+        # As in `visible`, the mount table decides: the home directory is
+        # in a mount, or a mount is in it. A tmpfs at an installation's own
+        # path is Flatpak's mask, not part of the home directory.
+        points = [(os.path.normpath(mount["point"]), mount.get("type")) for mount in mount_points]
+        return visible(pid, home, mount_points) or any(
+            point.startswith(home + "/") and not (point in allowed and kind == "tmpfs")
+            for point, kind in points)
+    root = f"/proc/{pid}/root"
+    pending = [home]
+    while pending:
+        path = pending.pop()
+        full = root + path
+        if path == home and not os.path.lexists(full):
+            return False
+        if os.path.islink(full) or not os.path.isdir(full):
+            return True
+        if not any(path == place or place.startswith(path.rstrip("/") + "/") for place in allowed):
+            return True
+        try:
+            names = os.listdir(full)
+        except OSError:
+            return None
+        if path in allowed:
+            if names:
+                return True
+            continue
+        pending += [path.rstrip("/") + "/" + name for name in names]
     return False
 
 
@@ -253,8 +310,11 @@ def socket_identity(pid, address):
     return [info.st_dev, info.st_ino]
 
 
-def snapshot(pid, secrets):
-    """Everything the checks need about one process, as plain data."""
+def snapshot(pid, secrets, installations=()):
+    """Everything the checks need about one process, as plain data.
+
+    `installations` are the Flatpak user installations that may show as
+    empty directories in the home directory (see `home_visible`)."""
     status = status_fields(pid)
     mount_points = mounts(pid)
     env = environment(pid)
@@ -269,7 +329,8 @@ def snapshot(pid, secrets):
         "bus": bus,
         "bus_socket": socket_identity(pid, bus),
         "flatpak": visible(pid, "/.flatpak-info", mount_points),
-        "sees": {name: visible(pid, path, mount_points) for name, path in secrets.items() if path},
+        "sees": {name: home_visible(pid, path, mount_points, installations) if name == "home"
+                 else visible(pid, path, mount_points) for name, path in secrets.items() if path},
         "writable": sorted({m["point"] for m in mount_points or [] if m["writable"]
                             and not m["point"].startswith(("/dev", "/proc", "/sys"))}),
         "devices": sorted({m["point"] for m in mount_points or []
@@ -279,12 +340,12 @@ def snapshot(pid, secrets):
     }
 
 
-def process_tree(root, secrets):
+def process_tree(root, secrets, installations=()):
     """The browser and its descendants, each with the executables above it."""
     tree = []
 
     def walk(pid, above):
-        entry = snapshot(pid, secrets)
+        entry = snapshot(pid, secrets, installations)
         entry["above"] = above
         tree.append(entry)
         for child in children(pid):
@@ -513,6 +574,42 @@ def flatpak_permissions(app_id, env):
     return permission_problems(permissions_from_metadata(shown.stdout), manifest, document)
 
 
+# WebKitGTK's own test of Flatpak's portal (ProcessLauncherGLib.cpp,
+# isFlatpakSpawnUsable). When it fails WebKit prints this warning and starts
+# every web process with no sandbox of its own, inside the application
+# sandbox only.
+SPAWN_CHECK = ["--sandbox", "--directory=/", "--sandbox-expose-path-ro-try=/this_path_doesnt_exist", "echo"]
+SPAWN_WARNING = "flatpak-spawn --sandbox is not usable"
+
+
+def flatpak_spawn_check(app_id, env):
+    """Run WebKit's test of `flatpak-spawn --sandbox` in the application's
+    sandbox, as the browser does: whether it works, and what it printed."""
+    command = ["flatpak", "run", "--command=flatpak-spawn", app_id, "--verbose"] + SPAWN_CHECK
+    try:
+        done = subprocess.run(command, env=env, text=True, capture_output=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        return {"usable": False, "output": "timed out after 60 seconds"}
+    except OSError as error:
+        return {"usable": False, "output": str(error)}
+    return {"usable": done.returncode == 0, "output": (done.stderr + done.stdout).strip()[-2000:]}
+
+
+def spawn_problems(check, log):
+    """Problems with the sandbox WebKit asks Flatpak for: its test of
+    flatpak-spawn failed, or the browser's log has WebKit's warning."""
+    problems = []
+    if check and not check["usable"]:
+        # The error, not the exit status that follows it under --verbose.
+        lines = check["output"].splitlines()
+        last = ([line for line in lines if "error" in line.lower()] or lines or ["no output"])[-1]
+        problems.append("flatpak-spawn --sandbox fails, so WebKit starts web processes without "
+                        f"a sandbox of their own: {last}")
+    if SPAWN_WARNING in log:
+        problems.append(f"WebKit reports \"{SPAWN_WARNING}\": web processes have no sandbox of their own")
+    return problems
+
+
 def browser_first(tree):
     """The tree with the browser first. Under `flatpak run` the launcher and
     Flatpak's bubblewrap come before it."""
@@ -561,7 +658,14 @@ def probe(binary, timeout, flatpak=None):
         # flatpak-spawn refuses its arguments in a locale the runtime does
         # not have (no Locale extension in a test installation).
         env["LC_ALL"] = "C.UTF-8"
+        # The installations Flatpak hides as empty directories: the one
+        # `flatpak run` uses for the browser, and the one of the session,
+        # which Flatpak's portal uses for each web process's sandbox.
+        installations = (env["FLATPAK_USER_DIR"], os.environ.get("FLATPAK_USER_DIR") or os.path.join(
+            os.environ.get("XDG_DATA_HOME") or os.path.join(os.environ.get("HOME") or account_home,
+                                                            ".local/share"), "flatpak"))
     else:
+        installations = ()
         command = [binary]
         link_display(env, outer_runtime, env["XDG_RUNTIME_DIR"])
     # A build from this checkout has no installed settings schema.
@@ -583,6 +687,8 @@ def probe(binary, timeout, flatpak=None):
     }
     log = directory / "browser.log"
     report = {"host": host_facts(command, env, flatpak), "channel": "flatpak" if flatpak else "native"}
+    if flatpak:
+        report["flatpak_spawn"] = flatpak_spawn_check(flatpak, env)
     with log.open("wb") as output:
         process = subprocess.Popen(command + [f"http://127.0.0.1:{server.server_port}/"],
                                    env=env, stdout=output, stderr=output)
@@ -591,7 +697,7 @@ def probe(binary, timeout, flatpak=None):
         tree, steady = [], 0
         while time.monotonic() < deadline and process.poll() is None:
             time.sleep(0.5)
-            tree = process_tree(process.pid, secrets)
+            tree = process_tree(process.pid, secrets, installations)
             count = sum(entry["exe"] == "WebKitWebProcess" for entry in tree)
             # The profile exists only once the browser has opened it.
             ready = count and profile.exists()
@@ -602,7 +708,7 @@ def probe(binary, timeout, flatpak=None):
             report |= {"passed": False, "web_processes": [], "other_processes": [],
                        "problems": [f"the browser exited with status {process.returncode}"]}
         else:
-            tree = browser_first(tree or process_tree(process.pid, secrets))
+            tree = browser_first(tree or process_tree(process.pid, secrets, installations))
             if not tree:
                 report |= {"passed": False, "web_processes": [], "other_processes": [],
                            "problems": ["no browser process was found"]}
@@ -613,8 +719,11 @@ def probe(binary, timeout, flatpak=None):
                 report |= evaluate(tree)
     finally:
         if process.poll() is None:
-            subprocess.run(["gapplication", "action", APP_ID, "quit"], env=env,
-                           capture_output=True, timeout=10, check=False)
+            try:
+                subprocess.run(["gapplication", "action", APP_ID, "quit"], env=env,
+                               capture_output=True, timeout=10, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # no gapplication: the browser is killed below
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -624,6 +733,10 @@ def probe(binary, timeout, flatpak=None):
                 process.kill()
                 process.wait(timeout=5)
         server.shutdown()
+        if flatpak and "problems" in report:
+            problems = spawn_problems(report["flatpak_spawn"], read(log) or "")
+            report["problems"] = problems + report["problems"]
+            report["passed"] = report["passed"] and not problems
         if not report.get("passed"):
             report["browser_log"] = (read(log) or "")[-4000:]
         shutil.rmtree(directory, ignore_errors=True)
@@ -663,7 +776,19 @@ def permissions_from_metadata(text):
 def permission_problems(granted, manifest, document):
     """The differences between what the installed application is granted
     and the manifest's finish-args, and the finish-args that
-    docs/sandbox.md gives no reason for (as `--option=value`)."""
+    docs/sandbox.md gives no reason for (as `--option=value`).
+
+    Flatpak before 1.17 stores `--socket=fallback-x11` as both `x11` and
+    `fallback-x11` (flatpak-context.c, option_socket_cb), so that a Flatpak
+    that does not know `fallback-x11` still gives X11. Every Flatpak that
+    knows it gives X11 only where there is no Wayland, whatever `x11` says
+    (flatpak-run.c), so `x11` next to `fallback-x11` is not a grant of its
+    own when the manifest asks for `fallback-x11` alone.
+    """
+    granted = set(granted)
+    if {"--socket=x11", "--socket=fallback-x11"} <= granted \
+            and "--socket=fallback-x11" in manifest and "--socket=x11" not in manifest:
+        granted.discard("--socket=x11")
     problems = [f"{item} is granted but is not in the manifest" for item in sorted(set(granted) - set(manifest))]
     problems += [f"{item} is in the manifest but not granted" for item in sorted(set(manifest) - set(granted))]
     problems += [f"{item} has no reason in docs/sandbox.md" for item in sorted(set(manifest))
@@ -695,6 +820,11 @@ def text_report(report, label):
     for name in ("flatpak", "flatpak_runtime", "bubblewrap", "xdg-dbus-proxy", "compositor"):
         if host.get(name):
             lines.append(f"  {host[name]}")
+    if report.get("flatpak_spawn"):
+        lines.append("  flatpak-spawn --sandbox (WebKit's test of the portal): "
+                     + ("works" if report["flatpak_spawn"]["usable"] else "FAILS"))
+        if not report["flatpak_spawn"]["usable"]:
+            lines += [f"    {line}" for line in report["flatpak_spawn"]["output"].splitlines()[-15:]]
     if report.get("application"):
         lines.append(f"  application sandbox around the browser {report['application']['pid']}:")
         lines += [f"    {MARK[report['application']['layers'][name]]:8}{meaning}"
@@ -721,6 +851,9 @@ def markdown_summary(report, label):
              f"{', in a container' if host.get('container') else ''}. "
              + "; ".join(host.get("browser", []) + [host[name] for name in ("flatpak", "flatpak_runtime")
                                                      if host.get(name)]) + ".", ""]
+    if report.get("flatpak_spawn"):
+        lines += ["flatpak-spawn --sandbox (WebKit's test of the portal): "
+                  + ("works." if report["flatpak_spawn"]["usable"] else "**fails.**"), ""]
     if report.get("application"):
         lines += ["| Application sandbox | Browser |", "| --- | --- |"]
         lines += [f"| {meaning} | {MARK[report['application']['layers'][name]]} |"
@@ -805,6 +938,20 @@ def self_test():
     assert visible(-1, "/tmp/p/data", table) is False
     assert visible(-1, "/home/user", table) is False
     assert visible(-1, "/home/user", None) is None
+    # The home directory: outside Flatpak exactly as `visible`; inside, a
+    # tmpfs at the Flatpak installation is Flatpak's mask.
+    assert home_visible(-1, "/home/user", table) is False
+    assert home_visible(-1, "/tmp/p/cache/x", table) is True
+    flatpak_dir = "/home/user/.local/share/flatpak"
+    masked = table + [{"point": flatpak_dir, "writable": True, "type": "tmpfs"}]
+    assert home_visible(-1, "/home/user", masked, [flatpak_dir]) is False
+    assert home_visible(-1, "/home/user", masked) is False
+    shared = masked + [{"point": "/home/user/Documents", "writable": False, "type": "ext4"}]
+    assert home_visible(-1, "/home/user", shared, [flatpak_dir]) is True
+    bound = table + [{"point": flatpak_dir, "writable": False, "type": "ext4"}]
+    assert home_visible(-1, "/home/user", bound, [flatpak_dir]) is True
+    assert home_visible(-1, "/home/user", None, [flatpak_dir]) is None
+    self_test_home()
     # The display's socket, for each backend GDK may pick.
     assert display_socket({"DISPLAY": ":99"}, "/r") == ("x11", "/tmp/.X11-unix/X99")
     assert display_socket({"DISPLAY": ":0.0", "WAYLAND_DISPLAY": "w"}, "/r") == ("wayland", "/r/w")
@@ -831,6 +978,33 @@ def self_test():
     assert "| a seccomp filter | yes |" in summary and "every layer is present" in summary, summary
     self_test_flatpak()
     print("sandbox-probe self-test passed")
+
+
+def self_test_home():
+    """`home_visible` on a real directory tree, through /proc/self/root:
+    the empty directories Flatpak makes for its hidden installation are
+    not the home directory; anything else in it is."""
+    with tempfile.TemporaryDirectory() as folder:
+        home = os.path.join(folder, "home", "user")
+        installation = os.path.join(home, ".local", "share", "flatpak")
+        pid = os.getpid()
+        assert home_visible(pid, home, None, [installation]) is False  # absent
+        os.makedirs(installation)
+        assert home_visible(pid, home, None, [installation]) is False
+        assert home_visible(pid, home, None) is True  # outside Flatpak
+        # Another installation, outside the home directory, does not count.
+        assert home_visible(pid, home, None, [os.path.join(folder, "elsewhere")]) is True
+        Path(installation, "repo").mkdir()
+        assert home_visible(pid, home, None, [installation]) is True
+        os.rmdir(os.path.join(installation, "repo"))
+        for extra in (os.path.join(home, "canary.txt"), os.path.join(home, ".local", "notes")):
+            Path(extra).write_text("x")
+            assert home_visible(pid, home, None, [installation]) is True, extra
+            os.remove(extra)
+        os.symlink("/etc", os.path.join(home, ".local", "share", "link"))
+        assert home_visible(pid, home, None, [installation]) is True
+        os.remove(os.path.join(home, ".local", "share", "link"))
+        assert home_visible(pid, home, None, [installation]) is False
 
 
 def self_test_flatpak():
@@ -946,6 +1120,29 @@ def self_test_flatpak():
         "--device=all is granted but is not in the manifest",
         "--socket=wayland is in the manifest but not granted",
         "--socket=wayland has no reason in docs/sandbox.md"]
+    # Flatpak before 1.17 stores --socket=fallback-x11 as x11 and
+    # fallback-x11 (bundles built on Ubuntu 24.04 and 26.04).
+    old_flatpak = ["--socket=x11", "--socket=fallback-x11", "--socket=wayland"]
+    reasons = "`--socket=fallback-x11` `--socket=wayland`"
+    assert permission_problems(old_flatpak, ["--socket=fallback-x11", "--socket=wayland"], reasons) == []
+    # x11 alone, or x11 the manifest does not ask for at all, is still a grant.
+    assert permission_problems(["--socket=x11", "--socket=wayland"], ["--socket=fallback-x11", "--socket=wayland"],
+                               reasons) == ["--socket=x11 is granted but is not in the manifest",
+                                            "--socket=fallback-x11 is in the manifest but not granted"]
+    assert permission_problems(old_flatpak, ["--socket=wayland"], "`--socket=wayland`") == [
+        "--socket=fallback-x11 is granted but is not in the manifest",
+        "--socket=x11 is granted but is not in the manifest"]
+    # WebKit's test of flatpak-spawn, and its warning in the browser's log.
+    assert spawn_problems({"usable": True, "output": ""}, "") == []
+    assert spawn_problems(None, "") == []
+    failed = spawn_problems({"usable": False, "output": "F: one\nerror: Portal call failed\nF: child exit code 7: 1"},
+                            f"** WARNING **: {SPAWN_WARNING}. Sandboxed processes will be spawned without a sandbox.")
+    assert failed == [("flatpak-spawn --sandbox fails, so WebKit starts web processes without a sandbox of their "
+                       "own: error: Portal call failed"),
+                      f"WebKit reports \"{SPAWN_WARNING}\": web processes have no sandbox of their own"], failed
+    report = good | {"flatpak_spawn": {"usable": False, "output": "error: x"},
+                     "host": {"architecture": "x86_64", "kernel": "1", "display": "x11"}}
+    assert "FAILS" in text_report(report, "made up") and "**fails.**" in markdown_summary(report, "made up")
     # Every permission of this repository's manifest has a reason in
     # docs/sandbox.md (SEC-01.4).
     if MANIFEST.exists() and SANDBOX_DOCUMENT.exists():
