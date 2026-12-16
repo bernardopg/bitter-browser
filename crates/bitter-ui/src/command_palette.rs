@@ -203,6 +203,11 @@ mod tests {
     #[gtk4::test]
     fn shortcuts_and_the_empty_list_are_readable() {
         let _guard = gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         adw::init().unwrap();
         let parent = gtk4::Window::new();
         let palette = CommandPalette::new(&parent);
