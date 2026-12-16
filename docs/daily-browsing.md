@@ -302,11 +302,27 @@ reading every message and request.
   the bottom counts the requests, the bytes transferred and decoded, and
   the time from the start of the first request to the end of the last,
   for the rows the filters show. **Clear** hides the requests so far.
-  Select a request and turn on **Details** for its headers and a preview
-  of its retained text response. **Copy** copies the rows shown, and
-  **Copy HAR** every request since the last clear, also those the filters
-  hide. Known credential headers are masked. URLs, bodies and console
-  messages can still contain secrets.
+  Select a request and turn on **Details**. *Headers* shows the address,
+  status, redirects, type, size and time, and the request and response
+  headers. *Payload* shows the query string, and the form fields or the
+  body the page sent with `fetch`, `XMLHttpRequest` or a form. *Response*
+  shows the body: text with colors for JSON (formatted), HTML, CSS and
+  JavaScript, colored up to the first 512 KiB; an image as a picture;
+  a message for a binary body, or one over 2 MiB (read it with
+  `bitter-cli agent body`). *Timing* shows the phases the page measured
+  for its own requests. Right-click a row, or press the menu key, to
+  copy it as a `curl` command (without cookies and authorization, or
+  with them if you choose that item), copy its address, or block its
+  address. **Copy** copies the rows shown; **Export** saves or copies
+  every request since the last clear as HAR, also those the filters
+  hide. **Offline** cuts the window's tabs off from the network, and the
+  throttling list slows them down: Fast 4G (40 ms, 9,000 kbit/s), Slow
+  4G (150 ms, 1,600 kbit/s), 3G (300 ms, 750 kbit/s) or Slow 3G (400 ms,
+  400 kbit/s). These conditions and the blocked addresses hold for every
+  tab of the window and are the same ones `bitter-cli agent offline`,
+  `agent throttle` and `agent block` set; **N blocked** unblocks them
+  all. Known credential headers are masked in *Details* and HAR. URLs,
+  bodies and console messages can still contain secrets.
 - **Elements** takes a selector. Refresh to see the first match, box,
   children and computed styles. Enter a CSS property and value to set
   an inline declaration. Remove deletes that inline declaration.

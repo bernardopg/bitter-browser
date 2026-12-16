@@ -85,6 +85,43 @@ pub(super) fn cookie_json(cookie: &mut webkit6::soup::Cookie) -> Value {
     })
 }
 
+/// The body of a recorded request: the copy kept when it finished, else
+/// what the engine still has while its page is shown. Shared by
+/// `network.body` and the Network panel.
+pub(super) async fn request_body(
+    entry: &RefCell<crate::webview::agent_log::Request>,
+) -> Result<Vec<u8>, RpcError> {
+    let (id, resource, kept) = {
+        let entry = entry.borrow();
+        (entry.id, entry.resource.clone(), entry.kept.clone())
+    };
+    if let Some(kept) = kept {
+        return Ok(kept.to_vec());
+    }
+    let Some(resource) = resource else {
+        return Err(failed(ErrorKind::Internal, "The request has no body."));
+    };
+    // A small body was kept whole when it arrived; a larger one the
+    // engine has while its page is shown. Once the page is gone the
+    // engine may answer with nothing that says so.
+    within(
+        DEFAULT_TIMEOUT_MS,
+        "Reading the body",
+        resource.data_future(),
+    )
+    .await?
+    .map_err(|error| {
+        failed(
+            ErrorKind::NoSuchElement,
+            format!(
+                "The engine no longer has the body of request {id} ({}). Bodies of up to 2 \
+                 MiB are kept; larger ones can be read while their page is shown.",
+                error.message()
+            ),
+        )
+    })
+}
+
 pub(super) fn engine(error: glib::Error) -> RpcError {
     failed(ErrorKind::Internal, error.message().to_owned())
 }
@@ -281,9 +318,111 @@ impl Browser {
         Ok(())
     }
 
+    /// The address patterns whose requests are blocked in this window.
+    pub(super) fn blocked_patterns(&self) -> Vec<String> {
+        self.agent.net.blocked.borrow().clone()
+    }
+
+    /// Blocks the requests that match `patterns` in every tab of the
+    /// window, in place of the patterns before. Automation's
+    /// `network.block` and the Network panel's row menu use it.
+    pub(super) async fn set_blocked(
+        self: &Rc<Self>,
+        patterns: Vec<String>,
+    ) -> Result<(), RpcError> {
+        let net = &self.agent.net;
+        let before = net.blocked.replace(patterns);
+        if let Err(error) = self.rebuild_filter().await {
+            net.blocked.replace(before);
+            let _ = self.rebuild_filter().await;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Whether the window's pages are cut off from the network.
+    pub(super) fn is_offline(&self) -> bool {
+        self.agent.net.offline.get()
+    }
+
+    /// Cuts the window's pages off from the network, or connects them
+    /// again. Pages that record (automation or Bitter DevTools) are told
+    /// through `navigator.onLine` too.
+    pub(super) async fn set_offline(self: &Rc<Self>, offline: bool) -> Result<(), RpcError> {
+        self.agent.net.offline.set(offline);
+        self.rebuild_filter().await?;
+        self.refresh_net_scripts();
+        Ok(())
+    }
+
+    /// The delay of each connection and the speed limit, in kbit/s;
+    /// zeros when the network is not slowed down.
+    pub(super) fn throttling(&self) -> (u64, u64) {
+        self.agent
+            .net
+            .throttle
+            .borrow()
+            .as_ref()
+            .map_or((0, 0), Throttle::limits)
+    }
+
+    /// The address of the throttling proxy while it runs.
+    pub(super) fn throttle_proxy(&self) -> Option<String> {
+        self.agent
+            .net
+            .throttle
+            .borrow()
+            .as_ref()
+            .map(Throttle::address)
+    }
+
+    /// Slows the window's network down, both its sessions: each
+    /// connection waits `latency_ms`, and data moves at most at `kbps`.
+    /// Zeros end it.
+    pub(super) fn set_throttling(&self, latency_ms: u64, kbps: u64) -> Result<(), RpcError> {
+        let net = &self.agent.net;
+        let sessions: Vec<webkit6::NetworkSession> = std::iter::once(self.network.clone())
+            .chain(self.private_network.borrow().clone())
+            .collect();
+        if latency_ms == 0 && kbps == 0 {
+            if net.throttle.borrow_mut().take().is_some() {
+                for session in &sessions {
+                    self.apply_network_preferences(
+                        session,
+                        preferences::current(&self.preferences),
+                    );
+                }
+            }
+            return Ok(());
+        }
+        if net.throttle.borrow().is_none() {
+            let proxy = Throttle::start().map_err(|error| {
+                failed(
+                    ErrorKind::Internal,
+                    format!("The throttling proxy could not start: {error}"),
+                )
+            })?;
+            net.throttle.replace(Some(proxy));
+            for session in &sessions {
+                self.apply_network_preferences(session, preferences::current(&self.preferences));
+            }
+        }
+        if let Some(proxy) = net.throttle.borrow().as_ref() {
+            proxy.set(latency_ms, kbps);
+        }
+        Ok(())
+    }
+
+    /// Gives the script of the rules to every page that records. Under
+    /// automation that is every page; without it, the pages of open
+    /// panels. A page that does not record is left alone, so a panel's
+    /// control never starts recording other tabs.
     fn refresh_net_scripts(self: &Rc<Self>) {
         for view in self.watched_views() {
-            let log = self.agent_watch(&view);
+            let log = match (view.agent.get(), view.diagnostics.get()) {
+                (Some(log), _) | (None, Some((log, _))) => log.clone(),
+                (None, None) => continue,
+            };
             self.agent_net_script(&view, &log);
         }
     }
@@ -336,47 +475,11 @@ impl Browser {
                             format!("The network list of this tab has no request {id}."),
                         )
                     })?;
-                let (resource, mime, url, kept) = {
+                let (mime, url) = {
                     let entry = entry.borrow();
-                    (
-                        entry.resource.clone(),
-                        entry.mime.clone(),
-                        entry.url.clone(),
-                        entry.kept.clone(),
-                    )
+                    (entry.mime.clone(), entry.url.clone())
                 };
-                // A small body was kept whole when it arrived; a larger one
-                // the engine has while its page is shown. Once the page is
-                // gone the engine may answer with nothing that says so.
-                let read = match (&resource, &kept) {
-                    (Some(resource), None) => Some(
-                        within(
-                            DEFAULT_TIMEOUT_MS,
-                            "Reading the body",
-                            resource.data_future(),
-                        )
-                        .await?,
-                    ),
-                    _ => None,
-                };
-                let bytes: Vec<u8> = match (read, kept) {
-                    (_, Some(kept)) => kept.to_vec(),
-                    (Some(Ok(bytes)), None) => bytes,
-                    (Some(Err(error)), None) => {
-                        return Err(failed(
-                            ErrorKind::NoSuchElement,
-                            format!(
-                                "The engine no longer has the body of request {id} ({}). Bodies \
-                                 of up to 2 MiB are kept; larger ones can be read while their \
-                                 page is shown.",
-                                error.message()
-                            ),
-                        ));
-                    }
-                    (None, None) => {
-                        return Err(failed(ErrorKind::Internal, "The request has no body."));
-                    }
-                };
+                let bytes = request_body(&entry).await?;
                 if bytes.len() > MAX_SCREENSHOT_BYTES {
                     return Err(failed(
                         ErrorKind::TooLarge,
@@ -401,12 +504,7 @@ impl Browser {
                 Ok(result)
             }
             Call::Block { patterns } => {
-                let before = net.blocked.replace(patterns.clone());
-                if let Err(error) = self.rebuild_filter().await {
-                    net.blocked.replace(before);
-                    let _ = self.rebuild_filter().await;
-                    return Err(error);
-                }
+                self.set_blocked(patterns.clone()).await?;
                 Ok(json!({
                     "patterns": patterns,
                     "message": match patterns.len() {
@@ -416,9 +514,7 @@ impl Browser {
                 }))
             }
             Call::Offline { offline } => {
-                net.offline.set(offline);
-                self.rebuild_filter().await?;
-                self.refresh_net_scripts();
+                self.set_offline(offline).await?;
                 Ok(json!({
                     "offline": offline,
                     "message": if offline {
@@ -561,29 +657,9 @@ impl Browser {
                 Ok(json!({ "extra_headers": listed }))
             }
             Call::Throttle { latency_ms, kbps } => {
+                self.set_throttling(latency_ms, kbps)?;
                 if latency_ms == 0 && kbps == 0 {
-                    if net.throttle.borrow_mut().take().is_some() {
-                        self.apply_network_preferences(
-                            &self.network,
-                            preferences::current(&self.preferences),
-                        );
-                    }
                     return Ok(json!({ "message": "The network is not slowed down." }));
-                }
-                if net.throttle.borrow().is_none() {
-                    let proxy = Throttle::start().map_err(|error| {
-                        failed(
-                            ErrorKind::Internal,
-                            format!("The throttling proxy could not start: {error}"),
-                        )
-                    })?;
-                    let settings = webkit6::NetworkProxySettings::new(Some(&proxy.address()), &[]);
-                    self.network
-                        .set_proxy_settings(webkit6::NetworkProxyMode::Custom, Some(&settings));
-                    net.throttle.replace(Some(proxy));
-                }
-                if let Some(proxy) = net.throttle.borrow().as_ref() {
-                    proxy.set(latency_ms, kbps);
                 }
                 let speed = match kbps {
                     0 => "no speed limit".to_owned(),
