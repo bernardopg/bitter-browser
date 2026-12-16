@@ -2,9 +2,10 @@
 //! Performance panels of a tab, in the tab's dock where the Web Inspector
 //! docks. The full Web Inspector remains available on F12 and from the
 //! panels' toolbar; one of the two holds the dock at a time.
+use super::console_panel::console_panel;
 use super::inspector::place;
 use super::*;
-use crate::webview::agent_log::{AgentLog, ConsoleMessage, clip};
+use crate::webview::agent_log::{AgentLog, clip};
 use crate::webview::tab::DevtoolsPanels;
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -170,7 +171,7 @@ fn render_counted(
 
 /// An empty state of a panel, as the brand book gives it: a compact status
 /// page in place of the list.
-fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
+pub(super) fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
     let page = adw::StatusPage::builder()
         .icon_name(icon)
         .title(title)
@@ -182,7 +183,7 @@ fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
 }
 
 /// A button of an empty state.
-fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
+pub(super) fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .label(label)
         .halign(gtk4::Align::Center)
@@ -193,7 +194,7 @@ fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
 }
 
 /// A button with an icon only: its tooltip is its accessible name.
-fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
+pub(super) fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .icon_name(icon)
         .tooltip_text(tooltip)
@@ -204,7 +205,7 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
 }
 
 /// A row of a panel's controls.
-fn toolbar() -> gtk4::Box {
+pub(super) fn toolbar() -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.add_css_class("devtools-toolbar");
     row
@@ -212,7 +213,7 @@ fn toolbar() -> gtk4::Box {
 
 /// A toolbar that scrolls sideways when the dock is narrower than its
 /// controls, so the panels take any size the person gives the dock.
-fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
+pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
     gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::External)
         .vscrollbar_policy(gtk4::PolicyType::Never)
@@ -319,83 +320,6 @@ fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box
     content.add_named(&unmatched, Some("unmatched"));
     content.set_visible_child_name("empty");
     page.append(&content);
-    if !network {
-        let input = gtk4::Entry::builder()
-            .placeholder_text("Evaluate JavaScript in this tab   ↵")
-            .margin_start(6)
-            .margin_end(6)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
-        input.add_css_class("monospace");
-        let web = view.web.downgrade();
-        let log = log.clone();
-        let history = Rc::new(RefCell::new(VecDeque::<String>::new()));
-        let keys = gtk4::EventControllerKey::new();
-        let saved = history.clone();
-        let pos = Rc::new(Cell::new(0usize));
-        let index = pos.clone();
-        keys.connect_key_pressed(move |controller, key, _, _| {
-            let items = saved.borrow();
-            match key {
-                gtk4::gdk::Key::Up => index.set((index.get() + 1).min(items.len())),
-                gtk4::gdk::Key::Down => index.set(index.get().saturating_sub(1)),
-                _ => return glib::Propagation::Proceed,
-            }
-            if let Some(entry) = controller.widget().and_downcast::<gtk4::Entry>() {
-                entry.set_text(
-                    items
-                        .get(items.len() - index.get())
-                        .map_or("", String::as_str),
-                );
-                entry.set_position(-1);
-            }
-            glib::Propagation::Stop
-        });
-        input.add_controller(keys);
-        input.connect_activate(move |entry| {
-            let Some(web) = web.upgrade() else { return };
-            let code = entry.text().to_string();
-            if code.trim().is_empty() {
-                return;
-            }
-            if history.borrow().len() >= 100 {
-                history.borrow_mut().pop_front();
-            }
-            history.borrow_mut().push_back(code.clone());
-            pos.set(0);
-            entry.set_text("");
-            let log = log.clone();
-            log.console.push(ConsoleMessage {
-                level: "›".into(),
-                text: clip(&code),
-                source: String::new(),
-            });
-            let editor = entry.downgrade();
-            web.evaluate_javascript(&code, None, None, gio::Cancellable::NONE, move |result| {
-                if editor.upgrade().is_none_or(|e| e.root().is_none()) {
-                    return;
-                }
-                let (level, text) = match result {
-                    Ok(value) if value.is_object() => (
-                        "‹",
-                        value
-                            .to_json(2)
-                            .unwrap_or_else(|| value.to_str())
-                            .to_string(),
-                    ),
-                    Ok(value) => ("‹", value.to_str().to_string()),
-                    Err(error) => ("error", error.to_string()),
-                };
-                log.console.push(ConsoleMessage {
-                    level: level.into(),
-                    text: clip(&text),
-                    source: String::new(),
-                });
-            });
-        });
-        page.append(&input);
-    }
     let log = log.clone();
     let weak = page.downgrade();
     glib::timeout_add_local(Duration::from_millis(300), move || {
@@ -578,6 +502,8 @@ pub(super) fn close_panels(view: &TabView) {
     for handler in panels.handlers {
         view.web.disconnect(handler);
     }
+    // The panels' state, such as the Console's, goes with them.
+    drop(panels.keep);
     if view
         .dock
         .end_child()
@@ -616,14 +542,20 @@ impl Browser {
         let log = self.start_diagnostics(view);
         Self::observe_current_page(view);
         let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
+        let mut console = None;
         for (name, title) in PANELS {
             let page = match name {
-                "console" => log_panel(view, &log, false),
+                "console" => {
+                    let (page, panel) = console_panel(view, &log);
+                    console = Some(panel);
+                    page
+                }
                 "network" => log_panel(view, &log, true),
                 _ => inspection_panel(view, title),
             };
             stack.add_titled(&page, Some(name), title);
         }
+        let console = console.expect("the console is one of the panels");
         let saved = self.inspector_layout.borrow().panel().to_owned();
         if stack.child_by_name(&saved).is_some() {
             stack.set_visible_child_name(&saved);
@@ -645,11 +577,18 @@ impl Browser {
         let keep = preserve.downgrade();
         let observed = log.clone();
         let ordinary = view.agent.get().is_none();
+        let shown = Rc::downgrade(&console);
         let mut handlers = vec![view.web.connect_load_changed(move |_, event| {
-            if ordinary
-                && event == webkit6::LoadEvent::Started
-                && keep.upgrade().is_some_and(|p| !p.is_active())
+            if event != webkit6::LoadEvent::Started || keep.upgrade().is_none_or(|p| p.is_active())
             {
+                return;
+            }
+            // The console's panel forgets the old page, also in a tab
+            // under automation, whose recorder it leaves alone.
+            if let Some(console) = shown.upgrade() {
+                console.clear();
+            }
+            if ordinary {
                 observed.console.list(true);
                 observed.network.list(true);
                 observed.sent.borrow_mut().clear();
@@ -720,6 +659,7 @@ impl Browser {
             frame,
             stack: stack.clone(),
             handlers,
+            keep: vec![console],
         }));
         let side = self.inspector_layout.borrow().side();
         let share = self.inspector_layout.borrow().share(side);
@@ -731,7 +671,7 @@ impl Browser {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::browser_tests::{Fixture, WAIT};
     use super::super::inspector::dock_length;
     use super::*;
@@ -858,7 +798,7 @@ mod tests {
         assert!(render(log, false, "warn", false).contains("×2"));
         let console = panel(&view, "console");
         // The list replaces the empty state once something is logged.
-        let content = find::<gtk4::Stack>(&console, None).unwrap();
+        let content = find::<gtk4::Stack>(&console, Some("console-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("list")));
         let input = console
@@ -866,22 +806,33 @@ mod tests {
             .unwrap()
             .downcast::<gtk4::Entry>()
             .unwrap();
+        // The input line's commands and results stay in the panel.
+        let lines = view.panels.borrow().as_ref().unwrap().keep[0]
+            .clone()
+            .downcast::<super::super::console_panel::Console>()
+            .unwrap();
         input.set_text("6 * 7");
         input.emit_activate();
-        assert!(wait_until(WAIT, || log
-            .console
-            .list(false)
-            .0
+        assert!(wait_until(WAIT, || lines
+            .list
+            .visible()
             .iter()
             .any(|m| m.level == "‹" && m.text == "42")));
         input.set_text("({ answer: 42 })");
         input.emit_activate();
-        assert!(wait_until(WAIT, || log
-            .console
-            .list(false)
-            .0
+        assert!(wait_until(WAIT, || lines
+            .list
+            .visible()
             .iter()
             .any(|m| m.level == "‹" && m.text.contains("answer"))));
+        assert!(
+            log.console
+                .list(false)
+                .0
+                .iter()
+                .all(|m| m.level != "‹" && m.level != "›")
+        );
+        drop(lines);
         screenshot("console");
         book.set_visible_child_name("network");
         assert!(wait_until(WAIT, || render(log, true, "/data", true).contains("answer")));
@@ -1126,7 +1077,7 @@ mod tests {
     }
 
     /// The median time of `run`, in milliseconds.
-    fn median_ms(mut run: impl FnMut()) -> f64 {
+    pub(in crate::window) fn median_ms(mut run: impl FnMut()) -> f64 {
         let mut times: Vec<f64> = (0..15)
             .map(|_| {
                 let started = std::time::Instant::now();
