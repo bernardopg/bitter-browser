@@ -748,6 +748,15 @@ impl Browser {
         if let Some((log, script)) = &view.diagnostics.get() {
             if !running {
                 view.content.add_script(script);
+                // The document on screen paused its reports when capture
+                // last stopped (`panels::close_panels`).
+                view.web.evaluate_javascript(
+                    "window.__bitterAgentConsole?.resume?.()",
+                    None,
+                    None,
+                    gio::Cancellable::NONE,
+                    |_| {},
+                );
             }
             return log.clone();
         }
@@ -914,7 +923,11 @@ impl Browser {
                     if let Some(response) = resource.response() {
                         entry.status = response.status_code();
                         entry.mime = response.mime_type().map(Into::into).unwrap_or_default();
-                        entry.size = response.content_length();
+                        // The engine gives `u64::MAX` when the server
+                        // announced no length (seen for media).
+                        entry.size = Some(response.content_length())
+                            .filter(|length| *length != u64::MAX)
+                            .unwrap_or(0);
                         entry.response_headers = headers(response.http_headers());
                     }
                 };
@@ -943,13 +956,41 @@ impl Browser {
                         log.keep_body(&entry, bytes, false);
                     });
                 });
+                // A redirect: the engine sends the request again, to the
+                // address the answer named. The signal also comes for the
+                // first request, without an answer.
+                let redirected = Rc::downgrade(&entry);
+                resource.connect_local("sent-request", false, move |values| {
+                    let request = values.get(1)?.get::<webkit6::URIRequest>().ok()?;
+                    let answer = values
+                        .get(2)?
+                        .get::<Option<webkit6::URIResponse>>()
+                        .ok()
+                        .flatten()?;
+                    let entry = redirected.upgrade()?;
+                    let mut entry = entry.borrow_mut();
+                    if entry.redirects.len() < 20 {
+                        entry.redirects.push((
+                            answer.status_code(),
+                            clip(request.uri().as_deref().unwrap_or("")),
+                        ));
+                    }
+                    None
+                });
                 let failing = Rc::downgrade(&entry);
                 resource.connect_failed(move |resource, error| {
                     let Some(entry) = failing.upgrade() else {
                         return;
                     };
                     answered(resource, &entry);
-                    entry.borrow_mut().error = Some(clip(error.message()));
+                    let mut entry = entry.borrow_mut();
+                    entry.error = Some(clip(error.message()));
+                    // A content filter, a blocked address or offline mode,
+                    // not a download that took the load over.
+                    entry.blocked = error.domain()
+                        == <webkit6::PolicyError as glib::error::ErrorDomain>::domain()
+                        && !error.matches(webkit6::PolicyError::FrameLoadInterruptedByPolicyChange);
+                    drop(entry);
                     also_ended();
                 });
             });

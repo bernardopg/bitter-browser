@@ -152,6 +152,23 @@ What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
 engine's minor version changes.
 
 - No CPU profile, flame chart, CPU throttling or heap snapshot.
+- A request a content filter blocks before it starts is never reported
+  (no `resource-load-started`), so the Network panel and automation cannot
+  list it; a block after a redirect fails with `WebKitPolicyError` and is
+  listed as *Blocked*. Requests to a restricted port are not reported
+  either (2.54.5, 2026-12-16).
+- A service worker's own requests are not reported. A request of the
+  page that the worker answers is listed as an ordinary request, with the
+  worker's answer and nothing that says the worker gave it; the worker's
+  script is listed when the page registers it (2.54.5, 2026-12-16,
+  `a_service_worker_and_what_the_engine_reports`).
+- No phases (DNS, connection, waiting) for a request, except what the
+  page's own timing entries give: the Network panel's *Timing* has them
+  for the page's own requests, not for frames or for sites that do not
+  allow their timing to be read (2.54.5, 2026-12-16).
+- No count of the bytes a response took on the wire: the Network panel's
+  "transferred" is the length the server announced, and headers are not
+  counted (2.54.5, 2026-12-16).
 - A persistent network session's disk cache is watched after the session
   ends, by a monitor that is never disconnected
   (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5). One network

@@ -166,20 +166,31 @@ candidate.**
 
 **Sprint 11 — 2027-02-22 to 2027-02-28 — M6: Console.**
 
-- [ ] DEV-04.1, DEV-04.2, DEV-04.5 — List, filters, copy and save.
+- [x] DEV-04.1, DEV-04.2, DEV-04.5 — List, filters, copy and save. Done
+  on 2026-12-16, ahead of its sprint (branch `dev/dev-04-console-list`):
+  the browser tests of `window::console_panel`.
 - [ ] DEV-04.3, DEV-04.4 — Input and errors.
 - [ ] DEV-04.6 — Tests of the whole panel.
 
 **Sprints 12 and 13 — 2027-03-01 to 2027-03-14 — M6: Network.**
 
-- [ ] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary.
-- [ ] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls.
-- [ ] DEV-05.7 — Tests of the whole panel.
+- [x] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary. Done on
+  2026-12-16, ahead of its sprint (branch `dev/dev-05-network-list`): the
+  browser tests of `window::panels::network`.
+- [x] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls. Done on
+  2026-12-16, ahead of its sprint (branch `dev/dev-05-network-details`):
+  `details_show_headers_parameters_bodies_and_timing` and
+  `the_panel_sets_the_window_network_conditions` in
+  `window::panels::network`.
+- [x] DEV-05.7 — Tests of the whole panel. Done on 2026-12-16: the browser
+  tests of `window::panels::network`, with
+  `a_service_worker_and_what_the_engine_reports`.
 - [ ] Release 0.12.0. M6 review with the closed-panel measurement.
 
 **Sprints 14 and 15 — 2027-03-15 to 2027-03-28 — M7: Storage and polish.**
 
-- [ ] DEV-06.1 to DEV-06.3 — Storage panel.
+- [x] DEV-06.1 to DEV-06.3 — Storage panel. Done on 2026-12-16: the
+  three browser tests of `window::storage_panel::tests`.
 - [ ] DEV-08.2, DEV-08.3 — Commands, shortcuts and keyboard. DEV-08.2
   done on 2026-12-16, ahead of its sprint (branch
   `dev/dev-08-2-panel-commands`); DEV-08.3 open.

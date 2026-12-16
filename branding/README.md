@@ -279,8 +279,15 @@ Rules:
   (`.shortcut-keys`).
 - **Bars.** Waterfall bars are 6 px high in Comfortable and 4 px in the
   other densities, with round ends, like the download progress bars.
-- Syntax colors in response bodies are DEV-05.3's; they follow the same
-  rules and checks.
+- **Syntax colors** in response bodies and request bodies (DEV-05.3):
+  keys, tags, properties and keywords in `@accent_color`, quoted text in
+  `@success_color`, comments in italic in the text color; numbers and
+  punctuation stay plain. The colors come from the style in use, so they
+  follow the dark style and the accent. Measured on the text view's
+  background (`window::panels::network::tests::syntax_colors_are_readable_in_light_and_dark`,
+  blue accent, 2026-12-16): accent 6.1:1 and success 5.3:1 in light,
+  10.0:1 and 11.2:1 in dark. Colors stop after the first 512 KiB of a
+  body.
 
 **Contrast.** WCAG 2.2 ratios, against the list background, the toolbar
 background and a selected row (the lowest of the nine accent colors):
@@ -311,7 +318,8 @@ The panels follow the browser's three densities. The density class is on
 the window's root (`density-compact`, `density-ultra-compact`; see
 `chrome::density_class`), so a panel inside the dock gets it. Since
 DEV-08.1 the panels live in the dock, and their toolbars follow the
-heights below; the lists follow them with DEV-04.1 and DEV-05.1.
+heights below. The Storage list follows them since DEV-06, and the
+other lists follow them with DEV-04.1 and DEV-05.1.
 
 | Density | List row (minimum) | Data text | Panel toolbar (minimum) | Waterfall bar |
 | --- | --- | --- | --- | --- |
@@ -346,7 +354,7 @@ say what to do; the voice of this book.
 | --- | --- | --- | --- | --- | --- |
 | Console | No messages | `text-x-generic-symbolic` | No messages | Messages this page logs from now on appear here. Reload the page to see what it logs while loading. | Reload |
 | Network | No requests | `network-transmit-receive-symbolic` | No requests | Requests this tab makes from now on appear here. Reload the page to record its own. | Reload |
-| Storage | The site stores nothing | `drive-harddisk-symbolic` | Nothing stored | This site has no cookies, local storage or session storage. | — |
+| Storage | The area shown is empty | `drive-harddisk-symbolic` | Nothing stored | The area's own: This site has no cookies. / This site has no local storage. / This tab has no session storage for this site. | — |
 | Storage | Reading failed | `dialog-warning-symbolic` | Storage not read | The error, as the engine gave it. | Try Again |
 | Any list | The filter hides every row | `edit-find-symbolic` | No matches | Nothing matches “*filter*”. | Clear Filter |
 | Any panel | The tab shows a page of the browser (`bitter:`) or no page | `action-unavailable-symbolic` | Nothing to inspect | Bitter DevTools reads web pages. This tab shows a page of the browser itself. | — |

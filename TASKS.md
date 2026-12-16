@@ -55,7 +55,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | In progress |
 | [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | In progress |
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
-| [DEV-06](#dev-06--storage-panel) | Storage panel | P1 | M7 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
 | [PRD-02](#prd-02--threat-model-review) | Threat model review | P0 | Owner track | Owner | Waiting for the owner |
@@ -696,32 +695,47 @@ names three panels, and the Web Inspector covers both.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): repeated messages grouped, a
-filter by text, source or level, *Preserve log*, *Clear*, *Copy*, and a
-line that evaluates JavaScript with history. Missing against the
-subtasks: a virtualized list (it is a text view), multi-line input and an
-object tree, stacks with a link to the Web Inspector, saving as text, and
-the tests of DEV-04.6; two browser tests cover the panels today
-(`native_panels_follow_their_tab_and_stop_recording` and, for the dock,
-`the_panels_dock_and_keep_their_tab_and_size_after_a_restart`). Found by DEV-03.1
-on 2026-12-16 ([ADR 0002](docs/adr/0002-developer-tools.md#findings)):
-*Clear* empties the recorder an automation client reads, and the input
-line writes its commands and results into it; both must stay in the
-panel (DEV-04.2, DEV-04.3). *Clear browsing data* does not empty the
-recorders of open panels, console and network alike; DEV-04.6 tests it.
+**Status:** In progress. DEV-04.1, DEV-04.2 and DEV-04.5 are done (branch
+`dev/dev-04-console-list`, 2026-12-16): the Console is a virtualized
+`GtkListView` (`window/console_panel.rs`, on the shared list of
+`window/panel_list.rs`) with the level's icon and color, source, time
+and repeat count per row, a level menu and a text filter, *Preserve log*,
+*Clear*, *Copy Message* (Ctrl+C and the row's menu), *Copy All* and *Save
+as Text*. The panel keeps its place in the recorder by message numbers
+(`Buffer::since`), so *Clear* and the input line no longer change what an
+automation client reads ([ADR 0002](docs/adr/0002-developer-tools.md#findings),
+finding 1, fixed for the console). With 10,000 messages the recorder
+keeps the newest 500 and the list says how many it dropped; on
+2026-12-16, in a debug build on a busy machine (load average about 21),
+the last message showed 0.3 to 3.5 s after the navigation began, the list
+scrolled to its first row in 18 to 323 ms and to its last in 7 to 25 ms,
+and a refresh that replaces all 500 rows took a median of 18 to 50 ms
+(`ten_thousand_messages_keep_the_console_responsive` prints them).
+Missing: multi-line input and an object tree (DEV-04.3), stacks with a
+link to the Web Inspector (DEV-04.4), the tests of DEV-04.6 (a page that
+throws and *Clear browsing data*, which still does not empty the
+recorders of open panels, console and network alike).
 
-- [ ] **DEV-04.1 — List.** Messages with level, text, source (file and
+- [x] **DEV-04.1 — List.** Messages with level, text, source (file and
   line), repeat count and time, in a virtualized list (`GtkListView`).
-- [ ] **DEV-04.2 — Filters.** By level, by text, *Preserve log* across
-  navigations, *Clear*.
+  Done on 2026-12-16:
+  `window::console_panel::tests::the_console_lists_every_level_and_preserves_the_log`
+  and `ten_thousand_messages_keep_the_console_responsive`.
+- [x] **DEV-04.2 — Filters.** By level, by text, *Preserve log* across
+  navigations, *Clear*. Done on 2026-12-16:
+  `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`
+  (filters, *Clear* leaves the recorder alone) and
+  `the_console_lists_every_level_and_preserves_the_log` (*Preserve log*).
 - [ ] **DEV-04.3 — Input.** A line that runs an expression in the page's
   main world, with history (Up and Down) and multi-line entry
   (Shift+Enter); results as text, objects as an expandable tree.
+  Since DEV-04.2 its commands and results stay in the panel.
 - [ ] **DEV-04.4 — Errors.** Errors with their stack; a click on a source
   opens the Web Inspector (it cannot be sent to a line: the tooltip says
   so).
-- [ ] **DEV-04.5 — Copy and save.** Copy a message, copy all, save as
-  text.
+- [x] **DEV-04.5 — Copy and save.** Copy a message, copy all, save as
+  text. Done on 2026-12-16:
+  `window::console_panel::tests::clear_filters_copy_and_save_leave_the_recorder_alone`.
 - [ ] **DEV-04.6 — Tests.** Browser tests on a loopback page that logs
   every level, throws, logs before the panel opens and floods 10,000
   messages.
@@ -734,63 +748,91 @@ with its tests.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): timing bars, status, method,
-type and address; a filter by address or status; *Details* with headers
-and a preview of text bodies; *Copy HAR*; *Preserve log*; *Clear*.
-Missing: a virtualized list, filters by type, query and form parameters,
-colored bodies and images, copy as `curl`, the controls of DEV-05.5, the
-summary and the tests of DEV-05.7. Found by DEV-03.1 on 2026-12-16
-([ADR 0002](docs/adr/0002-developer-tools.md#findings)): *Clear* empties
-the recorder an automation client reads (DEV-05.2 keeps it in the
-panel), and after the panel closes the document on screen keeps copying
-each `fetch` response to the browser, which drops it, until the tab
-navigates.
+**Status:** In progress: the seven subtasks are done (pull request #185,
+branch `dev/dev-05-network-list`, and branch `dev/dev-05-network-details`,
+2026-12-16), and the task waits for one rule of ADR 0002 that DEV-04.6
+brings: clearing browsing data must empty the recorders of open panels
+(finding 2) before DEV-04 and DEV-05 close. `window/panels/network.rs`
+reads the tab's recorder and lists the same entries as `page.network`
+(`bitter-cli agent network`) for the same page: a `GtkColumnView` with
+name, method, status, type, initiator, size, time and waterfall columns;
+filters by type, status class and text; *Preserve log*, and *Clear* that
+hides entries in the panel only; the summary line. *Details*
+(`network/details.rs`) has four pages: *Headers* (with the redirects the
+recorder now keeps for each request; secret headers masked), *Payload*
+(query string, and the form fields or body the page reported),
+*Response* (text up to the 2 MiB of DEV-03.2, syntax colors on the first
+512 KiB from a lexer of its own in `network/highlight.rs`, in the accent
+and success colors of the style, measured at 6.1 and 5.3:1 in light and
+10.0 and 11.2:1 in dark; JSON formatted; an image as a picture; a message
+for a binary or larger body) and *Timing* (the phases of the page's own
+timing entries). The row menu copies a request as `curl`
+(`network/export.rs`, quoted for a POSIX shell, without cookies and
+authorization unless the person chooses the item that says it includes
+them), copies its address, and blocks or unblocks it; *Export* saves or
+copies HAR through `bitter_agent::har`, which now also writes the request
+body and the redirect. *Offline*, the throttling profiles and the blocked
+addresses call automation's own functions (`Browser::set_offline`,
+`set_throttling`, `set_blocked`), so they hold for the whole window as
+automation's do (decision log, 2026-12-16); the panel shows limits a
+program set. Engine limits found: a request a filter blocks before it
+starts, and a service worker's own requests, are never reported
+(`BACKLOG.md`). `scripts/devtools-bench.py` still times the old text
+rendering of the network; DEV-09.1 measures the list.
 
-- [ ] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
+- [x] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
   time and a waterfall column, virtualized; failed and blocked requests
-  marked.
-- [ ] **DEV-05.2 — Filters.** By type (document, script, style, image,
+  marked. Done on 2026-12-16:
+  `window::panels::network::tests::the_network_panel_lists_types_and_statuses_and_filters_them`
+  and
+  `window::panels::network::tests::the_panel_lists_what_automation_reads_and_clears_only_itself`
+  (blocked).
+- [x] **DEV-05.2 — Filters.** By type (document, script, style, image,
   font, fetch and XHR, media, other), by status class and by text;
-  *Preserve log*; *Clear*.
-- [ ] **DEV-05.3 — Details.** Request and response headers, query and
+  *Preserve log*; *Clear*. Done on 2026-12-16: the first test above for
+  the filters,
+  `window::panels::network::tests::preserve_log_keeps_requests_and_a_closed_panel_stops_the_page_reports`
+  and the second test above for *Preserve log* and *Clear*.
+- [x] **DEV-05.3 — Details.** Request and response headers, query and
   form parameters, timing, and the response body: text with syntax colors
   for JSON, HTML, CSS and JavaScript, images shown, up to the limit of
-  DEV-03.2.
-- [ ] **DEV-05.4 — Export.** HAR (the automation layer's `har.rs`) and
-  copy as `curl`.
-- [ ] **DEV-05.5 — Controls.** For the tab, what automation already has:
-  throttling profiles, offline, and blocking a request's address from its
-  menu.
-- [ ] **DEV-05.6 — Summary.** Requests, transferred and total size, load
-  time.
-- [ ] **DEV-05.7 — Tests.** Browser tests against loopback fixtures:
+  DEV-03.2. Done on 2026-12-16:
+  `window::panels::network::tests::details_show_headers_parameters_bodies_and_timing`,
+  `window::panels::network::tests::syntax_colors_are_readable_in_light_and_dark`
+  and the unit tests of `window::panels::network::details` and
+  `window::panels::network::highlight`.
+- [x] **DEV-05.4 — Export.** HAR (the automation layer's `har.rs`) and
+  copy as `curl`. Done on 2026-12-16:
+  `details_show_headers_parameters_bodies_and_timing` (HAR, `curl` with
+  and without secrets, the words of the menu),
+  `window::panels::network::export::tests::a_curl_command_leaves_secrets_out_unless_asked`,
+  `window::panels::network::export::tests::quotes_survive_a_shell` and
+  `har::tests::requests_become_har_entries`.
+- [x] **DEV-05.5 — Controls.** What automation already has: throttling
+  profiles, offline, and blocking a request's address from its menu. For
+  the window, shared with automation (decision log, 2026-12-16). Done on
+  2026-12-16:
+  `window::panels::network::tests::the_panel_sets_the_window_network_conditions`.
+- [x] **DEV-05.6 — Summary.** Requests, transferred and total size, load
+  time. Done on 2026-12-16:
+  `window::panels::network::tests::statuses_rows_and_the_summary_read_the_recorder`
+  and the summary checks of
+  `the_network_panel_lists_types_and_statuses_and_filters_them`.
+- [x] **DEV-05.7 — Tests.** Browser tests against loopback fixtures:
   redirects, 404, blocked, throttled, a large body, a binary body, and a
-  service worker if the engine reports it.
+  service worker if the engine reports it. Done on 2026-12-16: redirects,
+  404, a large body (958 kB of JSON, shown in 0.4 s), one over the limit
+  and a binary body in `details_show_headers_parameters_bodies_and_timing`;
+  blocked and throttled in `the_panel_sets_the_window_network_conditions`
+  and `the_panel_lists_what_automation_reads_and_clears_only_itself`; the
+  service worker in
+  `window::panels::network::tests::a_service_worker_and_what_the_engine_reports`,
+  which records what WebKitGTK 2.54.5 reports: the worker's script and the
+  page's requests it answers, not the worker's own requests.
 
 *Done when* the seven pass their tests and the panel lists the same
 entries as `bitter-cli agent network` for the same page. Two pull
 requests: 05.1, 05.2 and 05.6, then 05.3 to 05.5.
-
-### DEV-06 — Storage panel
-
-P1 · M7 · Depends: DEV-03, DEV-08.1 · Agent
-
-**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): local storage, session storage
-and the cookies a page's scripts can see, read, set and remove through
-`window/inspect.js`, shared with the MCP debugger's `js_inspect`.
-Missing: `HttpOnly` cookies and the cookie flags, expiry, clearing site
-data, and a browser test per item.
-
-- [ ] **DEV-06.1 — Cookies.** Of the site: list, edit value and expiry,
-  delete, clear; `HttpOnly`, `Secure` and `SameSite` shown.
-- [ ] **DEV-06.2 — Local and session storage.** List, edit, delete,
-  clear, through a script in an isolated world. A named script world used
-  only through `call_async_javascript_function` loses its globals when
-  each call ends (found 2026-12-06): keep no state in it.
-- [ ] **DEV-06.3 — Clear site data.** With the same rules as Preferences.
-
-*Done when* edits show in the page at once, survive a reload where the
-storage does, and each item has a browser test.
 
 ### DEV-09 — Verification of the developer tools
 

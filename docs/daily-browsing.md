@@ -178,6 +178,16 @@ cannot open files on your computer or the browser's own pages, and a link
 for another application, such as `mailto:`, asks first. The
 [navigation policy](navigation-policy.md) lists every rule.
 
+A tab that shows a file from your computer (a `file:` address) comes
+back when the browser restarts, as other tabs do. The session keeps the
+file's path in the encrypted profile. History and quick access still leave
+local files out, and a private tab is never kept. If the file was moved or
+deleted, the tab shows "Could not load this page"; reload it when the file
+is back. The Flatpak can read only your download folder and files the
+desktop hands to it, such as a file opened with the browser from a file
+manager. After a restart, a file from elsewhere may show the same page:
+open it again the same way.
+
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
 retry; a refused certificate page says why, such as an expired certificate
@@ -285,28 +295,75 @@ where the Web Inspector docks: on the same side and at the same size.
 moves them too. Each tab has its own panels. Reload the page to capture
 startup messages and requests. Close the panels with the close button of
 their toolbar to stop recording in an ordinary tab. An automation client
-that is already watching a tab shares the log, including clears.
+that is already watching a tab shares the log. The Console's and the
+Network panel's **Clear** empty only the panel, and the client keeps
+reading every message and request.
 
-- **Console** groups adjacent identical messages from the same source.
-  Filter by text, source or level. Type JavaScript and press Enter to
-  evaluate it. Up and Down recall commands. Only execute code you trust.
-- **Network** shows timing bars, status, method, content type and URL.
-  Filter by URL or status, then turn on **Details** for headers and a
-  preview of retained text responses. **Copy HAR** copies the full log,
-  including entries hidden by the filter. Known credential headers are
-  masked. URLs, bodies and console messages can still contain secrets.
+- **Console** lists each message with its level, source, time and repeat
+  count; adjacent identical messages from the same source make one row.
+  A long message shows its first line: press Enter or double-click the
+  row for all of it. Filter by text or source, and choose the levels in
+  the **All Levels** menu. Ctrl+C or the row's menu copies a message;
+  **Copy All** and **Save as Text** take the rows the filter shows. Type
+  JavaScript and press Enter to evaluate it: the command and its result
+  appear in the panel only. Up and Down recall commands. Only execute
+  code you trust.
+- **Network** lists each request with its address, method, status, type,
+  initiator, size, time and a waterfall bar. Errors and 4xx answers carry
+  an icon and a color; a request with no answer says *Failed*, and one
+  the browser blocked after a redirect (a content filter, a blocked
+  address, offline mode) says *Blocked*. A request a filter blocks before
+  it starts is not listed: the engine does not report it. Filter by type,
+  by status or by text (address, method, status or type). The line at
+  the bottom counts the requests, the bytes transferred and decoded, and
+  the time from the start of the first request to the end of the last,
+  for the rows the filters show. **Clear** hides the requests so far.
+  Select a request and turn on **Details**. *Headers* shows the address,
+  status, redirects, type, size and time, and the request and response
+  headers. *Payload* shows the query string, and the form fields or the
+  body the page sent with `fetch`, `XMLHttpRequest` or a form. *Response*
+  shows the body: text with colors for JSON (formatted), HTML, CSS and
+  JavaScript, colored up to the first 512 KiB; an image as a picture;
+  a message for a binary body, or one over 2 MiB (read it with
+  `bitter-cli agent body`). *Timing* shows the phases the page measured
+  for its own requests. Right-click a row, or press the menu key, to
+  copy it as a `curl` command (without cookies and authorization, or
+  with them if you choose that item), copy its address, or block its
+  address. **Copy** copies the rows shown; **Export** saves or copies
+  every request since the last clear as HAR, also those the filters
+  hide. **Offline** cuts the window's tabs off from the network, and the
+  throttling list slows them down: Fast 4G (40 ms, 9,000 kbit/s), Slow
+  4G (150 ms, 1,600 kbit/s), 3G (300 ms, 750 kbit/s) or Slow 3G (400 ms,
+  400 kbit/s). These conditions and the blocked addresses hold for every
+  tab of the window and are the same ones `bitter-cli agent offline`,
+  `agent throttle` and `agent block` set; **N blocked** unblocks them
+  all. Known credential headers are masked in *Details* and HAR. URLs,
+  bodies and console messages can still contain secrets.
 - **Elements** takes a selector. Refresh to see the first match, box,
   children and computed styles. Enter a CSS property and value to set
   an inline declaration. Remove deletes that inline declaration.
-- **Storage** reads local storage, session storage or cookies visible
-  to JavaScript. Choose an area and refresh. Set writes a key, and
-  Remove deletes it. Cookie writes use the root path. Changes affect
-  the real site and can persist after closing the panel.
+- **Storage** lists the site's cookies, local storage or session
+  storage; choose the area at the left of its toolbar. Cookies come from
+  the browser's cookie store, so cookies that scripts cannot read
+  (`HttpOnly`) are listed too, with domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to put it in
+  the fields, change the value (and, for a cookie, the expiry, as
+  `YYYY-MM-DD HH:MM` in local time, or empty for a session cookie), and
+  press **Save** or Enter. A name that is not listed makes a new entry; a
+  new cookie belongs to the page's host and the root path. The trash
+  button removes the entry named in the fields, and **Clear All** removes
+  every entry of the area. **Clear Site Data…** asks first, then removes
+  the site's cookies, local and session storage, databases, service
+  workers and caches of its scripts, as **Clear Browsing Data** does for
+  cookies and site data; this signs you out of the site. The panel reads
+  the area again when the page has loaded. Changes affect the real site
+  and persist after the panel closes.
 - **Performance** takes a snapshot of navigation timing, node count
   and up to 100 recent performance entries. Refresh after an interaction.
 
-The log holds the last 500 messages and 500 requests. **Preserve log**
-keeps them across navigation. Bodies are limited to 2 MiB each and
+The log holds the last 500 messages and 500 requests; the Console says
+how many older messages it dropped. **Preserve log** keeps them across
+navigation. Bodies are limited to 2 MiB each and
 32 MiB in total. Text previews stop at 2,000 characters. The
 **Web Inspector** button of the toolbar closes the panels and opens the
 Web Inspector in the same dock, for the full tree, JavaScript

@@ -34,6 +34,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- **Tabs on local files are restored.** A tab that shows a file from
+  your computer (a `file:` address) now comes back after a restart, as in
+  Firefox, instead of as a New Tab. The session keeps the file's path and
+  title in the encrypted profile. Private tabs are still never saved, and
+  history and quick access still leave local files out. A file that is
+  gone, or that the Flatpak cannot read, shows the usual "Could not load
+  this page".
 - **Bitter DevTools opens in the tab's dock.** The panels no longer open
   in a window of their own. They take the dock where the Web Inspector
   docks, on its side and at its size, with tabs for Console, Network,
@@ -42,6 +49,48 @@ All notable changes to Bitter Browser are documented here. The format follows
   inspector in the same place. Empty lists, a filter that hides every
   row, storage that cannot be read and pages of the browser itself each
   say so.
+- **The Network panel lists requests in a table.** Each request has its
+  address, method, status, type, initiator, size, time and a waterfall
+  bar, in a list that draws only the rows on screen. Errors and 4xx answers are marked with an icon and color, failed
+  requests say *Failed*, and requests the browser blocked after a
+  redirect say *Blocked*. Filter by type (document, script, style, image,
+  font, fetch and XHR, media, other), by status or by text. A line at the
+  bottom counts the requests, the bytes transferred and decoded, and the
+  load time, with "3 of 12 requests" when a filter is on.
+- **The Network panel shows the details of a request.** Select a request
+  and turn on **Details**: *Headers* lists the address, status, redirects,
+  type, size and time and both sets of headers; *Payload* the query
+  string and the form fields or body the page sent; *Response* the body,
+  with colors for JSON, HTML, CSS and JavaScript (JSON is formatted), a
+  picture for an image, and a message for a binary body or one over
+  2 MiB; *Timing* the phases the page measured. The menu of a row (right
+  click, or the menu key) copies the request as a `curl` command, without
+  cookies or authorization unless you choose the item that includes them,
+  copies its address, and blocks or unblocks its address. **Export** saves
+  or copies the requests as HAR, with the bodies the page sent and secret
+  headers masked. **Offline** and a throttling profile (Fast 4G, Slow 4G,
+  3G, Slow 3G) slow the window's tabs down, as `bitter-cli agent offline`
+  and `agent throttle` do, and the panel shows limits a program set.
+- **The Storage panel shows every cookie of the site and clears site
+  data.** Bitter DevTools' **Storage** panel now lists the site's cookies
+  from the browser's cookie store, so cookies hidden from scripts
+  (`HttpOnly`) show too, with their domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to change its
+  value or expiry, delete it, or clear all of them. Local and session
+  storage are a list too, with the same editing, and the panel reads them
+  again after the page reloads. **Clear Site Data…** asks first, then
+  removes the site's cookies, storage and databases, as **Clear Browsing
+  Data** does for cookies and site data, and leaves other sites alone.
+- **The Console is a list.** Each message is a row with an icon and a
+  color for its level, its source, the time and how many times it
+  repeated; a long message shows its first line, and all of it on Enter or
+  a double click. Messages can be filtered by level as well as by text.
+  **Copy Message** (Ctrl+C or the row's menu), **Copy All** and **Save as
+  Text** take the messages the filter shows. When a page logs more than
+  the panel keeps, the list says how many older messages were dropped.
+  **Clear**, a navigation without **Preserve log** and the JavaScript line
+  change only the panel: a program that drives the tab through automation
+  still reads every message the page logged, and none of the panel's own.
 - **A refused certificate says why.** The "Secure connection failed" page
   now names the problem: an expired certificate, one not valid yet, one
   issued for another site, or one from an authority the system does not
@@ -52,6 +101,24 @@ All notable changes to Bitter Browser are documented here. The format follows
 - **Keys keep working after a window closes with the command palette
   open.** The palette stayed behind, unseen, and took the keys of the
   browser's other windows. It now closes with its window.
+- **Throttling reaches private tabs and outlasts a change of settings.**
+  The throttling of `bitter-cli agent throttle` slowed only the window's
+  ordinary tabs, and a change of the network preferences turned it off.
+  It now covers the private session too and stays until it is ended.
+- **The body of a redirected `fetch` can be read.** The page's copy of a
+  response that followed a redirect was dropped, so `bitter-cli agent
+  body` and the Network panel often had no body for it.
+- **Clear in the Network panel no longer empties what a program reads.**
+  It hid the requests from an automation client that watched the same
+  tab. It now hides them in the panel only, and so does a navigation
+  while **Preserve log** is off.
+- **Closing Bitter DevTools stops the page's reports.** The page on
+  screen kept copying each `fetch` response and console message to the
+  browser, which dropped them, until the tab navigated. It now stops when
+  the panels close and starts again when they open.
+- **A request without an announced length no longer reports an enormous
+  size.** The automation tools reported 18,446,744,073,709,551,615 bytes
+  for media requests whose server announced no length; they now report 0.
 - **A removed profile's cache stays removed.** The engine keeps the
   session of a profile you switched away from for a while, and it wrote
   that profile's web cache to disk again a few seconds after the profile

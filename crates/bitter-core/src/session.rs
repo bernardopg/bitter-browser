@@ -161,8 +161,14 @@ pub fn clean_name(name: &str, fallback: &str) -> String {
 }
 
 impl SavedTab {
+    /// A tab for the session. Web addresses without credentials, local
+    /// files and some internal pages are saved; any other address becomes
+    /// a new tab. A local file is saved with its path and title, as in
+    /// Firefox: the session is inside the encrypted profile. History and
+    /// pins still leave files out.
     pub fn new(uri: &str, title: &str) -> Self {
-        let uri = if persistable(uri) { uri } else { HOME_URI };
+        let keep = persistable(uri) || local_file(uri);
+        let uri = if keep { uri } else { HOME_URI };
         let title = if uri == HOME_URI { "New Tab" } else { title };
         Self {
             uri: uri.into(),
@@ -180,6 +186,13 @@ impl SavedTab {
         self.folder = folder.filter(|id| valid_id(id)).map(str::to_owned);
         self
     }
+}
+
+/// A well-formed `file:` address that a tab may keep in the session.
+fn local_file(uri: &str) -> bool {
+    uri.len() <= 4096
+        && !uri.chars().any(char::is_control)
+        && url::Url::parse(uri).is_ok_and(|url| url.scheme() == "file")
 }
 
 fn persistable(uri: &str) -> bool {
@@ -372,16 +385,91 @@ mod tests {
         };
         session.workspaces[1].tabs = [
             SavedTab::new("https://example.test/", "Example"),
-            SavedTab::new("file:///home/someone/private", "Private file"),
+            SavedTab::new("file:///home/someone/notes.html", "Notes"),
             SavedTab::new("https://user:pass@example.test/", "Credentials"),
+            SavedTab::new("about:blank", "Blank"),
         ]
         .into();
         session.workspaces[1].selected = 2;
         save(&path, session.clone()).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("pass"));
-        assert!(!raw.contains("private"));
-        assert_eq!(load(&path).unwrap(), session);
+        assert!(!raw.contains("Credentials"));
+        assert!(!raw.contains("about:"));
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, session);
+        let uris: Vec<&str> = loaded.workspaces[1]
+            .tabs
+            .iter()
+            .map(|tab| tab.uri.as_str())
+            .collect();
+        assert_eq!(
+            uris,
+            [
+                "https://example.test/",
+                "file:///home/someone/notes.html",
+                HOME_URI,
+                HOME_URI
+            ]
+        );
+        assert_eq!(loaded.workspaces[1].tabs[1].title, "Notes");
+    }
+
+    /// A tab on a local file is saved with its address and title, like a
+    /// web page, and comes back from the session file unchanged.
+    #[test]
+    fn local_file_tabs_keep_their_address_and_title() {
+        for uri in [
+            "file:///home/someone/notes.html",
+            "file:///tmp/a%20b.txt",
+            "file://host/share/report.pdf",
+            "FILE:///tmp/upper.html",
+        ] {
+            let saved = SavedTab::new(uri, "Report");
+            assert_eq!(
+                (saved.uri.as_str(), saved.title.as_str()),
+                (uri, "Report"),
+                "{uri}"
+            );
+        }
+        // Broken or oversized file addresses still become a new tab.
+        let long = format!("file:///tmp/{}", "x".repeat(5000));
+        for uri in ["file:///tmp/line\nbreak", long.as_str()] {
+            assert_eq!(SavedTab::new(uri, "x").uri, HOME_URI, "{uri}");
+        }
+        assert_eq!(SavedTab::new("file:///tmp/\u{7}", "x").uri, HOME_URI);
+        // Quick-access pins still refuse local files.
+        assert_eq!(SavedPin::new("file:///tmp/a.html", "A"), None);
+    }
+
+    /// Session files written while file tabs were saved as marked new tabs
+    /// still load: the mark is ignored and the tab stays a new tab.
+    #[test]
+    fn sessions_with_the_old_local_file_mark_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"session":{"workspace":"main","workspaces":[{"tabs":[
+                {"uri":"bitter://newtab","title":"New Tab","local_file":true},
+                {"uri":"file:///tmp/b.html","title":"B"}
+            ],"selected":1},{"tabs":[],"selected":0}]}}"#,
+        )
+        .unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(
+            loaded.workspaces[0].tabs,
+            [
+                SavedTab::new(HOME_URI, "New Tab"),
+                SavedTab::new("file:///tmp/b.html", "B")
+            ]
+        );
+        save(&path, loaded).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("local_file")
+        );
     }
 
     #[test]
@@ -411,10 +499,17 @@ mod tests {
             SavedTab::new("https://user:pass@example.test/", "Credentials").uri,
             HOME_URI
         );
-        assert_eq!(
-            SavedTab::new("file:///home/someone/private", "Private file").uri,
-            HOME_URI
-        );
+        for uri in [
+            "about:blank",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "ftp://files.example.test/",
+            "mailto:someone@example.test",
+            "bitter://settings",
+            "not an address",
+        ] {
+            assert_eq!(SavedTab::new(uri, "x").uri, HOME_URI, "{uri}");
+        }
         let long = format!("https://a.test/{}", "x".repeat(5000));
         assert_eq!(SavedTab::new(&long, "Long").uri, HOME_URI);
         // Titles are shortened, without control characters, at 256 characters.

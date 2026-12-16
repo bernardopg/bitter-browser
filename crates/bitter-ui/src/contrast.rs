@@ -81,6 +81,25 @@ impl Color {
         }
     }
 
+    fn from_bytes(bytes: [u8; 3]) -> Self {
+        let channel = |byte: u8| f64::from(byte) / 255.0;
+        Self {
+            r: channel(bytes[0]),
+            g: channel(bytes[1]),
+            b: channel(bytes[2]),
+            a: 1.0,
+        }
+    }
+
+    fn clamped(self) -> Self {
+        Self {
+            r: self.r.clamp(0.0, 1.0),
+            g: self.g.clamp(0.0, 1.0),
+            b: self.b.clamp(0.0, 1.0),
+            a: self.a.clamp(0.0, 1.0),
+        }
+    }
+
     fn luminance(self) -> f64 {
         let channel = |c: f64| {
             if c <= 0.040_45 {
@@ -395,6 +414,17 @@ pub fn secondary_text(root: &impl IsA<gtk4::Widget>) -> Vec<Measure> {
     let mut labels = Vec::new();
     secondary_labels(root, false, &mut labels);
     assert!(!labels.is_empty(), "no secondary text to measure");
+    measure_all(root, &labels, false)
+}
+
+/// Measures `labels`, which lie under `root`, in the light and the dark
+/// style, and inside a list row also hovered and selected.
+///
+/// With `resolved`, the text's color is the one GTK resolved for the label
+/// (out-of-gamut channels clamped to sRGB), not the color of its text
+/// node: GTK 4.24 gives the text nodes of colors such as `.success` in
+/// another color state, which this module does not convert.
+fn measure_all(root: &gtk4::Widget, labels: &[gtk4::Label], resolved: bool) -> Vec<Measure> {
     let manager = adw::StyleManager::default();
     let scheme = manager.color_scheme();
     let mut measures = Vec::new();
@@ -403,7 +433,7 @@ pub fn secondary_text(root: &impl IsA<gtk4::Widget>) -> Vec<Measure> {
         ("dark", adw::ColorScheme::ForceDark),
     ] {
         manager.set_color_scheme(forced);
-        for label in &labels {
+        for label in labels {
             let row = label
                 .ancestor(gtk4::ListBoxRow::static_type())
                 .and_downcast::<gtk4::ListBoxRow>();
@@ -416,7 +446,13 @@ pub fn secondary_text(root: &impl IsA<gtk4::Widget>) -> Vec<Measure> {
                 }
                 reveal(label);
                 redraw(label.upcast_ref());
-                let (foreground, background, ratio) = measure(label);
+                let (mut foreground, background, mut ratio) = measure(label);
+                if resolved {
+                    let below = Color::from_bytes(background.0);
+                    let text = Color::from_rgba(&label.color(), 1.0).clamped().over(below);
+                    foreground = Color3(text.bytes());
+                    ratio = self::ratio(text, below);
+                }
                 if let Some(row) = &row {
                     row.unset_state_flags(*flags);
                 }
@@ -440,6 +476,25 @@ pub fn secondary_text(root: &impl IsA<gtk4::Widget>) -> Vec<Measure> {
 /// Prints the measures, which `--nocapture` shows.
 pub fn assert_secondary_text_readable(place: &str, root: &impl IsA<gtk4::Widget>) {
     let measures = secondary_text(root);
+    for measure in &measures {
+        eprintln!("contrast | {place} | {measure}");
+    }
+    let low: Vec<_> = measures
+        .iter()
+        .filter(|measure| measure.ratio < MINIMUM)
+        .map(ToString::to_string)
+        .collect();
+    assert!(low.is_empty(), "{place}: below {MINIMUM}:1: {low:#?}");
+}
+
+/// Fails unless each of `labels`, shown under `root`, reaches
+/// [`MINIMUM`] in the light and the dark style, with the color GTK
+/// resolved for each label. Prints the measures.
+pub fn assert_readable(place: &str, root: &impl IsA<gtk4::Widget>, labels: &[gtk4::Label]) {
+    prepare();
+    let root = root.upcast_ref::<gtk4::Widget>();
+    redraw(root);
+    let measures = measure_all(root, labels, true);
     for measure in &measures {
         eprintln!("contrast | {place} | {measure}");
     }
