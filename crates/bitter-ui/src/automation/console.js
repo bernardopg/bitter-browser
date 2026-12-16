@@ -224,12 +224,27 @@
     },
     true,
   );
+  // The stack of an error, on the lines after its message.
+  const stackOf = (error) => {
+    try {
+      return typeof error?.stack === "string" && error.stack ? `\n${error.stack}` : "";
+    } catch {
+      return "";
+    }
+  };
   addEventListener("error", (event) => {
     const where = event.filename ? ` (${event.filename}:${event.lineno})` : "";
     const source = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : "";
-    send("error", [`Uncaught ${event.message}${where}`], source);
+    send("error", [`Uncaught ${event.message}${where}${stackOf(event.error)}`], source);
   });
   addEventListener("unhandledrejection", (event) => {
-    send("error", [`Unhandled rejection: ${show(event.reason?.message ?? event.reason)}`], "");
+    const stack = stackOf(event.reason);
+    // Where the rejected error was made: the first frame of its stack.
+    const source = stack ? stack.split("\n")[1].replace(/^.*@/, "") : "";
+    send(
+      "error",
+      [`Unhandled rejection: ${show(event.reason?.message ?? event.reason)}${stack}`],
+      /:\d+:\d+$/.test(source) ? source : "",
+    );
   });
 })();

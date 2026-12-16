@@ -764,6 +764,24 @@ window.automated {
   border-radius: 9999px;
   padding: 0 6px;
 }
+
+/* The Console's expander and the link of a source, which opens the Web
+   Inspector. A source is accent-colored, as links to sources are, and
+   plain on a selected row like the message. */
+.devtools-list button.devtools-expander,
+.devtools-list button.devtools-source {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 2px;
+}
+
+.devtools-list button.devtools-source label {
+  color: @accent_color;
+}
+
+.devtools-list > listview > row:selected button.devtools-source label {
+  color: @view_fg_color;
+}
 "#;
 
 pub fn load() {

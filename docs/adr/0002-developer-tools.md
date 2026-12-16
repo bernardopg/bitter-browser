@@ -48,7 +48,7 @@ finished panels in DEV-09.1.
 | --- | --- | --- | --- |
 | Console, messages | `automation/console.js`: wraps `console.log`, `info`, `warn`, `error` and `debug` and listens for uncaught errors and rejections, in the page's own world, in every frame; each message is posted to the script message handler `bitterAgentConsole` and pushed into the recorder | Web process (script), browser process (recorder) | Added as a user script at document start when the panel opens, and run once in the document already shown |
 | Console, engine messages | The web process extension's `ENGINE_CONSOLE` messages: failed loads, content security policy and other messages no script sees | Web process extension | **Only under automation.** An ordinary tab's panel does not show them; the Web Inspector does |
-| Console, input line | `WebView::evaluate_javascript` in the page's main world | Web process | On Enter |
+| Console, input line | A command that is an expression runs as the body of a function (`WebView::call_async_javascript_function`) in the page's main world, after the script world `bitter-console-check` compiled it without running it; any other command, such as `let x = 1`, runs as a script with `WebView::evaluate_javascript`. `window/console_tree.js` describes the value and keeps each object in a store on the page's window, under `Symbol.for("bitter.devtools.console")`, the newest 5,000 at most; opening an object's line asks the page for its properties | Web process | On Enter, and when a line of the tree opens. *Clear* and closing the panels empty the store; a navigation drops it with the page |
 | Network, list and timing | `WebView::resource-load-started`, then the resource's `finished` and `failed` signals: method, address, request and response headers, status, MIME type, announced size, start and duration | Browser process | While the recorder records |
 | Network, bodies | `WebResource::data` when a request finishes (2 MiB at most); for `fetch` and `XMLHttpRequest`, also a copy the page script reads from a clone of the response and posts in Base64, because WebKitGTK can discard a subresource's data before `data` runs | Browser process; web process for the copy | While the recorder records |
 | Network, request bodies | `console.js` reports what the page's `fetch`, `XMLHttpRequest`, `sendBeacon` and form posts send (64 KiB each, passwords left out) | Web process | While the recorder records |
@@ -173,11 +173,15 @@ The raw results of both series are in
 | Nothing a panel shows is written to disk | Holds: the recorder is in memory only; *Copy* and *Copy HAR* write to the clipboard when the person asks |
 | Private tabs are captured only while their own panel is open | Holds, as for every ordinary tab: nothing records a tab without a panel unless a client drives it |
 | Bodies and cookies are never logged | Holds: nothing in the recorder goes to the browser's log; `Cookie`, `Set-Cookie`, `Authorization` and the other headers of `protocol::secret_header` are shown and exported as `[redacted]`. Bodies, addresses and console text can still hold secrets, and the guide says so |
-| Clearing browsing data clears the panels | **Does not hold**: *Clear browsing data* does not empty the recorders of open panels (finding 2) |
+| Clearing browsing data clears the panels | Holds since DEV-04.6 (2026-12-16): *Clear Browsing Data* empties the open panels and the recorders they read, console and network (finding 2) |
 
 A page can tell that a panel is open: the console script wraps the
 console methods and `fetch` in the page's own world and marks the window
 with `__bitterAgentConsole`. Automation has the same trait (ADR 0001).
+After the input line described an object, the page can also find the
+store of the tree on its window, and opening a line of the tree reads the
+object's properties, getters included, which runs the page's code, as
+the Web Inspector's console does.
 
 ## One recorder
 
@@ -271,7 +275,13 @@ Found by the slice on 2026-12-16 and left to the tasks that own them:
    `clear_filters_copy_and_save_leave_the_recorder_alone` checks both on
    a tab under automation.
 2. **Clearing browsing data does not clear the panels.** Owner: DEV-04
-   and DEV-05, with a browser test in DEV-04.6.
+   and DEV-05, with a browser test in DEV-04.6. **Fixed** on 2026-12-16
+   (DEV-04.6): *Clear Browsing Data* empties the recorder of every tab
+   whose panels are open, console, network and request bodies, and the
+   Console's own list. A tab without open panels keeps its recorder: an
+   ordinary tab's is already empty, and a tab under automation answers to
+   its client. The browser test
+   `clearing_browsing_data_empties_the_open_panels` checks it.
 3. **Capture does not stop in the document already shown.** Closing the
    panel removes the console script for the next documents, but the one
    on screen keeps its wrapped console and `fetch`: it still copies every
