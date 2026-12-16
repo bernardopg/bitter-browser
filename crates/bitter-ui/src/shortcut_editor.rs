@@ -523,6 +523,87 @@ mod tests {
     }
 
     #[gtk4::test]
+    fn commands_that_share_a_name_are_listed_once_with_their_keys() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        commands::set_changed(BTreeMap::new());
+        // The palette's Reload has no keys of its own; the hidden command
+        // with that name has Ctrl+R and F5. The list showed the one without
+        // keys (fixed in version 0.9.0).
+        let reload = commands::find("reload").unwrap();
+        assert!(reload.accelerators.is_empty());
+        assert_eq!(commands::find("refresh").unwrap().title, reload.title);
+
+        fn rows_titled(widget: &gtk4::Widget, title: &str, found: &mut Vec<adw::ActionRow>) {
+            if let Some(row) = widget.downcast_ref::<adw::ActionRow>()
+                && row.title() == title
+            {
+                found.push(row.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                rows_titled(&current, title, found);
+                child = current.next_sibling();
+            }
+        }
+        fn keys_of(widget: &gtk4::Widget) -> Option<String> {
+            if let Some(label) = widget.downcast_ref::<gtk4::Label>()
+                && label.has_css_class("shortcut-keys")
+            {
+                return Some(label.label().to_string());
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(keys) = keys_of(&current) {
+                    return Some(keys);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+
+        let dialog = dialog(Rc::new(Memory::default()), || {});
+        let page = dialog.visible_page().unwrap().upcast::<gtk4::Widget>();
+        let mut twins = 0;
+        for command in COMMANDS {
+            let named: Vec<&commands::Command> = COMMANDS
+                .iter()
+                .filter(|other| other.title == command.title)
+                .collect();
+            if named.len() < 2 || named[0].id != command.id {
+                continue;
+            }
+            twins += 1;
+            let mut rows = Vec::new();
+            rows_titled(&page, command.title, &mut rows);
+            assert_eq!(
+                rows.len(),
+                1,
+                "“{}” is listed {} times",
+                command.title,
+                rows.len()
+            );
+            // The row shows the keys of the command that has them.
+            if let Some(keyed) = named.iter().find(|twin| !twin.accelerators.is_empty()) {
+                assert_eq!(
+                    keys_of(rows[0].upcast_ref()),
+                    Some(labels(&keyed.accels())),
+                    "the keys of “{}”",
+                    command.title
+                );
+            }
+        }
+        assert!(twins > 0, "no two commands share a name any more");
+        let mut reload = Vec::new();
+        rows_titled(&page, "Reload Page", &mut reload);
+        assert_eq!(reload.len(), 1);
+        assert_eq!(
+            keys_of(reload[0].upcast_ref()).as_deref(),
+            Some("Ctrl+R or F5")
+        );
+    }
+
+    #[gtk4::test]
     fn keys_that_would_take_text_are_refused_and_fixed_ones_are_known() {
         let _guard = gtk_lock();
         use gtk4::gdk::{Key, ModifierType};
