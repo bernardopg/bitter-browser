@@ -807,9 +807,15 @@ mod tests {
         // Once the browser that set them aside has ended, the next start
         // removes them, with what its network process wrote again, but not
         // the directories of a profile that is listed.
-        let mut ended = std::process::Command::new("true").spawn().unwrap();
-        let pid = ended.id();
-        ended.wait().unwrap();
+        // A process id no process can have: ids stay below `pid_max`. The
+        // test does not start a process for one: a child started while
+        // another test drops a profile shares that profile's lock until
+        // it executes, and the other test then finds the profile in use.
+        let pid: u32 = fs::read_to_string("/proc/sys/kernel/pid_max")
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
         fs::rename(&aside, removed.join(format!("{pid}.p-work"))).unwrap();
         fs::rename(&again, removed.join(format!("{pid}.p-work.2"))).unwrap();
         let listed = Profile::open_named_at(&config, &data, &cache, "p-listed").unwrap();
