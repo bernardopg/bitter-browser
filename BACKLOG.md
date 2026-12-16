@@ -28,14 +28,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
-- Element hiding of a page that another site's page opened (a link, a
-  script) still follows the filters of the page it left. WebKit chooses a
-  document's hiding rules when it asks for the page, before the browser
-  can set the filters of the new site: the navigation policy, the only
-  earlier moment, comes for frames as well, and `WebKitNavigationAction`
-  does not say whether the main frame or a frame navigates. Blocking of
-  what the page loads already follows the new site
-  (`window::content_blocking_tests`, 2026-12-16).
 
 ## Distribution
 

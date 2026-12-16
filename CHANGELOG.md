@@ -79,8 +79,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   A site where blocking was turned off could pass that exception to the
   next site, and a site's own exception could be missed. The filters are
   now chosen when the page's document arrives, from its own address, so
-  what the page loads is blocked or allowed for the right site. Element
-  hiding on such a page still follows the page before (see the backlog).
+  what the page loads is blocked or allowed for the right site.
+- **Element hiding follows the site a link or a script leads to.** The
+  engine chooses which elements a page hides when it asks for the page,
+  with the filters of the page that starts the navigation: a site where
+  blocking was turned off passed that to the next site, and the next site
+  could keep ads its own rules hide. Hiding is now a filter of its own in
+  every page, with the sites where blocking is off written into it, so the
+  engine applies each site's own hiding. Turning blocking off or on for a
+  site takes a moment longer, while the hiding filter is prepared again
+  (about 2 seconds with EasyList); the page reloads after that.
 - **A restored tab opens at its site's zoom.** A tab restored after a
   restart, reopened, opened as a new tab or loaded again after being
   unloaded took its site's saved zoom only once the page had started to
