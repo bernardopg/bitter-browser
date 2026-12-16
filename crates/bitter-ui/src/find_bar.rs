@@ -222,6 +222,11 @@ mod tests {
     #[gtk4::test]
     fn the_match_count_is_readable() {
         let _guard = crate::test_support::gtk_lock();
+        // Colors do not depend on the display; popovers do not map on a
+        // headless Weston without a seat, so the measure runs on X11.
+        if crate::test_support::skipped_on_wayland("contrast is measured on X11") {
+            return;
+        }
         use gtk4::prelude::*;
         let find = super::FindBar::new();
         find.matches.set_label(&match_label(2));
