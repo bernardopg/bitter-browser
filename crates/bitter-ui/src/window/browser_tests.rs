@@ -313,6 +313,30 @@ fn tabs_cycle_reorder_select_by_position_close_and_reopen() {
 }
 
 #[gtk4::test]
+fn tab_cycling_and_reordering_do_nothing_in_a_workspace_without_tabs() {
+    let f = Fixture::new();
+    let (main, second) = (WorkspaceId::Main, WorkspaceId::Second);
+    // Moving the only tab away leaves Main without tabs; it gets a new
+    // one only when it is shown again. Until then the browser can be on
+    // it, as it is while its last tab closes.
+    f.browser.command("move_to_other_workspace");
+    assert!(f.uris(main).is_empty());
+    assert_eq!(f.uris(second), [HOME_URI]);
+    f.browser.workspace.set(main);
+    // Each of these took a remainder or a clamp over zero tabs and
+    // panicked before the guards of version 0.4.0.
+    for command in ["next_tab", "previous_tab", "move_left", "move_right"] {
+        f.browser.command(command);
+    }
+    f.browser.select_position(1);
+    f.browser.select_position(9);
+    assert!(f.uris(main).is_empty());
+    assert_eq!(f.uris(second), [HOME_URI]);
+    f.browser.command("workspace_main");
+    assert_eq!(f.uris(main), [HOME_URI]);
+}
+
+#[gtk4::test]
 fn closed_tabs_are_remembered_up_to_a_limit_and_workspaces_are_capped() {
     let f = Fixture::new();
     let second = WorkspaceId::Second;
@@ -612,6 +636,39 @@ fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
     assert_eq!(f.toasts(), ["Bookmark removed"]);
     assert!(!f.browser.bookmarks.is_bookmarked(WEB.as_str()).unwrap());
     assert_eq!(f.star(), Some(false));
+}
+
+#[gtk4::test]
+fn an_error_page_does_not_show_a_secure_connection() {
+    let f = Fixture::new();
+    // An HTTPS address whose port refuses the connection: no certificate
+    // was ever checked, so nothing about the connection is secure.
+    let address = WEB.replacen("http://", "https://", 1);
+    f.browser.navigate_active(&address);
+    let tab = f.active();
+    assert!(
+        wait_until(WAIT, || tab.view().is_some_and(|view| view.failed.get())),
+        "the loopback page did not fail"
+    );
+    assert!(!tab.view().unwrap().certificate_failed.get());
+    assert_eq!(tab.uri(), address);
+    assert_eq!(f.browser.toolbar.omnibar().text(), address);
+    let entry = f.entry();
+    assert_eq!(
+        entry.primary_icon_name().as_deref(),
+        Some("system-search-symbolic"),
+        "an error page shows no connection state"
+    );
+    assert!(!entry.has_css_class("secure"));
+    assert!(!entry.has_css_class("insecure"));
+    // Selecting the tab again draws the address bar again, the same way.
+    f.browser.new_tab(WorkspaceId::Main, HOME_URI, true);
+    f.browser.command("previous_tab");
+    assert_eq!(
+        entry.primary_icon_name().as_deref(),
+        Some("system-search-symbolic")
+    );
+    assert!(!entry.has_css_class("secure"));
 }
 
 #[gtk4::test]
@@ -918,6 +975,64 @@ fn the_session_is_restored_lazily_and_saved_when_the_window_closes() {
             split: None,
         }
     );
+}
+
+/// Earlier versions saved a History or Bookmarks tab that had not loaded
+/// with its address as its title. Shown again, restored or reopened, such
+/// a tab is named "History" or "Bookmarks" at once, before its page has
+/// loaded and given a title (a760615).
+#[gtk4::test]
+fn restored_and_reopened_internal_tabs_show_their_names_before_they_load() {
+    let f = Fixture::prepared(|profile| {
+        session::save(
+            &profile.data_dir().join("session.json"),
+            Session {
+                workspace: WorkspaceId::Main,
+                workspaces: [
+                    saved(&[HOME_URI, HISTORY, BOOKMARKS], 0),
+                    saved(&[HOME_URI], 0),
+                ],
+                pins: Vec::new(),
+            },
+        )
+        .unwrap();
+    });
+    let main = WorkspaceId::Main;
+    let tab = |index: usize| f.browser.workspaces.borrow()[main.index()].tabs[index].clone();
+    // Not shown yet: they keep the titles they were saved with.
+    assert_eq!(tab(1).title(), HISTORY);
+    assert_eq!(tab(2).title(), BOOKMARKS);
+    assert!(tab(1).view().is_none() && tab(2).view().is_none());
+    // The page has not loaded, so its title cannot have come from it.
+    let unloaded = |tab: &Tab| {
+        tab.view()
+            .is_some_and(|view| view.web.title().is_none_or(|title| title.is_empty()))
+    };
+
+    // A restored tab, shown.
+    f.browser.select(main, 1);
+    let history = f.active();
+    assert_eq!(history.uri(), HISTORY);
+    assert!(unloaded(&history));
+    assert_eq!(history.title(), "History");
+
+    // A tab closed before it was ever shown, then reopened.
+    f.browser.tab_command("tab_close", &f.tab_id(main, 2));
+    assert_eq!(f.uris(main), [HOME_URI, HISTORY]);
+    f.browser.command("reopen_tab");
+    let bookmarks = f.active();
+    assert_eq!(bookmarks.uri(), BOOKMARKS);
+    assert!(unloaded(&bookmarks));
+    assert_eq!(bookmarks.title(), "Bookmarks");
+
+    // Let both pages finish before the profile goes: a web process still
+    // starting when it is removed aborts the test binary.
+    for tab in [history, bookmarks] {
+        assert!(wait_until(WAIT, || tab
+            .view()
+            .is_some_and(|view| !view.web.is_loading()
+                && view.web.title().is_some_and(|title| !title.is_empty()))));
+    }
 }
 
 #[gtk4::test]
@@ -2660,6 +2775,80 @@ fn pins_open_or_switch_to_their_site_and_can_be_reordered_and_removed() {
     f.browser.command("pin_tab");
     assert_eq!(f.toasts(), ["Quick access is full. Remove a pin first."]);
     assert_eq!(pins().len(), MAX_PINS);
+}
+
+/// Moving or removing a pin rebuilds the grid of pins while the pin's
+/// menu is open. The menu stays where it was until it closes, then leaves
+/// the sidebar (f8324ca: it used to belong to the pin's button, and went
+/// with it).
+#[gtk4::test]
+fn a_pin_menu_stays_open_while_the_pins_are_moved_or_removed() {
+    let f = Fixture::new();
+    for (uri, title) in [(SITE_A, "A"), (SITE_B, "B"), (SITE_C, "C")] {
+        f.browser
+            .pins
+            .borrow_mut()
+            .push(SavedPin::new(uri, title).unwrap());
+    }
+    f.browser.sync_pins();
+    settle();
+    let pins = f.browser.sidebar.pins();
+    let uris = || -> Vec<String> {
+        f.browser
+            .pins
+            .borrow()
+            .iter()
+            .map(|pin| pin.uri.clone())
+            .collect()
+    };
+    let open = |index: usize| {
+        pins.open_menu(index);
+        settle();
+        let menus = pins.open_menus();
+        assert_eq!(menus.len(), 1, "one menu for pin {index}");
+        assert!(menus[0].is_visible());
+        menus[0].clone()
+    };
+
+    // The pin moves while its menu is open.
+    let menu = open(1);
+    assert!(activate(
+        &f.window.window,
+        "win.pin_move_earlier",
+        1i32.to_variant()
+    ));
+    settle();
+    assert_eq!(uris(), [SITE_B, SITE_A, SITE_C]);
+    assert_eq!(
+        pins.open_menus(),
+        std::slice::from_ref(&menu),
+        "the menu went with the pin"
+    );
+    assert!(menu.is_visible());
+    // Closed, it leaves the sidebar.
+    menu.popdown();
+    settle();
+    assert!(pins.open_menus().is_empty());
+
+    // The same when the pin is removed.
+    let menu = open(2);
+    assert!(activate(
+        &f.window.window,
+        "win.pin_remove",
+        2i32.to_variant()
+    ));
+    settle();
+    f.toasts();
+    assert_eq!(uris(), [SITE_B, SITE_A]);
+    assert_eq!(
+        pins.open_menus(),
+        std::slice::from_ref(&menu),
+        "the menu went with the pin"
+    );
+    assert!(menu.is_visible());
+    menu.popdown();
+    settle();
+    assert!(pins.open_menus().is_empty());
 }
 
 #[gtk4::test]
