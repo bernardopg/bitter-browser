@@ -91,6 +91,7 @@ old one.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-16 | DEV-03.1 is closed with the slice measured in the panel window of 0.9.1, not in the dock its text names. Moving the panel into the dock stays DEV-08.1, and the measurement is repeated there and in DEV-09.1. | Where the panel is drawn does not change where its data comes from, which is what the slice had to answer; the window's own cost (about 22 MiB) is recorded in ADR 0002 so the dock can be compared with it. |
 | 2026-12-15 | Release 0.9.1 ships before M2 closes, with the sandbox fixes of SEC-01, the MCP fixes for Codex and Claude, the MCP JavaScript debugger and a first version of the Bitter DevTools panels. M2 takes 0.9.2 and M3 0.9.3; M4 stays 0.10.0. The DEV tasks stay open against their acceptance; what 0.9.1 ships counts as their starting point, not as done. | Owner decision. The work was finished on branches before the reorder of 2026-12-12, and the sandbox fixes should reach users without waiting for the rest of M2. |
 | 2026-12-12 | P0 closes before the native developer tools start. Reverses the order of 2026-12-11 (native tools right after 0.9.0). | Twenty-five open P0 tasks, one never started; nine weeks of P1 would leave every security gate unsigned. |
 | 2026-12-12 | The native developer tools shrink: Console, Network and Storage (cookies, local and session storage). The Page panel and IndexedDB go to the backlog. | The Page panel repeats the site panel and the `perf`, `memory` and `emulate` tools; the Web Inspector already shows IndexedDB. |

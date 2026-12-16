@@ -12,6 +12,7 @@ compare runs on the same machine, not across machines.
 | Startup with 0, 50 and 100 saved tabs | `scripts/daily-smoke.py --benchmark-samples N` | Starts the browser N times per session size; reports the time until the window is visible, the browser process's RSS and how many saved pages were requested at launch (only the selected one should be). |
 | Navigation, page tools, memory and processes over a long run | `scripts/soak.py` | Drives a headless browser with a temporary profile through cycles of opening tabs on several sites, navigating, going back, using the page tools and closing the tabs for a set time. Times each call and, after each cycle, reads the memory and processes of the browser, its web and network processes and their sandboxes. |
 | The automation server against other tools | `scripts/agent-benchmark.py` | See [Automation benchmark](agent-benchmark.md). |
+| What the Bitter DevTools panels cost a tab: memory and load time with the panel closed and open, on a plain page and on one with 5,000 messages and 2,000 requests | `scripts/devtools-bench.py` | Runs the measurement `window::panels::tests::devtools_cost` on the real window, one process per run; results and method in [ADR 0002](adr/0002-developer-tools.md#what-was-measured). |
 
 ### The soak test
 
