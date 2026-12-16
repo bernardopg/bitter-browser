@@ -34,8 +34,12 @@ every release is experimental, and the documentation says so.
 | Automation | Complete (AGT-01 to AGT-19): control socket, `bitter-cli agent`, MCP server over standard input and output and over HTTP, headless mode. |
 | Developer tools | WebKit's Web Inspector hosted in the browser's own dock and window (DEV-02). No native panels. |
 
-Scope is Linux x86-64 and aarch64, Wayland and X11, and the documented
-install channels. No production readiness or security audit is implied.
+Scope is the [support contract](docs/support.md#matrix) (revision 2,
+2026-12-16): the native packages on Arch Linux, Debian 13, Ubuntu 26.04,
+Linux Mint 23 and Fedora 44 and the portable archive on openSUSE
+Tumbleweed, on x86-64 and aarch64 where they are built, under X11 and
+Wayland. The Flatpak and Fedora Rawhide are built and tested but not
+supported. No production readiness or security audit is implied.
 
 ## Priorities
 
@@ -91,6 +95,7 @@ old one.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-16 | Support contract revision 2 (DOC-01.1). A configuration is *supported* when the release builds its package, the *Packages* workflow installs it on a clean system of that distribution and architecture and the sandbox probe finds every layer, and the distribution keeps its libraries patched. That makes the native packages on Arch Linux (x86-64), Debian 13, Ubuntu 26.04, Fedora 44 (x86-64 and aarch64), Linux Mint 23 (x86-64) and the portable archive on openSUSE Tumbleweed supported, under X11 and Wayland. The Flatpak, supported in revision 1, becomes *built and tested, not supported* until SEC-01.4 checks its sandbox and SEC-01.7 decides; Fedora Rawhide and the development build are the same. Distributions that CI does not install on (Manjaro, Ubuntu 25.10, Fedora 43 and others named before) are *not tested*. | Revision 1 named only the Arch package and the Flatpak on x86-64, while CI builds, installs and probes five formats on two architectures. A promise must have a CI job behind it, and the Flatpak is the one channel whose sandbox nobody has checked. |
 | 2026-12-16 | DEV-03.1 is closed with the slice measured in the panel window of 0.9.1, not in the dock its text names. Moving the panel into the dock stays DEV-08.1, and the measurement is repeated there and in DEV-09.1. | Where the panel is drawn does not change where its data comes from, which is what the slice had to answer; the window's own cost (about 22 MiB) is recorded in ADR 0002 so the dock can be compared with it. |
 | 2026-12-15 | Release 0.9.1 ships before M2 closes, with the sandbox fixes of SEC-01, the MCP fixes for Codex and Claude, the MCP JavaScript debugger and a first version of the Bitter DevTools panels. M2 takes 0.9.2 and M3 0.9.3; M4 stays 0.10.0. The DEV tasks stay open against their acceptance; what 0.9.1 ships counts as their starting point, not as done. | Owner decision. The work was finished on branches before the reorder of 2026-12-12, and the sandbox fixes should reach users without waiting for the rest of M2. |
 | 2026-12-12 | P0 closes before the native developer tools start. Reverses the order of 2026-12-11 (native tools right after 0.9.0). | Twenty-five open P0 tasks, one never started; nine weeks of P1 would leave every security gate unsigned. |

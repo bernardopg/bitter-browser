@@ -35,7 +35,6 @@ Status: one of the five words below, then what exists and what is missing.
 | --- | --- | --- | --- | --- | --- |
 | [SEC-01](#sec-01--engine-and-sandbox-review) | Engine and sandbox review | P0 | M2 | Agent | In progress |
 | [SEC-04](#sec-04--tls-and-transport) | TLS and transport | P0 | M2 | Agent | In progress |
-| [DOC-01](#doc-01--documents-that-describe-version-09) | Documents that describe version 0.9 | P0 | M2 | Agent | Not started |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
@@ -92,7 +91,9 @@ repository and in the `.deb`, `.rpm`, pacman and portable packages on
 x86-64 under X11, and on 2026-12-15 in CI for every native package on
 x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
 all ten under X11, Wayland and Broadway (SEC-01.5). Not checked yet: the
-Flatpak. Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
+Flatpak, which the [support contract](docs/support.md#matrix) therefore
+lists as built and tested, not supported, until SEC-01.4 and SEC-01.7
+(DOC-01.1, 2026-12-16). Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
   (SEC-01.6).
@@ -247,40 +248,6 @@ then loads a healthy page. Missing: the subtasks below.
   to `http:`, with HTTPS-only mode on and off. *Done when* a browser test
   covers both and the threat model row for the network no longer says
   "verify".
-
-### DOC-01 — Documents that describe version 0.9
-
-P0 · M2 · Depends: none · Agent
-
-**Why.** Three documents still describe the browser of version 0.4 and
-contradict the rest. A reviewer of the threat model (PRD-02) would review
-the wrong browser.
-
-**Status:** Not started.
-
-- [ ] **DOC-01.1 — Support contract.** `docs/support.md` lists the Arch
-  package and the Flatpak on x86-64 only, and says other native packages
-  and architectures are outside the matrix, while the project builds,
-  installs and tests `.deb`, `.rpm` and a portable archive on x86-64 and
-  aarch64. Decide which of them are *supported* and which are *built and
-  tested, not supported*, and write one matrix. *Done when* the matrix,
-  the roadmap and `docs/distribution.md` agree.
-- [ ] **DOC-01.2 — Threat model.** It says the browser has "one persistent
-  WebKit network session shared by its workspaces" and names "the Arch or
-  Flatpak path"; profiles have a session each since profiles exist. Bring
-  the scope paragraph and the table up to date, and split the automation
-  row, which is one cell of a thousand words. *Done when* every statement
-  matches the code and names its test or task.
-- [ ] **DOC-01.3 — Architecture.** `docs/architecture.md` is ten lines.
-  Write the crates and their boundaries, the processes (browser, web,
-  network, the automation extension), where each kind of data lives, and
-  the main paths (a navigation, a download, an automation call), with a
-  diagram. *Done when* a new contributor can find the file for a change
-  from it.
-- [ ] **DOC-01.4 — Drafts.** `docs/security-logging.md` and
-  `docs/diagnostics-incident.md` are marked "(draft)". They stay drafts
-  until SEC-08 and OPS-04; say so in each with the task that finishes it.
-  *Done when* [docs/README.md](docs/README.md) shows their state.
 
 ### DIST-06 — Package repositories and updates
 

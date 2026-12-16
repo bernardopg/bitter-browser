@@ -9,7 +9,7 @@ The [support contract](support.md) defines the release targets.
 | --- | --- | --- |
 | `bitter-core` | Profile startup and locking, SQLite history/bookmarks, settings, sessions and site records | Maintain. Schema changes require migration and recovery tests. |
 | `bitter-ui` | Desktop application, address bar, tab/workspace sidebar, native preferences and dialogs, generated history/bookmarks pages, WebKit signals | Maintain. Verify UI changes against the real browser. |
-| `bitter-cli` | Installed launcher and argument handling. Delegates to the desktop application's profile and running instance | Maintain the single-profile launcher. Track its invocation contract in CLI-01. |
+| `bitter-cli` | Installed launcher and argument handling, including `--profile`. Delegates to the desktop application's profiles and running instance; `bitter-cli agent` runs the automation command line of `bitter-agent` | Maintain the launcher contract of CLI-01 (closed) and AGT-12. |
 | `bitter-agent` | Automation without GTK: control protocol, client, launcher, `bitter-cli agent` command line and MCP server. The browser's side is in `bitter-ui` (`automation.rs`, `window/automation.rs`, `automation/page.js`) | Maintain. A protocol change raises `PROTOCOL_VERSION`; new tools go in the one tool list. Track in AGT-01 to AGT-14. |
 | `bitter-adblock` | Converts supported filter-list rules for WebKit. Browser owns list download, cache and installation | Maintain the supported rule subset. NET-02 owns lifecycle and offline tests. |
 
@@ -22,14 +22,15 @@ platform proxy and resolver defaults unless Preferences selects no proxy or a
 manual one. Bitter Browser has no DNS setting. The browser applies cookie preferences and HTTPS-only navigation
 through WebKit. Web Inspector is the supported developer tool. Its runtime follows the package policy in the
 support contract. Meson installs the binaries, desktop registration, GSettings
-schema and icons. Flatpak and Arch packaging own the distribution boundary.
+schema and icons. The packages in `packaging/` and `flatpak/` own the
+distribution boundary ([architecture](architecture.md)).
 
 The Rust manifests record direct ownership. GTK bindings, tracing, URL parsing,
 UUIDs and futures connect the desktop application to its runtime. The storage
-crate uses bundled SQLite via rusqlite, TOML and Serde for settings and records,
+crate uses SQLCipher, built into it through rusqlite, TOML and Serde for settings and records,
 and OS path, file and locking primitives for the profile. Filter rules use
-Serde JSON and are compiled by WebKit. The launcher has no third-party Rust
-dependencies. The checked-in lockfile records transitive versions. Follow the
+Serde JSON and are compiled by WebKit. The launcher depends only on `bitter-agent`, whose
+dependencies are Serde, Serde JSON and `url`. The checked-in lockfile records transitive versions. Follow the
 [dependency and release workflow](ci-release.md) for audit and packaging changes.
 
 ## Local state and entry points

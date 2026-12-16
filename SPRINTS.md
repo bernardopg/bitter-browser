@@ -38,7 +38,9 @@ browser on the development machine and in every native package.
   Done on 2026-12-12 (same branch), with the two fixes the probe led to:
   the variables that loosen the sandbox are dropped, and web processes no
   longer get the whole cache directory.
-- [ ] DOC-01.1 — One support matrix.
+- [x] DOC-01.1 — One support matrix. Done on 2026-12-16 (branch
+  `doc/doc-01-contracts`): `docs/support.md` revision 2, the roadmap and
+  `docs/distribution.md` agree.
 - [ ] Release 0.9.1 (added on 2026-12-15, see the decision log of the
   roadmap); DIST-06.1 — the first update through `apt` and `dnf`
   recorded by its release workflow.
@@ -56,9 +58,10 @@ browser on the development machine and in every native package.
 - [ ] SEC-04.2 — Invalid certificates.
 - [ ] SEC-04.3 — Mixed content.
 - [ ] SEC-04.4 — Downgrades.
-- [ ] DOC-01.2 — Threat model up to date.
-- [ ] DOC-01.3 — Architecture.
-- [ ] DOC-01.4 — Drafts marked.
+- [x] DOC-01.2 — Threat model up to date. Done early, on 2026-12-16
+  (same branch).
+- [x] DOC-01.3 — Architecture. Done early, on 2026-12-16 (same branch).
+- [x] DOC-01.4 — Drafts marked. Done early, on 2026-12-16 (same branch).
 - [ ] Release 0.9.2. M2 review.
 
 **Sprint 3 — 2026-12-28 to 2027-01-03 — M3: drive the Flatpak.**
