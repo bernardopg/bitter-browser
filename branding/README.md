@@ -311,7 +311,8 @@ The panels follow the browser's three densities. The density class is on
 the window's root (`density-compact`, `density-ultra-compact`; see
 `chrome::density_class`), so a panel inside the dock gets it. Since
 DEV-08.1 the panels live in the dock, and their toolbars follow the
-heights below; the lists follow them with DEV-04.1 and DEV-05.1.
+heights below. The Storage list follows them since DEV-06, and the
+other lists follow them with DEV-04.1 and DEV-05.1.
 
 | Density | List row (minimum) | Data text | Panel toolbar (minimum) | Waterfall bar |
 | --- | --- | --- | --- | --- |
@@ -346,7 +347,7 @@ say what to do; the voice of this book.
 | --- | --- | --- | --- | --- | --- |
 | Console | No messages | `text-x-generic-symbolic` | No messages | Messages this page logs from now on appear here. Reload the page to see what it logs while loading. | Reload |
 | Network | No requests | `network-transmit-receive-symbolic` | No requests | Requests this tab makes from now on appear here. Reload the page to record its own. | Reload |
-| Storage | The site stores nothing | `drive-harddisk-symbolic` | Nothing stored | This site has no cookies, local storage or session storage. | — |
+| Storage | The area shown is empty | `drive-harddisk-symbolic` | Nothing stored | The area's own: This site has no cookies. / This site has no local storage. / This tab has no session storage for this site. | — |
 | Storage | Reading failed | `dialog-warning-symbolic` | Storage not read | The error, as the engine gave it. | Try Again |
 | Any list | The filter hides every row | `edit-find-symbolic` | No matches | Nothing matches “*filter*”. | Clear Filter |
 | Any panel | The tab shows a page of the browser (`bitter:`) or no page | `action-unavailable-symbolic` | Nothing to inspect | Bitter DevTools reads web pages. This tab shows a page of the browser itself. | — |
