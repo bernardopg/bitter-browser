@@ -28,6 +28,15 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
+- HTTPS-only mode lets the first plain request leave for a typed `http:`
+  address and for a link or script navigation to `http:`: the mode acts on
+  the engine's "load started" event, after the request was sent. A script
+  navigation to `http:` on a site already upgraded in the same tab even
+  loaded over plain HTTP. Found with a loopback proxy on 2026-12-16 while
+  closing SEC-04.4, which fixed the same problem for redirects by deciding
+  in the navigation policy, before the request; typed addresses need the
+  upgrade before they are loaded, and page navigations a way to tell the
+  main frame from a subframe in that policy.
 
 ## Distribution
 
@@ -171,6 +180,18 @@ engine's minor version changes.
   of sites visited in the range.
 - Branch coverage needs a nightly Rust toolchain and is not measured
   ([docs/coverage.md](docs/coverage.md)).
+- No trust anchor for a network session: a test authority needs a private
+  mount namespace over the system trust store (`scripts/test-authority.sh`,
+  SEC-04.1).
+- No certificate revocation check: neither a revocation list nor OCSP is
+  asked, so a revoked certificate loads until it expires (SEC-04.2).
+- Trying a refused `https:` address again is sometimes reported as a
+  cancelled connection (`G_IO_ERROR_CANCELLED`) instead of a certificate
+  error, and the browser then shows its general problem page without the
+  reason (SEC-04.2).
+- The `insecure-content-detected` signal was not emitted for any mixed
+  content case, including an image loaded over plain HTTP from loopback
+  (SEC-04.3).
 - Inside Flatpak, WebKitGTK cannot be told to fail when Flatpak's portal
   cannot sandbox a web process: it starts the process without a sandbox
   and prints a warning (`isFlatpakSpawnUsable` in `ProcessLauncherGLib.cpp`).

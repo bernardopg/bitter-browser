@@ -179,7 +179,8 @@ for another application, such as `mailto:`, asks first. The
 
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
-retry. HTTP error responses still display the page sent by the server.
+retry; a refused certificate page says why, such as an expired certificate
+or one issued for another site, and cannot be bypassed. HTTP error responses still display the page sent by the server.
 When the computer is offline the page says so, and it loads again by itself
 when the connection returns: at once for the tab in view, and when you
 select them for the others. A tab whose page crashed shows a recovery page;
@@ -414,10 +415,11 @@ that WebKit cannot express (regular expressions, scriptlets, `$csp`,
 `$redirect` and similar) are skipped rather than approximated. Turn blocking
 off for a site from the address bar icon.
 
-**HTTPS-only mode** (off by default) loads `http:` pages over HTTPS. When a
-site has no secure version, or sends the browser back to HTTP, a warning
-page offers to try again or continue over HTTP for that site until the
-browser closes. Local names (`localhost`, single-label hosts, `.local`,
+**HTTPS-only mode** (off by default) loads `http:` pages over HTTPS. A
+secure page that redirects to `http:` is asked for over HTTPS instead,
+before the plain request is sent. When a site has no secure version, or
+sends the browser back to HTTP, a warning page offers to try again or
+continue over HTTP for that site until the browser closes. Local names (`localhost`, single-label hosts, `.local`,
 `.lan`, `.home.arpa`, `.internal`, `.test`) and private or loopback
 addresses stay on HTTP.
 
@@ -536,7 +538,10 @@ lists the setting on each desktop.
 ## Verification
 
 Run the local WebKit smoke test and optionally collect startup samples. Install
-OpenSSL to generate the untrusted certificate fixture for the test.
+OpenSSL to generate the certificates for the test. Its trusted-certificate
+scenario runs the browser under `scripts/test-authority.sh`, which needs
+bubblewrap that can run inside itself or passwordless `sudo`; see
+[A trusted test authority](navigation-policy.md#a-trusted-test-authority).
 
 ```sh
 cargo build -p bitter-ui -p bitter-cli --locked

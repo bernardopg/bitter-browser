@@ -2016,7 +2016,7 @@ impl Browser {
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
         view.web
-            .connect_load_failed_with_tls_errors(move |web, uri, _, _| {
+            .connect_load_failed_with_tls_errors(move |web, uri, _, errors| {
                 let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                     return false;
                 };
@@ -2032,7 +2032,7 @@ impl Browser {
                 view.certificate_failed.set(true);
                 view.show_problem(
                     "Secure connection failed",
-                    "The site's certificate could not be verified.",
+                    certificate_problem(errors),
                     "channel-insecure-symbolic",
                 );
                 browser.display_active_address(&tab);
@@ -2278,6 +2278,19 @@ impl Browser {
                     crate::navigation::decide(&source, target, gesture)
                 };
                 match verdict {
+                    // HTTPS-only mode: a page that redirects to plain HTTP
+                    // is asked for over HTTPS instead, before the plain
+                    // request leaves. During a main-frame redirect the view
+                    // already reports the target.
+                    crate::navigation::Decision::Allow
+                        if action.is_redirect()
+                            && kind == NavigationAction
+                            && web.uri().as_deref() == Some(target)
+                            && browser.main_frame_started(&tab, &view, target) =>
+                    {
+                        decision.ignore();
+                        return true;
+                    }
                     crate::navigation::Decision::Allow => {}
                     crate::navigation::Decision::Refuse(refusal) => {
                         tracing::warn!("Refused a page navigation: {refusal:?}");
@@ -2659,6 +2672,43 @@ fn selection_after_close(selected: usize, removed: usize, remaining: usize) -> u
     (selected - usize::from(removed < selected)).min(remaining.saturating_sub(1))
 }
 
+/// Why the engine refused a site's certificate, for the blocking page.
+/// The engine can report several problems; the one that most likely
+/// explains the others comes first.
+fn certificate_problem(errors: gio::TlsCertificateFlags) -> &'static str {
+    use gio::TlsCertificateFlags as Flags;
+    const REASONS: [(Flags, &str); 6] = [
+        (
+            Flags::UNKNOWN_CA,
+            "The certificate is not from an authority this browser trusts.",
+        ),
+        (Flags::REVOKED, "The certificate was revoked by its issuer."),
+        (
+            Flags::BAD_IDENTITY,
+            "The certificate was issued for another site.",
+        ),
+        (
+            Flags::EXPIRED,
+            "The certificate has expired. If your computer's date is wrong, correct it and try again.",
+        ),
+        (
+            Flags::NOT_ACTIVATED,
+            "The certificate is not valid yet. If your computer's date is wrong, correct it and try again.",
+        ),
+        (
+            Flags::INSECURE,
+            "The certificate uses an algorithm that is no longer secure.",
+        ),
+    ];
+    REASONS
+        .iter()
+        .find(|(flag, _)| errors.contains(*flag))
+        .map_or(
+            "The site's certificate could not be verified.",
+            |(_, reason)| reason,
+        )
+}
+
 fn address_text(uri: &str) -> &str {
     if matches!(uri, HOME_URI | "bitter://newtab/") {
         ""
@@ -2895,10 +2945,27 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 mod browser_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod tls_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_certificate_gives_the_reason_that_explains_the_rest() {
+        use gio::TlsCertificateFlags as Flags;
+        assert!(certificate_problem(Flags::UNKNOWN_CA | Flags::EXPIRED).contains("authority"));
+        assert!(certificate_problem(Flags::REVOKED | Flags::BAD_IDENTITY).contains("revoked"));
+        assert!(certificate_problem(Flags::BAD_IDENTITY | Flags::EXPIRED).contains("another site"));
+        assert!(certificate_problem(Flags::EXPIRED).contains("expired"));
+        assert!(certificate_problem(Flags::NOT_ACTIVATED).contains("not valid yet"));
+        assert!(certificate_problem(Flags::INSECURE).contains("algorithm"));
+        assert_eq!(
+            certificate_problem(Flags::GENERIC_ERROR),
+            "The site's certificate could not be verified."
+        );
+    }
 
     #[test]
     fn zoom_steps_through_presets_and_stops_at_the_limits() {
