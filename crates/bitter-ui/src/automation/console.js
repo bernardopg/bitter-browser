@@ -4,10 +4,40 @@
 // change this code: what arrives is the page's own account of itself.
 (() => {
   const handler = window.webkit?.messageHandlers?.bitterAgentConsole;
-  if (!handler || window.__bitterAgentConsole) {
+  if (!handler) {
     return;
   }
-  Object.defineProperty(window, "__bitterAgentConsole", { value: true });
+  // Run again in a document that has it: the reports resume.
+  if (window.__bitterAgentConsole) {
+    window.__bitterAgentConsole.resume?.();
+    return;
+  }
+  // The browser pauses the reports when it stops recording the tab (its
+  // panels close), so the document on screen stops copying responses and
+  // posting messages nobody reads, and resumes them when it records again.
+  // Same-origin frames follow; other frames stop when they navigate.
+  let paused = false;
+  const each = (name) => {
+    for (let i = 0; i < window.frames.length; i++) {
+      try {
+        window.frames[i].__bitterAgentConsole?.[name]?.();
+      } catch {
+        // A frame of another site.
+      }
+    }
+  };
+  Object.defineProperty(window, "__bitterAgentConsole", {
+    value: Object.freeze({
+      pause() {
+        paused = true;
+        each("pause");
+      },
+      resume() {
+        paused = false;
+        each("resume");
+      },
+    }),
+  });
   const show = (value) => {
     if (typeof value === "string") {
       return value;
@@ -32,6 +62,9 @@
     return frame.replace(/^.*@/, "").replace(/^\s*at\s+(.*\()?/, "").replace(/\)$/, "");
   };
   const send = (level, values, source) => {
+    if (paused) {
+      return;
+    }
     try {
       const text = values.map(show).join(" ").slice(0, 4000);
       handler.postMessage(JSON.stringify({ level, text, source: source ?? caller() }));
@@ -49,6 +82,9 @@
   // What the page sends with its own requests: the engine tells the
   // browser about a request, never about its body.
   const sent = (method, address, body) => {
+    if (paused) {
+      return;
+    }
     try {
       let text;
       if (body === undefined || body === null) {
@@ -135,6 +171,9 @@
   };
   const realFetch = window.fetch;
   window.fetch = function (input, init) {
+    if (paused) {
+      return realFetch.apply(this, arguments);
+    }
     const request = input instanceof Request ? input : null;
     const method = String(init?.method ?? request?.method ?? "GET").toUpperCase();
     const address = request?.url ?? input;
@@ -164,6 +203,9 @@
   };
   const realSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (body) {
+    if (paused) {
+      return realSend.apply(this, arguments);
+    }
     const [method, address] = opened.get(this) || ["GET", location.href];
     sent(method, address, body);
     let done;

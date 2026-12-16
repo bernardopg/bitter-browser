@@ -2215,7 +2215,7 @@ mod tests {
         let state = below(&network)
             .into_iter()
             .filter_map(|widget| widget.downcast::<gtk4::Stack>().ok())
-            .find(|stack| stack.child_by_name("empty").is_some())
+            .find(|stack| stack.widget_name() == "network-content")
             .unwrap();
         assert!(wait_until(WAIT, || state.visible_child_name().as_deref()
             == Some("list")));

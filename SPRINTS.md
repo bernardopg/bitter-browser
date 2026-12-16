@@ -180,7 +180,9 @@ candidate.**
 
 **Sprints 12 and 13 — 2027-03-01 to 2027-03-14 — M6: Network.**
 
-- [ ] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary.
+- [x] DEV-05.1, DEV-05.2, DEV-05.6 — List, filters, summary. Done on
+  2026-12-16, ahead of its sprint (branch `dev/dev-05-network-list`): the
+  browser tests of `window::panels::network`.
 - [ ] DEV-05.3, DEV-05.4, DEV-05.5 — Details, export, controls.
 - [ ] DEV-05.7 — Tests of the whole panel.
 - [ ] Release 0.12.0. M6 review with the closed-panel measurement.

@@ -10,6 +10,8 @@ use crate::webview::tab::DevtoolsPanels;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
+mod network;
+
 fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let text = gtk4::TextView::builder()
         .editable(false)
@@ -53,6 +55,7 @@ fn headers(list: &[(String, String)]) -> Vec<(&str, &str)> {
         .collect()
 }
 
+#[cfg(test)]
 fn network_rows(log: &AgentLog) -> Vec<Value> {
     log.network.list(false).0.iter().map(|entry|{
         let r=entry.borrow();
@@ -69,6 +72,7 @@ fn render(log: &AgentLog, network: bool, filter: &str, details: bool) -> String 
 
 /// The panel's text, the number of rows the filter leaves and the number
 /// of rows the recorder holds.
+#[cfg(test)]
 fn render_counted(
     log: &AgentLog,
     network: bool,
@@ -222,131 +226,6 @@ pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
         .build()
 }
 
-fn log_panel(view: &Rc<TabView>, log: &Rc<AgentLog>, network: bool) -> gtk4::Box {
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let row = toolbar();
-    let filter = gtk4::SearchEntry::builder()
-        .placeholder_text(if network {
-            "Filter by method, status or URL"
-        } else {
-            "Filter by level, message or source"
-        })
-        .hexpand(true)
-        .build();
-    row.append(&filter);
-    let details = gtk4::CheckButton::with_label("Details");
-    if network {
-        row.append(&details);
-    }
-    let (scroll, text) = output();
-    for name in if network {
-        &["Copy", "Copy HAR", "Clear"][..]
-    } else {
-        &["Copy", "Clear"][..]
-    } {
-        let button = match *name {
-            "Copy" => icon_button("edit-copy-symbolic", "Copy"),
-            "Clear" => icon_button("edit-clear-all-symbolic", "Clear"),
-            _ => {
-                let button = gtk4::Button::with_label(name);
-                button.add_css_class("flat");
-                button
-            }
-        };
-        let log = log.clone();
-        let text = text.clone();
-        let name = *name;
-        button.connect_clicked(move |button| match name {
-            "Clear" => {
-                if network {
-                    log.network.list(true);
-                    log.sent.borrow_mut().clear();
-                } else {
-                    log.console.list(true);
-                }
-                show(&text, "");
-            }
-            "Copy HAR" => {
-                let start = glib::DateTime::now_utc()
-                    .unwrap()
-                    .add_seconds(-log.created.elapsed().as_secs_f64())
-                    .unwrap()
-                    .format_iso8601()
-                    .unwrap();
-                let har =
-                    bitter_agent::har::document(&json!({"requests":network_rows(&log)}), &start);
-                button.clipboard().set_text(&har.to_string());
-            }
-            _ => {
-                let b = text.buffer();
-                button
-                    .clipboard()
-                    .set_text(&b.text(&b.start_iter(), &b.end_iter(), false));
-            }
-        });
-        row.append(&button);
-    }
-    page.append(&scrolling(&row));
-    // The list, or the empty state that stands for it.
-    let content = gtk4::Stack::new();
-    content.add_named(&scroll, Some("list"));
-    let empty = if network {
-        empty_state(
-            "network-transmit-receive-symbolic",
-            "No requests",
-            "Requests this tab makes from now on appear here. Reload the page to record its own.",
-        )
-    } else {
-        empty_state(
-            "text-x-generic-symbolic",
-            "No messages",
-            "Messages this page logs from now on appear here. Reload the page to see what it logs while loading.",
-        )
-    };
-    let web = view.web.downgrade();
-    empty_action(&empty, "Reload").connect_clicked(move |_| {
-        if let Some(web) = web.upgrade() {
-            web.reload();
-        }
-    });
-    content.add_named(&empty, Some("empty"));
-    let unmatched = empty_state("edit-find-symbolic", "No matches", "");
-    let clearing = filter.downgrade();
-    empty_action(&unmatched, "Clear Filter").connect_clicked(move |_| {
-        if let Some(filter) = clearing.upgrade() {
-            filter.set_text("");
-        }
-    });
-    content.add_named(&unmatched, Some("unmatched"));
-    content.set_visible_child_name("empty");
-    page.append(&content);
-    let log = log.clone();
-    let weak = page.downgrade();
-    glib::timeout_add_local(Duration::from_millis(300), move || {
-        let Some(page) = weak.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        if page.is_mapped() {
-            let filter = filter.text();
-            let (value, shown, total) = render_counted(&log, network, &filter, details.is_active());
-            let state = if total == 0 {
-                "empty"
-            } else if shown == 0 {
-                unmatched.set_description(Some(&glib::markup_escape_text(&format!(
-                    "Nothing matches “{filter}”."
-                ))));
-                "unmatched"
-            } else {
-                "list"
-            };
-            show(&text, &value);
-            content.set_visible_child_name(state);
-        }
-        glib::ControlFlow::Continue
-    });
-    page
-}
-
 pub(super) const INSPECT: &str = include_str!("inspect.js");
 /// The isolated script world `INSPECT` runs in. Nothing is kept in it:
 /// the engine drops its globals when each call ends.
@@ -496,6 +375,14 @@ pub(super) fn close_panels(view: &TabView) {
     {
         view.recording.set(false);
         view.content.remove_script(script);
+        // The document on screen stops reporting too (ADR 0002, finding 3).
+        view.web.evaluate_javascript(
+            "window.__bitterAgentConsole?.pause?.()",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            |_| {},
+        );
         log.console.list(true);
         log.network.list(true);
         log.sent.borrow_mut().clear();
@@ -553,6 +440,7 @@ impl Browser {
         let log = self.start_diagnostics(view);
         Self::observe_current_page(view);
         let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
+        let preserve = gtk4::CheckButton::with_label("Preserve log");
         let mut console = None;
         for (name, title) in PANELS {
             let page = match name {
@@ -561,7 +449,7 @@ impl Browser {
                     console = Some(panel);
                     page
                 }
-                "network" => log_panel(view, &log, true),
+                "network" => network::panel(view, &log, &preserve),
                 "storage" => super::storage_panel::storage_panel(view),
                 _ => inspection_panel(view, title),
             };
@@ -584,7 +472,6 @@ impl Browser {
         let bar = toolbar();
         bar.append(&gtk4::StackSwitcher::builder().stack(&stack).build());
         bar.append(&gtk4::Box::builder().hexpand(true).build());
-        let preserve = gtk4::CheckButton::with_label("Preserve log");
         bar.append(&preserve);
         let keep = preserve.downgrade();
         let observed = log.clone();
@@ -871,10 +758,7 @@ pub(super) mod tests {
             .downcast::<gtk4::SearchEntry>()
             .unwrap();
         filter.set_text("/data");
-        filter
-            .next_sibling()
-            .unwrap()
-            .downcast::<gtk4::CheckButton>()
+        find::<gtk4::CheckButton>(&row, None)
             .unwrap()
             .set_active(true);
         let clear = row
@@ -900,9 +784,11 @@ pub(super) mod tests {
         assert!(!copied.borrow().contains("hidden=secret"));
         screenshot("network");
         clear.emit_clicked();
-        assert!(log.network.list(false).0.is_empty());
+        // *Clear* empties the panel, not the recorder (DEV-05.2).
+        assert!(!log.network.list(false).0.is_empty());
         // An empty list says so.
-        let content = find::<gtk4::Stack>(&panel(&view, "network"), None).unwrap();
+        let content =
+            find::<gtk4::Stack>(&panel(&view, "network"), Some("network-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("empty")));
         for (i, label, expected) in [(2, "elements", "BUTTON"), (4, "performance", "/data")] {

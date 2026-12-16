@@ -782,6 +782,16 @@ window.automated {
 .devtools-list > listview > row:selected button.devtools-source label {
   color: @view_fg_color;
 }
+
+.devtools-list > listview > row:selected label.error,
+.devtools-list > listview > row:selected label.warning {
+  color: @view_fg_color;
+}
+
+.devtools-summary {
+  background-color: @window_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.07);
+}
 "#;
 
 pub fn load() {
