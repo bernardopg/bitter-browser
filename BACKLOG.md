@@ -130,13 +130,6 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   throttling slows connections, not single requests on a kept-open
   connection.
 - Headless mode without Xvfb (Broadway) has no real input.
-- Headless mode starts Xvfb with `-displayfd`, which turns the X lock
-  file off and takes the first number that has no abstract socket. On
-  Hyprland that is `:0`: the same Xvfb command replaced the desktop's
-  `/tmp/.X11-unix/X0` (Xwayland's socket) and deleted it at exit, so new
-  X11 programs could not open the desktop's display (found on
-  2026-12-16). `scripts/headless-session.sh` starts at `:99` and lets the
-  lock file decide.
 - IndexedDB in the storage state.
 - A time zone that changes during a session.
 - Resource subscriptions over HTTP (a stream the MCP server opens without
@@ -166,12 +159,6 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   shared with six busy loops: after the restart, the probe page's first
   report can come before the saved zoom applies. Not looked into
   further.
-- `scripts/headless-session.sh` picks the display with `xvfb-run -a`.
-  Two sessions that start at the same moment can choose the same
-  display: the second Xvfb exits, and its command runs on the first
-  one's display, where real input reaches the other session's windows
-  (seen on 2026-12-16 as clicks that never arrived and permission
-  requests made twice).
 
 Scheduled, so no longer here: a headless run of the published Flatpak and
 reaching a browser inside Flatpak from outside (TEST-07).
