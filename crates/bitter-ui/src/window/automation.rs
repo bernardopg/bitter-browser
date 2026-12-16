@@ -2797,6 +2797,42 @@ document.getElementById("slow").addEventListener("click", (event) => {
     }
 
     #[gtk4::test]
+    fn a_navigation_that_never_starts_loading_fails() {
+        let server = site();
+        let shop = format!("{}/", server.base);
+        let never = format!("{}/never", server.base);
+        let f = Fixture::new();
+        load(&f, "page.navigate", json!({ "url": shop }));
+        // The engine drops the load before it begins, as it did on a
+        // loaded CI runner (2026-12-11): the tab keeps showing the shop.
+        let view = f.active().view().unwrap();
+        let dropped = never.clone();
+        view.web.connect_decide_policy(move |_, decision, kind| {
+            let asked = decision
+                .downcast_ref::<webkit6::NavigationPolicyDecision>()
+                .and_then(|policy| policy.navigation_action())
+                .and_then(|action| action.request())
+                .and_then(|request| request.uri());
+            if kind == webkit6::PolicyDecisionType::NavigationAction
+                && asked.as_deref() == Some(dropped.as_str())
+            {
+                decision.ignore();
+                return true;
+            }
+            false
+        });
+        // Saying the page loaded would describe the shop as the new page.
+        let error = run(&f, "page.navigate", json!({ "url": never }))
+            .expect_err("a navigation that never began reported a page");
+        assert_eq!(error.kind, ErrorKind::NavigationFailed);
+        assert_eq!(
+            error.message,
+            format!("The page at {never} did not start loading.")
+        );
+        assert_eq!(f.active().uri(), shop);
+    }
+
+    #[gtk4::test]
     fn a_closed_tab_releases_the_pages_its_network_log_saw() {
         let server = site();
         let f = Fixture::new();

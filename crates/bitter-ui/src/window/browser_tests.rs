@@ -313,6 +313,30 @@ fn tabs_cycle_reorder_select_by_position_close_and_reopen() {
 }
 
 #[gtk4::test]
+fn tab_cycling_and_reordering_do_nothing_in_a_workspace_without_tabs() {
+    let f = Fixture::new();
+    let (main, second) = (WorkspaceId::Main, WorkspaceId::Second);
+    // Moving the only tab away leaves Main without tabs; it gets a new
+    // one only when it is shown again. Until then the browser can be on
+    // it, as it is while its last tab closes.
+    f.browser.command("move_to_other_workspace");
+    assert!(f.uris(main).is_empty());
+    assert_eq!(f.uris(second), [HOME_URI]);
+    f.browser.workspace.set(main);
+    // Each of these took a remainder or a clamp over zero tabs and
+    // panicked before the guards of version 0.4.0.
+    for command in ["next_tab", "previous_tab", "move_left", "move_right"] {
+        f.browser.command(command);
+    }
+    f.browser.select_position(1);
+    f.browser.select_position(9);
+    assert!(f.uris(main).is_empty());
+    assert_eq!(f.uris(second), [HOME_URI]);
+    f.browser.command("workspace_main");
+    assert_eq!(f.uris(main), [HOME_URI]);
+}
+
+#[gtk4::test]
 fn closed_tabs_are_remembered_up_to_a_limit_and_workspaces_are_capped() {
     let f = Fixture::new();
     let second = WorkspaceId::Second;
@@ -612,6 +636,39 @@ fn a_page_that_cannot_load_shows_a_problem_and_can_be_bookmarked() {
     assert_eq!(f.toasts(), ["Bookmark removed"]);
     assert!(!f.browser.bookmarks.is_bookmarked(WEB.as_str()).unwrap());
     assert_eq!(f.star(), Some(false));
+}
+
+#[gtk4::test]
+fn an_error_page_does_not_show_a_secure_connection() {
+    let f = Fixture::new();
+    // An HTTPS address whose port refuses the connection: no certificate
+    // was ever checked, so nothing about the connection is secure.
+    let address = WEB.replacen("http://", "https://", 1);
+    f.browser.navigate_active(&address);
+    let tab = f.active();
+    assert!(
+        wait_until(WAIT, || tab.view().is_some_and(|view| view.failed.get())),
+        "the loopback page did not fail"
+    );
+    assert!(!tab.view().unwrap().certificate_failed.get());
+    assert_eq!(tab.uri(), address);
+    assert_eq!(f.browser.toolbar.omnibar().text(), address);
+    let entry = f.entry();
+    assert_eq!(
+        entry.primary_icon_name().as_deref(),
+        Some("system-search-symbolic"),
+        "an error page shows no connection state"
+    );
+    assert!(!entry.has_css_class("secure"));
+    assert!(!entry.has_css_class("insecure"));
+    // Selecting the tab again draws the address bar again, the same way.
+    f.browser.new_tab(WorkspaceId::Main, HOME_URI, true);
+    f.browser.command("previous_tab");
+    assert_eq!(
+        entry.primary_icon_name().as_deref(),
+        Some("system-search-symbolic")
+    );
+    assert!(!entry.has_css_class("secure"));
 }
 
 #[gtk4::test]

@@ -37,13 +37,13 @@ or a line here that says why it cannot be tested.
 | 4 | 0.9.1 | Bounded fetch and XHR bodies are kept when WebKit discards them | #151 (c6800c1) | `agent_log.rs::discarded_resource_data_can_arrive_before_or_after_the_page_copy`, `automation.rs::the_console_the_network_and_dialogs_are_recorded` | Covered |
 | 5 | 0.9.1 | A navigation result names its fields, so a title is not read as a tab ID | #151 (150bf1a) | `mcp.rs::navigation_labels_opaque_titles_inside_the_page_frame` | Covered |
 | 6 | 0.9.1 | A hidden toolbar stays while the address bar has the focus | #151 (7c7edb6) | `chrome.rs::the_address_bar_holds_the_floating_toolbar` | Covered |
-| 7 | 0.9.0 | Windows carry the application ID as X11 class and Wayland app ID | #143 (dcb1440) | None: `main.rs` calls `set_prgname` and nothing reads the class back | None |
+| 7 | 0.9.0 | Windows carry the application ID as X11 class and Wayland app ID | #143 (dcb1440) | `daily-smoke.py::Browser.start` reads the X11 class of the window with `xdotool getwindowclassname` and needs the application ID; without `set_prgname` it failed with class `bitter-ui` (2026-12-16). The Wayland app ID is not read back: the smoke test needs X11 | Covered |
 | 8 | 0.9.0 | Sites opened by an IP address showed a digit as their New Tab initial | #143 (dcb1440) | `internal_pages.rs::avatars_use_the_host_initial_and_a_stable_hue` | Covered |
-| 9 | 0.9.0 | The New Tab grid is centered in wide windows | #141 (d96b3ac) | None: layout only; the screenshots of `branding/screenshots/capture.py` show it | None |
-| 10 | 0.9.0 | The palette's Reload shows its shortcut in the shortcuts list | #141 (d96b3ac) | None found | None |
+| 9 | 0.9.0 | The New Tab grid is centered in wide windows | #141 (d96b3ac) | None: layout only, which only a reviewed screenshot of `branding/screenshots/capture.py` shows; no deterministic test | None |
+| 10 | 0.9.0 | The palette's Reload shows its shortcut in the shortcuts list | #141 (d96b3ac) | `shortcut_editor.rs::commands_that_share_a_name_are_listed_once_with_their_keys`; listing the first command of a name instead failed it: Reload Page had no keys (2026-12-16) | Covered |
 | 11 | 0.9.0 | Content blocking is not ready until every updated list is compiled | #140 (6ffc6b2) | `content_blocking.rs::maintained_lists_are_downloaded_checked_kept_and_refreshed` failed at random before the fix; no test holds the second list back | Partial |
 | 12 | 0.9.0 | Frames of other sites that answer late are still read | #140 (6ffc6b2) | `automation.rs::frames_of_other_sites_are_read_and_used_and_nothing_leaks_to_pages`, which caught it only when the frame was slow | Partial |
-| 13 | 0.9.0 | `navigate` to an address that never starts loading fails with `NavigationFailed` | #148 (a89c7a3) | None: no test asserts "did not start loading" | None |
+| 13 | 0.9.0 | `navigate` to an address that never starts loading fails with `NavigationFailed` | #148 (a89c7a3) | `automation.rs::a_navigation_that_never_starts_loading_fails` (the engine is made to drop the load); without the check, `navigate` reported the old page and the test failed (2026-12-16) | Covered |
 | 14 | 0.9.0 | The address bar shows the tab's address after its page stops responding | #136 (1cbb20d) | `browser_tests.rs::a_crashed_page_shows_a_recovery_page_and_reloads` | Covered |
 | 15 | 0.9.0 | A server redirect away from the web is checked against the navigation policy | #136 (e2e29ef) | `navigation.rs::redirects_stay_on_the_web`, `browser_tests.rs::server_redirects_cannot_reach_files_browser_pages_or_other_applications` | Covered |
 | 16 | 0.9.0 | Closed tabs release their web processes under automation | #138 (598fecd) | `automation.rs::a_closed_tab_releases_the_pages_its_network_log_saw` | Covered |
@@ -63,12 +63,12 @@ or a line here that says why it cannot be tested.
 | 30 | 0.4.0 | `url` updated for RUSTSEC-2026-0592 | #31 (5e56ad5) | `cargo audit` in *CI* | CI |
 | 31 | 0.4.0 | Downloaded filter lists over 8 MiB are rejected before they are read | #24 (f276045) | `content_blocking.rs::accept_download_rejects_oversized_lists` | Covered |
 | 32 | 0.4.0 | Addresses with `user:pass@` are not recorded in history | #18 (db37456) | `window.rs::recordable_uris_exclude_internal_pages_and_credentials` | Covered |
-| 33 | 0.4.0 | Cycling and reordering tabs no longer panic in a workspace with no tabs | #18 (db37456) | None: the guards have no test with an empty workspace | None |
+| 33 | 0.4.0 | Cycling and reordering tabs no longer panic in a workspace with no tabs | #18 (db37456) | `browser_tests.rs::tab_cycling_and_reordering_do_nothing_in_a_workspace_without_tabs`; without the guard of `reorder` it panicked (`min > max`) (2026-12-16). `cycle` no longer divides by the tab count, so it passes without its guard too: that guard is a shortcut | Covered |
 | 34 | 0.3.0 | Enter in the command palette runs the highlighted command | #15 (1c26fc4) | `command_palette.rs::palette_filters_selects_and_runs_commands` | Covered |
-| 35 | 0.3.0 | Error pages do not show the secure connection icon | #15 (1c26fc4), #14 (48c8f19) | `omnibar.rs::connection_icons_match_the_security_state` maps states to icons; no test loads an error page | None |
+| 35 | 0.3.0 | Error pages do not show the secure connection icon | #15 (1c26fc4), #14 (48c8f19) | `browser_tests.rs::an_error_page_does_not_show_a_secure_connection` loads an HTTPS loopback address that refuses the connection; without the error page case in `display_address` it showed `channel-secure-symbolic` and failed (2026-12-16) | Covered |
 | 36 | 0.2.1 | The release `PKGBUILD` downloads the release's own archive | #12 (95e95f0) | *Packages* job "Arch packages, AUR recipes and pacman repository" builds from the source archive | CI |
-| 37 | 0.2.0 | Window background and sidebar text colors in the light scheme | #8 (b5ca504) | None: colors only; the screenshots show them | None |
-| 38 | 0.2.0 | No GTK warning when the window closes with the address bar focused | #11 (d527d7c) | None: nothing fails on a GTK warning | None |
+| 37 | 0.2.0 | Window background and sidebar text colors in the light scheme | #8 (b5ca504) | None: colors only, which only a reviewed screenshot shows; no deterministic test | None |
+| 38 | 0.2.0 | No GTK warning when the window closes with the address bar focused | #11 (d527d7c) | `suggestions.rs::closing_the_window_with_the_address_bar_focused_logs_no_warning` fails on any GLib warning or critical message logged while the window closes (`test_support::LogWatch`); without the `destroy` handler it failed on "Finalizing GtkEntry, but it still has children left" (2026-12-16) | Covered |
 | 39 | 0.1.1 | Meson installs the executable and the application icon | #11 | *Packages* builds every package with `meson install` (`packaging/linux/build-stage.sh`) and starts it | CI |
 
 ## Fixes to the build, the release and the tests
@@ -93,10 +93,10 @@ failing at random, which no single run proves.
 
 ## Gaps for TEST-01.2
 
-- **None** (8): rows 7, 9, 10, 13, 33, 35, 37 and 38. Rows 9 and 37 are
-  layout and colors, which only a reviewed screenshot shows; row 38 is a
-  GTK warning, which a test could catch by failing on critical log
-  messages while the window closes.
+- **None** (8): rows 7, 9, 10, 13, 33, 35, 37 and 38. TEST-01.2 added a
+  check for rows 7, 10, 13, 33, 35 and 38, and each failed with its fix
+  undone (2026-12-16). Rows 9 and 37 stay **None**: they are layout and colors,
+  which only a reviewed screenshot shows.
 - **Partial** (7): rows 11, 12, 22, 24 and 29, and #95 in the second
   table. For rows 11 and 12 a deterministic test would hold back the
   second list or the frame's answer instead of relying on timing.

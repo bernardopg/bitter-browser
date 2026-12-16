@@ -34,6 +34,8 @@ def solid_png(size, rgb):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+# The application ID: the desktop file, the icon and the window class.
+APP_ID = "br.com.bebitterbebetter.browser.Bitter"
 FAVICON = solid_png(16, (232, 84, 42))
 DOWNLOAD_BODY = b"Bitter Browser download fixture\n" * 64
 UPLOAD_PAGE = """<style>input{position:absolute;top:20px;left:20px;width:300px;height:60px}</style>
@@ -389,6 +391,11 @@ class Browser:
 
         self.window = eventually(window_id, "Browser window did not open")
         elapsed = time.monotonic() - start
+        # The window's X11 class is the application ID, which the desktop
+        # file names (StartupWMClass), so the desktop shows the browser's
+        # name and icon. It was the executable's name before 0.9.0.
+        window_class = self.xdotool("getwindowclassname", self.window)
+        assert window_class == APP_ID, f"Window class {window_class!r}, expected {APP_ID}"
         self.xdotool("windowmove", self.window, "60", "60")
         self.focus_window(self.window)
         return elapsed
