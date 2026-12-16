@@ -7,6 +7,18 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A made-up answer of the automation tools no longer reloads the page
+  before it.** The browser served a mocked document from an address with a
+  fixed host, which the engine does not let a page's process use; the
+  engine then ended that process and, at times, loaded the previous page
+  again in a new one. Mocked documents now carry the host of the address
+  they stand for.
+- **Clearing browsing data now notes in the log when it is done.** Site
+  data is removed after the history, in the engine's network process; the
+  log line says when all of it is gone.
+
 ## [0.9.1] - 2026-12-16
 
 ### Security

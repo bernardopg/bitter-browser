@@ -166,16 +166,18 @@
     });
   };
 
-  // A made-up answer of the extension has a bitter-mock: address; the
-  // page is told the address it stands for.
+  // A made-up answer of the extension has a bitter-mock: address,
+  // bitter-mock://HOST/rule/N?ADDRESS; the page is told the address it
+  // stands for.
+  const mockAddress = /^bitter-mock:\/\/[^/?#]*\/rule\/\d+\?/;
   const original = (address) => {
     const text = String(address || "");
-    const at = text.indexOf("?");
-    if (!text.startsWith("bitter-mock://rule/") || at < 0) {
+    const match = mockAddress.exec(text);
+    if (!match) {
       return text;
     }
     try {
-      return decodeURIComponent(text.slice(at + 1));
+      return decodeURIComponent(text.slice(match[0].length));
     } catch {
       return text;
     }
