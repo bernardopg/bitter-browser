@@ -29,6 +29,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      previous: ${{ steps.tag.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +42,9 @@ jobs:
           python3 scripts/check-version.py "$TAG"
           python3 scripts/check-flatpak-sources.py
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          # The release before this one, whose packages must update to it.
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^")
+          echo "previous=${previous#v}" >> "$GITHUB_OUTPUT"
 
   packages:
     name: Packages
@@ -180,17 +184,22 @@ jobs:
           - {image: 'debian:trixie', method: deb, arch: aarch64}
           - {image: 'fedora:44', method: rpm, arch: aarch64}
           - {image: 'opensuse/tumbleweed', method: tarball, arch: aarch64}
+          # A machine with the previous release updates through apt or dnf.
+          - {image: 'debian:trixie', method: apt-update, arch: x86_64}
+          - {image: 'ubuntu:26.04', method: apt-update, arch: x86_64}
+          - {image: 'fedora:44', method: dnf-update, arch: x86_64}
     container:
       image: ${{ matrix.image }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      PREVIOUS: ${{ needs.check.outputs.previous }}
       METHOD: ${{ matrix.method }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install with the published installer or repository
-        run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION"
+        run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION" "$PREVIOUS"
 
   aur:
     name: AUR
