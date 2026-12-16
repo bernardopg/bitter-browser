@@ -37,7 +37,7 @@ Status: one of the five words below, then what exists and what is missing.
 | [SEC-04](#sec-04--tls-and-transport) | TLS and transport | P0 | M2 | Agent | In progress |
 | [DOC-01](#doc-01--documents-that-describe-version-09) | Documents that describe version 0.9 | P0 | M2 | Agent | Not started |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
-| [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | Not started |
+| [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
 | [UI-03](#ui-03--downloads-and-uploads) | Downloads and uploads | P0 | M3 | Agent | In progress |
 | [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
@@ -56,13 +56,13 @@ Status: one of the five words below, then what exists and what is missing.
 | [UI-07](#ui-07--web-compatibility) | Web compatibility | P0 | M5 | Both | In progress |
 | [EXT-01](#ext-01--extensions-and-credentials-decision) | Extensions and credentials decision | P1 | M5 | Owner | Waiting for the owner |
 | [PRD-04](#prd-04--quality-gates) | Quality gates | P0 | M5 | Both | In progress |
-| [DEV-03](#dev-03--architecture-of-the-native-developer-tools) | Architecture of the native developer tools | P1 | M6 | Agent | Not started |
-| [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | Not started |
-| [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | Not started |
-| [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | Not started |
-| [DEV-06](#dev-06--storage-panel) | Storage panel | P1 | M7 | Agent | Not started |
-| [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | Not started |
-| [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | Not started |
+| [DEV-03](#dev-03--architecture-of-the-native-developer-tools) | Architecture of the native developer tools | P1 | M6 | Agent | In progress |
+| [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | In progress |
+| [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | In progress |
+| [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
+| [DEV-06](#dev-06--storage-panel) | Storage panel | P1 | M7 | Agent | In progress |
+| [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
+| [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
 | [PRD-02](#prd-02--threat-model-review) | Threat model review | P0 | Owner track | Owner | Waiting for the owner |
 | [SEC-02](#sec-02--navigation-policy-review) | Navigation policy review | P0 | Owner track | Owner | Waiting for the owner |
 | [SEC-05](#sec-05--permissions-and-device-access) | Permissions and device access | P0 | Owner track | Both | Waiting for the owner |
@@ -83,14 +83,16 @@ application sandbox is a second layer. Nobody has checked which of these
 are active in each package the project ships. The threat model names this
 task as the place where that is verified.
 
-**Status:** In progress (branch `sec/sec-01-sandbox`, not pushed yet).
+**Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
+#151; SEC-01.4, .5 and .7 open).
 [docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
 every web process of version 0.9.0 had all ten layers (bubblewrap; user,
 mount, PID and network namespaces; a seccomp filter; no new privileges; no
 home directory, no profile and no direct session bus) in a build of the
 repository and in the `.deb`, `.rpm`, pacman and portable packages on
-x86-64 under X11. Not checked yet: aarch64 and a real Ubuntu kernel (first
-run of the workflows), the Flatpak, Wayland and Broadway. Found on the
+x86-64 under X11, and on 2026-12-15 in CI for every native package on
+x86-64 and aarch64 (SEC-01.3). Not checked yet: the Flatpak, Wayland and
+Broadway. Found on the
 way, each in the document's [Findings](docs/sandbox.md#findings):
 
 - A variable in the environment turned WebKit's sandbox off: fixed
@@ -134,7 +136,7 @@ way, each in the document's [Findings](docs/sandbox.md#findings):
   on the development machine. What the engine allows a local page: a
   script from any file runs, any file can be shown in a frame or in the
   tab without being read, and requests to loopback are sent.
-- [ ] **SEC-01.3 — Every native package.** Run the probe on the installed
+- [x] **SEC-01.3 — Every native package.** Run the probe on the installed
   `.deb`, `.rpm`, pacman and portable packages, x86-64 and aarch64, in the
   *Packages* workflow. The install jobs run in containers, where the
   sandbox needs the two options above: decide per job between those
@@ -156,6 +158,16 @@ way, each in the document's [Findings](docs/sandbox.md#findings):
   Fedora Rawhide, and a real Ubuntu kernel, whose AppArmor limits on user
   namespaces may also stop bubblewrap inside a container on the runner;
   the first run shows it.
+  *Evidence (2026-12-15):* the *Packages* run of pull request #151
+  (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022) passed the *sandbox* job for all eleven packages and
+  distributions, x86-64 and aarch64, including Fedora Rawhide and Ubuntu
+  26.04 and 24.04 runners, each with its report uploaded as an artifact.
+  The run before it failed on every job with `bwrap: Failed to make /
+  slave: Permission denied`: the probe fails when a sandbox cannot be
+  made. That came from Docker's AppArmor profile on the Ubuntu runners;
+  the container now runs with `apparmor=unconfined`, still as a user that
+  is not root, and the runner lifts Ubuntu's limit on unprivileged user
+  namespaces (see [docs/sandbox.md](docs/sandbox.md#running-the-checks)).
   *Pitfall found:* the first form ran the install as root with
   `systempaths=unconfined` and the packages' scripts changed kernel
   settings of the host; see the warning in
@@ -299,7 +311,11 @@ P0 · M3 · Depends: SEC-01.4 · Agent
 same thing: a check on the Flatpak. Today the *Packages* workflow builds
 the bundle offline, installs it and starts it; nothing drives it.
 
-**Status:** Not started.
+**Status:** In progress. For TEST-07.3, pull request #151 adds
+`scripts/flatpak-mcp-launcher.sh` and records a local run of the installed
+Flatpak's MCP server over stdio
+([docs/assets/benchmark/2026-12-15/debug-retest.json](docs/assets/benchmark/2026-12-15/debug-retest.json));
+it does not run in CI yet, so the box stays open.
 
 - [ ] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
   drive the browser inside the Flatpak: the automation socket reached from
@@ -693,7 +709,19 @@ and no IndexedDB (both in the [backlog](BACKLOG.md)).
 
 P1 · M6 · Depends: M5 closed · Agent
 
-**Status:** Not started. One question must be answered before any panel:
+**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): a
+*Bitter DevTools* window per tab (`window/panels.rs`, Ctrl+Shift+J) with
+Console, Network, Elements, Storage and Performance, reading from the
+automation recorder of the tab (`AgentLog`). For an ordinary tab, capture
+starts when the window opens and stops when it closes; it keeps 500
+messages and 500 requests, bodies 2 MiB each and 32 MiB in all. That
+answers the question below in part: the panels read the same recorder as
+automation, without the web process extension, so a panel has no `mock` or
+`headers`. Missing: the measurements of DEV-03.1, the record of DEV-03.2
+and the design of DEV-03.3. The same pull request adds the MCP JavaScript
+debugger for developers (`scripts/mcp-js-debug.py`, see
+[docs/agents.md](docs/agents.md)), which is outside these tasks. One
+question must be answered before any panel:
 `mock` and `headers` work through a web process extension that the browser
 loads only under automation, and the capture of
 `window/automation_net.rs` and `automation_capture.rs` was built for
@@ -725,7 +753,11 @@ loading that extension for everyone, is not known.
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** Not started.
+**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): the panels open in a window of
+their own, not in the dock (DEV-08.1 open), and one command, *Open Bitter
+DevTools*, is in the palette and the shortcut editor with Ctrl+Shift+J,
+not one per panel (DEV-08.2 open). Keyboard, screen reader and look are
+not checked.
 
 - [ ] **DEV-08.1 — Frame.** The panel lives in the dock of DEV-02 as tabs
   (Console, Network, Storage) with a button that opens the Web Inspector
@@ -750,7 +782,13 @@ P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** Not started.
+**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): repeated messages grouped, a
+filter by text, source or level, *Preserve log*, *Clear*, *Copy*, and a
+line that evaluates JavaScript with history. Missing against the
+subtasks: a virtualized list (it is a text view), multi-line input and an
+object tree, stacks with a link to the Web Inspector, saving as text, and
+the tests of DEV-04.6; one browser test covers the panels today
+(`native_panels_follow_their_tab_and_stop_recording`).
 
 - [ ] **DEV-04.1 — List.** Messages with level, text, source (file and
   line), repeat count and time, in a virtualized list (`GtkListView`).
@@ -776,7 +814,12 @@ with its tests.
 
 P1 · M6 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** Not started.
+**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): timing bars, status, method,
+type and address; a filter by address or status; *Details* with headers
+and a preview of text bodies; *Copy HAR*; *Preserve log*; *Clear*.
+Missing: a virtualized list, filters by type, query and form parameters,
+colored bodies and images, copy as `curl`, the controls of DEV-05.5, the
+summary and the tests of DEV-05.7.
 
 - [ ] **DEV-05.1 — List.** Name, method, status, type, initiator, size,
   time and a waterfall column, virtualized; failed and blocked requests
@@ -807,7 +850,11 @@ requests: 05.1, 05.2 and 05.6, then 05.3 to 05.5.
 
 P1 · M7 · Depends: DEV-03, DEV-08.1 · Agent
 
-**Status:** Not started.
+**Status:** In progress. Version 0.9.1 ships a first version (pull request #151, 2026-12-15): local storage, session storage
+and the cookies a page's scripts can see, read, set and remove through
+`window/inspect.js`, shared with the MCP debugger's `js_inspect`.
+Missing: `HttpOnly` cookies and the cookie flags, expiry, clearing site
+data, and a browser test per item.
 
 - [ ] **DEV-06.1 — Cookies.** Of the site: list, edit value and expiry,
   delete, clear; `HttpOnly`, `Secure` and `SameSite` shown.
@@ -824,7 +871,11 @@ storage does, and each item has a browser test.
 
 P1 · M7 · Depends: DEV-04 to DEV-08 · Agent
 
-**Status:** Not started.
+**Status:** In progress. Measured so far: round trips of the MCP
+debugger's inspection tools over stdio
+([docs/assets/benchmark/2026-12-15/devtools.json](docs/assets/benchmark/2026-12-15/devtools.json)).
+The smoke scenario, the soak run and the closed-panel measurement are not
+done.
 
 - [ ] **DEV-09.1 — Smoke and soak.** A smoke scenario that opens every
   panel on the fixture page; a ten-minute soak run with the panel open
@@ -837,7 +888,10 @@ P1 · M7 · Depends: DEV-04 to DEV-08 · Agent
 
 P1 · M7 · Depends: DEV-09 · Agent
 
-**Status:** Not started.
+**Status:** In progress. A first section,
+[Bitter DevTools](docs/daily-browsing.md#bitter-devtools), describes the
+panels of 0.9.1. The guide, screenshots and the website's guide list wait
+for the finished panels.
 
 - [ ] **DEV-10.1 — Guide.** *Developer tools*: panels, shortcuts, limits,
   what stays in the Web Inspector; changelog entries, screenshots, the

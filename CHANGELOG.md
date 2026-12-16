@@ -7,6 +7,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-16
+
 ### Security
 
 - **The page sandbox can no longer be turned off from the environment.**
@@ -19,6 +21,33 @@ All notable changes to Bitter Browser are documented here. The format follows
   the media library keeps its list of plug-ins. The browser now keeps that
   list in a directory of its own, and that is all those processes get of
   the cache.
+
+### Added
+
+- **Bitter DevTools, a first set of panels.** With developer tools
+  turned on, **Ctrl+Shift+J** or **Open Bitter DevTools** in the command
+  palette opens a window for the tab with five panels. **Console** groups
+  repeated messages, filters by text, source or level, and runs
+  JavaScript you type, with Up and Down for earlier commands.
+  **Network** shows timing bars, status, method, type and address, with
+  headers and a preview of text responses under **Details**, and copies
+  the whole log as HAR. **Elements** shows the first match of a selector
+  with its box, children and computed styles and edits inline styles;
+  **Storage** reads and writes local storage, session storage and the
+  cookies a page's scripts can see; **Performance** takes a snapshot of
+  navigation timing and recent entries. Recording stops when the window
+  closes, and the log keeps the last 500 messages and 500 requests. The
+  Web Inspector stays the place for breakpoints, the full tree and
+  timelines. See [Bitter DevTools](docs/daily-browsing.md#bitter-devtools).
+- **A JavaScript debugger for AI agents, for developers of web
+  applications.** `scripts/mcp-js-debug.sh` in the source tree is an MCP
+  server that debugs a local build in disposable tabs of an isolated
+  browser: breakpoints, stepping and frames on the TypeScript lines
+  through source maps, also after a rebuild or a Vite hot update without
+  reloading the page. With `--attached` it reads the scripts, console and
+  network of your own tabs after you allow it in the window, never
+  private tabs and without pausing them. See
+  [docs/agents.md](docs/agents.md#your-own-tabs).
 
 ### Changed
 
@@ -34,6 +63,16 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **The MCP server works in Codex.** Codex ended the connection during
+  discovery because the server left out cache hints its client requires;
+  they are now sent.
+- **Response bodies of fetch and XHR requests are kept.** WebKit drops
+  some of them before an automation client asks; the browser now keeps a
+  bounded copy, so `browser_body` no longer answers with an empty or
+  broken body.
+- **A navigation result names its fields.** `browser_goto` answered with
+  the tab, title and address on bare lines, and an agent took a page title
+  that looked like an ID for the tab; the result now names each field.
 - **A hidden toolbar no longer slides away while you type an address.**
   With the toolbar set to hide, it left as soon as the pointer crossed it
   and moved on, although the address bar had the focus. It now stays
@@ -745,6 +784,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.9.1]: https://github.com/bernardopg/bitter-browser/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bernardopg/bitter-browser/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bernardopg/bitter-browser/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/bernardopg/bitter-browser/compare/v0.6.2...v0.7.0
