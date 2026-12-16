@@ -2925,8 +2925,10 @@ Promise.allSettled([
             listed(&page)
         );
         // The engine reports the start a moment after the connection
-        // began to wait (399 ms for 400 seen on 2026-12-16).
-        assert!(slowed(&page).unwrap() >= 350, "{:?}", slowed(&page));
+        // began to wait: 399 ms for 400 on an idle machine, down to 326 ms
+        // on a busy one (2026-12-16). Unthrottled, the loopback answer
+        // takes a few milliseconds, so half the delay proves the profile.
+        assert!(slowed(&page).unwrap() >= 200, "{:?}", slowed(&page));
         screenshot("network-throttled");
         // Limits set elsewhere, as by automation, show as custom.
         f.browser.set_throttling(123, 0).unwrap();

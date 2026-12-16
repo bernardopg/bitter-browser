@@ -54,6 +54,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   headers masked. **Offline** and a throttling profile (Fast 4G, Slow 4G,
   3G, Slow 3G) slow the window's tabs down, as `bitter-cli agent offline`
   and `agent throttle` do, and the panel shows limits a program set.
+- **The Storage panel shows every cookie of the site and clears site
+  data.** Bitter DevTools' **Storage** panel now lists the site's cookies
+  from the browser's cookie store, so cookies hidden from scripts
+  (`HttpOnly`) show too, with their domain, path, expiry and the
+  `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to change its
+  value or expiry, delete it, or clear all of them. Local and session
+  storage are a list too, with the same editing, and the panel reads them
+  again after the page reloads. **Clear Site Data…** asks first, then
+  removes the site's cookies, storage and databases, as **Clear Browsing
+  Data** does for cookies and site data, and leaves other sites alone.
 - **The Console is a list.** Each message is a row with an icon and a
   color for its level, its source, the time and how many times it
   repeated; a long message shows its first line, and all of it on Enter or
