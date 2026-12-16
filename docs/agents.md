@@ -1099,7 +1099,10 @@ stops it when the browser ends, also after a crash.
   installed by default. The screen is 1440×900, the window takes the size
   a client asks for, and pointer and key input is real: it needs
   **libXtst** (`libxtst`, `libxtst6`, `libXtst`), which most desktops
-  have. Without it, input is made by script.
+  have. Without it, input is made by script. The server takes the first
+  free display number from `:99` up, as its lock file in `/tmp` decides,
+  so it never takes a desktop's display, and it accepts only the browser,
+  which holds a new cookie in a directory of your user alone.
 - **Without Xvfb**, the browser uses GTK's own Broadway display daemon
   (`gtk4-broadwayd`), which comes with GTK 4, so headless mode also works
   where Xvfb cannot be installed, such as inside the Flatpak package.
