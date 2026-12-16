@@ -94,11 +94,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Validate desktop integration metadata
         run: |
-          sudo apt-get update
-          sudo apt-get install -y desktop-file-utils appstream shellcheck
+          scripts/ci-apt-install.sh desktop-file-utils appstream shellcheck
           desktop-file-validate "crates/bitter-ui/data/$APP_ID.desktop"
           appstreamcli validate --no-net "crates/bitter-ui/data/$APP_ID.metainfo.xml"
-          shellcheck -s sh scripts/install.sh scripts/render-icons.sh packaging/*/*.sh \
+          shellcheck -s sh scripts/install.sh scripts/render-icons.sh scripts/ci-apt-install.sh packaging/*/*.sh \
             packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
       - name: Create the source archive
         env:
@@ -254,8 +253,7 @@ jobs:
           persist-credentials: false
       - name: Install Flatpak tooling
         run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder dbus xvfb xauth
+          scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -425,8 +423,7 @@ jobs:
           path: pkgs
       - name: Install the package and the test tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y dbus xvfb xauth xdotool openssl "./pkgs/bitter-browser_${VERSION}-1_amd64.deb"
+          scripts/ci-apt-install.sh dbus xvfb xauth xdotool openssl "./pkgs/bitter-browser_${VERSION}-1_amd64.deb"
       - name: Drive the installed browser
         run: |
           scripts/headless-session.sh --screen 1440x1000x24 -- \

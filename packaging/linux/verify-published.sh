@@ -18,6 +18,8 @@ version=${2:?}
 repo=bernardopg/bitter-browser
 base=https://github.com/$repo/releases/download/v$version
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=packaging/linux/retry.sh
+. "$here/retry.sh"
 
 case $method in
     apt-update|dnf-update)
@@ -51,7 +53,7 @@ case $method in
     pacman|pacman-repo) pacman -Syu --noconfirm --needed curl ;;
     # The image has no font, and install.sh stops on a system without one
     # (test-install.sh checks that refusal); a person's system has a font.
-    tarball) zypper --non-interactive install curl tar xz findutils libwebkitgtk-6_0-4 libadwaita-1-0 glib2-tools dejavu-fonts ;;
+    tarball) zypper_install curl tar xz findutils libwebkitgtk-6_0-4 libadwaita-1-0 glib2-tools dejavu-fonts ;;
 esac
 
 if [ "$method" = pacman-repo ]; then
