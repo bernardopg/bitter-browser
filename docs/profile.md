@@ -28,6 +28,7 @@ such as `p-3fa81c02d9e4`.
 | `$XDG_CONFIG_HOME/bitter-browser/profiles/<id>/key` | The key, only for a profile protected by a key file | No (it is the key) |
 | `$XDG_DATA_HOME/bitter-ui/` and `$XDG_CACHE_HOME/bitter-ui/` | Website data and cache of the **Default** profile (the directories of earlier versions) | No |
 | `$XDG_DATA_HOME/bitter-browser/profiles/<id>/web/` and `$XDG_CACHE_HOME/bitter-browser/profiles/<id>/web/` | Website data and cache of every other profile | No |
+| `$XDG_CACHE_HOME/bitter-browser/removed/` | The emptied disk cache directories of profiles removed while the browser ran. The engine watches them until the browser ends, so the next start removes them, with anything the engine wrote again for those profiles | No |
 | `$XDG_CACHE_HOME/bitter-browser/gstreamer-1.0/` | The media library's list of its plug-ins, shared by all profiles. It holds no browsing data and is made again when removed | No |
 | `$XDG_DATA_HOME/bitter-browser/filter-lists/` | Downloaded EasyList and EasyPrivacy, shared by all profiles | No (public data) |
 | GSettings `br.com.bebitterbebetter.browser.Bitter` | Window size and maximized state | No |
