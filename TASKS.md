@@ -52,7 +52,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [UI-07](#ui-07--web-compatibility) | Web compatibility | P0 | M5 | Both | In progress |
 | [EXT-01](#ext-01--extensions-and-credentials-decision) | Extensions and credentials decision | P1 | M5 | Owner | Waiting for the owner |
 | [PRD-04](#prd-04--quality-gates) | Quality gates | P0 | M5 | Both | In progress |
-| [DEV-03](#dev-03--architecture-of-the-native-developer-tools) | Architecture of the native developer tools | P1 | M6 | Agent | In progress |
 | [DEV-08](#dev-08--panel-experience) | Panel experience | P1 | M6, M7 | Both | In progress |
 | [DEV-04](#dev-04--console-panel) | Console panel | P1 | M6 | Agent | In progress |
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
@@ -639,57 +638,6 @@ dock that DEV-02 built, on top of what the automation layer already
 records. WebKit's Web Inspector stays for elements and styles, the
 debugger, timelines and layers. Scope reduced on 2026-12-12: no Page panel
 and no IndexedDB (both in the [backlog](BACKLOG.md)).
-
-### DEV-03 — Architecture of the native developer tools
-
-P1 · M6 · Depends: M5 closed · Agent
-
-**Status:** In progress (branch `dev/dev-03-slice-and-record`). The
-slice and the record are done: the 0.9.1 panels (`window/panels.rs`,
-Ctrl+Shift+J) read an ordinary tab from the automation recorder
-(`AgentLog`), fed by WebKit's signals and a script in the page, without
-the web process extension; capture starts when the tab's panel opens and
-stops when it closes. [ADR 0002](docs/adr/0002-developer-tools.md)
-records the data sources, the limits (500 messages and 500 requests per
-tab, bodies 2 MiB each and 32 MiB in all, oldest first out) and the
-measurements of `scripts/devtools-bench.py`: memory stays bounded under
-5,000 messages and 2,000 requests, the panel window costs about 22 MiB,
-and capture of a flood costs about 9 MiB in each of the browser and web
-processes and 16 to 20 % of load time. The panels still live in a window
-of their own; the dock is DEV-08.1. Missing: the design of DEV-03.3. The
-record's findings go to DEV-04 and DEV-05: a panel's *Clear* and input
-line change what an automation client reads, clearing browsing data does
-not clear the panels, and the document on screen keeps copying `fetch`
-responses after its panel closes. Pull request #151 also added the MCP
-JavaScript debugger for developers (`scripts/mcp-js-debug.py`, see
-[docs/agents.md](docs/agents.md)), which is outside these tasks.
-
-- [x] **DEV-03.1 — Vertical slice.** On a branch, a panel in the dock that
-  lists the console messages and the requests of an ordinary tab, read
-  from one recorder shared with automation. Measure memory and load time
-  with the panel closed, open, and with 5,000 messages and 2,000 requests.
-  *Done when* the measurements and the answer to the question above are
-  in the pull request. Done on 2026-12-16: `scripts/devtools-bench.py`
-  runs `window::panels::tests::devtools_cost`, two series of 7 runs of
-  each scenario recorded in
-  [docs/assets/benchmark/2026-12-16/](docs/assets/benchmark/2026-12-16/)
-  and in ADR 0002, which answers the question. Measured on the panel
-  window of 0.9.1, not in the dock (see the decision log of the roadmap).
-- [x] **DEV-03.2 — Record.** `docs/adr/0002-developer-tools.md`, from the
-  slice: data sources per panel; cost (capture starts when a tab's panel
-  opens and stops when it closes; limits per tab and what is dropped
-  first); privacy (nothing a panel shows is written to disk, private tabs
-  are captured only while their own panel is open, bodies and cookies are
-  never logged, clearing browsing data clears the panels); one recorder
-  for automation and panels, so a panel never changes what a client
-  reads; and whether messages logged before the panel opened are kept,
-  with the cost of keeping them. *Done when* the record is merged with the
-  measured limits. Done on 2026-12-16:
-  [docs/adr/0002-developer-tools.md](docs/adr/0002-developer-tools.md).
-- [ ] **DEV-03.3 — Design specification.** Typography, colors of levels
-  and statuses, row heights per density, empty states and icons, in the
-  brand book's terms. *Done when* it is in `branding/README.md` or the
-  record.
 
 ### DEV-08 — Panel experience
 
