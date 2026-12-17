@@ -86,7 +86,118 @@ pub(super) struct Editor<'a> {
     pub web: &'a webkit6::WebView,
 }
 
-fn box_model(layout: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
+// Normalize each axis independently: a long flex row still has room for
+// labels. The readout above the map always uses actual CSS pixels.
+fn layout_map(layout: &Value, bounds: &Value) -> Option<gtk4::Box> {
+    let items = layout["items"].as_array()?;
+    let (width, height) = (number(&bounds["width"]), number(&bounds["height"]));
+    if items.is_empty() || width <= 0. || height <= 0. {
+        return None;
+    }
+    let items: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let (x, y, w, h) = (
+                item["x"].as_f64().unwrap_or_default(),
+                item["y"].as_f64().unwrap_or_default(),
+                number(&item["width"]),
+                number(&item["height"]),
+            );
+            let id = item["index"].to_string();
+            let caption = format!(
+                "#{id} {}   ·   {w:.1} × {h:.1} px   ·   x {x:.1}   y {y:.1}",
+                string(&item["name"])
+            );
+            (x / width, y / height, w / width, h / height, id, caption)
+        })
+        .collect();
+    let group = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+    let kind = if string(&layout["display"]).contains("flex") {
+        "Flexbox"
+    } else {
+        "Grid"
+    };
+    let limit = if layout["limited"] == true {
+        " · first 100 children"
+    } else {
+        ""
+    };
+    let heading = format!(
+        "{kind}   ·   {}   ·   {} items{limit}",
+        string(&layout["flow"]),
+        items.len()
+    );
+    let summary = label(&heading, "caption");
+    summary.set_widget_name("layout-readout");
+    group.append(&summary);
+    let map = gtk4::DrawingArea::builder()
+        .content_height(56)
+        .hexpand(true)
+        .build();
+    map.set_widget_name("layout-map");
+    map.add_css_class("accent");
+    let hover = Rc::new(Cell::new(None));
+    let active = hover.clone();
+    let items = Rc::new(items);
+    let painted = items.clone();
+    map.set_draw_func(move |area, cr, width, height| {
+        let c = area.color();
+        let ink =
+            |alpha| cr.set_source_rgba(c.red().into(), c.green().into(), c.blue().into(), alpha);
+        let (width, height) = (f64::from(width), f64::from(height));
+        ink(0.06);
+        let _ = cr.paint();
+        cr.set_line_width(1.);
+        cr.set_font_size(12.);
+        for (i, (x, y, w, h, id, _)) in painted.iter().enumerate() {
+            let (x, y, w, h) = (x * width, y * height, w * width, h * height);
+            cr.rectangle(x + 0.5, y + 0.5, (w - 1.).max(0.5), (h - 1.).max(0.5));
+            ink(if active.get() == Some(i) { 0.32 } else { 0.12 });
+            let _ = cr.fill_preserve();
+            ink(0.7);
+            let _ = cr.stroke();
+            if h >= 16.
+                && let Ok(ext) = cr.text_extents(id)
+                && w > ext.width() + 6.
+            {
+                ink(1.);
+                cr.move_to(
+                    x + (w - ext.width()) / 2. - ext.x_bearing(),
+                    y + (h - ext.height()) / 2. - ext.y_bearing(),
+                );
+                let _ = cr.show_text(id);
+            }
+        }
+    });
+    let motion = gtk4::EventControllerMotion::new();
+    let update = Rc::new({
+        let map = map.downgrade();
+        move |point: Option<(f64, f64)>| {
+            let Some(map) = map.upgrade() else { return };
+            let hit = point.and_then(|(x, y)| {
+                let (x, y) = (x / f64::from(map.width()), y / f64::from(map.height()));
+                items
+                    .iter()
+                    .rposition(|(l, t, w, h, _, _)| x >= *l && x < l + w && y >= *t && y < t + h)
+            });
+            if hover.replace(hit) != hit {
+                let text = hit.map_or(&heading, |i| &items[i].5);
+                summary.set_text(text);
+                summary.set_tooltip_text(Some(text));
+                map.queue_draw();
+            }
+        }
+    });
+    let moved = update.clone();
+    motion.connect_motion(move |_, x, y| moved(Some((x, y))));
+    motion.connect_leave(move |_| update(None));
+    map.add_controller(motion);
+    group.append(&map);
+    Some(group)
+}
+
+fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
+    let layout = &data["layout"];
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     page.set_widget_name("css-box-model");
     page.set_margin_start(6);
@@ -201,6 +312,9 @@ fn box_model(layout: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
         inside = grid.upcast();
     }
     page.append(&inside);
+    if let Some(map) = layout_map(layout, &data["box"]) {
+        page.append(&map);
+    }
     let facts = gtk4::Grid::builder()
         .column_spacing(14)
         .row_spacing(3)
@@ -212,6 +326,10 @@ fn box_model(layout: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
         ("columns", "Grid columns"),
         ("rows", "Grid rows"),
         ("gap", "Gap"),
+        ("flow", "Flow"),
+        ("justify", "Justify content"),
+        ("align", "Align items"),
+        ("areas", "Grid areas"),
     ]
     .into_iter()
     .enumerate()
@@ -319,7 +437,7 @@ pub(super) fn elements(
     book.add_titled(&rules, Some("rules"), "Rules");
     book.add_titled(&computed, Some("computed"), "Computed");
     book.add_titled(
-        &box_model(&data["layout"], &selector.text(), &editor),
+        &box_model(data, &selector.text(), &editor),
         Some("layout"),
         "Layout",
     );
@@ -349,6 +467,8 @@ pub(super) fn elements(
         button.set_widget_name(if current { "dom-selected" } else { "dom-node" });
         let badge = if current && string(&data["layout"]["display"]).contains("grid") {
             "  [grid]"
+        } else if current && string(&data["layout"]["display"]).contains("flex") {
+            "  [flex]"
         } else {
             ""
         };

@@ -1148,6 +1148,85 @@ pub(super) mod tests {
     }
 
     #[gtk4::test]
+    fn layout_map_tracks_grid_spans_and_reversed_flex_items() {
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 950);
+        let site = Server::start(|_| {
+            page(
+                "Layout map",
+                &[],
+                r#"
+            <style>
+            body { display:grid; width:310px; grid-template-columns:100px 200px; gap:10px; }
+            b { height:40px; background:#93c5fd; } b:first-child { grid-column:span 2; }
+            section { grid-column:span 2; display:flex; flex-direction:row-reverse; gap:10px; width:310px; }
+            div { display:none; }
+            i { width:100px; height:40px; background:#86efac; }
+            </style><body><b>Span</b><b>Left</b><b>Right</b>
+            <section><i>First</i><i>Second</i></section><div></div></body>"#,
+            )
+        });
+        f.load(&site.base, "Layout map");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let book = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
+        let map = || find::<gtk4::DrawingArea>(&page, Some("layout-map"));
+        let summary = || {
+            find::<gtk4::Label>(&page, Some("layout-readout"))
+                .unwrap()
+                .text()
+        };
+        assert!(wait_until(WAIT, || map().is_some()));
+        book.set_visible_child_name("layout");
+        let point = |x: f64, y: f64| {
+            assert!(wait_until(WAIT, || map().is_some_and(|m| m.width() > 0)));
+            let area = map().unwrap();
+            let motion = area
+                .observe_controllers()
+                .into_iter()
+                .find_map(|c| c.ok()?.downcast::<gtk4::EventControllerMotion>().ok())
+                .unwrap();
+            motion.emit_by_name::<()>(
+                "motion",
+                &[
+                    &(x * f64::from(area.width())),
+                    &(y * f64::from(area.height())),
+                ],
+            );
+            summary().to_string()
+        };
+        assert!(point(0.8, 0.1).contains("#1 b   ·   310.0 × 40.0"));
+        assert!(point(0.8, 0.5).contains("#3 b   ·   200.0 × 40.0"));
+        assert!(point(105. / 310., 0.5).starts_with("Grid"));
+        screenshot("grid-map");
+        let selector = controls(&page)
+            .first_child()
+            .and_downcast::<gtk4::Entry>()
+            .unwrap();
+        selector.set_text("section");
+        selector.emit_activate();
+        assert!(wait_until(WAIT, || map().is_some() && summary().starts_with("Flexbox")));
+        assert!(point(0.9, 0.5).contains("#1 i   ·   100.0 × 40.0 px   ·   x 210.0"));
+        assert!(point(0.45, 0.5).contains("#2 i"));
+        screenshot("flex-map");
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            f.browser.command("inspector_side");
+            assert!(wait_until(WAIT, || placed(&view, DEFAULT_SHARE)));
+            view.dock.set_position(view.dock.width() - 460);
+            screenshot("flex-side");
+        }
+        selector.set_text("div");
+        selector.emit_activate();
+        assert!(wait_until(WAIT, || map().is_none()
+            && book.child_by_name("layout").is_some()));
+    }
+
+    #[gtk4::test]
     fn native_panels_follow_their_tab_and_stop_recording() {
         let f = Fixture::new();
         if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
