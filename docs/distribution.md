@@ -387,15 +387,13 @@ from the *Release* workflow:
    each web process and the installed permissions against the manifest
    with `scripts/sandbox-probe.py --flatpak`; see
    [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
-6. **install**: installs each package on Debian 13, Ubuntu 26.04, Linux Mint
-   23, Fedora 44, Fedora Rawhide, Arch and openSUSE Tumbleweed, checks the
-   installed files, then removes it (`packaging/linux/test-install.sh`).
-7. **sandbox**: installs each package on the same distributions, starts
-   the installed browser as a user that is not root and checks the sandbox
-   of its web processes (`packaging/linux/probe-in-container.sh`, which
-   runs `scripts/sandbox-probe.py`); see
-   [Sandbox and page boundaries](sandbox.md).
-8. **smoke**: installs the `.deb` on Ubuntu 26.04 and drives the installed
+6. **verify-linux**, **verify-rpm** and **verify-arch** start as soon as
+   their own artifacts are ready. Each distribution and architecture
+   installs once with `test-install.sh`. From that image,
+   `packaging/linux/probe-in-container.sh` checks the web process sandbox
+   as an unprivileged user, then runs `test-uninstall.sh` in a separate,
+   normally confined container. See [Sandbox and page boundaries](sandbox.md).
+7. **smoke**: installs the `.deb` on Ubuntu 26.04 and drives the installed
    browser with `scripts/daily-smoke.py`, then runs the sandbox probe on
    the runner itself, where Ubuntu's own limits on user namespaces apply.
 

@@ -30,9 +30,7 @@ pub(super) struct Fixture {
     /// The profile's encrypted documents, as the window uses them.
     pub(super) vault: bitter_core::vault::Vault,
     pub(super) key: bitter_core::vault::Key,
-    /// Removed with [`crate::test_support::remove_profile`] when the
-    /// fixture ends.
-    dir: Option<tempfile::TempDir>,
+    dir: std::path::PathBuf,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -53,13 +51,9 @@ impl Fixture {
         host: Option<Rc<dyn ProfileHost>>,
     ) -> Self {
         let guard = gtk_lock();
-        let dir = tempfile::tempdir().unwrap();
-        let profile = Profile::open_at(
-            &dir.path().join("config"),
-            &dir.path().join("data"),
-            &dir.path().join("cache"),
-        )
-        .unwrap();
+        let dir = crate::test_support::web_profile_dir();
+        let profile =
+            Profile::open_at(&dir.join("config"), &dir.join("data"), &dir.join("cache")).unwrap();
         prepare(&profile);
         let entry = bitter_core::profiles::ProfileEntry {
             id: profile.id().to_owned(),
@@ -88,14 +82,13 @@ impl Fixture {
             profile,
             vault,
             key,
-            dir: Some(dir),
+            dir,
             _guard: guard,
         }
     }
 
     /// Closes the window and opens a new one on the same profile, as a
-    /// restart does. The new fixture leaves the profile's folder to this
-    /// one, which removes it.
+    /// restart does. Both fixtures share the process-owned directory.
     pub(super) fn reopen(&self) -> Fixture {
         self.window.window.close();
         settle();
@@ -117,7 +110,7 @@ impl Fixture {
         );
         reopened.present();
         settle();
-        let dir = self.dir.as_ref().unwrap().path();
+        let dir = &self.dir;
         Fixture {
             browser: reopened.browser.clone(),
             window: reopened,
@@ -129,7 +122,7 @@ impl Fixture {
             .unwrap(),
             vault: self.vault.clone(),
             key: self.key.clone(),
-            dir: Some(tempfile::tempdir().unwrap()),
+            dir: dir.clone(),
             _guard: crate::test_support::gtk_relock(),
         }
     }
@@ -225,10 +218,16 @@ impl Drop for Fixture {
         self.window.window.close();
         self.window.window.destroy();
         settle();
-        if let Some(dir) = self.dir.take() {
-            crate::test_support::remove_profile(dir);
-        }
     }
+}
+
+#[gtk4::test]
+fn pending_sandbox_mounts_survive_fixture_teardown() {
+    let fixture = Fixture::new();
+    let media = fixture.dir.join("data/bitter-ui/mediakeys/v1");
+    std::fs::create_dir_all(&media).unwrap();
+    drop(fixture);
+    assert!(media.is_dir(), "WebKit may still be mounting {media:?}");
 }
 
 /// The title and address fields of the Edit Bookmark dialog.

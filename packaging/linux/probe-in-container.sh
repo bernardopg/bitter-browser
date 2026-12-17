@@ -5,13 +5,15 @@
 #
 #   packaging/linux/probe-in-container.sh IMAGE deb|rpm|pacman|tarball VERSION PKG_DIR [REPORT.json]
 #
-# It works in two steps, and the split is the point:
+# It works in three steps, and the split is the point:
 #
 # 1. As root, with the container's usual confinement: install the package
 #    and the tools (test-install.sh with BITTER_KEEP_FOR_PROBE=1), then keep
 #    the result as an image.
 # 2. As the user `probe`, in a container that lets bubblewrap work: start
 #    the browser and run scripts/sandbox-probe.py.
+# 3. Remove the package from a fresh copy of the installed image under
+#    normal Docker confinement. Never run the package manager in step 2.
 #
 # bubblewrap makes namespaces and mounts /proc, which a container forbids
 # unless it runs with `seccomp=unconfined` and `systempaths=unconfined`, and,
@@ -82,6 +84,10 @@ docker run --rm --user probe -e HOME=/home/probe -e GDK_BACKEND=x11 \
 if [ -n "$report" ] && [ -s "$out/sandbox-probe.json" ]; then
     cp "$out/sandbox-probe.json" "$report"
 fi
+
+echo "Step 3: check removal with normal container confinement"
+docker run --rm -v "$source:/src:ro" "$name" \
+    sh /src/packaging/linux/test-uninstall.sh "$format" "$version" || status=$?
 
 after=$(host_settings)
 if [ "$before" != "$after" ]; then
