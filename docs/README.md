@@ -29,6 +29,7 @@ Published on <https://browser.bebitterbebetter.com.br/docs/>.
 | Document | Covers | State | Changes when |
 | --- | --- | --- | --- |
 | [daily-browsing.md](daily-browsing.md) | Shortcuts, profiles, tabs, pins, folders, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, Web Inspector, command line | Current | Any visible behavior changes |
+| [developer-tools.md](developer-tools.md) | Illustrated workflows in Bitter DevTools and when to use Web Inspector | Current | Panels or inspection workflows change |
 | [distribution.md](distribution.md) | Every install channel, verifying a download, the default browser, repositories, upgrading, uninstalling, packaging for maintainers, secrets | Current | A channel, package or desktop integration changes |
 | [profile.md](profile.md) | Where data is, encryption, key protection, moving from earlier versions, recovery | Current | A store, path or key behavior changes |
 | [backup.md](backup.md) | Export and import of bookmarks and history | Current | The formats or limits change |
@@ -62,8 +63,6 @@ Published on the website.
 | [regression-audit.md](regression-audit.md) | Every bug fix and the check that would fail without it | No | Current | A bug fix merges, or a gap is closed |
 | [flathub.md](flathub.md) | The steps the owner follows to submit to Flathub | No | Current; the submission is the owner's (DIST-05) | Flathub's process changes |
 | [../SECURITY.md](../SECURITY.md) | How to report a vulnerability | — | Current; procedure to be finished in SEC-09.1 | The process changes |
-
-Planned and not yet written: a *Developer tools* guide (DEV-10.1).
 
 ## For contributors
 

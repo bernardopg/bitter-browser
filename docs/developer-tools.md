@@ -1,0 +1,110 @@
+# Developer tools
+
+Use Bitter DevTools to follow a request, change a style or inspect data in
+the current tab. Use WebKit's Web Inspector to pause JavaScript or record
+a timeline. Both share the same dock.
+
+## Start with a page
+
+Enable developer tools in **Preferences → Advanced**. Open a web page,
+then press **Ctrl+K** and choose **Open Bitter DevTools**. The browser
+remembers the last panel. In a narrow dock, use the menu in place of the
+tabs. Drag the divider to resize the dock, or use **Move Inspector to the
+Other Side** to place it below or beside the page.
+
+Open the tools **before** reloading the page. Turn on **Preserve log** if
+the action you are investigating navigates away. Closing the dock ends
+recording in an ordinary tab. Switching to **Web Inspector** and returning
+with a panel command keeps the logs and filters; closing the inspector
+directly ends the session.
+
+## Find out why a button is too wide
+
+1. Open **Elements**, enter a selector such as `#go` and press Enter.
+   If several elements match, the panel selects the first. You can also
+   move up or down the displayed branch of the tree.
+2. In **Rules**, look for declarations that compete. A line through a
+   declaration means it lost. A stripe on the left means only some parts
+   of a shorthand lost. Select a declaration to edit an inline override.
+3. Check **Computed** for the value the browser actually uses. An inline
+   change can still lose to an important declaration. The minus button
+   removes the inline declaration, not the rule in the stylesheet.
+
+![Rules for a grid button, including its color and two column widths](assets/devtools/rules-dark-compact.png)
+
+In **Layout**, read from the center out: content, padding, border, margin.
+The button below has two columns of 20 and 30 pixels. Its content is 50 px
+wide. Add 4 px of padding and a 2 px border on **each** side and the
+border box is 62 px wide. Margins sit outside that width.
+
+![Box model showing 50 by 17 pixels of content, four pixels of padding and two pixels of border](assets/devtools/layout-dark-compact.png)
+
+Hover over a number to locate that region on the page. Click a value,
+type `12` or `12px` and press Enter. Leave the field without pressing
+Enter to cancel. With `border-box`, the center displays the content size
+but the editor starts from the CSS size, including padding and borders.
+The grid button briefly outlines the element and its first 100 children.
+Reload to discard style edits.
+
+## Follow a request from Console to Network
+
+**Ctrl+Shift+J** opens **Console**. Filter by message or source. Repeated
+messages have a count. Expand a long message to read it in full. To check
+the selected example from the page itself, enter
+`document.querySelector('#go')?.offsetWidth`. In this example it returns
+`62`. The Console runs JavaScript in the page, so only run code you trust.
+
+![Console with a repeated warning and the result of evaluating 6 times 7](assets/devtools/console-light-compact.png)
+
+**Ctrl+Shift+E** opens **Network**. Reload, filter by part of a URL and
+select a row. Turn on **Details**. In the example, `/data` returned HTTP
+200. Open **Response** to check that it returned the expected JSON, not
+an HTML error page with a successful status. Use **Payload** for the
+submitted data, **Headers** for redirects and **Timing** for delays.
+
+![Network filtered to the single request for /data, with Details enabled](assets/devtools/network-light-compact.png)
+
+The summary counts filtered rows. **Export** includes hidden requests
+since the last clear. Check URLs and bodies before sharing a HAR: masking
+credential headers does not remove private data from those fields.
+**Offline**, throttling and blocking apply to **every tab in the window**.
+Restore **No throttling**, turn off **Offline** and clear any blocks when done.
+
+## Check what the site saved
+
+Press **Shift+F9** for **Storage**. Choose cookies, local storage or
+session storage. Select a row, change its value and press **Save**. To
+verify a local storage edit, read the same key in Console, for example
+`localStorage.getItem('theme')`. Cookie flags such as `HttpOnly` explain
+why a cookie visible here might not appear in `document.cookie`.
+
+![Storage showing the cookie name, value, host, path, expiry and flags](assets/devtools/storage-light-compact.png)
+
+These edits change the site's data. **Clear All** affects the selected
+area. **Clear Site Data** also removes databases, service workers and
+caches for that site and can sign you out.
+
+## Read the timeline
+
+Open **Performance** after reproducing the action and press **Refresh**.
+Bars share one time scale. Select an event for its start, duration,
+initiator and transferred bytes when available. A short mark may be an
+instantaneous event. Read the numeric duration before drawing conclusions.
+
+![Performance with the navigation event selected and its transfer size shown](assets/devtools/performance-dark-compact.png)
+
+This is a snapshot of up to 100 recent entries, not a CPU profile. For a
+recording, open **Web Inspector → Timelines** before repeating the action.
+
+## When to use Web Inspector
+
+- **F12** or **Ctrl+Shift+I** opens Web Inspector. Use **Sources** for
+  breakpoints and stepping, or **Storage** for IndexedDB.
+- Right-click a page element and choose **Inspect Element** to start from
+  the rendered page rather than a selector.
+- Use **More rules in Web Inspector** for missing stylesheets, advanced
+  nesting or container queries. The native view limits CSS work and can
+  only recover cross-origin styles from responses the tab still holds.
+
+For exact limits, see the [panel reference](daily-browsing.md#bitter-devtools).
+For repeatable checks from a script, see [browser automation](agents.md).

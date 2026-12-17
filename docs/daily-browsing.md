@@ -273,6 +273,8 @@ icon; restored tabs show the stored icon before their page loads.
 
 ## Bitter DevTools
 
+See [Developer tools](developer-tools.md) for a walkthrough with screenshots.
+
 Turn on developer tools first. Then open a panel with its command, from
 the command palette (Ctrl+K) or with its keys:
 
