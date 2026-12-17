@@ -46,6 +46,31 @@ but the editor starts from the CSS size, including padding and borders.
 The grid button briefly outlines the element and its first 100 children.
 Reload to discard style edits.
 
+## Compare document order with layout
+
+Select a grid or flex container in **Elements → Layout**. The numbered
+rectangles below the box model show rendered child positions. The numbers
+follow the order of elements in the DOM, not their position on screen.
+Hover over a rectangle for its size and offset from the container's top
+left in CSS pixels. Each axis scales independently to fit the diagram.
+
+In this grid, item 1 spans both columns. Items 2 and 3 occupy 100 and
+200 pixels with a 10-pixel gap. Scroll down for track sizes, named areas
+and non-default alignment values.
+
+![Four grid items, the first and last spanning both columns](assets/devtools/grid-map.png)
+
+With `flex-direction: row-reverse`, the first child is on the right in
+this left-to-right example. The blank space on the left is unused space,
+not another child.
+
+![Reversed flex row with item 2 highlighted and its position shown](assets/devtools/flex-map.png)
+
+This is a snapshot. Refresh after a page script changes the layout. The
+map considers the first 100 direct child elements, skipping absolute and
+fixed positioning and zero-sized boxes. Text nodes, generated content and
+empty grid tracks have no numbered box. Overflow is clipped at the edges.
+
 ## Follow a request from Console to Network
 
 **Ctrl+Shift+J** opens **Console**. Filter by message or source. Repeated

@@ -24,6 +24,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Elements → Layout** maps Grid and Flexbox children in document order.
+  Hover over an item for its measured dimensions and position.
+
 - [Developer tools](docs/developer-tools.md) walks through all five panels
   with screenshots, including how to edit the CSS box model, follow a
   request and interpret the performance timeline.

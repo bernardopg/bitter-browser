@@ -19,6 +19,7 @@ when it ships.
 | [M5 — Operations and candidate](#m5--operations-and-candidate) | Policies written, a candidate run through every gate | 0.11.0 | 8, 9 | Planned |
 | [M6 — DevTools: Console and Network](#m6--devtools-console-and-network) | Two native panels in the dock | 0.12.0 | 10 to 13 | Planned |
 | [M7 — DevTools: Storage and polish](#m7--devtools-storage-and-polish) | Storage panel, keyboard and screen reader, guide | 0.13.0 | 14, 15 | Planned |
+| [M8 — DevTools extensions](#m8--devtools-extensions) | Visual inspection, recording and automation | Unassigned | Unscheduled | Planned |
 
 ## M2 — Security boundaries
 
@@ -147,6 +148,17 @@ reader; the guide is on the website.
 - Edits in the Storage panel show in the page at once.
 - A ten-minute soak run with the panel open shows no growth.
 - The *Developer tools* guide is published under `/docs/`.
+
+## M8 — DevTools extensions
+
+**Outcome.** A developer can inspect responsive layouts, reproduce a page
+problem and share a trace with evidence for a regression.
+
+**Tasks.** DEV-11 through DEV-20. No release date assigned.
+
+**Exit criteria.** The layout, editing, device, request and storage fixtures
+pass. A recorded interaction replays in a fresh profile. The offline viewer
+and MCP comparison explain the same fixture, identifying unavailable data.
 
 ## Owner track
 

@@ -53,6 +53,29 @@
         columns: styles.gridTemplateColumns.slice(0, 512),
         rows: styles.gridTemplateRows.slice(0, 512), gap: styles.gap
       };
+      const flex = styles.display.includes("flex");
+      if (flex || styles.display.includes("grid")) {
+        layout.flow = flex ? `${styles.flexDirection} · ${styles.flexWrap}` : styles.gridAutoFlow;
+        layout.justify = styles.justifyContent;
+        layout.align = styles.alignItems;
+        if (!flex) layout.areas = styles.gridTemplateAreas.slice(0, 512);
+        if (box.width && box.height) {
+          // Preserve DOM numbering even when order, wrapping or a span moves
+          // an item. Read actual border boxes rather than guessing track sizes.
+          layout.items = [];
+          layout.limited = node.children.length > 100;
+          for (let i = 0; i < Math.min(node.children.length, 100); i++) {
+            const child = node.children[i];
+            const position = getComputedStyle(child).position;
+            if (position === "absolute" || position === "fixed") continue;
+            const rect = child.getBoundingClientRect();
+            if (!rect.width || !rect.height) continue;
+            layout.items.push({index: i + 1, name: child.localName.slice(0, 48),
+              x: rect.left - box.left, y: rect.top - box.top,
+              width: rect.width, height: rect.height});
+          }
+        }
+      }
       // Bound both traversal and the number of native widgets created.
       rules = [];
       partial = false;

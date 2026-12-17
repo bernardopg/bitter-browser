@@ -57,6 +57,16 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
+| [DEV-11](#dev-11--elements-and-layout) | Elements and layout | P0 | M8 | Agent | In progress |
+| [DEV-12](#dev-12--css-editor) | CSS editor | P0 | M8 | Agent | Not started |
+| [DEV-13](#dev-13--device-mode) | Device mode | P0 | M8 | Agent | Not started |
+| [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
+| [DEV-15](#dev-15--changes-and-overrides) | Changes and overrides | P1 | M8 | Agent | Not started |
+| [DEV-16](#dev-16--advanced-storage) | Advanced storage | P1 | M8 | Agent | Not started |
+| [DEV-17](#dev-17--performance-recording) | Performance recording | P1 | M8 | Agent | Not started |
+| [DEV-18](#dev-18--trace-viewer) | Trace viewer | P1 | M8 | Agent | Not started |
+| [DEV-19](#dev-19--test-recorder) | Test recorder | P2 | M8 | Agent | Not started |
+| [DEV-20](#dev-20--mcp-diagnostics) | MCP diagnostics | P2 | M8 | Agent | Not started |
 | [PRD-02](#prd-02--threat-model-review) | Threat model review | P0 | Owner track | Owner | Waiting for the owner |
 | [SEC-02](#sec-02--navigation-policy-review) | Navigation policy review | P0 | Owner track | Owner | Waiting for the owner |
 | [SEC-05](#sec-05--permissions-and-device-access) | Permissions and device access | P0 | Owner track | Both | Waiting for the owner |
@@ -895,6 +905,102 @@ publication are pending.
   website's guide list. *Done when* the guide is published on the website.
 
 ---
+
+## DevTools extensions
+
+For each visible change, include a guide example and review real light and
+dark captures in a wide and narrow dock. Test on local fixtures.
+
+### DEV-11 — Elements and layout
+
+P0 · M8 · Depends: DEV-08.1 · Agent
+
+**Status:** In progress. `dev/dev-11-1-layout-map` adds a measured layout map on top of the Elements panel of PR #192. The persistent overlay and DOM editor remain separate.
+
+- [x] **DEV-11.1 — Layout map.** Grid and Flexbox show measured item positions, dimensions, gaps and alignment. Verified 2026-12-17: `layout_map_tracks_grid_spans_and_reversed_flex_items` covers spans, gap hit testing, reversed items and switching to an ordinary element. [Guide and captures](docs/developer-tools.md#compare-document-order-with-layout).
+- [ ] **DEV-11.2 — Persistent overlay.** Done when named areas, numbered grid lines and flex axes follow scroll and resize, and clear on toggle, navigation and dock close without changing page layout.
+- [ ] **DEV-11.3 — DOM editing.** Done when creating, moving, editing and deleting nodes updates the tree, preserves a valid selection and supports undo on the fixture.
+
+### DEV-12 — CSS editor
+
+P0 · M8 · Depends: DEV-08.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-12.1 — Cascade.** Show inheritance and specificity; toggle a declaration and restore its original priority. Check the computed winner after each edit.
+- [ ] **DEV-12.2 — Color.** Preview, sample, cancel and apply a color, preserving alpha. Test cancellation and an unavailable sampler.
+- [ ] **DEV-12.3 — States.** Verify hover, active and focus previews and reset; document engine limits and offer Inspector where necessary.
+
+### DEV-13 — Device mode
+
+P0 · M8 · Depends: DEV-08.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-13.1 — Responsive viewport.** Presets, custom sizes and rotation must match measured viewport and media queries and restore the original tab on exit.
+- [ ] **DEV-13.2 — Device options.** Reuse emulation for touch, scale and color scheme. Test isolation across tabs and distinguish reported scale from rendered pixels.
+
+### DEV-14 — Request editor
+
+P0 · M8 · Depends: DEV-05.3 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-14.1 — Edit and resend.** Edit method, URL, headers and body. A loopback test verifies one explicit send, a separate result, no send on cancel and no copied credentials by default.
+
+### DEV-15 — Changes and overrides
+
+P1 · M8 · Depends: DEV-12.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-15.1 — Changes.** Compare, copy and revert CSS edits, including shorthand and important declarations. Verify a clean diff after revert.
+- [ ] **DEV-15.2 — Overrides.** Opt-in local CSS and script replacements survive reload only for the chosen origin. Test disable, removal and private mode isolation.
+
+### DEV-16 — Advanced storage
+
+P1 · M8 · Depends: DEV-06 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
+- [ ] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
+
+### DEV-17 — Performance recording
+
+P1 · M8 · Depends: DEV-08.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-17.1 — Capture.** Reuse start/stop measurements for a selectable time range, requests and paint markers. Verify timestamps and bounded memory on a long recording.
+- [ ] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.
+
+### DEV-18 — Trace viewer
+
+P1 · M8 · Depends: existing `browser.trace` · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-18.1 — Action snapshots.** Capture bounded, redacted before/after DOM snapshots. Verify that form secrets are absent from exports.
+- [ ] **DEV-18.2 — Viewer.** Select actions and compare screenshots, DOM, requests and logs offline. Open a legacy trace and a trace with a missing image.
+
+### DEV-19 — Test recorder
+
+P2 · M8 · Depends: DEV-18.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-19.1 — Recording.** Start, pause and stop on one tab. Check that paused input and private values are excluded.
+- [ ] **DEV-19.2 — Generation.** Export a runnable test with stable locators, retrying assertions and a visual checkpoint. Replay on a fresh profile and report a deliberate mismatch.
+
+### DEV-20 — MCP diagnostics
+
+P2 · M8 · Depends: DEV-17.1 · Agent
+
+**Status:** Not started.
+
+- [ ] **DEV-20.1 — Findings.** Correlate slow resources, layout shifts and rendering delays with recorded events. Check evidence links and missing-data results on controlled fixtures.
+- [ ] **DEV-20.2 — Comparisons.** Compare two compatible captures via MCP. Verify deltas, reject incomparable inputs and document the result schema.
 
 ## Owner track
 
