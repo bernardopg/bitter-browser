@@ -361,14 +361,19 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             {
                 return;
             }
-            let script = format!("JSON.stringify(({INSPECT})({args}))");
+            let helper = if panel == "Elements" {
+                include_str!("panels/cascade.js")
+            } else {
+                "undefined"
+            };
+            let script = format!("JSON.stringify(({INSPECT})({args},({helper})))");
             let reply = web
                 .evaluate_javascript_future(&script, Some(INSPECTION_WORLD), None)
                 .await;
             if latest.get() != current || web.uri() != uri {
                 return;
             }
-            if args["action"] == "dom"
+            if (args["action"] == "dom" || args["action"] == "toggle")
                 && let Err(error) = &reply
             {
                 show(&text, &error.to_string());
@@ -517,6 +522,16 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     page.append(&tools);
     if panel == "Elements" {
         dom::install(view, &page, &controls, &inspect);
+        let group = gio::SimpleActionGroup::new();
+        let toggle = gio::SimpleAction::new("toggle", Some(glib::VariantTy::UINT32));
+        let run = inspect.clone();
+        toggle.connect_activate(move |_, target| {
+            if let Some(token) = target.and_then(|v| v.get::<u32>()) {
+                run("toggle", json!(token));
+            }
+        });
+        group.add_action(&toggle);
+        page.insert_action_group("elements", Some(&group));
     }
     page.append(&content);
     let read = inspect.clone();
@@ -1111,8 +1126,8 @@ pub(super) mod tests {
         let mut child = rules.first_child();
         let mut states = Vec::new();
         while let Some(row) = child {
-            if row.widget_name() == "css-rule" {
-                states.push(row.tooltip_text().unwrap().to_string());
+            if let Some(edit) = find::<gtk4::Button>(&row, Some("css-rule")) {
+                states.push(edit.tooltip_text().unwrap().to_string());
             }
             child = row.next_sibling();
         }
@@ -1159,6 +1174,45 @@ pub(super) mod tests {
         assert_eq!(external.requests_for("/theme.css").len(), 1);
         f.load(&format!("{}/clean", external.base), "Clean");
         assert!(view.stylesheets.find(&url).is_none());
+    }
+
+    #[gtk4::test]
+    fn rule_toggle_restores_priority_and_parent_values() {
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 950);
+        let site = Server::start(|_| {
+            page(
+                "Cascade editor",
+                &[],
+                r#"<style>html{letter-spacing:3px}body:is(.card,#box):where(.card){color:blue!important}.card{color:red}</style><body class="card" id="box">Sample</body>"#,
+            )
+        });
+        f.load(&site.base, "Cascade editor");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let check = || find::<gtk4::CheckButton>(&page, Some("css-enabled"));
+        assert!(wait_until(WAIT, || check().is_some()));
+        let score = find::<gtk4::Label>(&page, Some("css-specificity")).unwrap();
+        assert_eq!(score.text(), "1–0–1");
+        let parent = find::<gtk4::Expander>(&page, Some("css-inherited")).unwrap();
+        parent.set_expanded(true);
+        screenshot("cascade-editor");
+        for (enabled, expected) in [(false, "rgb(255, 0, 0)"), (true, "rgb(0, 0, 255)important")] {
+            let old = check().unwrap();
+            old.set_active(enabled);
+            assert!(wait_until(WAIT, || check()
+                .is_some_and(|c| c != old && c.is_active() == enabled)));
+            let result = Rc::new(RefCell::new(String::new()));
+            let actual = result.clone();
+            view.web.evaluate_javascript("getComputedStyle(document.body).color+document.styleSheets[0].cssRules[1].style.getPropertyPriority('color')",None,None,gio::Cancellable::NONE,move |v|{actual.replace(v.unwrap().to_str().to_string());});
+            assert!(wait_until(WAIT, || !result.borrow().is_empty()));
+            assert_eq!(result.borrow().as_str(), expected);
+        }
     }
 
     #[gtk4::test]

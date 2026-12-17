@@ -46,6 +46,25 @@ but the editor starts from the CSS size, including padding and borders.
 The grid button toggles a persistent [layout overlay](#inspect-the-layout-on-the-page).
 Reload to discard style edits.
 
+## Compare CSS rules
+
+Clear the checkbox beside a declaration in **Rules** to disable it in
+the live stylesheet. This affects every element matching that rule.
+Check it again to restore the original value and `!important` priority.
+A rule recovered from a cross-origin response is read-only. Reload to
+discard edits; undo and disabled declarations are kept in the open session.
+
+![Rules showing a blue important declaration and an overridden red one](assets/devtools/cascade-editor.png)
+
+In `1–0–1`, the columns count IDs, classes (including attributes and
+pseudo-classes), and types. `:is()` uses the highest specificity of its
+arguments; `:where()` contributes zero. Unsupported selectors have no
+score. WebKit resolves the winner independently of this hint.
+
+Expand **Inherited values** to compare common inheritable properties with
+the parent. This lists matching computed values without a local author
+declaration; equal values alone do not prove where a style came from.
+
 ## Edit the DOM
 
 Select a container in **Elements** and press **DOM**. Enter a basic HTML
