@@ -637,6 +637,7 @@ impl Browser {
         for tab in self.loaded_tabs() {
             if let Some(view) = tab.view() {
                 if !preferences.developer_tools {
+                    view.stylesheets.clear();
                     super::panels::close_panels(&view);
                 }
                 view.web.set_zoom_level(self.saved_zoom(&tab.uri()));

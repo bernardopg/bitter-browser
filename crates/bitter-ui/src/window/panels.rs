@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 mod network;
+mod sheets;
+mod snapshot;
 
 fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let text = gtk4::TextView::builder()
@@ -213,7 +215,7 @@ pub(super) fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
 
 /// A row of a panel's controls.
 pub(super) fn toolbar() -> gtk4::Box {
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 3);
     row.add_css_class("devtools-toolbar");
     row
 }
@@ -222,7 +224,7 @@ pub(super) fn toolbar() -> gtk4::Box {
 /// controls, so the panels take any size the person gives the dock.
 pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
     gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
+        .hscrollbar_policy(gtk4::PolicyType::Automatic)
         .vscrollbar_policy(gtk4::PolicyType::Never)
         .propagate_natural_height(true)
         .child(row)
@@ -243,11 +245,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .hexpand(true)
         .build();
     let key = gtk4::Entry::builder()
-        .placeholder_text(if panel == "Elements" {
-            "CSS property"
-        } else {
-            "Key"
-        })
+        .placeholder_text("CSS property")
         .hexpand(true)
         .build();
     let value = gtk4::Entry::builder()
@@ -255,71 +253,285 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .hexpand(true)
         .build();
     if panel == "Elements" {
-        controls.append(&selector);
-    }
-    if panel != "Performance" {
-        controls.append(&key);
-        controls.append(&value);
+        for (field, label) in [
+            (&selector, "CSS selector"),
+            (&key, "CSS property"),
+            (&value, "CSS value"),
+        ] {
+            field.set_width_chars(6);
+            field.update_property(&[gtk4::accessible::Property::Label(label)]);
+            controls.append(field);
+        }
     }
     let (scroll, text) = output();
-    let content = gtk4::Stack::new();
-    content.add_named(&scroll, Some("text"));
+    let properties = gtk4::Stack::builder()
+        .vhomogeneous(false)
+        .hhomogeneous(false)
+        .build();
+    properties.set_widget_name("css-pages");
+    let sidebar = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let details = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let full = if panel == "Elements" {
+        scroll.set_child(None::<&gtk4::Widget>);
+        let switcher = gtk4::StackSwitcher::builder().stack(&properties).build();
+        sidebar.append(&switcher);
+        let full = gtk4::Button::with_label("More rules in Web Inspector…");
+        full.set_widget_name("css-full-inspector");
+        full.add_css_class("flat");
+        full.set_visible(false);
+        let tab = Rc::downgrade(view);
+        full.connect_clicked(move |_| {
+            if let Some(view) = tab.upgrade() {
+                open_web_inspector(&view);
+            }
+        });
+        sidebar.append(&full);
+        details.append(&properties);
+        details.append(&text);
+        scroll.set_child(Some(&details));
+        Some(full.downgrade())
+    } else {
+        None
+    };
+    sidebar.append(&scroll);
+    let rows = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    rows.set_widget_name(if panel == "Elements" {
+        "dom-tree"
+    } else {
+        "performance-timeline"
+    });
+    let tree = gtk4::ScrolledWindow::builder()
+        .child(&rows)
+        .vexpand(true)
+        .build();
+    let content = gtk4::Paned::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .start_child(&tree)
+        .end_child(&sidebar)
+        .resize_start_child(true)
+        .resize_end_child(true)
+        .wide_handle(true)
+        .vexpand(true)
+        .build();
     let generation = Rc::new(Cell::new(0u64));
     let web = view.web.downgrade();
     let output = text.downgrade();
+    let target = rows.downgrade();
+    let styles = properties.downgrade();
+    let epoch = generation.clone();
+    let tab = Rc::downgrade(view);
+    let fields = (selector.clone(), key.clone(), value.clone());
     let inspect = Rc::new(move |action: &str| {
-        let (Some(web), Some(text)) = (web.upgrade(), output.upgrade()) else {
+        let (Some(web), Some(text), Some(rows)) =
+            (web.upgrade(), output.upgrade(), target.upgrade())
+        else {
             return;
         };
-        let args = json!({"panel":panel,"action":action,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
-        let script = format!("JSON.stringify(({INSPECT})({args}), null, 2)");
-        let current = generation.get() + 1;
-        generation.set(current);
-        let latest = generation.clone();
+        let (selector, key, value) = fields.clone();
+        let styles = styles.upgrade();
+        let full = full.as_ref().and_then(|button| button.upgrade());
+        let mut args = json!({"panel":panel,"action":action,"tree":true,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
+
+        let removing = action == "remove";
+        let current = epoch.get() + 1;
+        epoch.set(current);
+        let latest = epoch.clone();
         let uri = web.uri();
-        let weak = web.downgrade();
-        web.evaluate_javascript(
-            &script,
-            Some(INSPECTION_WORLD),
-            None,
-            gio::Cancellable::NONE,
-            move |reply| {
-                if latest.get() != current || weak.upgrade().is_none_or(|w| w.uri() != uri) {
-                    return;
+        let tab = tab.clone();
+        glib::spawn_future_local(async move {
+            if panel == "Elements"
+                && let Some(view) = tab.upgrade()
+            {
+                let css = glib::future_with_timeout(
+                    std::time::Duration::from_secs(2),
+                    sheets::opaque(&view),
+                )
+                .await
+                .unwrap_or_default();
+                args["external"] = json!(css);
+            }
+            if latest.get() != current
+                || web.uri() != uri
+                || tab
+                    .upgrade()
+                    .is_none_or(|view| view.panels.borrow().is_none())
+            {
+                return;
+            }
+            let script = format!("JSON.stringify(({INSPECT})({args}))");
+            let reply = web
+                .evaluate_javascript_future(&script, Some(INSPECTION_WORLD), None)
+                .await;
+            if latest.get() != current || web.uri() != uri {
+                return;
+            }
+            while let Some(child) = rows.first_child() {
+                rows.remove(&child);
+            }
+            if let Some(full) = &full {
+                full.set_visible(false);
+            }
+            match reply
+                .map_err(|e| e.to_string())
+                .and_then(|r| serde_json::from_str::<Value>(&r.to_str()).map_err(|e| e.to_string()))
+            {
+                Ok(data) if panel == "Elements" => {
+                    if removing
+                        && args["key"] == key.text().as_str()
+                        && args["value"] == value.text().as_str()
+                    {
+                        value.set_text("");
+                    }
+                    if let Some(full) = full {
+                        full.set_visible(data["partial"] == true);
+                    }
+                    if let Some(styles) = styles {
+                        snapshot::elements(
+                            &data,
+                            &rows,
+                            &text,
+                            &selector,
+                            snapshot::Editor {
+                                key: &key,
+                                value: &value,
+                                web: &web,
+                            },
+                            &styles,
+                        );
+                    }
                 }
-                match reply {
-                    Ok(result) => show(&text, &result.to_str()),
-                    Err(err) => show(&text, &err.to_string()),
+                Ok(data) => snapshot::performance(&data, &rows, &text),
+                Err(err) => {
+                    if let Some(styles) = styles {
+                        while let Some(child) = styles.first_child() {
+                            styles.remove(&child);
+                        }
+                    }
+                    show(&text, &err);
                 }
-            },
-        );
+            }
+        });
     });
-    for (label, action) in [("Refresh", "read"), ("Set", "set"), ("Remove", "remove")] {
+    for (field, action) in [(&selector, "select"), (&key, "set"), (&value, "set")] {
+        let run = Rc::downgrade(&inspect);
+        field.connect_activate(move |_| {
+            if let Some(run) = run.upgrade() {
+                run(action)
+            }
+        });
+    }
+    if panel == "Performance" {
+        let title = gtk4::Label::builder()
+            .label("Page metrics and recent activity")
+            .hexpand(true)
+            .xalign(0.)
+            .build();
+        title.add_css_class("heading");
+        controls.append(&title);
+    }
+    for (label, action) in [
+        ("Refresh", "read"),
+        ("Set", "set"),
+        ("Remove", "remove"),
+        ("Highlight", "highlight"),
+    ] {
         if panel == "Performance" && action != "read" {
             continue;
         }
-        let button = if action == "read" {
-            icon_button("view-refresh-symbolic", label)
-        } else {
-            let button = gtk4::Button::with_label(label);
-            button.add_css_class("flat");
-            button
+        let button = match action {
+            "set" => icon_button("object-select-symbolic", "Apply inline style"),
+            "remove" => icon_button("list-remove-symbolic", "Remove inline style"),
+            "highlight" => icon_button("view-grid-symbolic", "Highlight element and grid items"),
+            _ => icon_button("view-refresh-symbolic", label),
         };
         let run = inspect.clone();
         button.connect_clicked(move |_| run(action));
         controls.append(&button);
     }
-    page.append(&scrolling(&controls));
+    let tools = scrolling(&controls);
+    tools.hadjustment().connect_page_size_notify(glib::clone!(
+        #[weak]
+        content,
+        move |a| {
+            let orientation = if a.page_size() < 620. {
+                gtk4::Orientation::Vertical
+            } else {
+                gtk4::Orientation::Horizontal
+            };
+            if content.orientation() != orientation {
+                content.set_orientation(orientation);
+                content.set_position(-1);
+            }
+        }
+    ));
+    if panel == "Elements" {
+        // Wait for the viewport to settle before reading responsive CSS.
+        // A later edit or navigation supersedes the pending read.
+        let pending = Rc::new(Cell::new(None::<glib::SourceId>));
+        for adjustment in [tools.hadjustment(), tree.vadjustment()] {
+            let pending = pending.clone();
+            let visible = page.downgrade();
+            let read = Rc::downgrade(&inspect);
+            let epoch = generation.clone();
+            let initial = Cell::new(true);
+            adjustment.connect_page_size_notify(move |_| {
+                if initial.replace(false) {
+                    return;
+                }
+                if let Some(id) = pending.take() {
+                    id.remove();
+                }
+                let (pending_read, visible, read, epoch) = (
+                    pending.clone(),
+                    visible.clone(),
+                    read.clone(),
+                    epoch.clone(),
+                );
+                let current = epoch.get();
+                pending.set(Some(glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(180),
+                    move || {
+                        pending_read.take();
+                        if epoch.get() == current
+                            && visible.upgrade().is_some_and(|p| p.is_mapped())
+                            && let Some(read) = read.upgrade()
+                        {
+                            read("read");
+                        }
+                    },
+                )));
+            });
+        }
+    }
+    page.append(&tools);
     page.append(&content);
-    page.connect_map(move |_| inspect("read"));
+    let read = inspect.clone();
+    page.connect_map(move |_| read("read"));
     let weak = text.downgrade();
-    let shown = content.downgrade();
+    let shown = rows.downgrade();
+    let styles = properties.downgrade();
+    let visible = page.downgrade();
+    let read = Rc::downgrade(&inspect);
     let handler = Cell::new(Some(view.web.connect_load_changed(move |_, event| {
+        if event == webkit6::LoadEvent::Finished
+            && visible.upgrade().is_some_and(|p| p.is_mapped())
+            && let Some(read) = read.upgrade()
+        {
+            read("read");
+        }
         if event == webkit6::LoadEvent::Started
             && let (Some(text), Some(content)) = (weak.upgrade(), shown.upgrade())
         {
+            generation.set(generation.get() + 1);
+            while let Some(child) = content.first_child() {
+                content.remove(&child);
+            }
+            if let Some(styles) = styles.upgrade() {
+                while let Some(child) = styles.first_child() {
+                    styles.remove(&child);
+                }
+            }
             show(&text, "Page changed. Refresh to inspect it.");
-            content.set_visible_child_name("text");
         }
     })));
     let web = view.web.downgrade();
@@ -392,11 +604,21 @@ pub(super) fn close_panels(view: &TabView) {
     }
 }
 
-/// Closes a tab's panels and opens the Web Inspector in their place in
-/// the dock.
+/// Hand off the dock without discarding the tab's recorder and widgets.
+pub(super) fn suspend_panels(view: &TabView) {
+    if view
+        .dock
+        .end_child()
+        .is_some_and(|child| docked(view, &child))
+    {
+        view.dock.set_end_child(None::<&gtk4::Widget>);
+    }
+}
+
 pub(super) fn open_web_inspector(view: &TabView) {
-    close_panels(view);
     if let Some(inspector) = view.web.inspector() {
+        // WebKit checks the available page height before deciding to dock.
+        suspend_panels(view);
         inspector.show();
     }
 }
@@ -407,6 +629,7 @@ pub(super) fn open_web_inspector(view: &TabView) {
 /// ordinary tab's is empty, and a tab under automation answers to its
 /// client.
 pub(super) fn clear_panel_data(view: &TabView) {
+    view.stylesheets.clear();
     let panels = view.panels.borrow();
     let Some(panels) = panels.as_ref() else {
         return;
@@ -429,11 +652,29 @@ impl Browser {
     /// last. When the panels are open already, shows `panel`. Either way
     /// the focus moves into the panel.
     pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>, panel: Option<&str>) {
-        if let Some(panels) = view.panels.borrow().as_ref() {
-            if let Some(panel) = panel {
-                panels.stack.set_visible_child_name(panel);
+        let existing = view
+            .panels
+            .borrow()
+            .as_ref()
+            .map(|p| (p.frame.clone(), p.stack.clone()));
+        if let Some((frame, stack)) = existing {
+            if frame.parent().is_none() {
+                // Unparenting the inspector can synchronously emit closed.
+                // Keep the recorder out of that explicit-close cleanup path.
+                let suspended = view.panels.take();
+                view.placing_inspector.set(true);
+                if let Some(inspector) = view.web.inspector() {
+                    inspector.close();
+                }
+                view.dock.set_end_child(Some(&frame));
+                view.panels.replace(suspended);
+                let layout = self.inspector_layout.borrow();
+                place(view, layout.side(), layout.share(layout.side()));
             }
-            if let Some(page) = panels.stack.visible_child() {
+            if let Some(panel) = panel {
+                stack.set_visible_child_name(panel);
+            }
+            if let Some(page) = stack.visible_child() {
                 page.child_focus(gtk4::DirectionType::TabForward);
             }
             return;
@@ -481,7 +722,36 @@ impl Browser {
         }
 
         let bar = toolbar();
-        bar.append(&gtk4::StackSwitcher::builder().stack(&stack).build());
+        let tabs = gtk4::StackSwitcher::builder().stack(&stack).build();
+        let chooser = gtk4::DropDown::from_strings(&PANELS.map(|(_, label)| label));
+        chooser.set_widget_name("devtools-chooser");
+        chooser.update_property(&[gtk4::accessible::Property::Label("Developer tools panel")]);
+        chooser.set_visible(false);
+        let sync = glib::clone!(
+            #[weak]
+            chooser,
+            move |stack: &gtk4::Stack| {
+                if let Some(index) = PANELS
+                    .iter()
+                    .position(|(name, _)| Some(*name) == stack.visible_child_name().as_deref())
+                {
+                    chooser.set_selected(index as u32);
+                }
+            }
+        );
+        sync(&stack);
+        stack.connect_visible_child_name_notify(sync);
+        chooser.connect_selected_notify(glib::clone!(
+            #[weak]
+            stack,
+            move |choice| {
+                if let Some((name, _)) = PANELS.get(choice.selected() as usize) {
+                    stack.set_visible_child_name(name);
+                }
+            }
+        ));
+        bar.append(&tabs);
+        bar.append(&chooser);
         bar.append(&gtk4::Box::builder().hexpand(true).build());
         bar.append(&preserve);
         let keep = preserve.downgrade();
@@ -510,6 +780,7 @@ impl Browser {
             .build();
         inspect.add_css_class("flat");
         inspect.set_widget_name("devtools-inspector");
+        inspect.update_property(&[gtk4::accessible::Property::Label("Web Inspector")]);
         let tab = Rc::downgrade(view);
         inspect.connect_clicked(move |_| {
             if let Some(view) = tab.upgrade() {
@@ -557,7 +828,22 @@ impl Browser {
         let frame = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         frame.add_css_class("devtools");
         frame.update_property(&[gtk4::accessible::Property::Label("Bitter DevTools")]);
-        frame.append(&scrolling(&bar));
+        let header = scrolling(&bar);
+        let compact = inspect.clone();
+        header
+            .hadjustment()
+            .connect_page_size_notify(move |adjustment| {
+                let width = adjustment.page_size();
+                let narrow = width < 800.0;
+                tabs.set_visible(!narrow);
+                chooser.set_visible(narrow);
+                if width < 610.0 {
+                    compact.set_icon_name("applications-engineering-symbolic");
+                } else if compact.label().is_none() {
+                    compact.set_label("Web Inspector");
+                }
+            });
+        frame.append(&header);
         frame.append(&body);
         view.placing_inspector.set(true);
         view.dock.set_end_child(Some(&frame));
@@ -669,8 +955,182 @@ pub(super) mod tests {
     }
 
     #[gtk4::test]
+    fn the_panel_header_and_request_split_fit_both_dock_positions() {
+        let f = Fixture::new();
+        f.window.window.set_size_request(1400, 900);
+        let site = Server::start(|_| page("Layout", &[], "<p>Layout</p>"));
+        f.load(&site.base, "Layout");
+        let view = f.active().view().unwrap();
+        f.browser.command("show_network");
+        let frame = view.panels.borrow().as_ref().unwrap().frame.clone();
+        let header = frame
+            .first_child()
+            .and_downcast::<gtk4::ScrolledWindow>()
+            .unwrap();
+        let chooser = find::<gtk4::DropDown>(frame.upcast_ref(), Some("devtools-chooser")).unwrap();
+        let split = find::<gtk4::Paned>(&panel(&view, "network"), Some("network-split")).unwrap();
+        let inspect = toolbar_button(&view, "devtools-inspector");
+        let close = toolbar_button(&view, "devtools-close");
+        let fits = || {
+            let a = header.hadjustment();
+            a.page_size() > 0.
+                && a.upper() <= a.page_size() + 1.
+                && inspect.is_mapped()
+                && close.is_mapped()
+        };
+        assert!(wait_until(WAIT, || fits()
+            && !chooser.is_visible()
+            && split.orientation() == gtk4::Orientation::Horizontal));
+        screenshot("network-wide");
+        f.browser.command("inspector_side");
+        assert!(wait_until(WAIT, || placed(&view, DEFAULT_SHARE)));
+        view.dock.set_position(view.dock.width() - 460);
+        assert!(wait_until(WAIT, || fits()
+            && chooser.is_mapped()
+            && inspect.icon_name().is_some()
+            && split.orientation() == gtk4::Orientation::Vertical));
+        chooser.set_selected(2);
+        assert_eq!(
+            stack(&view).visible_child_name().as_deref(),
+            Some("storage")
+        );
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            let style = adw::StyleManager::default();
+            let previous = style.color_scheme();
+            for (theme, scheme) in [
+                ("light", adw::ColorScheme::ForceLight),
+                ("dark", adw::ColorScheme::ForceDark),
+            ] {
+                style.set_color_scheme(scheme);
+                for density in ["regular", "compact", "ultra-compact"] {
+                    let class = format!("density-{density}");
+                    frame.add_css_class(&class);
+                    screenshot(&format!("storage-side-{theme}-{density}"));
+                    frame.remove_css_class(&class);
+                }
+            }
+            style.set_color_scheme(previous);
+        }
+        stack(&view).set_visible_child_name("network");
+        assert_eq!(chooser.selected(), 1);
+        f.browser.command("inspector_side");
+        assert!(wait_until(WAIT, || fits()
+            && !chooser.is_visible()
+            && inspect.label().as_deref() == Some("Web Inspector")));
+    }
+
+    #[gtk4::test]
+    fn rules_use_loaded_cross_origin_css_and_webkit_cascade_order() {
+        let f = Fixture::new();
+        let external = Server::start(|head| {
+            if head.starts_with("GET /clean ") {
+                page("Clean", &[], "")
+            } else {
+                crate::test_support::response(
+                    "text/css",
+                    &[],
+                    r#"
+            @layer first, second;
+            @layer second { #sample { color: green !important; } }
+            @layer first { body { color: blue !important; } }
+            #sample { padding: 3px; opacity: 0.4; }
+            body { opacity: 0.8; }
+            @media not all { body { color: orange; } }
+        "#,
+                )
+            }
+        });
+        let url = format!("{}/theme.css", external.base);
+        let html = format!(
+            r#"<link rel="stylesheet" href="{url}">
+            <style>body {{ padding-left: 7px !important; }}
+            html {{ & > body {{ letter-spacing: 1px; }} }}</style>
+            <body id="sample" style="color:red">Cascade</body>"#
+        );
+        let site = Server::start(move |_| page("Cascade", &[], &html));
+        f.load(&site.base, "Cascade");
+        let view = f.active().view().unwrap();
+        assert!(wait_until(WAIT, || view.stylesheets.find(&url).is_some()));
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let output = find::<gtk4::TextView>(&page, None).unwrap();
+        let heading = || find::<gtk4::Label>(&page, Some("css-external"));
+        assert!(
+            wait_until(WAIT, || heading().is_some()),
+            "{}",
+            output.buffer().text(
+                &output.buffer().start_iter(),
+                &output.buffer().end_iter(),
+                false
+            )
+        );
+        assert_eq!(
+            heading().unwrap().tooltip_text().as_deref(),
+            Some(url.as_str())
+        );
+        let book = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
+        let rules = book.child_by_name("rules").unwrap();
+        let mut child = rules.first_child();
+        let mut states = Vec::new();
+        while let Some(row) = child {
+            if row.widget_name() == "css-rule" {
+                states.push(row.tooltip_text().unwrap().to_string());
+            }
+            child = row.next_sibling();
+        }
+        assert_eq!(states.len(), 8, "{states:?}");
+        for (i, state) in [
+            "Overridden",
+            "Overridden",
+            "Active",
+            "Partly",
+            "Active",
+            "Overridden",
+            "Active",
+            "Active",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(states[i].starts_with(state), "{states:?}");
+        }
+        let checked = Rc::new(Cell::new(false));
+        let done = checked.clone();
+        view.web.evaluate_javascript(
+            r#"(() => {
+                const style = getComputedStyle(document.body);
+                if (style.color !== "rgb(0, 0, 255)" || style.opacity !== "0.4" ||
+                    style.paddingLeft !== "7px" || style.paddingRight !== "3px" ||
+                    document.adoptedStyleSheets.length !== 0) return false;
+                try { document.styleSheets[0].cssRules; return false; }
+                catch (error) { return error.name === "SecurityError"; }
+            })()"#,
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |reply| done.set(reply.is_ok_and(|v| v.to_boolean())),
+        );
+        assert!(wait_until(WAIT, || checked.get()));
+        let full = find::<gtk4::Button>(&page, Some("css-full-inspector")).unwrap();
+        assert!(!full.is_visible());
+        screenshot("cascade");
+        view.stylesheets.clear();
+        let selector = find::<gtk4::Entry>(&controls(&page), None).unwrap();
+        selector.emit_activate();
+        assert!(wait_until(WAIT, || full.is_visible() && heading().is_none()));
+        assert_eq!(external.requests_for("/theme.css").len(), 1);
+        f.load(&format!("{}/clean", external.base), "Clean");
+        assert!(view.stylesheets.find(&url).is_none());
+    }
+
+    #[gtk4::test]
     fn native_panels_follow_their_tab_and_stop_recording() {
         let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+            f.window.window.set_size_request(1200, 900);
+        }
         let site = Server::start(|head| {
             if head.starts_with("GET /data ") {
                 crate::test_support::response(
@@ -682,7 +1142,7 @@ pub(super) mod tests {
                 page(
                     "Diagnostics",
                     &[],
-                    r#"<button id="go">Go</button><script>for(let i=0;i<2;i++)console.warn("panel warning");fetch('/data').then(r=>r.json()).then(d=>console.info(d));</script>"#,
+                    r#"<style>#go { color: #123456; display: grid; grid-template-columns: 20px 30px; padding: 4px; }</style><button id="go">Go</button><script>for(let i=0;i<2;i++)console.warn("panel warning");fetch('/data').then(r=>r.json()).then(d=>console.info(d));</script>"#,
                 )
             }
         });
@@ -796,7 +1256,7 @@ pub(super) mod tests {
             find::<gtk4::Stack>(&panel(&view, "network"), Some("network-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("empty")));
-        for (i, label, expected) in [(2, "elements", "BUTTON"), (4, "performance", "/data")] {
+        for (label, expected) in [("elements", "BODY"), ("performance", "/data")] {
             book.set_visible_child_name(label);
             let page = panel(&view, label);
             let text = find::<gtk4::TextView>(&page, None).unwrap();
@@ -805,26 +1265,55 @@ pub(super) mod tests {
                 b.text(&b.start_iter(), &b.end_iter(), false).to_string()
             };
             assert!(wait_until(WAIT, || read().contains(expected)), "{}", read());
-            if i != 4 {
+            if label == "elements" {
+                let selected = find::<gtk4::Button>(&page, Some("dom-selected")).unwrap();
+                let child = selected
+                    .next_sibling()
+                    .unwrap()
+                    .downcast::<gtk4::Button>()
+                    .unwrap();
+                child.emit_clicked();
+                assert!(wait_until(WAIT, || read().contains("BUTTON")
+                    && read().contains("id = go")));
                 let row = controls(&page);
                 let key = row.first_child().unwrap().next_sibling().unwrap();
                 let value = key.next_sibling().unwrap();
-                key.downcast::<gtk4::Entry>().unwrap().set_text(if i == 2 {
-                    "color"
-                } else {
-                    "sample"
-                });
+                let pages = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
+                let rules = pages.child_by_name("rules").unwrap();
+                assert!(find::<gtk4::DrawingArea>(&rules, Some("css-swatch")).is_some());
+                find::<gtk4::Button>(&rules, Some("css-rule"))
+                    .unwrap()
+                    .emit_clicked();
+                assert_eq!(key.downcast_ref::<gtk4::Entry>().unwrap().text(), "color");
+                screenshot("rules");
+                pages.set_visible_child_name("layout");
+                let layout = pages.child_by_name("layout").unwrap();
+                assert_eq!(layout.widget_name(), "css-box-model");
+                let left = find::<gtk4::Entry>(&layout, Some("box-padding-left")).unwrap();
+                let right = find::<gtk4::Entry>(&layout, Some("box-padding-right")).unwrap();
+                assert!(wait_until(WAIT, || left.width() > 0 && left.width() == right.width()));
+                let l = left.compute_bounds(&layout).unwrap();
+                let r = right.compute_bounds(&layout).unwrap();
+                assert!((l.x() + r.x() + r.width() - layout.width() as f32).abs() <= 1.);
+                screenshot("box-model");
+                left.set_text("12");
+                left.emit_activate();
+                assert!(wait_until(WAIT, || read().contains("padding-left: 12px")));
+                pages.set_visible_child_name("computed");
+                let color = find::<gtk4::Button>(&page, Some("css-color")).unwrap();
+                color.emit_clicked();
+                assert_eq!(key.downcast::<gtk4::Entry>().unwrap().text(), "color");
                 value
                     .clone()
                     .downcast::<gtk4::Entry>()
                     .unwrap()
-                    .set_text(if i == 2 { "red" } else { "measured" });
+                    .set_text("red");
                 let set = value.next_sibling().unwrap().next_sibling().unwrap();
                 set.clone()
                     .downcast::<gtk4::Button>()
                     .unwrap()
                     .emit_clicked();
-                let marker = if i == 2 { "rgb(255, 0, 0)" } else { "measured" };
+                let marker = "color: red";
                 assert!(wait_until(WAIT, || read().contains(marker)), "{}", read());
                 screenshot(label);
                 set.next_sibling()
@@ -833,7 +1322,11 @@ pub(super) mod tests {
                     .unwrap()
                     .emit_clicked();
                 assert!(wait_until(WAIT, || !read().contains(marker)));
+                assert_eq!(value.downcast_ref::<gtk4::Entry>().unwrap().text(), "");
             } else {
+                let event = find::<gtk4::Button>(&page, Some("timeline-entry")).unwrap();
+                event.emit_clicked();
+                assert!(read().contains("Duration") && read().contains("Transferred:"));
                 screenshot(label);
             }
         }
@@ -896,9 +1389,27 @@ pub(super) mod tests {
             < 0.02));
 
         // The Web Inspector takes the dock from the panels, at their size.
+        let previous = stack(&view);
+        let frame = view.panels.borrow().as_ref().unwrap().frame.clone();
+        let preserve = find::<gtk4::CheckButton>(frame.upcast_ref(), None).unwrap();
+        preserve.set_active(true);
+        let log = &view.diagnostics.get().unwrap().0;
+        view.web.evaluate_javascript(
+            "console.warn('keep-this-message')",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            |_| {},
+        );
+        assert!(wait_until(WAIT, || render(
+            log,
+            false,
+            "keep-this-message",
+            false
+        )
+        .contains("keep-this-message")));
         toolbar_button(&view, "devtools-inspector").emit_clicked();
-        assert!(view.panels.borrow().is_none());
-        assert!(!view.recording.get());
+        assert!(view.recording.get());
         let inspector = view.web.inspector().unwrap();
         assert!(
             wait_until(WAIT, || view.dock.end_child().is_some()
@@ -918,6 +1429,9 @@ pub(super) mod tests {
         assert!(wait_until(WAIT, || !inspector
             .web_view()
             .is_some_and(|web| web.is_visible())));
+        assert_eq!(stack(&view), previous);
+        assert!(preserve.is_active());
+        assert!(render(log, false, "keep-this-message", false).contains("keep-this-message"));
         // WebKit's word that the inspector closed leaves the panels alone.
         wait_until(Duration::from_millis(500), || false);
         assert!(panels_docked(&view));
@@ -1037,7 +1551,7 @@ pub(super) mod tests {
         // its page's process is ended crashes WebKitGTK 2.52 (BACKLOG.md,
         // "Engine limits").
         toolbar_button(&view, "devtools-inspector").emit_clicked();
-        assert!(view.panels.borrow().is_none());
+        assert!(view.panels.borrow().is_some());
         let inspector = view.web.inspector().unwrap();
         assert!(
             wait_until(WAIT, || view.dock.end_child().is_some()

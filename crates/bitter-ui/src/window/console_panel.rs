@@ -557,7 +557,7 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     source.connect_clicked(move |_| {
         if let Some(view) = tab.upgrade() {
             // Not while the row that was clicked still handles the click:
-            // the panels close.
+            // the inspector takes over the dock.
             glib::idle_add_local_once(move || super::panels::open_web_inspector(&view));
         }
     });
@@ -974,6 +974,7 @@ impl History {
 /// the panel, never into the recorder an automation client reads.
 fn input_line(console: &Rc<Console>) -> gtk4::Box {
     let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    line.add_css_class("devtools-prompt");
     line.set_margin_start(6);
     line.set_margin_end(6);
     line.set_margin_top(6);
@@ -984,7 +985,7 @@ fn input_line(console: &Rc<Console>) -> gtk4::Box {
         .valign(gtk4::Align::Start)
         .margin_top(2)
         .build();
-    prompt.add_css_class("dim-label");
+    prompt.add_css_class("accent");
     line.append(&prompt);
     let input = gtk4::TextView::builder()
         .monospace(true)
@@ -2185,13 +2186,14 @@ mod tests {
         source.emit_clicked();
         let inspector = view.web.inspector().unwrap();
         assert!(
-            wait_until(WAIT, || view.panels.borrow().is_none()
-                && view.dock.end_child().is_some()
+            wait_until(WAIT, || view.dock.end_child().is_some()
                 && view.dock.end_child()
                     == inspector.web_view().map(|web| web.upcast())),
             "the inspector did not open"
         );
         inspector.close();
+        assert!(wait_until(WAIT, || view.panels.borrow().is_none()
+            && !view.recording.get()));
     }
 
     /// DEV-04.6 and ADR 0002, finding 2: *Clear Browsing Data* empties

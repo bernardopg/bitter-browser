@@ -589,6 +589,7 @@ fn field(name: &str, placeholder: &str, label: &str) -> gtk4::Entry {
         .placeholder_text(placeholder)
         .hexpand(true)
         .build();
+    entry.set_width_chars(6);
     entry.set_widget_name(name);
     entry.add_css_class("monospace");
     entry.update_property(&[gtk4::accessible::Property::Label(label)]);
@@ -680,13 +681,13 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     let editor = toolbar();
     let name = field("storage-name", "Name", "Name or key");
     let value = field("storage-value", "Value", "Value");
-    let expiry = field(
-        "storage-expiry",
-        "Expires: YYYY-MM-DD HH:MM, or empty for the session",
-        "Expires",
-    );
-    let save = gtk4::Button::with_label("Save");
-    save.add_css_class("flat");
+    let expiry = field("storage-expiry", "YYYY-MM-DD HH:MM", "Expires");
+    expiry.set_tooltip_text(Some(
+        "Expires in local time. Leave empty for a session cookie.",
+    ));
+    let save = icon_button("document-save-symbolic", "Save");
+    save.remove_css_class("flat");
+    save.add_css_class("suggested-action");
     save.set_widget_name("storage-save");
     let remove = icon_button("user-trash-symbolic", "Remove");
     remove.set_widget_name("storage-remove");

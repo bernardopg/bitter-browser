@@ -3080,7 +3080,28 @@ fn a_tab_on_a_local_file_is_restored() {
     let file = dir.path().join("local-notes.html");
     std::fs::write(&file, "<title>Local notes</title><p>Kept on disk</p>").unwrap();
     let uri = url::Url::from_file_path(&file).unwrap().to_string();
-    f.load(&uri, "Local notes");
+    let notes = f.load(&uri, "Local notes");
+    // WebKit can report the title after Finished. Check the persisted
+    // snapshot before a tab switch or shutdown can incidentally save it.
+    let web = notes.view().unwrap().web.clone();
+    web.evaluate_javascript(
+        "document.title = 'Late title'",
+        None,
+        None,
+        None::<&gio::Cancellable>,
+        |_| {},
+    );
+    assert!(wait_until(WAIT, || f
+        .saved_session()
+        .is_some_and(|s| s.contains("Late title"))));
+    web.evaluate_javascript(
+        "document.title = 'Local notes'",
+        None,
+        None,
+        None::<&gio::Cancellable>,
+        |_| {},
+    );
+    assert!(wait_until(WAIT, || notes.title() == "Local notes"));
     f.browser.command("new_private_tab");
     f.load(&uri, "Local notes");
     // The last tab shown is a web page, so the file's tab is restored

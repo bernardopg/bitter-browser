@@ -138,6 +138,14 @@ impl Browser {
                 return;
             };
             close_window(&view);
+            if view
+                .panels
+                .borrow()
+                .as_ref()
+                .is_some_and(|p| p.frame.parent().is_none())
+            {
+                super::panels::close_panels(&view);
+            }
             let Some(browser) = weak.upgrade() else {
                 return;
             };
@@ -193,12 +201,11 @@ impl Browser {
         }
         if !docked {
             close_window(view);
-            // The inspector takes the dock's place from the panels.
-            super::panels::close_panels(view);
             if inspector_view.parent().is_some() {
                 // Not the browser's: leave it to WebKit.
                 return false;
             }
+            super::panels::suspend_panels(view);
             view.dock.set_end_child(Some(&inspector_view));
         }
         let share = self.inspector_layout.borrow().share(side);

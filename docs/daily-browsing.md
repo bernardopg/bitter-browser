@@ -292,7 +292,8 @@ panel and moves the keyboard into it.
 The panels open in the tab's dock,
 where the Web Inspector docks: on the same side and at the same size.
 **Move Inspector to the Other Side**
-moves them too. Each tab has its own panels. Reload the page to capture
+moves them too. A narrow dock replaces the panel tabs with a menu.
+Each tab has its own panels. Reload the page to capture
 startup messages and requests. Close the panels with the close button of
 their toolbar to stop recording in an ordinary tab. An automation client
 that is already watching a tab shares the log. The Console's and the
@@ -318,7 +319,9 @@ reading every message and request.
   the bottom counts the requests, the bytes transferred and decoded, and
   the time from the start of the first request to the end of the last,
   for the rows the filters show. **Clear** hides the requests so far.
-  Select a request and turn on **Details**. *Headers* shows the address,
+  A narrow list keeps the address, status and time visible first.
+  Select a request and turn on **Details**. The details appear beside
+  the list in a wide dock and below it in a narrow one. *Headers* shows the address,
   status, redirects, type, size and time, and the request and response
   headers. *Payload* shows the query string, and the form fields or the
   body the page sent with `fetch`, `XMLHttpRequest` or a form. *Response*
@@ -339,9 +342,34 @@ reading every message and request.
   `agent throttle` and `agent block` set; **N blocked** unblocks them
   all. Known credential headers are masked in *Details* and HAR. URLs,
   bodies and console messages can still contain secrets.
-- **Elements** takes a selector. Refresh to see the first match, box,
-  children and computed styles. Enter a CSS property and value to set
-  an inline declaration. Remove deletes that inline declaration.
+- **Elements** opens at the page body. Choose a child or an ancestor
+  to explore the tree, or enter a CSS selector and press Enter to see
+  its first match. The tree shows up to 100 children at a time.
+  **Rules** lists matching author rules and inline styles. Cross-origin
+  CSS comes from the current tab's loaded responses, without another
+  request. Hover over a file name for its address. WebKit resolves the
+  order of matching declarations. A crossed-out declaration lost to
+  another one, and a mark on the left means only part of a shorthand
+  lost. Hover over a declaration to read its status.
+  **Computed** shows the final values, including the effects of inheritance
+  and animations. Use **More rules in Web Inspector** when the list is
+  incomplete, for example after clearing data, for unavailable responses,
+  advanced nesting or container queries. The compact panel inspects up to
+  3,000 rules and displays up to 120 declarations. It reads up to 4 MiB
+  of cross-origin UTF-8 CSS per snapshot, at most 2 MiB per response.
+  Select a declaration to copy it into the editor. Press Enter or the
+  check mark to apply an inline style.
+  The minus button removes that inline declaration. Reloading discards
+  these edits.
+  **Layout** shows the margin, border, padding and content dimensions
+  in CSS pixels. Hover over a number to highlight the region briefly.
+  Click or Tab to a number, edit it and press Enter to apply it inline.
+  Bare numbers use pixels. Leaving the field without pressing Enter
+  cancels the edit. For `border-box`, the center shows the content size
+  but editing it starts from the CSS size including padding and borders.
+  For a grid it also shows tracks and gaps. Select a node
+  to highlight it briefly, or use the grid button to outline the element
+  and its first 100 grid children on the page.
 - **Storage** lists the site's cookies, local storage or session
   storage; choose the area at the left of its toolbar. Cookies come from
   the browser's cookie store, so cookies that scripts cannot read
@@ -359,16 +387,20 @@ reading every message and request.
   the area again when the page has loaded. Changes affect the real site
   and persist after the panel closes.
 - **Performance** takes a snapshot of navigation timing, node count
-  and up to 100 recent performance entries. Refresh after an interaction.
+  and up to 100 recent performance entries. The bars share a time scale.
+  Choose one for its start time, duration, initiator and transfer size
+  when available. Refresh after an interaction.
 
 The log holds the last 500 messages and 500 requests; the Console says
 how many older messages it dropped. **Preserve log** keeps them across
 navigation. Bodies are limited to 2 MiB each and
 32 MiB in total. Text previews stop at 2,000 characters. The
-**Web Inspector** button of the toolbar closes the panels and opens the
+**Web Inspector** button of the toolbar hides the panels and opens the
 Web Inspector in the same dock, for the full tree, JavaScript
 breakpoints, timeline recordings and storage beyond the page's
-JavaScript access. A panel's command brings the panels back.
+JavaScript access. A panel's command brings the panels back with
+their filters and recording intact. Closing the Web Inspector directly
+ends the panel session.
 
 ## Web Inspector
 

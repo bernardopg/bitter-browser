@@ -577,6 +577,11 @@ fn column(
         watch(&weak, object, fill);
     });
     let column = gtk4::ColumnViewColumn::new(Some(title), Some(factory));
+    match title {
+        "Status" => column.set_fixed_width(94),
+        "Time" | "Method" => column.set_fixed_width(76),
+        _ => {}
+    }
     column.set_resizable(true);
     column
 }
@@ -590,8 +595,12 @@ fn text_column(
     text: impl Fn(&Row) -> (String, String) + 'static,
 ) -> gtk4::ColumnViewColumn {
     let text = Rc::new(text);
+    let is_name = title == "Name";
     column(network, title, move || {
         let label = cell_label(classes, end);
+        if is_name {
+            label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
+        }
         let shown = label.clone();
         let text = text.clone();
         (
@@ -639,6 +648,14 @@ fn draw_bar(
     let right = at(bar.end.unwrap_or(last)).max(left);
     let top = (f64::from(height) - thickness) / 2.0;
     let color = area.color();
+    cr.set_source_rgba(
+        color.red().into(),
+        color.green().into(),
+        color.blue().into(),
+        0.12,
+    );
+    cr.rectangle(0., top, width, thickness);
+    let _ = cr.fill();
     cr.set_source_rgba(
         f64::from(color.red()),
         f64::from(color.green()),
@@ -1228,7 +1245,9 @@ pub(super) fn panel(
     unblock.set_tooltip_text(Some("Unblock every address blocked in this window"));
     unblock.set_visible(false);
     row.append(&unblock);
-    page.append(&scrolling(&row));
+    filter.set_size_request(165, -1);
+    let tools = scrolling(&row);
+    page.append(&tools);
 
     let dropped = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     dropped.set_widget_name("network-dropped");
@@ -1271,6 +1290,28 @@ pub(super) fn panel(
         .vexpand(true)
         .build();
 
+    split.set_widget_name("network-split");
+    // A wide dock can show the request list and full response side by side.
+    tools.hadjustment().connect_page_size_notify(glib::clone!(
+        #[weak]
+        split,
+        move |adjustment| {
+            let side = adjustment.page_size() >= 1050.;
+            let direction = if side {
+                gtk4::Orientation::Horizontal
+            } else {
+                gtk4::Orientation::Vertical
+            };
+            if split.orientation() != direction {
+                split.set_orientation(direction);
+                split.set_position(if side {
+                    (adjustment.page_size() * 0.56) as i32
+                } else {
+                    -1
+                });
+            }
+        }
+    ));
     let content = gtk4::Stack::new();
     content.set_widget_name("network-content");
     content.add_named(&split, Some("list"));
@@ -1340,6 +1381,7 @@ pub(super) fn panel(
         )
     });
     name.set_expand(true);
+    name.set_fixed_width(180);
     list.append_column(&name);
     list.append_column(&text_column(
         &network,
@@ -1422,7 +1464,7 @@ pub(super) fn panel(
     let scale = network.scale.clone();
     let waterfall = column(&network, "Waterfall", move || {
         let area = gtk4::DrawingArea::builder()
-            .content_width(120)
+            .content_width(60)
             .hexpand(true)
             .build();
         let bar = Rc::new(Cell::new(None::<Bar>));
@@ -1453,7 +1495,25 @@ pub(super) fn panel(
             }),
         )
     });
-    waterfall.set_fixed_width(160);
+    waterfall.set_fixed_width(150);
+
+    scroll.hadjustment().connect_page_size_notify(glib::clone!(
+        #[weak]
+        list,
+        move |a| {
+            let width = a.page_size();
+            for column in list.columns().iter::<gtk4::ColumnViewColumn>().flatten() {
+                let minimum = match column.title().as_deref() {
+                    Some("Initiator") => 900.,
+                    Some("Type" | "Size") => 780.,
+                    Some("Method") => 480.,
+                    Some("Waterfall") => 620.,
+                    _ => 0.,
+                };
+                column.set_visible(width >= minimum);
+            }
+        }
+    ));
     list.append_column(&waterfall);
     // Each row's accessible name says the status in words.
     let rows = gtk4::SignalListItemFactory::new();
@@ -1485,7 +1545,20 @@ pub(super) fn panel(
     let again = refresh.clone();
     statuses.connect_selected_notify(move |_| again());
     let again = refresh.clone();
-    details.connect_toggled(move |_| again());
+    details.connect_toggled(glib::clone!(
+        #[weak]
+        split,
+        #[weak]
+        tools,
+        move |details| {
+            // A request may arrive before the list is allocated. The toolbar
+            // already spans the dock even when the empty state was visible.
+            if details.is_active() && split.orientation() == gtk4::Orientation::Horizontal {
+                split.set_position((tools.hadjustment().page_size() * 0.56) as i32);
+            }
+            again();
+        }
+    ));
     let weak = Rc::downgrade(&network);
     selection.connect_selected_notify(move |_| {
         if let Some(network) = weak.upgrade() {
@@ -2473,6 +2546,23 @@ Promise.allSettled([fetch("/api"), fetch("/missing"), fetch("/boom"), fetch("CLO
             paths(&page)
         );
 
+        // Switching inspectors keeps both the visible rows and the live recorder.
+        let inspector = view.web.inspector().unwrap();
+        super::super::open_web_inspector(&view);
+        assert!(wait_until(WAIT, || view.dock.end_child().is_some()
+            && view.dock.end_child()
+                == inspector.web_view().map(|web| web.upcast())));
+        f.browser.command("show_network");
+        assert!(preserve(&view).is_active());
+        assert!(view.recording.get());
+        view.web
+            .evaluate_javascript("fetch('/api')", None, None, gio::Cancellable::NONE, |_| {});
+        assert!(wait_until(WAIT, || {
+            let seen = paths(&page);
+            ["/third", "/other", "/api"]
+                .iter()
+                .all(|path| seen.iter().any(|seen| seen == path))
+        }));
         // Closed: the document on screen reports nothing, even to a
         // recorder that listens.
         let log = view.diagnostics.get().unwrap().0.clone();
@@ -2673,6 +2763,18 @@ Promise.allSettled([
         };
         assert_eq!(colors(&page), probes(&page));
         pages.set_visible_child_name("response");
+        let split = named::<gtk4::Paned>(&page, "network-split");
+        assert!(
+            wait_until(WAIT, || {
+                let list = split.start_child().unwrap();
+                let details = split.end_child().unwrap();
+                list.width() >= 300
+                    && details.width() >= 300
+                    && list.height() > 0
+                    && details.height() > 0
+            }),
+            "the request list and response must both be visible"
+        );
         screenshot("network-details-json-light");
         // The colors follow the dark style.
         let light = colors(&page);

@@ -120,6 +120,7 @@ pub struct TabView {
     /// with this page.
     pub diagnostics: std::cell::OnceCell<(Rc<super::agent_log::AgentLog>, webkit6::UserScript)>,
     pub recording: Rc<Cell<bool>>,
+    pub stylesheets: Rc<super::stylesheets::Stylesheets>,
     pub panels: RefCell<Option<DevtoolsPanels>>,
     pub agent: Rc<std::cell::OnceCell<Rc<super::agent_log::AgentLog>>>,
 }
@@ -323,6 +324,7 @@ impl TabView {
             dock,
             inspector_window: RefCell::default(),
             placing_inspector: Rc::default(),
+            stylesheets: super::stylesheets::Stylesheets::watch(&web, settings),
             web,
             content,
             permissions,
