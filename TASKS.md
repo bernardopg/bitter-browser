@@ -914,10 +914,10 @@ dark captures in a wide and narrow dock. Test on local fixtures.
 
 P0 · M8 · Depends: DEV-08.1 · Agent
 
-**Status:** In progress. `dev/dev-12-1-cascade` adds declaration toggles, specificity and a parent comparison to Rules. Color and state previews remain.
+**Status:** In progress. Rules has declaration toggles, specificity, a parent comparison and a color editor with a page sampler. State previews remain.
 
 - [x] **DEV-12.1 — Cascade.** Verified 2026-12-17: `rule_toggle_restores_priority_and_parent_values` checks specificity and the computed winner on disable and restore, including `!important`. [Parent comparison and limits](docs/developer-tools.md#compare-css-rules).
-- [ ] **DEV-12.2 — Color.** Preview, sample, cancel and apply a color, preserving alpha. Test cancellation and an unavailable sampler.
+- [x] **DEV-12.2 — Color.** Preview, sample, cancel and apply a color, preserving alpha. Test cancellation and an unavailable sampler. Verified 2026-12-17: `color_editor_samples_visible_page_and_keeps_alpha` covers cancel, sampling a page pixel with alpha and `!important` kept, apply, and a missing capture. [Guide](docs/developer-tools.md#pick-a-color).
 - [ ] **DEV-12.3 — States.** Verify hover, active and focus previews and reset; document engine limits and offer Inspector where necessary.
 
 ### DEV-13 — Device mode

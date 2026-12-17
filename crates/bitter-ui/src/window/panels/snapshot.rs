@@ -71,9 +71,10 @@ fn declaration(
     edit.set_tooltip_text(Some(&format!("{caption}\nEdit as an inline style")));
     let (name, raw) = (name.to_owned(), format!("{raw}{suffix}"));
     let (key, value) = (key.clone(), value.clone());
-    edit.connect_clicked(move |_| {
+    edit.connect_clicked(move |button| {
         key.set_text(&name);
         value.set_text(&raw);
+        let _ = button.activate_action("elements.color", None);
         value.grab_focus();
         value.select_region(0, -1);
     });
