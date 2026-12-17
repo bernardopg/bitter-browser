@@ -48,6 +48,7 @@
       layout = {
         margin: sides("margin"), border, padding,
         width: content(styles.width, 1), height: content(styles.height, 0),
+        cssWidth: styles.width, cssHeight: styles.height,
         display: styles.display, sizing: styles.boxSizing,
         columns: styles.gridTemplateColumns.slice(0, 512),
         rows: styles.gridTemplateRows.slice(0, 512), gap: styles.gap

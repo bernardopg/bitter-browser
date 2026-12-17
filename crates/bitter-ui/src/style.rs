@@ -750,14 +750,19 @@ window.automated {
 .devtools .css-overridden label { text-decoration-line: line-through; opacity: 0.68; }
 .devtools .css-mixed { border-left: 2px solid @warning_color; }
 .devtools .box-layer {
-  border: 1px solid alpha(currentColor, 0.32);
-  padding: 1px 6px;
-  font-size: 0.96em;
+  border: 1px dashed alpha(currentColor, 0.52);
+  padding: 0 2px;
 }
-.devtools .box-margin { background: alpha(#e5a50a, 0.24); }
-.devtools .box-border { background: alpha(#f6d32d, 0.36); }
-.devtools .box-padding { background: alpha(#33d17a, 0.34); }
-.devtools .box-content { background: alpha(#3584e4, 0.42); padding: 4px; }
+.devtools .box-margin { background: #f7cda8; color: #241f1c; }
+.devtools .box-border { background: #ffe293; border-style: solid; }
+.devtools .box-padding { background: #b6e6ba; }
+.devtools .box-content { background: #a5d8fa; padding: 3px; }
+.devtools entry.box-number {
+  min-width: 0; min-height: 20px; padding: 0; border: none;
+  font-size: 0.9em; font-variant-numeric: tabular-nums;
+  background: transparent; color: #241f1c;
+}
+.devtools entry.box-number:hover, .devtools entry.box-number:focus-within { background: #fff; }
 
 /* The panels' lists: row heights per density, no row backgrounds, and a
    selected row's text in the plain text color (branding/README.md,

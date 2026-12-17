@@ -332,6 +332,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let full = full.as_ref().and_then(|button| button.upgrade());
         let mut args = json!({"panel":panel,"action":action,"tree":true,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
 
+        let removing = action == "remove";
         let current = epoch.get() + 1;
         epoch.set(current);
         let latest = epoch.clone();
@@ -375,11 +376,28 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 .and_then(|r| serde_json::from_str::<Value>(&r.to_str()).map_err(|e| e.to_string()))
             {
                 Ok(data) if panel == "Elements" => {
+                    if removing
+                        && args["key"] == key.text().as_str()
+                        && args["value"] == value.text().as_str()
+                    {
+                        value.set_text("");
+                    }
                     if let Some(full) = full {
                         full.set_visible(data["partial"] == true);
                     }
                     if let Some(styles) = styles {
-                        snapshot::elements(&data, &rows, &text, &selector, &key, &value, &styles);
+                        snapshot::elements(
+                            &data,
+                            &rows,
+                            &text,
+                            &selector,
+                            snapshot::Editor {
+                                key: &key,
+                                value: &value,
+                                web: &web,
+                            },
+                            &styles,
+                        );
                     }
                 }
                 Ok(data) => snapshot::performance(&data, &rows, &text),
@@ -1109,6 +1127,10 @@ pub(super) mod tests {
     #[gtk4::test]
     fn native_panels_follow_their_tab_and_stop_recording() {
         let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+            f.window.window.set_size_request(1200, 900);
+        }
         let site = Server::start(|head| {
             if head.starts_with("GET /data ") {
                 crate::test_support::response(
@@ -1267,7 +1289,16 @@ pub(super) mod tests {
                 pages.set_visible_child_name("layout");
                 let layout = pages.child_by_name("layout").unwrap();
                 assert_eq!(layout.widget_name(), "css-box-model");
+                let left = find::<gtk4::Entry>(&layout, Some("box-padding-left")).unwrap();
+                let right = find::<gtk4::Entry>(&layout, Some("box-padding-right")).unwrap();
+                assert!(wait_until(WAIT, || left.width() > 0 && left.width() == right.width()));
+                let l = left.compute_bounds(&layout).unwrap();
+                let r = right.compute_bounds(&layout).unwrap();
+                assert!((l.x() + r.x() + r.width() - layout.width() as f32).abs() <= 1.);
                 screenshot("box-model");
+                left.set_text("12");
+                left.emit_activate();
+                assert!(wait_until(WAIT, || read().contains("padding-left: 12px")));
                 pages.set_visible_child_name("computed");
                 let color = find::<gtk4::Button>(&page, Some("css-color")).unwrap();
                 color.emit_clicked();
@@ -1291,6 +1322,7 @@ pub(super) mod tests {
                     .unwrap()
                     .emit_clicked();
                 assert!(wait_until(WAIT, || !read().contains(marker)));
+                assert_eq!(value.downcast_ref::<gtk4::Entry>().unwrap().text(), "");
             } else {
                 let event = find::<gtk4::Button>(&page, Some("timeline-entry")).unwrap();
                 event.emit_clicked();

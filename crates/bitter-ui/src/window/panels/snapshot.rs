@@ -78,31 +78,120 @@ fn declaration(
     edit
 }
 
-fn box_model(layout: &Value) -> gtk4::Box {
+pub(super) struct Editor<'a> {
+    pub key: &'a gtk4::Entry,
+    pub value: &'a gtk4::Entry,
+    pub web: &'a webkit6::WebView,
+}
+
+fn box_model(layout: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     page.set_widget_name("css-box-model");
     page.set_margin_start(6);
     page.set_margin_end(6);
-    let measure = |v: &Value| string(v).trim_end_matches("px").to_owned();
-    let content = label(
-        &format!(
-            "{} × {}",
-            measure(&layout["width"]),
-            measure(&layout["height"])
-        ),
-        "box-content",
-    );
-    content.set_xalign(0.5);
+    let field = |name: String, shown: &Value, css: &Value, layer: &str| {
+        let raw = string(css).to_owned();
+        let display = string(shown).to_owned();
+        let entry = gtk4::Entry::builder()
+            .width_chars(5)
+            .max_width_chars(6)
+            .has_frame(false)
+            .text(&display)
+            .build();
+        gtk4::prelude::EntryExt::set_alignment(&entry, 0.5);
+        entry.add_css_class("box-number");
+        entry.set_widget_name(&format!("box-{name}"));
+        let caption = format!("{name}: {raw} · Enter applies an inline style");
+        entry.set_tooltip_text(Some(&caption));
+        entry.update_property(&[gtk4::accessible::Property::Label(&caption)]);
+        let focus = gtk4::EventControllerFocus::new();
+        let weak = entry.downgrade();
+        focus.connect_enter(move |_| {
+            if let Some(field) = weak.upgrade() {
+                field.set_text(&raw);
+                field.select_region(0, -1);
+            }
+        });
+        let weak = entry.downgrade();
+        focus.connect_leave(move |_| {
+            if let Some(field) = weak.upgrade() {
+                field.set_text(&display);
+            }
+        });
+        entry.add_controller(focus);
+        let (key, value) = (editor.key.clone(), editor.value.clone());
+        entry.connect_activate(move |field| {
+            key.set_text(&name);
+            let input = field.text();
+            let input = input.trim();
+            if input.parse::<f64>().is_ok_and(f64::is_finite) {
+                value.set_text(&format!("{input}px"));
+            } else {
+                value.set_text(input);
+            }
+            value.emit_activate();
+        });
+        let motion = gtk4::EventControllerMotion::new();
+        let web = editor.web.downgrade();
+        let script = format!(
+            "({})({}, {})",
+            include_str!("box-highlight.js"),
+            json!(selector),
+            json!(layer)
+        );
+        motion.connect_enter(move |_, _, _| {
+            if let Some(web) = web.upgrade() {
+                web.evaluate_javascript(
+                    &script,
+                    Some(INSPECTION_WORLD),
+                    None,
+                    None::<&gio::Cancellable>,
+                    |_| {},
+                );
+            }
+        });
+        entry.add_controller(motion);
+        entry
+    };
+    let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    content.add_css_class("box-content");
+    let size = gtk4::Box::builder()
+        .halign(gtk4::Align::Center)
+        .hexpand(true)
+        .build();
+    size.append(&field(
+        "width".into(),
+        &layout["width"],
+        &layout["cssWidth"],
+        "content",
+    ));
+    size.append(&gtk4::Label::new(Some("×")));
+    size.append(&field(
+        "height".into(),
+        &layout["height"],
+        &layout["cssHeight"],
+        "content",
+    ));
+    content.append(&size);
     let mut inside = content.upcast::<gtk4::Widget>();
     for layer in ["padding", "border", "margin"] {
-        let grid = gtk4::Grid::builder().column_spacing(5).build();
+        let grid = gtk4::Grid::new();
         grid.add_css_class("box-layer");
         grid.add_css_class(&format!("box-{layer}"));
-        grid.attach(&label(layer, "caption"), 0, 0, 1, 1);
+        let sides = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
+        let title = label(layer, "caption");
+        grid.attach(&title, 0, 0, 1, 1);
+        sides.add_widget(&title);
         for (i, (x, y)) in [(1, 0), (2, 1), (1, 2), (0, 1)].into_iter().enumerate() {
-            let side = label(&measure(&layout[layer][i]), "numeric");
-            side.set_xalign(0.5);
-            side.set_width_chars(3);
+            let edge = ["top", "right", "bottom", "left"][i];
+            let suffix = if layer == "border" { "-width" } else { "" };
+            let raw = &layout[layer][i];
+            let side = field(format!("{layer}-{edge}{suffix}"), raw, raw, layer);
+            if x != 1 {
+                sides.add_widget(&side);
+            } else {
+                side.set_halign(gtk4::Align::Center);
+            }
             grid.attach(&side, x, y, 1, 1);
         }
         inside.set_hexpand(true);
@@ -124,10 +213,10 @@ pub(super) fn elements(
     rows: &gtk4::Box,
     text: &gtk4::TextView,
     selector: &gtk4::Entry,
-    key: &gtk4::Entry,
-    value: &gtk4::Entry,
+    editor: Editor<'_>,
     book: &gtk4::Stack,
 ) {
+    let (key, value) = (editor.key, editor.value);
     let bounds = &data["box"];
     let mut description = format!(
         "{}    {:.1} × {:.1} px    ·    {} matched\n",
@@ -205,7 +294,11 @@ pub(super) fn elements(
     }
     book.add_titled(&rules, Some("rules"), "Rules");
     book.add_titled(&computed, Some("computed"), "Computed");
-    book.add_titled(&box_model(&data["layout"]), Some("layout"), "Layout");
+    book.add_titled(
+        &box_model(&data["layout"], &selector.text(), &editor),
+        Some("layout"),
+        "Layout",
+    );
     if let Some(previous) = previous {
         book.set_visible_child_name(&previous);
     }

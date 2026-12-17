@@ -362,7 +362,12 @@ reading every message and request.
   The minus button removes that inline declaration. Reloading discards
   these edits.
   **Layout** shows the margin, border, padding and content dimensions
-  in CSS pixels. For a grid it also shows tracks and gaps. Select a node
+  in CSS pixels. Hover over a number to highlight the region briefly.
+  Click or Tab to a number, edit it and press Enter to apply it inline.
+  Bare numbers use pixels. Leaving the field without pressing Enter
+  cancels the edit. For `border-box`, the center shows the content size
+  but editing it starts from the CSS size including padding and borders.
+  For a grid it also shows tracks and gaps. Select a node
   to highlight it briefly, or use the grid button to outline the element
   and its first 100 grid children on the page.
 - **Storage** lists the site's cookies, local storage or session
