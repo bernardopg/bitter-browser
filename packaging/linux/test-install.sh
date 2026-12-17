@@ -94,14 +94,4 @@ if [ "${BITTER_KEEP_FOR_PROBE:-0}" = 1 ]; then
     exit 0
 fi
 
-case $format in
-    deb) apt-get remove -y bitter-browser ;;
-    rpm) dnf remove -y bitter-browser ;;
-    pacman) pacman -R --noconfirm bitter-browser ;;
-    tarball) "/tmp/bitter-browser-$version-linux-$machine/install.sh" --uninstall ;;
-esac
-if test -e "$prefix/bin/bitter-ui"; then echo "bitter-ui is still installed" >&2; exit 1; fi
-for file in /etc/apt/sources.list.d/bitter-browser.sources /etc/yum.repos.d/bitter-browser.repo; do
-    if test -e "$file"; then echo "$file is still there" >&2; exit 1; fi
-done
-echo "Removed cleanly"
+exec sh "$here/test-uninstall.sh" "$format" "$version"

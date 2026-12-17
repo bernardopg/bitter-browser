@@ -177,8 +177,10 @@ engine's minor version changes.
   place lets the session write it anew, and the watch then calls into the
   cache a few seconds later: a crash once the session has ended. The
   browser moves a removed profile's cache aside instead
-  (`Profile::remove_named_at`), and the tests do the same
-  (`test_support::remove_profile`); measured 2026-12-16.
+  (`Profile::remove_named_at`), and the tests keep each
+  profile in place for the lifetime of the test process
+  (`test_support::web_profile_dir`). This also protects pending bubblewrap
+  mounts of `mediakeys/v1` after a window closes (2026-12-16).
 - WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
   process when a Web Inspector is still opening (shown, not yet docked
   or in its window) as its page's web process is ended and the page is

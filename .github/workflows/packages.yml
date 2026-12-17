@@ -40,31 +40,32 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       build: ${{ steps.decide.outputs.build }}
     steps:
+      # Compare the tested merge tree to its base, including both sides
+      # of renames. No paginated API, mutable PR head or file-count limit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Look at the changed files
         id: decide
         env:
-          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$EVENT" = pull_request ]; then
+            git diff --no-renames --name-only -z "$BASE" HEAD -- \
+              ':(exclude)docs/**' ':(exclude)site/**' ':(exclude)release-checks/**' \
+              ':(exclude)*.md' > "$RUNNER_TEMP/paths"
+            if [ ! -s "$RUNNER_TEMP/paths" ]; then
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
-          relevant=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' |
-            grep -v -E '^(docs/|site/|release-checks/|branding/README\.md$)|\.md$' || true)
-          if [ -n "$relevant" ]; then
-            printf 'Files that affect the packages:\n%s\n' "$relevant"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only documentation or website files changed"
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
 
   source:
     name: Source archive and metadata
@@ -110,6 +111,7 @@ jobs:
         with:
           name: source
           path: dist/
+          compression-level: 0
           if-no-files-found: error
 
   linux:
@@ -152,6 +154,7 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: out/
+          compression-level: 0
           if-no-files-found: error
 
   rpm:
@@ -184,6 +187,7 @@ jobs:
         with:
           name: rpm-${{ matrix.arch }}
           path: out/
+          compression-level: 0
           if-no-files-found: error
 
   arch:
@@ -222,6 +226,7 @@ jobs:
         with:
           name: arch
           path: out/
+          compression-level: 0
           include-hidden-files: true
           if-no-files-found: error
 
@@ -276,6 +281,7 @@ jobs:
         with:
           name: flatpak-${{ matrix.arch }}
           path: out/
+          compression-level: 0
           if-no-files-found: error
       - name: Probe the sandbox of the installed bundle
         # SEC-01.4: the application sandbox around the browser, the sandbox
@@ -295,55 +301,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  install:
-    name: Install on ${{ matrix.image }} (${{ matrix.format }}, ${{ matrix.arch }})
-    needs: [source, linux, rpm, arch]
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {image: 'debian:trixie', format: deb, arch: x86_64}
-          - {image: 'ubuntu:26.04', format: deb, arch: x86_64}
-          - {image: 'linuxmintd/mint23-amd64', format: deb, arch: x86_64}
-          - {image: 'fedora:44', format: rpm, arch: x86_64}
-          - {image: 'fedora:rawhide', format: rpm, arch: x86_64}
-          - {image: 'archlinux:latest', format: pacman, arch: x86_64}
-          - {image: 'opensuse/tumbleweed', format: tarball, arch: x86_64}
-          - {image: 'debian:trixie', format: deb, arch: aarch64}
-          - {image: 'ubuntu:26.04', format: deb, arch: aarch64}
-          - {image: 'fedora:44', format: rpm, arch: aarch64}
-          - {image: 'opensuse/tumbleweed', format: tarball, arch: aarch64}
-    container:
-      image: ${{ matrix.image }}
-    env:
-      VERSION: ${{ needs.source.outputs.version }}
-      FORMAT: ${{ matrix.format }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.format == 'pacman' && 'arch' || format('{0}-{1}', matrix.format == 'rpm' && 'rpm' || 'linux', matrix.arch) }}
-          path: pkgs
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: source
-      - name: Install the package
-        run: |
-          tar -xzf "bitter-browser-$VERSION.tar.gz"
-          sh "bitter-browser-$VERSION/packaging/linux/test-install.sh" "$FORMAT" "$VERSION" "$PWD/pkgs"
-
-  sandbox:
+  verify-linux:
     # SEC-01: every web process of every installed package must have each
     # layer of WebKit's sandbox (docs/sandbox.md). The package is installed
     # in a container with the usual confinement; the browser then runs as a
     # user that is not root in a container that lets bubblewrap work. No
     # step runs as root with those options: they make /proc/sys of the host
     # writable.
-    name: Sandbox of ${{ matrix.format }} on ${{ matrix.image }} (${{ matrix.arch }})
-    needs: [source, linux, rpm, arch]
+    name: Verify ${{ matrix.format }} on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [source, linux]
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     permissions:
@@ -355,19 +321,15 @@ jobs:
           - {image: 'debian:trixie', format: deb, arch: x86_64}
           - {image: 'ubuntu:26.04', format: deb, arch: x86_64}
           - {image: 'linuxmintd/mint23-amd64', format: deb, arch: x86_64}
-          - {image: 'fedora:44', format: rpm, arch: x86_64}
-          - {image: 'fedora:rawhide', format: rpm, arch: x86_64}
-          - {image: 'archlinux:latest', format: pacman, arch: x86_64}
           - {image: 'opensuse/tumbleweed', format: tarball, arch: x86_64}
           - {image: 'debian:trixie', format: deb, arch: aarch64}
           - {image: 'ubuntu:26.04', format: deb, arch: aarch64}
-          - {image: 'fedora:44', format: rpm, arch: aarch64}
           - {image: 'opensuse/tumbleweed', format: tarball, arch: aarch64}
-    env:
+    env: &package-env
       VERSION: ${{ needs.source.outputs.version }}
       FORMAT: ${{ matrix.format }}
       IMAGE: ${{ matrix.image }}
-    steps:
+    steps: &verify-package
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.format == 'pacman' && 'arch' || format('{0}-{1}', matrix.format == 'rpm' && 'rpm' || 'linux', matrix.arch) }}
@@ -375,7 +337,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: source
-      - name: Probe the sandbox of the installed browser
+      - name: Install, probe the sandbox and uninstall
         run: |
           # The container runs without Docker's AppArmor profile, which
           # refuses bubblewrap's mounts. Ubuntu then restricts unprivileged
@@ -402,6 +364,38 @@ jobs:
           path: sandbox-probe.json
           if-no-files-found: warn
           retention-days: 14
+
+  verify-rpm:
+    name: Verify ${{ matrix.format }} on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [source, rpm]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'fedora:44', format: rpm, arch: x86_64}
+          - {image: 'fedora:rawhide', format: rpm, arch: x86_64}
+          - {image: 'fedora:44', format: rpm, arch: aarch64}
+    env: *package-env
+    steps: *verify-package
+
+  verify-arch:
+    name: Verify ${{ matrix.format }} on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [source, arch]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'archlinux:latest', format: pacman, arch: x86_64}
+    env: *package-env
+    steps: *verify-package
 
   smoke:
     name: Smoke test the installed .deb (Ubuntu 26.04)
@@ -446,7 +440,7 @@ jobs:
   result:
     name: Packages result
     if: always()
-    needs: [changes, source, linux, rpm, arch, flatpak, install, sandbox, smoke]
+    needs: [changes, source, linux, rpm, arch, flatpak, verify-linux, verify-rpm, verify-arch, smoke]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

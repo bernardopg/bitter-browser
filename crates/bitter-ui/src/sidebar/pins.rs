@@ -254,7 +254,16 @@ impl Pins {
     /// Opens the menu of the pin at `index` the way a right click does.
     #[cfg(test)]
     pub fn open_menu(&self, index: usize) {
-        let controllers = self.button(index).observe_controllers();
+        // A real right click cannot precede the first frame of the grid.
+        // Draining pending events alone does not wait for the compositor.
+        let button = self.button(index);
+        assert!(
+            crate::test_support::wait_until(std::time::Duration::from_secs(5), || {
+                button.is_mapped() && button.width() > 0 && button.height() > 0
+            }),
+            "pin {index} was not laid out"
+        );
+        let controllers = button.observe_controllers();
         let secondary = (0..controllers.n_items())
             .filter_map(|position| controllers.item(position))
             .filter_map(|item| item.downcast::<gtk4::GestureClick>().ok())

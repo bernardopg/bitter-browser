@@ -124,77 +124,31 @@ pub fn end_web_processes() {
     }
 }
 
-/// The start of the name of the directory where a test process puts the
-/// web caches of its finished windows; the process ID follows, then a dot.
+// Keep the old prefix so the next run also cleans up older cache-only runs.
 const PUT_AWAY: &str = "bitter-test-web-caches.";
 
-/// Removes the directory of a test profile whose window is closed, all
-/// but its web cache, the directory that holds WebKit's disk cache
-/// (`WebKitCache`), which is moved out of the way and removed once the
-/// test process has ended.
-///
-/// WebKit's network process watches a file (`WebKitCache/dump`) of the
-/// disk cache of every persistent network session, and never stops
-/// watching it, also after the session and its cache are gone
-/// (`NetworkCache::Cache` connects a `GFileMonitor` and never disconnects
-/// it; WebKitGTK 2.52 and 2.54). Removing or moving `WebKitCache` then
-/// makes the network process call into the freed cache a few seconds later
-/// and crash. The engine fails the loads in progress and the messages to
-/// frames of other sites with it, so the test that runs at that moment
-/// fails: on CI, frames that were held back or asked to click did not
-/// answer (found on 2026-12-16). Moving the directory above it sends the
-/// watch no event.
-///
-/// The caches are removed by the next test process that ends a profile,
-/// once the process that moved them has ended, and its network process
-/// with it.
-pub fn remove_profile(dir: tempfile::TempDir) {
-    static PLACE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    fn caches(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-        if std::fs::symlink_metadata(directory.join("WebKitCache")).is_ok_and(|info| info.is_dir())
-        {
-            found.push(directory.to_owned());
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                caches(&entry.path(), found);
-            }
-        }
-    }
-    let place = PLACE.get_or_init(|| {
+/// WebKit may still be launching a child after its window closes. Even a
+/// rename breaks bubblewrap's pending bind mounts (notably mediakeys/v1),
+/// which aborts the browser on a failed credentials handshake. Its network
+/// process also keeps watching WebKitCache/dump after the session ends.
+/// Keep both at their original paths until the test process exits.
+pub fn web_profile_dir() -> std::path::PathBuf {
+    static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let root = ROOT.get_or_init(|| {
         let temp = std::env::temp_dir();
-        remove_caches_of_ended_runs(&temp);
+        remove_profiles_of_ended_runs(&temp);
         tempfile::Builder::new()
             .prefix(&format!("{PUT_AWAY}{}.", std::process::id()))
             .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-            .tempdir_in(&temp)
-            .ok()
-            .map(tempfile::TempDir::keep)
+            .tempdir_in(temp)
+            .unwrap()
+            .keep()
     });
-    let mut found = Vec::new();
-    caches(dir.path(), &mut found);
-    for cache in found {
-        let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let moved = place
-            .as_ref()
-            .is_some_and(|place| std::fs::rename(&cache, place.join(next.to_string())).is_ok());
-        if !moved {
-            // Kept where it is, with the rest of the profile.
-            let _ = dir.keep();
-            return;
-        }
-    }
-    drop(dir);
+    tempfile::tempdir_in(root).unwrap().keep()
 }
 
-/// Removes the directories that [`remove_profile`] filled in test
-/// processes that have ended.
-fn remove_caches_of_ended_runs(temp: &std::path::Path) {
+/// Reap only our own runs whose process has already exited.
+fn remove_profiles_of_ended_runs(temp: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(temp) else {
         return;
     };

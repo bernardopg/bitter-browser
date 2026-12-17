@@ -49,11 +49,8 @@ jobs:
   packages:
     name: Packages
     needs: check
-    # A reusable workflow's jobs can only use permissions the caller grants;
-    # its changes job reads the pull request files on pull requests.
     permissions:
       contents: read
-      pull-requests: read
     uses: ./.github/workflows/packages.yml
     with:
       ref: ${{ github.sha }}
@@ -164,7 +161,7 @@ jobs:
       SITE_SSH_KNOWN_HOSTS: ${{ secrets.SITE_SSH_KNOWN_HOSTS }}
 
   verify:
-    name: Install the published release on ${{ matrix.image }} (${{ matrix.method }}, ${{ matrix.arch }})
+    name: Install the published release on ${{ matrix.distro }} (${{ matrix.method }}, ${{ matrix.arch }})
     # The native packages are checked to update from the repositories.
     needs: [check, repositories]
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
@@ -175,19 +172,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {image: 'debian:trixie', method: deb, arch: x86_64}
-          - {image: 'ubuntu:26.04', method: deb, arch: x86_64}
-          - {image: 'fedora:44', method: rpm, arch: x86_64}
-          - {image: 'archlinux:latest', method: pacman, arch: x86_64}
-          - {image: 'archlinux:latest', method: pacman-repo, arch: x86_64}
-          - {image: 'opensuse/tumbleweed', method: tarball, arch: x86_64}
-          - {image: 'debian:trixie', method: deb, arch: aarch64}
-          - {image: 'fedora:44', method: rpm, arch: aarch64}
-          - {image: 'opensuse/tumbleweed', method: tarball, arch: aarch64}
+          - {distro: 'debian:trixie', image: &debian 'debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2', method: deb, arch: x86_64}
+          - {distro: 'ubuntu:26.04', image: &ubuntu 'ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd', method: deb, arch: x86_64}
+          - {distro: 'fedora:44', image: &fedora 'fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e', method: rpm, arch: x86_64}
+          - {distro: 'archlinux:latest', image: &archlinux 'archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c', method: pacman, arch: x86_64}
+          - {distro: 'archlinux:latest', image: *archlinux, method: pacman-repo, arch: x86_64}
+          - {distro: 'opensuse/tumbleweed', image: &tumbleweed 'opensuse/tumbleweed:latest@sha256:e85bea602e4e8ac41ba346f62f9a4d691f48e3e1b181ed3bbef5c94aae140b2a', method: tarball, arch: x86_64}
+          - {distro: 'debian:trixie', image: *debian, method: deb, arch: aarch64}
+          - {distro: 'fedora:44', image: *fedora, method: rpm, arch: aarch64}
+          - {distro: 'opensuse/tumbleweed', image: *tumbleweed, method: tarball, arch: aarch64}
           # A machine with the previous release updates through apt or dnf.
-          - {image: 'debian:trixie', method: apt-update, arch: x86_64}
-          - {image: 'ubuntu:26.04', method: apt-update, arch: x86_64}
-          - {image: 'fedora:44', method: dnf-update, arch: x86_64}
+          - {distro: 'debian:trixie', image: *debian, method: apt-update, arch: x86_64}
+          - {distro: 'ubuntu:26.04', image: *ubuntu, method: apt-update, arch: x86_64}
+          - {distro: 'fedora:44', image: *fedora, method: dnf-update, arch: x86_64}
     container:
       image: ${{ matrix.image }}
     env:

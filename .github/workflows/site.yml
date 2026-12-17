@@ -4,15 +4,15 @@ name: Website
 # Hostinger subdomain over SSH and check the live site.
 on:
   pull_request:
-    paths: ['site/**', 'branding/**', 'docs/**', 'CHANGELOG.md', 'scripts/build-site.sh', 'scripts/build-site-docs.py', 'scripts/deploy-site.sh', '.github/workflows/site.yml']
+    paths: &site-paths ['site/**', 'branding/**', 'docs/**', 'CHANGELOG.md', 'scripts/build-site.sh', 'scripts/build-site-docs.py', 'scripts/deploy-site.sh', '.github/workflows/site.yml']
   push:
     branches: [main]
-    paths: ['site/**', 'branding/**', 'docs/**', 'CHANGELOG.md', 'scripts/build-site.sh', 'scripts/build-site-docs.py', 'scripts/deploy-site.sh', '.github/workflows/site.yml']
+    paths: *site-paths
   workflow_dispatch:
 permissions: {}
 concurrency:
   group: website-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   site:
     name: Build and publish the website

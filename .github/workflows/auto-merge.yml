@@ -4,7 +4,7 @@ name: Auto-merge owner pull requests
 # feature branch would merge at once, because feature branches have no
 # required checks.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review]
 permissions: {}
 concurrency:
@@ -27,5 +27,6 @@ jobs:
       - name: Merge once required checks pass
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --merge "$PR_URL"
+        run: gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"

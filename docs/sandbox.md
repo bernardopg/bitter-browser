@@ -384,6 +384,9 @@ An installed package is checked in a container of its distribution:
 packaging/linux/probe-in-container.sh debian:trixie deb 0.9.0 "$PWD/pkgs" report.json
 ```
 
+The removal test uses a third container from the installed image with
+normal Docker confinement. Only the probe needs relaxed options.
+
 The script installs the package as root in a container with the usual
 confinement, keeps the result as an image, and then starts the browser as
 a user that is not root in a second container with:
@@ -419,12 +422,12 @@ off.
 
 In continuous integration:
 
-- *CI*, job *Rust checks and coverage*: the self-test, the browser tests
+- *CI*, jobs *Lint, audit and coverage* and *X11 integration and sandbox*: the self-test, the browser tests
   and the probe on the build under X11 (Xvfb), on the Ubuntu runner
   itself.
 - *CI*, job *Tests on Wayland*: the probe on the build under Wayland
   (Weston) and under Broadway, with both reports as an artifact.
-- *Packages*, job *sandbox*: `probe-in-container.sh` for every native
+- *Packages*, jobs *verify-linux*, *verify-rpm* and *verify-arch*: `probe-in-container.sh` for every native
   package on its distributions and both architectures, with the report in
   the job summary and as an artifact. It is part of the required
   *Packages result*.

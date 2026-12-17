@@ -13,14 +13,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    name: Rust checks and coverage
+    name: Lint, audit and coverage
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install native dependencies
+      - &native-deps
+        name: Install native dependencies
         run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl
       - name: Install Rust components
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy llvm-tools-preview
@@ -49,6 +51,30 @@ jobs:
         run: |
           python3 scripts/check-coverage.py --self-test
           python3 scripts/check-coverage.py lcov.info
+      - name: Upload coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          if-no-files-found: error
+          retention-days: 14
+
+  x11:
+    name: X11 integration and sandbox
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # Wayland populates the uninstrumented Cargo cache on main.
+    steps:
+      - *checkout
+      - *native-deps
+      - &stable
+        name: Install Rust
+        run: rustup update stable && rustup default stable
+      - &restore-native
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: wayland
+          save-if: false
       - name: Test native preferences
         env:
           GTK_A11Y: none
@@ -78,13 +104,6 @@ jobs:
           # nothing: the browser drops it at start.
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 scripts/headless-session.sh -- \
             python3 scripts/sandbox-probe.py target/debug/bitter-ui --label "with WebKit's switch set"
-      - name: Upload coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-lcov
-          path: lcov.info
-          if-no-files-found: error
-          retention-days: 14
       - name: Upload the sandbox report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -93,6 +112,19 @@ jobs:
           path: sandbox-probe.json
           if-no-files-found: warn
           retention-days: 14
+
+  rust-result:
+    name: Rust checks and coverage
+    if: always()
+    needs: [test, x11]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both Rust jobs
+        run: |
+          test "${{ needs.test.result }}" = success
+          test "${{ needs.x11.result }}" = success
 
   wayland:
     # TEST-02.2: every test of the workspace on a headless Weston compositor
@@ -107,15 +139,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install native dependencies
         run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth openssl weston libgtk-4-bin
-      - name: Install Rust
-        run: rustup update stable && rustup default stable
+      - *stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: wayland
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the workspace on Wayland
         env:
@@ -145,13 +175,21 @@ jobs:
           { echo '### Skipped in the smoke test on Wayland'; grep -o 'skipped on Wayland: .*' wayland-smoke.log | sed 's/^/- /' || true; } >> "$GITHUB_STEP_SUMMARY"
       - name: Probe the web process sandbox on Wayland and Broadway
         # SEC-01.5: every layer on the other two displays. The job
-        # "Rust checks and coverage" probes X11 (Xvfb). Broadway is the
+        # "X11 integration and sandbox" probes X11 (Xvfb). Broadway is the
         # display of headless mode where Xvfb is missing. See docs/sandbox.md.
         run: |
           scripts/headless-session.sh --wayland -- python3 scripts/sandbox-probe.py target/debug/bitter-ui \
             --label "development build on Wayland (Weston)" --json sandbox-probe-wayland.json
           scripts/headless-session.sh --broadway -- python3 scripts/sandbox-probe.py target/debug/bitter-ui \
             --label "development build on Broadway" --json sandbox-probe-broadway.json
+      - name: Preserve Wayland diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wayland-logs-${{ github.run_attempt }}
+          path: wayland-*.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload the sandbox reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -169,16 +207,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install native dependencies
-        run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth
-      - name: Install Rust
-        run: rustup update stable && rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
+      - *checkout
+      - *native-deps
+      - *stable
+      - *restore-native
       - name: Build
         run: cargo build -p bitter-ui -p bitter-cli --locked
       - name: Run the MCP Inspector against the server
@@ -197,9 +229,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Check vendored Cargo sources and release versions
         run: |
           python3 scripts/check-flatpak-sources.py
