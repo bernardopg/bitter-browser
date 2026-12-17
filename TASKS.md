@@ -915,10 +915,10 @@ dark captures in a wide and narrow dock. Test on local fixtures.
 
 P0 · M8 · Depends: DEV-08.1 · Agent
 
-**Status:** In progress. `dev/dev-11-1-layout-map` adds a measured layout map on top of the Elements panel of PR #192. The persistent overlay and DOM editor remain separate.
+**Status:** In progress. `dev/dev-11-2-layout-overlay` adds a persistent overlay to the layout map of DEV-11.1. DOM editing follows separately.
 
 - [x] **DEV-11.1 — Layout map.** Grid and Flexbox show measured item positions, dimensions, gaps and alignment. Verified 2026-12-17: `layout_map_tracks_grid_spans_and_reversed_flex_items` covers spans, gap hit testing, reversed items and switching to an ordinary element. [Guide and captures](docs/developer-tools.md#compare-document-order-with-layout).
-- [ ] **DEV-11.2 — Persistent overlay.** Done when named areas, numbered grid lines and flex axes follow scroll and resize, and clear on toggle, navigation and dock close without changing page layout.
+- [x] **DEV-11.2 — Persistent overlay.** Named areas, numbered grid lines and flex axes follow scroll and resize, and clear on toggle, navigation and dock close without changing page layout. Verified 2026-12-17: `overlay_follows_layout_without_touching_the_document` and light/dark captures with bottom and right docks. [Examples and limits](docs/developer-tools.md#inspect-the-layout-on-the-page).
 - [ ] **DEV-11.3 — DOM editing.** Done when creating, moving, editing and deleting nodes updates the tree, preserves a valid selection and supports undo on the fixture.
 
 ### DEV-12 — CSS editor

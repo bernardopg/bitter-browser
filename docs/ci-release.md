@@ -1,6 +1,10 @@
 # CI, coverage and releases
 
 CI runs on pull requests and main using GitHub-hosted Ubuntu runners.
+
+The DEV-11.2 overlay tests raised the `bitter-ui` coverage floor to 89.6%
+on 2026-12-17. See [the coverage ratchet](coverage.md#the-ratchet) for the
+measurement and tolerance used by CI.
 The required *Rust checks and coverage* job accepts only success from both
 *Lint, audit and coverage* and *X11 integration and sandbox*. They run in
 parallel. *Tests on Wayland* remains a separate required check and saves

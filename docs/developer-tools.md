@@ -43,7 +43,7 @@ Hover over a number to locate that region on the page. Click a value,
 type `12` or `12px` and press Enter. Leave the field without pressing
 Enter to cancel. With `border-box`, the center displays the content size
 but the editor starts from the CSS size, including padding and borders.
-The grid button briefly outlines the element and its first 100 children.
+The grid button toggles a persistent [layout overlay](#inspect-the-layout-on-the-page).
 Reload to discard style edits.
 
 ## Compare document order with layout
@@ -70,6 +70,38 @@ This is a snapshot. Refresh after a page script changes the layout. The
 map considers the first 100 direct child elements, skipping absolute and
 fixed positioning and zero-sized boxes. Text nodes, generated content and
 empty grid tracks have no numbered box. Overflow is clipped at the edges.
+
+## Inspect the layout on the page
+
+In **Elements**, select a container and turn on the grid icon at the end
+of the style toolbar. Scroll the page or resize the window. The overlay
+follows the current selector and lets clicks reach the page. Change the
+selector to compare another container without closing the tool.
+
+- For **Grid**, purple lines mark the track boundaries, centered in the
+  gaps. Numbers start at 1. Named areas such as `header` appear inside
+  the grid, even when one area spans multiple tracks.
+- For **Flexbox**, follow the arrows labeled `main` and `cross` to check
+  the direction of flow. With `row-reverse` on a left-to-right page,
+  the main arrow points left.
+- A regular element gets a border-box outline. For transformed containers,
+  vertical writing modes or unresolved tracks, only the geometry that can
+  be read is drawn. The overlay limits each axis to 128 tracks and checks
+  at most 100 direct children.
+
+Here `header` spans two tracks. The second vertical line runs through
+the gutter separating `sidebar` from `content` below it.
+
+![Numbered grid lines over a page with header, sidebar and content areas](assets/devtools/grid-overlay.png)
+
+In this reversed row, the first item, Store, sits at the right. The
+horizontal arrow points toward Products; the cross axis points down.
+
+![Main and cross arrows over three flex items in reverse order](assets/devtools/flex-overlay.png)
+
+Turn the icon off to remove the overlay. Leaving Elements, closing the
+dock or navigating to another document also removes it. The drawing is
+part of the browser, not an element inserted into the page.
 
 ## Follow a request from Console to Network
 

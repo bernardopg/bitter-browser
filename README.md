@@ -66,7 +66,7 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 | **HTTPS-only mode** | Loads sites over HTTPS and asks before opening a site that has no secure version. |
 | **Privacy controls** | Cross-site tracking prevention, third-party cookie blocking and clearing history, cookies, cache and downloads by time range, or single pages from the History page. |
 | **Context menu** | Open links and images in a new or background tab, and search the selected text. Hovered links show their address. |
-| **Developer tools** | WebKit's Web Inspector with F12 or Ctrl+Shift+I, docked in the tab under the page or beside it, or in a window of its own, at the size you left it; Ctrl+Shift+C picks an element. |
+| **Developer tools** | [Bitter DevTools](docs/developer-tools.md) has an editable box model, Grid and Flexbox overlays, Console, Network, Storage and Performance. F12 or Ctrl+Shift+I opens WebKit's Web Inspector in the dock or a separate window; Ctrl+Shift+C picks an element. |
 | **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals, with shell completions and a manual page. |
 | **Native preferences** | General, appearance, privacy, permissions and advanced pages, saved immediately and atomically. |
 | **Local data** | History, bookmarks, settings and the session in SQLCipher-encrypted databases with versioned migrations, in a locked XDG profile; bookmarks and history can be exported and imported. |

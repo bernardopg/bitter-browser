@@ -27,6 +27,9 @@ It is the policy for TEST-04.
 
 ## The ratchet
 
+On 2026-12-17 the DEV-11.2 run covered 89.64% of `bitter-ui` lines,
+raising its floor from 88.2% to 89.6%. The workspace measured 92.58%.
+
 `scripts/coverage-floors.json` records a floor for the workspace and for
 each crate. CI runs `scripts/check-coverage.py lcov.info` after the tests,
 and the job fails when a measurement is below its floor.

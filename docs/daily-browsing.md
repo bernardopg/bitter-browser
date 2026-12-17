@@ -370,8 +370,9 @@ reading every message and request.
   cancels the edit. For `border-box`, the center shows the content size
   but editing it starts from the CSS size including padding and borders.
   For a grid it also shows tracks and gaps. Select a node
-  to highlight it briefly, or use the grid button to outline the element
-  and its first 100 grid children on the page.
+  to highlight it briefly, or toggle the grid button for a persistent
+  [layout overlay](developer-tools.md#inspect-the-layout-on-the-page)
+  with grid lines, area names or flex axes.
 - **Storage** lists the site's cookies, local storage or session
   storage; choose the area at the left of its toolbar. Cookies come from
   the browser's cookie store, so cookies that scripts cannot read

@@ -24,6 +24,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Elements** can keep a layout overlay on the page while you scroll or
+  resize, with numbered grid lines, named areas and Flexbox direction arrows.
+
 - **Elements → Layout** maps Grid and Flexbox children in document order.
   Hover over an item for its measured dimensions and position.
 
