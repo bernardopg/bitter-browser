@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use std::fmt::Write;
 
+mod color;
 mod dom;
 mod network;
 mod overlay;
@@ -531,6 +532,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             }
         });
         group.add_action(&toggle);
+        color::install(view, &page, &selector, &key, &value, &group);
         page.insert_action_group("elements", Some(&group));
     }
     page.append(&content);
@@ -1174,6 +1176,76 @@ pub(super) mod tests {
         assert_eq!(external.requests_for("/theme.css").len(), 1);
         f.load(&format!("{}/clean", external.base), "Clean");
         assert!(view.stylesheets.find(&url).is_none());
+    }
+
+    #[gtk4::test]
+    fn color_editor_samples_visible_page_and_keeps_alpha() {
+        assert!(color::pixel(None, 0.5, 0.5).is_none());
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 950);
+        let site = Server::start(|_| {
+            page(
+                "Colors",
+                &[],
+                "<style>html {background-color:#225588} body {color:rgba(100,20,30,0.5)!important}</style><body>Palette</body>",
+            )
+        });
+        f.load(&site.base, "Colors");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let rule = || find::<gtk4::Button>(&page, Some("css-rule"));
+        assert!(wait_until(WAIT, || rule().is_some()));
+        let field = controls(&page)
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .next_sibling()
+            .and_downcast::<gtk4::Entry>()
+            .unwrap();
+        let editor = find::<gtk4::ScrolledWindow>(&page, Some("color-editor")).unwrap();
+        let button = |name: &str| {
+            find::<gtk4::Button>(&page, Some(name))
+                .unwrap()
+                .emit_clicked()
+        };
+        rule().unwrap().emit_clicked();
+        assert!(wait_until(WAIT, || editor.is_mapped()));
+        let initial = field.text();
+        find::<gtk4::Scale>(&page, Some("color-R"))
+            .unwrap()
+            .set_value(150.);
+        assert!(field.text().starts_with("rgba(150,"));
+        button("color-cancel");
+        assert_eq!(field.text(), initial);
+        assert!(!editor.is_visible());
+        rule().unwrap().emit_clicked();
+        let sample = find::<gtk4::ToggleButton>(&page, Some("color-sample")).unwrap();
+        sample.set_active(true);
+        let surface =
+            find::<gtk4::DrawingArea>(view.root.upcast_ref(), Some("color-surface")).unwrap();
+        let click = surface
+            .observe_controllers()
+            .into_iter()
+            .find_map(|c| c.ok()?.downcast::<gtk4::GestureClick>().ok())
+            .unwrap();
+        click.emit_by_name::<()>("released", &[&1i32, &100f64, &100f64]);
+        assert!(wait_until(WAIT, || !sample.is_active()));
+        assert_eq!(field.text(), "rgba(34, 85, 136, 0.500) !important");
+        find::<gtk4::Scale>(&page, Some("color-G"))
+            .unwrap()
+            .set_value(200.);
+        screenshot("color-editor");
+        button("color-apply");
+        let output = find::<gtk4::TextView>(&page, None).unwrap().buffer();
+        assert!(wait_until(WAIT, || output
+            .text(&output.start_iter(), &output.end_iter(), false)
+            .contains("34, 200, 136")));
     }
 
     #[gtk4::test]

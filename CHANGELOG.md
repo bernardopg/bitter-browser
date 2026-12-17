@@ -24,6 +24,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Rules** edits colors with red, green, blue and alpha sliders and
+  samples a pixel from the visible page, keeping alpha and `!important`.
+  Nothing changes on the page until you apply.
+
 - **Rules** shows specificity and parent values. Disable a declaration
   in a writable rule and enable it again with its original priority.
 

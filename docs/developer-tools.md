@@ -65,6 +65,22 @@ Expand **Inherited values** to compare common inheritable properties with
 the parent. This lists matching computed values without a local author
 declaration; equal values alone do not prove where a style came from.
 
+## Pick a color
+
+Press the pencil beside a color declaration in **Rules**. The color strip
+below the toolbar shows a swatch and red, green, blue and alpha sliders.
+Moving a slider updates the draft value only. **Apply** writes it as an
+inline style; **Cancel** restores the previous value and leaves the page
+unchanged.
+
+**Sample** turns the pointer into a crosshair over the page. Click a pixel
+to take its red, green and blue values; the alpha and any `!important`
+remain. The sampler reads only the visible page in this tab, not other
+windows or the desktop. If WebKit cannot capture the page, the strip
+shows *Sample unavailable* and keeps the draft.
+
+![Color strip with sliders and a sampled blue preserving half alpha](assets/devtools/color-editor.png)
+
 ## Edit the DOM
 
 Select a container in **Elements** and press **DOM**. Enter a basic HTML
