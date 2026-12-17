@@ -1,29 +1,233 @@
 // Shared by the GTK panels and the isolated debugger. Arguments are JSON data.
 // `limit` caps the storage entries read and `clip` the length of a value;
 // `list` reads every entry after a change, not only the key changed.
-({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false}) => {
+({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = []}) => {
   if (panel === "Elements") {
     const nodes = document.querySelectorAll(selector);
     const node = nodes[0];
     if (!node) throw new Error("No element matches this selector");
-    if (action !== "read") {
+    if (tree && (action === "select" || action === "highlight")) {
+      // Paint only a temporary outline. No overlay nodes or inline styles
+      // are added to the page, even when selection changes rapidly.
+      const mark = (el, color) => el.animate(
+        [{outline: "2px solid " + color}, {outline: "2px solid transparent"}],
+        {duration: 1500, easing: "ease-in"}
+      );
+      mark(node, "#3584e4");
+      if (action === "highlight" && getComputedStyle(node).display.includes("grid")) {
+        for (let i = 0; i < Math.min(100, node.children.length); i++)
+          mark(node.children[i], "#9141ac");
+      }
+    } else if (action !== "read") {
       if (!key) throw new Error("Enter a CSS property");
       if (action === "remove") node.style.removeProperty(key);
       else {
-        if (!CSS.supports(key, value)) throw new Error("Unsupported property or value");
-        node.style.setProperty(key, value);
+        const important = tree && /!important\s*$/i.test(value);
+        const raw = important ? value.replace(/!important\s*$/i, "").trimEnd() : value;
+        if (!CSS.supports(key, raw)) throw new Error("Unsupported property or value");
+        node.style.setProperty(key, raw, important ? "important" : "");
       }
     }
     const styles = getComputedStyle(node);
     const box = node.getBoundingClientRect();
-    const properties = key ? [key] : ["display","position","color","background-color","font","width","height","padding","border","margin"];
+    const properties = [key, "display","position","color","background-color","font","width","height","padding","border","margin"];
+    // The native inspector requests one expanded branch at a time. A
+    // structural selector also works for missing or duplicate IDs.
+    const branch = [];
+    let layout, rules, partial;
+    if (tree) {
+      const sides = (group, suffix = "") => ["top", "right", "bottom", "left"].map(
+        side => styles.getPropertyValue(group + "-" + side + suffix)
+      );
+      const border = sides("border", "-width"), padding = sides("padding");
+      const content = (size, axis) => {
+        if (styles.boxSizing !== "border-box" || !size.endsWith("px")) return size;
+        const inset = i => parseFloat(border[i]) + parseFloat(padding[i]);
+        return Math.max(0, parseFloat(size) - inset(axis) - inset(axis+2)) + "px";
+      };
+      layout = {
+        margin: sides("margin"), border, padding,
+        width: content(styles.width, 1), height: content(styles.height, 0),
+        display: styles.display, sizing: styles.boxSizing,
+        columns: styles.gridTemplateColumns.slice(0, 512),
+        rows: styles.gridTemplateRows.slice(0, 512), gap: styles.gap
+      };
+      // Bound both traversal and the number of native widgets created.
+      rules = [];
+      partial = false;
+      // Let WebKit settle selector specificity, layer order, importance and
+      // source order. The temporary sheet contains only CSSOM selectors and
+      // random custom properties with integer IDs, never author values.
+      const bodies = new Map(external);
+      const mirror = new CSSStyleSheet();
+      const prefix = "--bitter-" + crypto.getRandomValues(new Uint32Array(4)).join("-") + "-";
+      const markers = new Map(), claims = [], inline = new Map(), priorities = new Set();
+      const insert = (parent, text) => {
+        const index = parent.insertRule(text, parent.cssRules.length);
+        return parent.cssRules[index];
+      };
+      let remaining = 3000, budget = 120;
+      const collect = (selector, style, parent, href) => {
+        const declarations = [], byName = new Map();
+        let target;
+        if (parent) {
+          target = insert(parent, ":not(*) {}");
+          target.selectorText = selector;
+        }
+        // WebKit enumerates longhands. Group them for display, but compare
+        // each longhand separately so a shorthand can be partly overridden.
+        const groups = new Map();
+        const probe = document.createElement("span").style;
+        for (const shorthand of ["font", "margin", "padding", "border", "gap", "background"]) {
+          const serialized = style.getPropertyValue(shorthand);
+          if (!serialized || serialized.length > 1024) continue;
+          probe.cssText = "";
+          probe.setProperty(shorthand, serialized);
+          for (let j = 0; j < probe.length; j++) {
+            const field = probe.item(j);
+            if (style.getPropertyValue(field) === probe.getPropertyValue(field))
+              groups.set(field, shorthand);
+          }
+        }
+        for (let i = 0; i < Math.min(512, style.length); i++) {
+          const field = style.item(i);
+          const name = groups.get(field) || field;
+          let entry = byName.get(name);
+          if (!entry) {
+            if (!budget) { partial = true; break; }
+            const value = style.getPropertyValue(name);
+            if (name.length > 256 || value.length > 1024) { partial = true; continue; }
+            budget--;
+            entry = {name, value, important: !!style.getPropertyPriority(name), wins: 0, fields: 0};
+            declarations.push(entry);
+            byName.set(name, entry);
+          }
+          entry.fields++;
+          const id = String(claims.length + 1);
+          claims.push({field, entry, id});
+          if (!markers.has(field)) markers.set(field, prefix + markers.size);
+          const priority = style.getPropertyPriority(field);
+          if (priority) priorities.add(id);
+          if (target) target.style.setProperty(markers.get(field), id, priority);
+          else inline.set(field, id);
+        }
+        if (style.length > 512) partial = true;
+        if (declarations.length) rules.push({selector: selector.slice(0, 512), href, declarations});
+      };
+      collect("element.style", node.style, null, "");
+      const layerName = name => name.split(".").map(part => CSS.escape(part)).join(".");
+      // :is() gives the nesting selector its parent's list specificity.
+      // Never rewrite ampersands in quoted strings or escaped identifiers.
+      const nested = (outer, inner) => {
+        if (!outer) return inner;
+        if (outer.length + inner.length > 4096 || /["'\\,]/.test(inner)) return null;
+        if (!inner.includes("&")) return ":is(" + outer + ") " + inner;
+        if (inner.indexOf("&") !== inner.lastIndexOf("&")) return null;
+        return inner.replace("&", () => ":is(" + outer + ")");
+      };
+      const visit = (list, depth, parent, href, outer = "") => {
+        if (depth > 12) { partial = true; return; }
+        for (const rule of list) {
+          if (--remaining < 0 || !budget) { partial = true; break; }
+          if (rule instanceof CSSStyleRule) {
+            const selector = nested(outer, rule.selectorText);
+            if (!selector) { partial = true; continue; }
+            if (node.matches(selector)) collect(selector, rule.style, parent, href);
+            if (rule.cssRules?.length) visit(rule.cssRules, depth+1, parent, href, selector);
+          } else if (rule.constructor.name === "CSSNestedDeclarations") {
+            if (outer && node.matches(outer)) collect(outer, rule.style, parent, href);
+          } else if (rule instanceof CSSMediaRule) {
+            if (matchMedia(rule.conditionText).matches) visit(rule.cssRules, depth+1, parent, href, outer);
+          } else if (rule instanceof CSSSupportsRule) {
+            if (CSS.supports(rule.conditionText)) visit(rule.cssRules, depth+1, parent, href, outer);
+          } else if (rule instanceof CSSImportRule) {
+            if (rule.styleSheet && (!rule.media.length || matchMedia(rule.media.mediaText).matches)) {
+              const dest = rule.layerName == null ? parent : insert(parent, "@layer " + layerName(rule.layerName) + " {}");
+              sheet(rule.styleSheet, depth+1, dest);
+            }
+          } else if (rule.constructor.name === "CSSLayerStatementRule") {
+            insert(parent, "@layer " + Array.from(rule.nameList, layerName).join(",") + ";");
+          } else if (rule.constructor.name === "CSSLayerBlockRule") {
+            const layer = insert(parent, "@layer " + layerName(rule.name) + " {}");
+            visit(rule.cssRules, depth+1, layer, href, outer);
+          } else if (rule.cssRules && !(rule instanceof CSSKeyframesRule)) {
+            partial = true;
+          }
+        }
+      };
+      const sheet = (source, depth, parent) => {
+        if (source.disabled || (source.media.length && !matchMedia(source.media.mediaText).matches)) return;
+        try {
+          let list;
+          try { list = source.cssRules; } catch {
+            const css = bodies.get(source.href);
+            if (css === undefined) { partial = true; return; }
+            // This parser is detached. An opaque stylesheet is never
+            // adopted, inserted in the DOM or requested a second time.
+            const parsed = new CSSStyleSheet();
+            parsed.replaceSync(css);
+            if (/@import\b/i.test(css)) partial = true;
+            list = parsed.cssRules;
+          }
+          visit(list, depth, parent, source.href || "");
+        } catch { partial = true; }
+      };
+      const original = [...document.adoptedStyleSheets];
+      for (const sources of [document.styleSheets, original]) {
+        for (const source of sources) {
+          if (--remaining < 0 || !budget) { partial = true; break; }
+          sheet(source, 0, mirror);
+        }
+      }
+      if (claims.length) {
+        try {
+          document.adoptedStyleSheets = [...original, mirror];
+          const resolved = getComputedStyle(node);
+          const winners = new Map();
+          for (const [field, marker] of markers) {
+            let winner = resolved.getPropertyValue(marker).trim();
+            const local = inline.get(field);
+            if (local && (priorities.has(local) || !priorities.has(winner))) winner = local;
+            if (!winner) partial = true;
+            winners.set(field, winner);
+          }
+          for (const {field, entry, id} of claims) {
+            if (winners.get(field) === id) entry.wins++;
+          }
+        } finally {
+          document.adoptedStyleSheets = original;
+        }
+      }
+      // Include final values even for inherited properties and animation
+      // results, which have no winning declaration on the selected node.
+      properties.push(...markers.keys());
+      properties.push("box-sizing", "gap", "grid-template-columns", "grid-template-rows", "line-height", "opacity", "overflow", "z-index");
+      const chain = [];
+      for (let el = node; el; el = el.parentElement) {
+        if (chain.length >= 512) throw new Error("Element nesting exceeds 512 levels");
+        chain.unshift(el);
+      }
+      let path = ":root";
+      const describe = (el, depth, selector) => ({
+        depth, selector, current: el === node, count: el.childElementCount,
+        label: el.localName + (el.id ? "#" + el.id.slice(0, 80) : "") +
+          Array.from(el.classList).slice(0, 3).map(c => "." + c.slice(0, 40)).join("")
+      });
+      for (const [i, el] of chain.entries()) {
+        if (i) path += ">:nth-child(" + (Array.prototype.indexOf.call(el.parentElement.children,el)+1) + ")";
+        if (i >= chain.length - 12) branch.push(describe(el, i, path));
+      }
+      for (let i = 0; i < Math.min(100, node.children.length); i++)
+        branch.push(describe(node.children[i], chain.length, path + ">:nth-child(" + (i+1) + ")"));
+    }
     return {
-      matches: nodes.length, element: node.tagName, id: node.id,
+      rules, partial, layout, branch: tree ? branch : undefined, matches: nodes.length, element: node.tagName, id: node.id,
       attributes: Object.fromEntries(Array.from(node.attributes).slice(0,100).map(a=>[a.name,a.value.slice(0,1024)])),
       box: {x:box.x, y:box.y, width:box.width, height:box.height},
-      computed: Object.fromEntries(properties.map(k=>[k,styles.getPropertyValue(k)])),
-      children: Array.from(node.children).slice(0,100).map(c=>c.tagName+(c.id?"#"+c.id:"")),
-      html: node.outerHTML.slice(0,8192)
+      computed: Object.fromEntries([...new Set(properties.filter(Boolean))].slice(0, 180)
+        .map(k => [k, styles.getPropertyValue(k).slice(0, 4096)])),
+      children: tree ? undefined : Array.from(node.children).slice(0,100).map(c=>c.tagName+(c.id?"#"+c.id:"")),
+      html: tree ? undefined : node.outerHTML.slice(0,8192)
     };
   }
   if (panel === "Storage") {

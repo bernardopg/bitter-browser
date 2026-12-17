@@ -717,22 +717,47 @@ window.automated {
 
 .devtools-toolbar {
   background-color: @window_bg_color;
-  border-bottom: 1px solid alpha(currentColor, 0.07);
-  min-height: 40px;
-  padding: 0 6px;
-}
-
-.density-compact .devtools-toolbar {
-  min-height: 36px;
-}
-
-.density-ultra-compact .devtools-toolbar {
+  border-bottom: 1px solid alpha(currentColor, 0.09);
   min-height: 32px;
+  padding: 0 4px;
 }
-
-.density-ultra-compact .devtools-toolbar button {
-  min-height: 26px;
+.devtools-toolbar, .devtools stacksidebar, .devtools stackswitcher {
+  font-size: 0.92em;
 }
+.devtools-toolbar button, .devtools stackswitcher > button,
+.devtools-toolbar entry, .devtools-toolbar searchentry {
+  min-height: 24px;
+  min-width: 16px;
+  padding: 1px 6px;
+  margin: 1px 0;
+}
+.devtools-toolbar button.image-button {
+  padding: 1px 5px;
+  -gtk-icon-size: 14px;
+}
+.density-compact .devtools-toolbar { min-height: 30px; }
+.density-ultra-compact .devtools-toolbar { min-height: 28px; }
+.density-ultra-compact .devtools-toolbar button,
+.density-ultra-compact .devtools-toolbar entry {
+  min-height: 22px;
+}
+.devtools .css-selector {
+  color: @accent_color;
+  font-weight: bold;
+  padding: 3px 8px;
+}
+.devtools .css-name { color: @accent_color; }
+.devtools .css-overridden label { text-decoration-line: line-through; opacity: 0.68; }
+.devtools .css-mixed { border-left: 2px solid @warning_color; }
+.devtools .box-layer {
+  border: 1px solid alpha(currentColor, 0.32);
+  padding: 1px 6px;
+  font-size: 0.96em;
+}
+.devtools .box-margin { background: alpha(#e5a50a, 0.24); }
+.devtools .box-border { background: alpha(#f6d32d, 0.36); }
+.devtools .box-padding { background: alpha(#33d17a, 0.34); }
+.devtools .box-content { background: alpha(#3584e4, 0.42); padding: 4px; }
 
 /* The panels' lists: row heights per density, no row backgrounds, and a
    selected row's text in the plain text color (branding/README.md,
@@ -742,6 +767,12 @@ window.automated {
   padding: 2px 6px;
 }
 
+/* The network columns already pad their cells. Extra row padding
+   makes their combined width exceed the allocation on a narrow dock. */
+#network-list > listview > row {
+  padding-left: 0;
+  padding-right: 0;
+}
 .density-compact .devtools-list > listview > row {
   min-height: 28px;
 }
@@ -788,6 +819,27 @@ window.automated {
   color: @view_fg_color;
 }
 
+.devtools-prompt {
+  padding: 2px 6px;
+  border: 1px solid alpha(@view_fg_color, 0.16);
+  border-radius: 8px;
+}
+.devtools-prompt:focus-within {
+  border-color: @accent_color;
+}
+.devtools .snapshot-row {
+  padding: 1px 7px;
+  min-height: 22px;
+  border-radius: 4px;
+}
+.devtools .dom-current {
+  background: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+  font-weight: bold;
+}
+.devtools-toolbar entry:focus-within {
+  outline-color: @accent_color;
+}
 .devtools-summary {
   background-color: @window_bg_color;
   border-top: 1px solid alpha(currentColor, 0.07);
