@@ -2145,10 +2145,16 @@ impl Browser {
                     .sidebar
                     .tab_list()
                     .update(&tab.id, &title, web.is_loading());
-                if view.visited.get() && is_recordable_uri(&uri) && !tab.private {
-                    let result = browser.history.update_title(&uri, &title);
-                    browser.report_history_write(result);
-                    browser.save_snapshot();
+                if view.visited.get() && !tab.private {
+                    // Local files are restored but never added to history.
+                    // Their title can arrive after the Finished snapshot.
+                    if is_recordable_uri(&uri) {
+                        let result = browser.history.update_title(&uri, &title);
+                        browser.report_history_write(result);
+                        browser.save_snapshot();
+                    } else if uri.starts_with("file:") {
+                        browser.save_snapshot();
+                    }
                 }
             }
         });
