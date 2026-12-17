@@ -210,7 +210,8 @@ candidate.**
 - [x] DEV-11.1 — Grid and Flexbox layout map. 2026-12-17: `layout_map_tracks_grid_spans_and_reversed_flex_items` and guide captures.
 - [x] DEV-11.2 — Persistent overlay. 2026-12-17: `overlay_follows_layout_without_touching_the_document` and guide captures.
 - [x] DEV-11.3 — DOM editing. 2026-12-17: `dom_edits_keep_selection_and_undo_the_same_nodes`.
-- [ ] DEV-12, DEV-13, DEV-14 — Styles, devices and requests.
+- [x] DEV-12.1 — Cascade. 2026-12-17: `rule_toggle_restores_priority_and_parent_values`.
+- [ ] DEV-12.2–3, DEV-13, DEV-14 — Colors, states, devices and requests.
 - [ ] DEV-15 through DEV-18 — Changes, storage, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 

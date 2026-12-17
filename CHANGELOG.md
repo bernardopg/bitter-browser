@@ -24,6 +24,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Rules** shows specificity and parent values. Disable a declaration
+  in a writable rule and enable it again with its original priority.
+
 - **Elements → DOM** adds children, edits leaf text, reorders siblings,
   removes elements and undoes the last 25 DOM edits.
 

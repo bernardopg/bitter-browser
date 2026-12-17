@@ -57,7 +57,7 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
-| [DEV-12](#dev-12--css-editor) | CSS editor | P0 | M8 | Agent | Not started |
+| [DEV-12](#dev-12--css-editor) | CSS editor | P0 | M8 | Agent | In progress |
 | [DEV-13](#dev-13--device-mode) | Device mode | P0 | M8 | Agent | Not started |
 | [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
 | [DEV-15](#dev-15--changes-and-overrides) | Changes and overrides | P1 | M8 | Agent | Not started |
@@ -914,9 +914,9 @@ dark captures in a wide and narrow dock. Test on local fixtures.
 
 P0 · M8 · Depends: DEV-08.1 · Agent
 
-**Status:** Not started.
+**Status:** In progress. `dev/dev-12-1-cascade` adds declaration toggles, specificity and a parent comparison to Rules. Color and state previews remain.
 
-- [ ] **DEV-12.1 — Cascade.** Show inheritance and specificity; toggle a declaration and restore its original priority. Check the computed winner after each edit.
+- [x] **DEV-12.1 — Cascade.** Verified 2026-12-17: `rule_toggle_restores_priority_and_parent_values` checks specificity and the computed winner on disable and restore, including `!important`. [Parent comparison and limits](docs/developer-tools.md#compare-css-rules).
 - [ ] **DEV-12.2 — Color.** Preview, sample, cancel and apply a color, preserving alpha. Test cancellation and an unavailable sampler.
 - [ ] **DEV-12.3 — States.** Verify hover, active and focus previews and reset; document engine limits and offer Inspector where necessary.
 

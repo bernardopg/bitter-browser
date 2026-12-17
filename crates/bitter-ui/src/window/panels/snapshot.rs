@@ -379,6 +379,15 @@ pub(super) fn elements(
         let source = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         heading.set_hexpand(true);
         source.append(&heading);
+        if let Some(score) = rule["specificity"].as_str().filter(|s| !s.is_empty()) {
+            let badge = label(score, "caption");
+            badge.set_widget_name("css-specificity");
+            badge.set_tooltip_text(Some(
+                "Specificity: IDs – classes, attributes and pseudo-classes – types",
+            ));
+            badge.set_margin_end(8);
+            source.append(&badge);
+        }
         if let Some(href) = rule["href"].as_str().filter(|s| !s.is_empty()) {
             let file = href
                 .split(['?', '#'])
@@ -405,7 +414,10 @@ pub(super) fn elements(
                 &names,
             );
             edit.set_widget_name("css-rule");
-            let state = if item["wins"] == 0 {
+            let state = if item["disabled"] == true {
+                edit.add_css_class("css-overridden");
+                "Disabled"
+            } else if item["wins"] == 0 {
                 edit.add_css_class("css-overridden");
                 "Overridden"
             } else if item["wins"] != item["fields"] {
@@ -417,7 +429,24 @@ pub(super) fn elements(
             let caption = format!("{state} · {}", edit.tooltip_text().unwrap_or_default());
             edit.set_tooltip_text(Some(&caption));
             edit.update_property(&[gtk4::accessible::Property::Label(&caption)]);
-            rules.append(&edit);
+            let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            if let Some(token) = item["token"].as_u64() {
+                let check = gtk4::CheckButton::builder()
+                    .active(item["disabled"] != true)
+                    .build();
+                check.set_widget_name("css-enabled");
+                check.set_tooltip_text(Some(&format!(
+                    "Toggle {} in this rule",
+                    string(&item["name"])
+                )));
+                check.connect_toggled(move |check| {
+                    let _ = check
+                        .activate_action("elements.toggle", Some(&(token as u32).to_variant()));
+                });
+                line.append(&check);
+            }
+            line.append(&edit);
+            rules.append(&line);
         }
     }
     if rules.first_child().is_none() {
@@ -425,6 +454,28 @@ pub(super) fn elements(
     }
     if data["partial"] == true {
         rules.append(&label("Some rules are inaccessible or omitted", "caption"));
+    }
+    if let Some(values) = data["inherited"]["values"]
+        .as_object()
+        .filter(|v| !v.is_empty())
+    {
+        let group = gtk4::Expander::builder()
+            .label(format!(
+                "Inherited values · {}",
+                string(&data["inherited"]["from"])
+            ))
+            .build();
+        group.set_widget_name("css-inherited");
+        group.set_margin_start(8);
+        group.set_tooltip_text(Some(
+            "Inheritable properties matching the parent without a matched local declaration",
+        ));
+        let list = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        for (name, value) in values {
+            list.append(&label(&format!("{name}: {}", string(value)), "monospace"));
+        }
+        group.set_child(Some(&list));
+        rules.append(&group);
     }
     let computed = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     for (name, val) in data["computed"].as_object().into_iter().flatten() {

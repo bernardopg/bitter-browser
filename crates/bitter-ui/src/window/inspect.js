@@ -1,13 +1,15 @@
 // Shared by the GTK panels and the isolated debugger. Arguments are JSON data.
 // `limit` caps the storage entries read and `clip` the length of a value;
 // `list` reads every entry after a change, not only the key changed.
-({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = [], edit}) => {
+({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = [], edit}, editor) => {
   if (panel === "Elements") {
     const undoing = tree && action === 'dom' && edit.op === 'undo';
     const nodes = document.querySelectorAll(undoing ? 'body' : selector);
     let node = nodes[0];
     if (!node) throw new Error("No element matches this selector");
-    if (tree && action === 'dom') {
+    if (tree && action === 'toggle') {
+      editor(node).toggle(edit);
+    } else if (tree && action === 'dom') {
       const history = globalThis.bitterUndo ??= [];
       const target = node;
       const parent = target.parentElement, next = target.nextSibling;
@@ -73,8 +75,11 @@
     // The native inspector requests one expanded branch at a time. A
     // structural selector also works for missing or duplicate IDs.
     const branch = [];
-    let layout, rules, partial;
+    let layout, rules, partial, inherited;
     if (tree) {
+      const cascade = editor?.(node);
+      cascade?.reset();
+      const opaque = new WeakSet();
       const sides = (group, suffix = "") => ["top", "right", "bottom", "left"].map(
         side => styles.getPropertyValue(group + "-" + side + suffix)
       );
@@ -175,7 +180,13 @@
           else inline.set(field, id);
         }
         if (style.length > 512) partial = true;
-        if (declarations.length) rules.push({selector: selector.slice(0, 512), href, declarations});
+        if (cascade && !opaque.has(style.parentRule?.parentStyleSheet)) {
+          const count = declarations.length;
+          cascade.register(style,declarations);
+          if (declarations.length > count+budget) { declarations.length=count+budget; partial=true; }
+          budget -= declarations.length-count;
+        }
+        if (declarations.length) rules.push({selector: selector.slice(0, 512), href, declarations, specificity:cascade?.specificity(selector)});
       };
       collect("element.style", node.style, null, "");
       const layerName = name => name.split(".").map(part => CSS.escape(part)).join(".");
@@ -228,6 +239,7 @@
             // This parser is detached. An opaque stylesheet is never
             // adopted, inserted in the DOM or requested a second time.
             const parsed = new CSSStyleSheet();
+            opaque.add(parsed);
             parsed.replaceSync(css);
             if (/@import\b/i.test(css)) partial = true;
             list = parsed.cssRules;
@@ -261,6 +273,7 @@
           document.adoptedStyleSheets = original;
         }
       }
+      inherited = cascade?.parentValues(markers);
       // Include final values even for inherited properties and animation
       // results, which have no winning declaration on the selected node.
       properties.push(...markers.keys());
@@ -286,7 +299,7 @@
         branch.push(describe(node.children[i], chain.length, path + ">:nth-child(" + (i+1) + ")"));
     }
     return {
-      selectedPath: tree && action === 'dom' ? branch.find(el => el.current)?.selector : undefined,
+      inherited, selectedPath: tree && action === 'dom' ? branch.find(el => el.current)?.selector : undefined,
       rules, partial, layout, branch: tree ? branch : undefined, matches: action === 'dom' ? 1 : nodes.length, element: node.tagName, id: node.id,
       attributes: Object.fromEntries(Array.from(node.attributes).slice(0,100).map(a=>[a.name,a.value.slice(0,1024)])),
       box: {x:box.x, y:box.y, width:box.width, height:box.height},
