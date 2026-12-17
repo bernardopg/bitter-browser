@@ -205,6 +205,13 @@ candidate.**
 - [ ] DEV-10.1 — Guide.
 - [ ] Release 0.13.0. M7 review.
 
+**M8 — DevTools extensions, dates to be assigned.**
+
+- [ ] DEV-11.1 — Grid and Flexbox layout map (owner-requested early start).
+- [ ] DEV-11.2–3, DEV-12, DEV-13, DEV-14 — Overlay, DOM, styles, devices and requests.
+- [ ] DEV-15 through DEV-18 — Changes, storage, performance and traces.
+- [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
+
 ## Sprint review
 
 At the end of a sprint, in one pull request:

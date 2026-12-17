@@ -81,8 +81,7 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
   The site panel and the `perf`, `memory`, `emulate` and `screenshot`
   tools already give these; the cheap part would be commands in the
   palette (*Take Screenshot*, *Emulate Device*).
-- **IndexedDB** in the Storage panel (was DEV-06.3), read only: databases,
-  stores and records. The Web Inspector shows it.
+- Native IndexedDB, caches and worker registrations moved to DEV-16.
 - Highlight an element in the page from the native panels, and an element
   picker of the browser's own that opens the Web Inspector on the chosen
   element.
@@ -90,10 +89,8 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
   search across them.
 - Console messages of service workers and other workers, if the engine
   reports them.
-- Network: replay a request, edit and resend, blocking rules kept per
-  site.
-- Storage: Cache Storage and service worker registrations.
-- A frame timeline and CPU profiles, if a future WebKitGTK exposes them.
+- Network: blocking rules kept per site. Editing and resending moved to DEV-14.
+- Frame and CPU profiling feasibility moved to DEV-17.2.
 - Remote inspection of a page in another profile or a headless session.
 - Adopting the upstream API proposals of DEV-02.11 when they land (a
   setter for the docked height, a call that starts the element picker).
