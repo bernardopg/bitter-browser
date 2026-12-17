@@ -954,6 +954,29 @@ pub(super) mod tests {
         }
     }
 
+    // Run only for the visual review. Apply density above the dock, as in
+    // the browser, so selectors for both toolbars and nested rows match.
+    fn review(view: &TabView, label: &str) {
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_none() {
+            return;
+        }
+        let style = adw::StyleManager::default();
+        let original = style.color_scheme();
+        for (theme, scheme) in [
+            ("light", adw::ColorScheme::ForceLight),
+            ("dark", adw::ColorScheme::ForceDark),
+        ] {
+            style.set_color_scheme(scheme);
+            for density in ["comfortable", "compact", "ultra-compact"] {
+                let class = format!("density-{density}");
+                view.dock.add_css_class(&class);
+                screenshot(&format!("{label}-{theme}-{density}"));
+                view.dock.remove_css_class(&class);
+            }
+        }
+        style.set_color_scheme(original);
+    }
+
     #[gtk4::test]
     fn the_panel_header_and_request_split_fit_both_dock_positions() {
         let f = Fixture::new();
@@ -1129,7 +1152,7 @@ pub(super) mod tests {
         let f = Fixture::new();
         if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
             crate::style::load();
-            f.window.window.set_size_request(1200, 900);
+            f.window.window.set_size_request(1200, 980);
         }
         let site = Server::start(|head| {
             if head.starts_with("GET /data ") {
@@ -1212,6 +1235,7 @@ pub(super) mod tests {
         );
         drop(lines);
         screenshot("console");
+        review(&view, "console");
         book.set_visible_child_name("network");
         assert!(wait_until(WAIT, || render(log, true, "/data", true).contains("answer")));
         let details = render(log, true, "/data", true);
@@ -1235,6 +1259,7 @@ pub(super) mod tests {
         let clear = find::<gtk4::Button>(&row, Some("network-clear")).unwrap();
         // *Export*, *Copy as HAR*.
         let page = panel(&view, "network");
+        review(&view, "network");
         page.clipboard().set_text("");
         page.activate_action("network.copy-har", None).unwrap();
         let copied = Rc::new(RefCell::new(String::new()));
@@ -1256,6 +1281,12 @@ pub(super) mod tests {
             find::<gtk4::Stack>(&panel(&view, "network"), Some("network-content")).unwrap();
         assert!(wait_until(WAIT, || content.visible_child_name().as_deref()
             == Some("empty")));
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            // Let the Copy as HAR notification expire before the next panel.
+            let _ = wait_until(Duration::from_secs(5), || false);
+            book.set_visible_child_name("storage");
+            review(&view, "storage");
+        }
         for (label, expected) in [("elements", "BODY"), ("performance", "/data")] {
             book.set_visible_child_name(label);
             let page = panel(&view, label);
@@ -1286,6 +1317,7 @@ pub(super) mod tests {
                     .emit_clicked();
                 assert_eq!(key.downcast_ref::<gtk4::Entry>().unwrap().text(), "color");
                 screenshot("rules");
+                review(&view, "rules");
                 pages.set_visible_child_name("layout");
                 let layout = pages.child_by_name("layout").unwrap();
                 assert_eq!(layout.widget_name(), "css-box-model");
@@ -1296,6 +1328,7 @@ pub(super) mod tests {
                 let r = right.compute_bounds(&layout).unwrap();
                 assert!((l.x() + r.x() + r.width() - layout.width() as f32).abs() <= 1.);
                 screenshot("box-model");
+                review(&view, "layout");
                 left.set_text("12");
                 left.emit_activate();
                 assert!(wait_until(WAIT, || read().contains("padding-left: 12px")));
@@ -1327,6 +1360,7 @@ pub(super) mod tests {
                 let event = find::<gtk4::Button>(&page, Some("timeline-entry")).unwrap();
                 event.emit_clicked();
                 assert!(read().contains("Duration") && read().contains("Transferred:"));
+                review(&view, "performance");
                 screenshot(label);
             }
         }

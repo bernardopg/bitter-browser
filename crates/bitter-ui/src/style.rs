@@ -735,10 +735,22 @@ window.automated {
   padding: 1px 5px;
   -gtk-icon-size: 14px;
 }
+.devtools stackswitcher > button {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.devtools stackswitcher > button:hover { background: alpha(@view_fg_color, 0.06); }
+.devtools stackswitcher > button:checked {
+  background: alpha(@accent_bg_color, 0.10);
+  color: @accent_color;
+  box-shadow: inset 0 -2px @accent_color;
+}
 .density-compact .devtools-toolbar { min-height: 30px; }
 .density-ultra-compact .devtools-toolbar { min-height: 28px; }
 .density-ultra-compact .devtools-toolbar button,
-.density-ultra-compact .devtools-toolbar entry {
+.density-ultra-compact .devtools-toolbar entry,
+.density-ultra-compact .devtools-toolbar searchentry {
   min-height: 22px;
 }
 .devtools .css-selector {
@@ -753,16 +765,18 @@ window.automated {
   border: 1px dashed alpha(currentColor, 0.52);
   padding: 0 2px;
 }
-.devtools .box-margin { background: #f7cda8; color: #241f1c; }
-.devtools .box-border { background: #ffe293; border-style: solid; }
-.devtools .box-padding { background: #b6e6ba; }
-.devtools .box-content { background: #a5d8fa; padding: 3px; }
+.devtools .box-margin { background: mix(@view_bg_color, #ed8329, 0.32); color: @view_fg_color; margin-top: 6px; }
+.devtools .box-border { background: mix(@view_bg_color, #e5b500, 0.38); border-style: solid; }
+.devtools .box-padding { background: mix(@view_bg_color, #28b45b, 0.32); }
+.devtools .box-content { background: mix(@view_bg_color, #258eea, 0.35); padding: 3px; }
 .devtools entry.box-number {
   min-width: 0; min-height: 20px; padding: 0; border: none;
   font-size: 0.9em; font-variant-numeric: tabular-nums;
-  background: transparent; color: #241f1c;
+  background: transparent; color: @view_fg_color;
 }
-.devtools entry.box-number:hover, .devtools entry.box-number:focus-within { background: #fff; }
+.devtools entry.box-number:hover, .devtools entry.box-number:focus-within { background: @view_bg_color; }
+.devtools .layout-facts { padding: 4px 6px; }
+.devtools .layout-facts .caption { color: @accent_color; }
 
 /* The panels' lists: row heights per density, no row backgrounds, and a
    selected row's text in the plain text color (branding/README.md,
@@ -837,6 +851,11 @@ window.automated {
   min-height: 22px;
   border-radius: 4px;
 }
+.density-compact .devtools .snapshot-row { min-height: 20px; }
+.density-ultra-compact .devtools .snapshot-row { min-height: 18px; padding: 0 5px; }
+.density-compact .devtools entry.box-number { min-height: 18px; }
+.density-ultra-compact .devtools entry.box-number { min-height: 16px; }
+.devtools .snapshot-row.timeline-selected { background: alpha(@accent_bg_color, 0.15); }
 .devtools .dom-current {
   background: alpha(@accent_bg_color, 0.16);
   color: @accent_color;

@@ -662,8 +662,9 @@ panel and move the focus into it, from the palette, the shortcut editor
 and their keys; *Open Bitter DevTools* stays, without a key, for the
 panel shown last. The keys are proposed defaults that take no key of the
 browser, GTK, WebKit or the Web Inspector; Network and Storage follow
-Firefox. The owner may change them. Keyboard, screen reader and look
-are not checked. Whether Elements and
+Firefox. The owner may change them. Keyboard and screen reader checks
+remain open. DEV-08.5 has a visual review on `dev/dev-08-5-panel-finish`
+with `BITTER_PANEL_SHOTS` (2026-12-17). Whether Elements and
 Performance stay as tabs is left to DEV-08.5 and the owner: the design
 names three panels, and the Web Inspector covers both.
 
@@ -690,6 +691,11 @@ names three panels, and the Web Inspector covers both.
   recorded.
 - [ ] **DEV-08.5 — Look.** The three densities, light and dark, the
   browser's fonts and colors. *Done when* screenshots of each are reviewed.
+  Review set prepared 2026-12-17: run `native_panels_follow_their_tab_and_stop_recording`
+  with `BITTER_PANEL_SHOTS` pointing at an existing directory in the X11
+  headless session (1440×1000). Compare Console, Network, Storage, Rules,
+  Layout and Performance at each density. Check the active panel, column
+  alignment, box colors and selected event. Owner review pending.
 
 ### DEV-04 — Console panel
 

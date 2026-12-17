@@ -32,6 +32,7 @@ fn declaration(
     important: bool,
     key: &gtk4::Entry,
     value: &gtk4::Entry,
+    names: &gtk4::SizeGroup,
 ) -> gtk4::Button {
     let suffix = if important { " !important" } else { "" };
     let caption = format!("{name}: {raw}{suffix}");
@@ -40,7 +41,8 @@ fn declaration(
     let property = label(name, "monospace");
     property.add_css_class("css-name");
     property.set_width_chars(15);
-    property.set_max_width_chars(15);
+    property.set_max_width_chars(30);
+    names.add_widget(&property);
     line.append(&property);
     if let Ok(color) = gtk4::gdk::RGBA::parse(raw) {
         let chip = gtk4::DrawingArea::builder()
@@ -199,12 +201,32 @@ fn box_model(layout: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
         inside = grid.upcast();
     }
     page.append(&inside);
-    for name in ["display", "sizing", "columns", "rows", "gap"] {
+    let facts = gtk4::Grid::builder()
+        .column_spacing(14)
+        .row_spacing(3)
+        .build();
+    facts.add_css_class("layout-facts");
+    for (i, (name, caption)) in [
+        ("display", "Display"),
+        ("sizing", "Box sizing"),
+        ("columns", "Grid columns"),
+        ("rows", "Grid rows"),
+        ("gap", "Gap"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let val = string(&layout[name]);
         if !matches!(val, "" | "none" | "normal") {
-            page.append(&label(&format!("{name}   {val}"), "monospace"));
+            let title = label(caption, "caption");
+            title.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+            facts.attach(&title, 0, i as i32, 1, 1);
+            let detail = label(val, "monospace");
+            detail.set_hexpand(true);
+            facts.attach(&detail, 1, i as i32, 1, 1);
         }
     }
+    page.append(&facts);
     page
 }
 
@@ -233,6 +255,7 @@ pub(super) fn elements(
         book.remove(&child);
     }
     let rules = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let names = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
     for rule in data["rules"].as_array().into_iter().flatten() {
         let heading = label(string(&rule["selector"]), "css-selector");
         let source = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -261,6 +284,7 @@ pub(super) fn elements(
                 item["important"] == true,
                 key,
                 value,
+                &names,
             );
             edit.set_widget_name("css-rule");
             let state = if item["wins"] == 0 {
@@ -286,7 +310,7 @@ pub(super) fn elements(
     }
     let computed = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     for (name, val) in data["computed"].as_object().into_iter().flatten() {
-        let edit = declaration(name, string(val), false, key, value);
+        let edit = declaration(name, string(val), false, key, value, &names);
         if name == "color" {
             edit.set_widget_name("css-color");
         }
@@ -393,6 +417,8 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
     axis.set_margin_top(8);
     axis.set_margin_bottom(6);
     rows.append(&axis);
+    let selected = glib::WeakRef::<gtk4::Button>::new();
+    let selected = Rc::new(selected);
     for entry in entries {
         let name = string(&entry["name"]);
         let kind = string(&entry["type"]);
@@ -431,6 +457,11 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
             cr.set_source_rgba(rgb.0, rgb.1, rgb.2, 0.12);
             cr.rectangle(0., y - 4., width, 8.);
             let _ = cr.fill();
+            cr.set_source_rgba(rgb.0, rgb.1, rgb.2, 0.32);
+            for tick in 1..4 {
+                cr.rectangle((width * tick as f64 / 4.).floor(), y - 7., 1., 14.);
+            }
+            let _ = cr.fill();
             cr.set_source_rgb(rgb.0, rgb.1, rgb.2);
             cr.rectangle(
                 (start / span * width).min(width - 3.),
@@ -454,7 +485,13 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
                 .as_u64()
                 .map_or_else(|| "—".to_owned(), |n| format!("{n} bytes"))
         );
-        button.connect_clicked(move |_| {
+        let selected = selected.clone();
+        button.connect_clicked(move |current| {
+            if let Some(previous) = selected.upgrade() {
+                previous.remove_css_class("timeline-selected");
+            }
+            current.add_css_class("timeline-selected");
+            selected.set(Some(current));
             if let Some(text) = text.upgrade() {
                 show(&text, &info)
             }
