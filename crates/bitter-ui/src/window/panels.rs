@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 mod network;
+mod overlay;
 mod sheets;
 mod snapshot;
 
@@ -429,24 +430,21 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         title.add_css_class("heading");
         controls.append(&title);
     }
-    for (label, action) in [
-        ("Refresh", "read"),
-        ("Set", "set"),
-        ("Remove", "remove"),
-        ("Highlight", "highlight"),
-    ] {
+    for (label, action) in [("Refresh", "read"), ("Set", "set"), ("Remove", "remove")] {
         if panel == "Performance" && action != "read" {
             continue;
         }
         let button = match action {
             "set" => icon_button("object-select-symbolic", "Apply inline style"),
             "remove" => icon_button("list-remove-symbolic", "Remove inline style"),
-            "highlight" => icon_button("view-grid-symbolic", "Highlight element and grid items"),
             _ => icon_button("view-refresh-symbolic", label),
         };
         let run = inspect.clone();
         button.connect_clicked(move |_| run(action));
         controls.append(&button);
+    }
+    if panel == "Elements" {
+        controls.append(&overlay::toggle(view, &selector));
     }
     let tools = scrolling(&controls);
     tools.hadjustment().connect_page_size_notify(glib::clone!(
@@ -1145,6 +1143,91 @@ pub(super) mod tests {
         assert_eq!(external.requests_for("/theme.css").len(), 1);
         f.load(&format!("{}/clean", external.base), "Clean");
         assert!(view.stylesheets.find(&url).is_none());
+    }
+
+    #[gtk4::test]
+    fn overlay_follows_layout_without_touching_the_document() {
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 940);
+        let site = Server::start(|_| {
+            page(
+                "Overlay",
+                &[],
+                r#"
+        <style>
+        body { margin:60px; display:grid; gap:16px; width:540px; grid-template-columns:160px 1fr; grid-template-rows:72px 128px; grid-template-areas:'header header' 'sidebar content'; font:16px sans-serif; }
+        div { background:#e2edff; border-radius:6px; padding:14px; color:#17304d; }
+        div:first-child { grid-area:header; }
+        html { min-height:1800px; }
+        </style><body><div>Store</div><div>Categories</div><div>Products</div></body>"#,
+            )
+        });
+        f.load(&site.base, "Overlay");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let toggle = find::<gtk4::ToggleButton>(&page, Some("layout-toggle")).unwrap();
+        assert!(wait_until(WAIT, || toggle.is_mapped()));
+        let layer = || find::<gtk4::DrawingArea>(view.root.upcast_ref(), Some("layout-overlay"));
+        let geometry = || {
+            layer()
+                .and_then(|a| a.tooltip_text())
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null)
+        };
+        toggle.set_active(true);
+        assert!(
+            wait_until(WAIT, || geometry()["labels"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|v| v[2] == "header"))),
+            "{}",
+            geometry()
+        );
+        assert!(!layer().unwrap().can_target());
+        assert_eq!(geometry()["lines"].as_array().unwrap().len(), 6);
+        screenshot("overlay-grid");
+        let run = |script: &str| {
+            view.web
+                .evaluate_javascript(script, None, None, gio::Cancellable::NONE, |_| {})
+        };
+        run(
+            "if(document.body.children.length===3 && document.body.offsetWidth===540) {scrollTo(0,40); document.body.style.width='440px'}",
+        );
+        assert!(
+            wait_until(WAIT, || geometry()["boxes"][0] == json!([60, 20, 440, 216])),
+            "active={} layer={} data={}",
+            toggle.is_active(),
+            layer().is_some(),
+            geometry()
+        );
+        run(
+            "document.body.style.display='flex';document.body.style.flexDirection='row-reverse';scrollTo(0,0)",
+        );
+        assert!(wait_until(WAIT, || geometry()["labels"][0][2] == "main"));
+        assert_eq!(geometry()["labels"][1][2], "cross");
+        assert_eq!(geometry()["lines"][0][0], 500);
+        screenshot("overlay-flex");
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            f.browser.command("inspector_side");
+            assert!(wait_until(WAIT, || placed(&view, DEFAULT_SHARE)));
+            view.dock.set_position(view.dock.width() - 460);
+            toggle.set_active(true);
+            assert!(wait_until(WAIT, || geometry()["labels"][0][2] == "main"));
+            screenshot("overlay-side");
+        }
+        toggle.set_active(false);
+        assert!(layer().is_none());
+        toggle.set_active(true);
+        f.load(&format!("{}/next", site.base), "Overlay");
+        assert!(wait_until(WAIT, || !toggle.is_active() && layer().is_none()));
+        toggle.set_active(true);
+        assert!(layer().is_some());
+        close_panels(&view);
+        assert!(wait_until(WAIT, || layer().is_none()));
     }
 
     #[gtk4::test]

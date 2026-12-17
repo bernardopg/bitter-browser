@@ -35,7 +35,7 @@ GUIDES = [
      "Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout and Zen Mode, "
      "permissions, private tabs, privacy, downloads, bookmarks, proxy and the command line.", "Browse"),
     ("developer-tools", "docs/developer-tools.md", "Developer tools",
-     "Inspect CSS and layout, follow requests, edit site data and read the timeline.", "Browse"),
+     "Inspect Grid and Flexbox overlays, edit CSS, follow requests, check site data and read the timeline.", "Browse"),
     ("distribution", "docs/distribution.md", "Install and desktop integration",
      "Every install channel and supported system, how to verify a download, the default browser "
      "on each desktop, upgrading and uninstalling.", "Browse"),

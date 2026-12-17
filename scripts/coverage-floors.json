@@ -6,7 +6,7 @@
     "bitter-agent": 98.6,
     "bitter-cli": 96.0,
     "bitter-core": 99.5,
-    "bitter-ui": 88.2
+    "bitter-ui": 89.6
   },
   "exclude": {
     "crates/bitter-ui/src/contrast.rs": "Test helper, not product code: the contrast measure of the secondary text checks.",
