@@ -24,6 +24,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- [Developer tools](docs/developer-tools.md) walks through all five panels
+  with screenshots, including how to edit the CSS box model, follow a
+  request and interpret the performance timeline.
+
 - **A command and a key for each panel of Bitter DevTools.** **Show
   Console** (Ctrl+Shift+J), **Show Network** (Ctrl+Shift+E) and **Show
   Storage** (Shift+F9) open the tab's dock on that panel, or switch to it,

@@ -885,10 +885,10 @@ done.
 
 P1 · M7 · Depends: DEV-09 · Agent
 
-**Status:** In progress. A first section,
-[Bitter DevTools](docs/daily-browsing.md#bitter-devtools), describes the
-panels of 0.9.1. The guide, screenshots and the website's guide list wait
-for the finished panels.
+**Status:** In progress. The [illustrated guide](docs/developer-tools.md),
+six panel screenshots and site navigation are prepared on
+`docs/dev-10-1-developer-tools` (2026-12-17). Final verification and
+publication are pending.
 
 - [ ] **DEV-10.1 — Guide.** *Developer tools*: panels, shortcuts, limits,
   what stays in the Web Inspector; changelog entries, screenshots, the
