@@ -7,6 +7,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-17
+
 ### Security
 
 - **HTTPS-only mode stops downgrades before they leave.** When a secure
@@ -1015,6 +1017,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.9.2]: https://github.com/bernardopg/bitter-browser/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/bernardopg/bitter-browser/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bernardopg/bitter-browser/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bernardopg/bitter-browser/compare/v0.7.0...v0.8.0

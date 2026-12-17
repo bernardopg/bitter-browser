@@ -100,6 +100,21 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.2" date="2026-12-17">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.2</url>
+      <description>
+        <p>Bitter DevTools move into the tab's dock and learn to edit pages, and HTTPS-only mode upgrades before the first request.</p>
+        <ul>
+          <li>HTTPS-only mode upgrades every page before any plain request leaves</li>
+          <li>Bitter DevTools open in the tab's dock, with a command and a key for each panel</li>
+          <li>Elements maps Grid and Flexbox layouts and can keep an overlay on the page</li>
+          <li>Elements adds, edits, moves and removes nodes, with undo</li>
+          <li>Rules shows specificity, disables declarations and edits colors with a page sampler</li>
+          <li>Network, Console and Storage panels are tables with details, stacks and every cookie</li>
+          <li>Tabs on local files are restored</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.1" date="2026-12-16">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.1</url>
       <description>
