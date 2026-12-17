@@ -179,6 +179,19 @@ engine's minor version changes.
   browser moves a removed profile's cache aside instead
   (`Profile::remove_named_at`), and the tests do the same
   (`test_support::remove_profile`); measured 2026-12-16.
+- WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
+  process when a Web Inspector is still opening (shown, not yet docked
+  or in its window) as its page's web process is ended and the page is
+  freed. The page's dispose closes the inspector, which tries to undock
+  from a page that is already gone: `WebPageProxy::close`,
+  `WebInspectorUIProxy::invalidate`, `closeFrontendPageAndWindow`,
+  `platformDetach`, `protectedInspectedPage`, SIGSEGV in
+  `WeakPtr::get`. `WebInspector::close` in between does not help: the
+  reply to the pending show request opens the inspector again. The
+  browser never ends a web process itself, but the tests' `Fixture` does
+  when a test ends, so a test that opens the inspector waits until it has
+  docked or closed. 2.54.5 does not crash. Reproduced in an Ubuntu 26.04
+  container on 2026-12-16 (DEV-08.2, #190).
 - No layout shift or interaction-to-next-paint report as Chrome's trace
   has them.
 - No video recording of a session.

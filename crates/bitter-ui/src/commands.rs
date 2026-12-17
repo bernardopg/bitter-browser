@@ -358,11 +358,13 @@ pub const COMMANDS: &[Command] = &[
         &["inspector", "debug", "console"],
         Group::Page,
     ),
+    // Opens the panels on the one shown last. Ctrl+Shift+J, its key until
+    // DEV-08.2, went to Show Console, what the key does in other browsers.
     command(
         "diagnostics",
         "Open Bitter DevTools",
         "applications-engineering-symbolic",
-        &["<Control><Shift>j"],
+        &[],
         &[
             "console",
             "network",
@@ -371,6 +373,33 @@ pub const COMMANDS: &[Command] = &[
             "css",
             "debug",
         ],
+        Group::Page,
+    ),
+    // The keys of the panels conflict with no shortcut of the browser, of
+    // GTK, of WebKit or of the Web Inspector; Network and Storage use the
+    // keys Firefox gives its panels of the same name.
+    command(
+        "show_console",
+        "Show Console",
+        "utilities-terminal-symbolic",
+        &["<Control><Shift>j"],
+        &["devtools", "log", "javascript", "errors", "messages"],
+        Group::Page,
+    ),
+    command(
+        "show_network",
+        "Show Network",
+        "network-transmit-receive-symbolic",
+        &["<Control><Shift>e"],
+        &["devtools", "requests", "http", "traffic", "har"],
+        Group::Page,
+    ),
+    command(
+        "show_storage",
+        "Show Storage",
+        "drive-harddisk-symbolic",
+        &["<Shift>F9"],
+        &["devtools", "local storage", "session storage", "cookie"],
         Group::Page,
     ),
     command(
@@ -751,6 +780,119 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Keys the engine and the toolkit take for themselves, with who takes
+    /// them: GTK's text fields and window, WebKit's editing, and the Web
+    /// Inspector of WebKitGTK 2.54 (`WI.KeyboardShortcut` in its
+    /// `Main.js`, where Command or Control is Control and Option is Alt).
+    const TAKEN: &[(&str, &str)] = &[
+        ("GTK: emoji", "<Control>period"),
+        ("GTK: emoji", "<Control>semicolon"),
+        ("GTK: Unicode input", "<Control><Shift>u"),
+        ("GTK: select all, none", "<Control>a"),
+        ("GTK: select none", "<Control><Shift>a"),
+        ("GTK: undo, redo", "<Control>z"),
+        ("GTK: redo", "<Control><Shift>z"),
+        ("GTK: cut, copy, paste", "<Control>x"),
+        ("GTK: cut, copy, paste", "<Control>c"),
+        ("GTK: cut, copy, paste", "<Control>v"),
+        ("GTK: context menu", "<Shift>F10"),
+        ("GTK: context menu", "Menu"),
+        ("GTK Inspector", "<Control><Shift>i"),
+        ("GTK Inspector", "<Control><Shift>d"),
+        ("WebKit: bold", "<Control>b"),
+        ("WebKit: italic", "<Control>i"),
+        ("WebKit: underline", "<Control>u"),
+        ("Web Inspector: console tab", "<Control><Alt>c"),
+        ("Web Inspector: reload from origin", "<Control><Alt>r"),
+        ("Web Inspector: details sidebar", "<Control><Alt>0"),
+        ("Web Inspector: tab 1", "<Control><Alt>1"),
+        ("Web Inspector: tab 2", "<Control><Alt>2"),
+        ("Web Inspector: tab 3", "<Control><Alt>3"),
+        ("Web Inspector: tab 4", "<Control><Alt>4"),
+        ("Web Inspector: tab 5", "<Control><Alt>5"),
+        ("Web Inspector: tab 6", "<Control><Alt>6"),
+        ("Web Inspector: tab 7", "<Control><Alt>7"),
+        ("Web Inspector: tab 8", "<Control><Alt>8"),
+        ("Web Inspector: tab 9", "<Control><Alt>9"),
+        ("Web Inspector: save as", "<Control><Shift>s"),
+        ("Web Inspector: save", "<Control>s"),
+        ("Web Inspector: find previous", "<Control><Shift>g"),
+        ("Web Inspector: open resource", "<Control><Shift>o"),
+        ("Web Inspector: search", "<Control><Shift>f"),
+        ("Web Inspector: dock", "<Control><Shift>d"),
+        ("Web Inspector: inspect mode", "<Control><Shift>c"),
+        ("Web Inspector: navigation sidebar", "<Control><Shift>0"),
+        ("Web Inspector: zoom", "<Control><Shift>plus"),
+        ("Web Inspector: zoom", "<Control><Shift>minus"),
+        ("Web Inspector: step next", "<Control><Shift>apostrophe"),
+        ("Web Inspector: step out", "<Control><Shift>semicolon"),
+        ("Web Inspector: tabs", "<Control><Shift>braceleft"),
+        ("Web Inspector: tabs", "<Control><Shift>braceright"),
+        ("Web Inspector: tabs", "<Control><Shift>Left"),
+        ("Web Inspector: tabs", "<Control><Shift>Right"),
+        ("Web Inspector: pause", "<Control>y"),
+        ("Web Inspector: pause", "<Control>backslash"),
+        ("Web Inspector: step over", "<Control>apostrophe"),
+        ("Web Inspector: step into", "<Control>semicolon"),
+        ("Web Inspector: clear console", "<Control>k"),
+        ("Web Inspector: clear console", "<Control>l"),
+        ("Web Inspector: find", "<Control>e"),
+        ("Web Inspector: comment", "<Control>slash"),
+        ("Web Inspector: debugger", "F6"),
+        ("Web Inspector: debugger", "F7"),
+        ("Web Inspector: debugger", "F8"),
+        ("Web Inspector: debugger", "F9"),
+    ];
+
+    /// DEV-08.2: no two default shortcuts are the same keys, whatever way
+    /// they are written, and the panels' keys take none that GTK, WebKit or
+    /// the Web Inspector use.
+    #[gtk4::test]
+    fn default_shortcuts_collide_with_nothing() {
+        let _guard = crate::test_support::gtk_lock();
+        // A window of another test may have left a profile's changes.
+        set_changed(Default::default());
+        let mut owner: HashMap<String, &str> = HashMap::new();
+        let defaults = COMMANDS.iter().flat_map(|command| {
+            command
+                .accelerators
+                .iter()
+                .map(move |accelerator| (command.title, *accelerator))
+        });
+        for (title, accelerator) in defaults.chain(FIXED.iter().copied()) {
+            // `normalize` refuses Tab, which GTK takes for focus but still
+            // binds as an application accelerator.
+            let key = gtk4::accelerator_parse(accelerator)
+                .map(|(key, modifiers)| gtk4::accelerator_name(key.to_lower(), modifiers))
+                .unwrap_or_else(|| panic!("GTK cannot read {accelerator} of {title}"))
+                .to_string();
+            if let Some(other) = owner.insert(key, title) {
+                panic!("{accelerator} is the key of {other} and of {title}");
+            }
+        }
+        let panels = ["show_console", "show_network", "show_storage"];
+        for id in panels {
+            let command = find(id).unwrap();
+            assert!(command.palette && command.editable());
+            for accelerator in command.accelerators {
+                let key = normalize(accelerator);
+                assert!(key.is_some());
+                for (taker, taken) in TAKEN {
+                    let taken = normalize(taken);
+                    assert!(taken.is_some(), "{taker}");
+                    assert_ne!(key, taken, "{} takes a key of {taker}", command.title);
+                }
+            }
+        }
+        // The usual key of the console belongs to it, not to Open Bitter
+        // DevTools, which shows the panel shown last.
+        assert_eq!(find("show_console").unwrap().shortcut(), "Ctrl+Shift+J");
+        assert_eq!(find("show_network").unwrap().shortcut(), "Ctrl+Shift+E");
+        assert_eq!(find("show_storage").unwrap().shortcut(), "Shift+F9");
+        assert_eq!(find("diagnostics").unwrap().shortcut(), "");
+        assert!(conflicts().is_empty(), "{:?}", conflicts());
     }
 
     #[test]

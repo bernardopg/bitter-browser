@@ -197,7 +197,9 @@ candidate.**
 
 - [x] DEV-06.1 to DEV-06.3 — Storage panel. Done on 2026-12-16: the
   three browser tests of `window::storage_panel::tests`.
-- [ ] DEV-08.2, DEV-08.3 — Commands, shortcuts and keyboard.
+- [ ] DEV-08.2, DEV-08.3 — Commands, shortcuts and keyboard. DEV-08.2
+  done on 2026-12-16, ahead of its sprint (branch
+  `dev/dev-08-2-panel-commands`); DEV-08.3 open.
 - [ ] DEV-08.4, DEV-08.5 — Screen reader and look.
 - [ ] DEV-09.1 — Smoke, soak and measurements.
 - [ ] DEV-10.1 — Guide.

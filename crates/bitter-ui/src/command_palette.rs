@@ -17,6 +17,9 @@ impl CommandPalette {
         let window = gtk4::Window::builder()
             .transient_for(parent)
             .modal(true)
+            // A modal window left open takes the keys of every window of
+            // the application, also after its own window closed.
+            .destroy_with_parent(true)
             .decorated(false)
             .hide_on_close(true)
             .default_width(640)
@@ -137,6 +140,19 @@ impl CommandPalette {
         self.window.is_visible()
     }
 
+    /// Opens the palette, types `query` and presses Enter, as a person
+    /// does: the first command that matches runs. Returns its id.
+    #[cfg(test)]
+    pub fn run(&self, query: &str) -> Option<&'static str> {
+        self.show();
+        self.search_entry.set_text(query);
+        // `search-changed` is delayed; rebuild the way its handler does.
+        rebuild_command_rows(&self.list_box, &self.visible_commands, query);
+        let first = self.visible_commands.borrow().first().map(|c| c.id);
+        self.search_entry.emit_activate();
+        first
+    }
+
     pub fn connect_command_activated<F: Fn(&str) + 'static>(&self, f: F) {
         let visible_commands = self.visible_commands.clone();
         let window = self.window.downgrade();
@@ -229,6 +245,33 @@ mod tests {
         );
         palette.window.destroy();
         parent.destroy();
+    }
+
+    /// A palette left open when its window goes is destroyed with it:
+    /// modal, it would keep the keys of every other window.
+    #[gtk4::test]
+    fn the_palette_closes_with_its_window() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        let parent = gtk4::Window::new();
+        parent.present();
+        let palette = CommandPalette::new(&parent);
+        palette.show();
+        assert!(palette.is_open());
+        let shown = palette.window.downgrade();
+        drop(palette);
+        // The window's last reference goes, as the browser's does.
+        parent.destroy();
+        drop(parent);
+        assert!(crate::test_support::wait_until(
+            std::time::Duration::from_secs(5),
+            || shown.upgrade().is_none_or(|window| !window.is_visible())
+        ));
+        assert!(
+            !gtk4::Window::list_toplevels()
+                .iter()
+                .any(|window| window.is_visible() && window.has_css_class("command-palette"))
+        );
     }
 
     #[gtk4::test]

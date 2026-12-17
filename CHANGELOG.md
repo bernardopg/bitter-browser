@@ -22,6 +22,16 @@ All notable changes to Bitter Browser are documented here. The format follows
   even load the plain page. The engine now asks for the HTTPS version
   instead, before any request is sent, and a form keeps what it sends.
 
+### Added
+
+- **A command and a key for each panel of Bitter DevTools.** **Show
+  Console** (Ctrl+Shift+J), **Show Network** (Ctrl+Shift+E) and **Show
+  Storage** (Shift+F9) open the tab's dock on that panel, or switch to it,
+  and move the keyboard into it. They are in the command palette and in
+  **Keyboard Shortcuts**, where you can change the keys. **Open Bitter
+  DevTools** stays in the palette and opens the panel shown last; it gave
+  Ctrl+Shift+J to **Show Console** and has no key of its own now.
+
 ### Changed
 
 - **Tabs on local files are restored.** A tab that shows a file from
@@ -99,6 +109,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- **Keys keep working after a window closes with the command palette
+  open.** The palette stayed behind, unseen, and took the keys of the
+  browser's other windows. It now closes with its window.
 - **Clear Browsing Data empties Bitter DevTools.** The Console and
   Network panels of open tabs kept showing the messages, addresses and
   bodies they had recorded after you cleared your browsing data. They are

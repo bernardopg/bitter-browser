@@ -425,10 +425,14 @@ pub(super) fn clear_panel_data(view: &TabView) {
 
 impl Browser {
     /// Opens Bitter DevTools of a tab in its dock, on the side and at the
-    /// size the dock had last, with the panel shown last. When the panels
-    /// are open already, moves the focus into them.
-    pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>) {
+    /// size the dock had last, with `panel` shown, or the panel shown
+    /// last. When the panels are open already, shows `panel`. Either way
+    /// the focus moves into the panel.
+    pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>, panel: Option<&str>) {
         if let Some(panels) = view.panels.borrow().as_ref() {
+            if let Some(panel) = panel {
+                panels.stack.set_visible_child_name(panel);
+            }
             if let Some(page) = panels.stack.visible_child() {
                 page.child_focus(gtk4::DirectionType::TabForward);
             }
@@ -471,6 +475,10 @@ impl Browser {
                 tracing::warn!("Could not save the panel shown last: {error}");
             }
         });
+        // Asked for by its command: kept as the panel shown last.
+        if let Some(panel) = panel {
+            stack.set_visible_child_name(panel);
+        }
 
         let bar = toolbar();
         bar.append(&gtk4::StackSwitcher::builder().stack(&stack).build());
@@ -954,6 +962,135 @@ pub(super) mod tests {
         assert_eq!(saved(&again).side(), Side::Right);
         close_panels(&view);
         assert!(view.dock.end_child().is_none());
+    }
+
+    /// DEV-08.2: Show Console, Show Network and Show Storage open the dock
+    /// on their panel and move the focus into it, from the command palette
+    /// and from their keys, whether the dock is closed, open on another
+    /// panel or held by the Web Inspector. Open Bitter DevTools keeps
+    /// opening the panel shown last.
+    #[gtk4::test]
+    fn each_panel_opens_from_the_palette_and_from_its_shortcut() {
+        let f = Fixture::new();
+        // WebKit docks the inspector only beside a page that has room.
+        f.window.window.set_size_request(1200, 900);
+        let site = Server::start(|_| page("Panels", &[], "<p>panels</p>"));
+        f.load(&site.base, "Panels");
+        let view = f.active().view().unwrap();
+        assert!(wait_until(WAIT, || view.web.height() >= 700));
+        let window = f.window.window.clone();
+        let focused = |name: &str| {
+            let page = panel(&view, name);
+            gtk4::prelude::GtkWindowExt::focus(&window)
+                .is_some_and(|focus| focus == page || focus.is_ancestor(&page))
+        };
+        let shows = |name: &str| {
+            panels_docked(&view)
+                && stack(&view).visible_child_name().as_deref() == Some(name)
+                && saved(&f).panel() == name
+        };
+        // Each command, its title in the palette, its panel and its keys
+        // as X key names.
+        let commands = [
+            (
+                "show_console",
+                "Show Console",
+                "console",
+                "j",
+                &["Control_L", "Shift_L"][..],
+            ),
+            (
+                "show_network",
+                "Show Network",
+                "network",
+                "e",
+                &["Control_L", "Shift_L"][..],
+            ),
+            (
+                "show_storage",
+                "Show Storage",
+                "storage",
+                "F9",
+                &["Shift_L"][..],
+            ),
+        ];
+
+        // From the palette: the first one with the dock closed, the others
+        // with the panels open on another panel.
+        assert!(view.panels.borrow().is_none());
+        for (id, title, name, _, _) in commands {
+            assert_eq!(f.browser.palette.run(title), Some(id));
+            assert!(!f.browser.palette_is_open());
+            assert!(shows(name), "{title} did not show {name}");
+            assert!(wait_until(WAIT, || focused(name)), "{title}: focus");
+        }
+        // Open Bitter DevTools shows the panel shown last.
+        close_panels(&view);
+        assert_eq!(
+            f.browser.palette.run("Open Bitter DevTools"),
+            Some("diagnostics")
+        );
+        assert!(shows("storage"));
+
+        // The Web Inspector gives the dock back to the panel asked for,
+        // once it has docked. One still opening when the test ends and
+        // its page's process is ended crashes WebKitGTK 2.52 (BACKLOG.md,
+        // "Engine limits").
+        toolbar_button(&view, "devtools-inspector").emit_clicked();
+        assert!(view.panels.borrow().is_none());
+        let inspector = view.web.inspector().unwrap();
+        assert!(
+            wait_until(WAIT, || view.dock.end_child().is_some()
+                && view.dock.end_child()
+                    == inspector.web_view().map(|web| web.upcast())),
+            "the inspector did not dock"
+        );
+        f.browser.command("show_network");
+        assert!(shows("network"));
+        assert!(wait_until(WAIT, || !inspector
+            .web_view()
+            .is_some_and(|web| web.is_visible())));
+        close_panels(&view);
+
+        // From the keys, as the application's accelerators. The window
+        // actions carry them; real key presses need X Test.
+        let app = window.application().unwrap();
+        for (id, _, _, _, _) in commands {
+            let defaults = crate::commands::find(id).unwrap().accelerators;
+            let accels = app.accels_for_action(&format!("win.{id}"));
+            let accels: Vec<_> = accels
+                .iter()
+                .map(|a| crate::commands::normalize(a))
+                .collect();
+            let defaults: Vec<_> = defaults
+                .iter()
+                .map(|a| crate::commands::normalize(a))
+                .collect();
+            assert_eq!(accels, defaults, "{id}");
+        }
+        if crate::test_support::skipped_on_wayland("shortcuts need real keys, through X Test") {
+            return;
+        }
+        let input = crate::automation::xinput::XInput::open().expect("X Test");
+        // The test display has no window manager: the window is at its
+        // origin, raised above the windows earlier tests left, and takes
+        // the keyboard from the X server before the keys are pressed.
+        window.present();
+        for (_, title, name, key, modifiers) in commands {
+            input.focus_at(20, 20);
+            assert!(
+                wait_until(WAIT, || window.is_active()),
+                "{title}: no keyboard"
+            );
+            view.web.grab_focus();
+            assert!(input.key(key, modifiers), "{title}: no key {key}");
+            assert!(
+                wait_until(WAIT, || shows(name)),
+                "{title}: its keys did not show {name}"
+            );
+            assert!(wait_until(WAIT, || focused(name)), "{title}: focus");
+            close_panels(&view);
+        }
     }
 
     /// The memory of this process and of the engine's processes it
