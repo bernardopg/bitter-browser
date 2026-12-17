@@ -24,6 +24,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Added
 
+- **Elements → DOM** adds children, edits leaf text, reorders siblings,
+  removes elements and undoes the last 25 DOM edits.
+
 - **Elements** can keep a layout overlay on the page while you scroll or
   resize, with numbered grid lines, named areas and Flexbox direction arrows.
 

@@ -104,6 +104,11 @@ was corrected to "Done" when they were moved here.
   - **DEV-06.2 — Local and session storage.** List, edit, delete, clear, through a script in an isolated world. A named script world used only through `call_async_javascript_function` loses its globals when each call ends (found 2026-12-06): keep no state in it. Done on 2026-12-16: `window::storage_panel::tests::local_and_session_storage_edits_show_in_the_page_and_survive_a_reload` (edits show in the page at once and survive a reload in the same tab, for both areas; delete; clear).
   - **DEV-06.3 — Clear site data.** With the same rules as Preferences. Done on 2026-12-16: `window::storage_panel::tests::clear_site_data_asks_and_empties_this_site_only` (*Cancel* keeps everything; *Clear Site Data* empties the cookies, local and session storage of `127.0.0.1`, and `localhost` keeps its own).
 
+- [x] **DEV-11 — Elements and layout.** M8 · Depends: DEV-08.1. [Guide and captures](developer-tools.md).
+  - DEV-11.1: Grid spans, gaps and reversed Flexbox items verified 2026-12-17 by `layout_map_tracks_grid_spans_and_reversed_flex_items` (#196).
+  - DEV-11.2: Named grid areas and flex axes on scroll, resize and cleanup verified 2026-12-17 by `overlay_follows_layout_without_touching_the_document` (#197).
+  - DEV-11.3: Create, edit, move, delete and undo with a valid selection verified 2026-12-17 by `dom_edits_keep_selection_and_undo_the_same_nodes`.
+
 ## P1 — Agent automation: MCP, CLI and headless
 
 - [x] **AGT-01 — Scope, consent and threat model.** Decide which profiles an agent may drive (default: a separate, ephemeral agent profile; the daily profile only after explicit consent in the window, per session), what an agent may never do (read saved keys, open `bitter://` pages with actions, read `file:` addresses outside granted roots, answer permission questions for the person), and how the window shows that an agent is in control. Extend [the threat model](threat-model.md) with the agent as an actor, prompt injection from page content, and a local process that connects to the control interface. Depends: PRD-02.

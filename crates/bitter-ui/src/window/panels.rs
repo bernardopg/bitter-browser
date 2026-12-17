@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use std::fmt::Write;
 
+mod dom;
 mod network;
 mod overlay;
 mod sheets;
@@ -233,9 +234,9 @@ pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
 }
 
 pub(super) const INSPECT: &str = include_str!("inspect.js");
-/// The isolated script world `INSPECT` runs in. Nothing is kept in it:
-/// the engine drops its globals when each call ends.
+/// An isolated world kept alive while the native editor holds undo records.
 pub(super) const INSPECTION_WORLD: &str = "bitter-inspection";
+type Inspect = Rc<dyn Fn(&str, Value)>;
 
 fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -322,7 +323,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let epoch = generation.clone();
     let tab = Rc::downgrade(view);
     let fields = (selector.clone(), key.clone(), value.clone());
-    let inspect = Rc::new(move |action: &str| {
+    let inspect: Inspect = Rc::new(move |action: &str, edit: Value| {
         let (Some(web), Some(text), Some(rows)) =
             (web.upgrade(), output.upgrade(), target.upgrade())
         else {
@@ -333,6 +334,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let full = full.as_ref().and_then(|button| button.upgrade());
         let mut args = json!({"panel":panel,"action":action,"tree":true,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
 
+        args["edit"] = edit;
         let removing = action == "remove";
         let current = epoch.get() + 1;
         epoch.set(current);
@@ -366,6 +368,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             if latest.get() != current || web.uri() != uri {
                 return;
             }
+            if args["action"] == "dom"
+                && let Err(error) = &reply
+            {
+                show(&text, &error.to_string());
+                return;
+            }
             while let Some(child) = rows.first_child() {
                 rows.remove(&child);
             }
@@ -377,6 +385,11 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 .and_then(|r| serde_json::from_str::<Value>(&r.to_str()).map_err(|e| e.to_string()))
             {
                 Ok(data) if panel == "Elements" => {
+                    if let Some(path) = data["selectedPath"].as_str() {
+                        selector.set_text(path);
+                        key.set_text("");
+                        value.set_text("");
+                    }
                     if removing
                         && args["key"] == key.text().as_str()
                         && args["value"] == value.text().as_str()
@@ -417,7 +430,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let run = Rc::downgrade(&inspect);
         field.connect_activate(move |_| {
             if let Some(run) = run.upgrade() {
-                run(action)
+                run(action, Value::Null)
             }
         });
     }
@@ -440,7 +453,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             _ => icon_button("view-refresh-symbolic", label),
         };
         let run = inspect.clone();
-        button.connect_clicked(move |_| run(action));
+        button.connect_clicked(move |_| run(action, Value::Null));
         controls.append(&button);
     }
     if panel == "Elements" {
@@ -494,7 +507,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                             && visible.upgrade().is_some_and(|p| p.is_mapped())
                             && let Some(read) = read.upgrade()
                         {
-                            read("read");
+                            read("read", Value::Null);
                         }
                     },
                 )));
@@ -502,9 +515,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         }
     }
     page.append(&tools);
+    if panel == "Elements" {
+        dom::install(view, &page, &controls, &inspect);
+    }
     page.append(&content);
     let read = inspect.clone();
-    page.connect_map(move |_| read("read"));
+    page.connect_map(move |_| read("read", Value::Null));
     let weak = text.downgrade();
     let shown = rows.downgrade();
     let styles = properties.downgrade();
@@ -515,7 +531,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             && visible.upgrade().is_some_and(|p| p.is_mapped())
             && let Some(read) = read.upgrade()
         {
-            read("read");
+            read("read", Value::Null);
         }
         if event == webkit6::LoadEvent::Started
             && let (Some(text), Some(content)) = (weak.upgrade(), shown.upgrade())
@@ -1143,6 +1159,69 @@ pub(super) mod tests {
         assert_eq!(external.requests_for("/theme.css").len(), 1);
         f.load(&format!("{}/clean", external.base), "Clean");
         assert!(view.stylesheets.find(&url).is_none());
+    }
+
+    #[gtk4::test]
+    fn dom_edits_keep_selection_and_undo_the_same_nodes() {
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 950);
+        let site = Server::start(|_| page("DOM editor", &[], "<body><p>First</p></body>"));
+        f.load(&site.base, "DOM editor");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let selector = controls(&page)
+            .first_child()
+            .and_downcast::<gtk4::Entry>()
+            .unwrap();
+        let text = find::<gtk4::Entry>(&page, Some("dom-text")).unwrap();
+        find::<gtk4::ToggleButton>(&page, Some("dom-toggle"))
+            .unwrap()
+            .set_active(true);
+        let selected = || find::<gtk4::Button>(&page, Some("dom-selected"));
+        assert!(wait_until(WAIT, || selected().is_some()));
+        let edit = |op: &str, suffix: &str, expected: &str| {
+            let old = selected().unwrap();
+            find::<gtk4::Button>(&page, Some(&format!("dom-{op}")))
+                .unwrap()
+                .emit_clicked();
+            assert!(
+                wait_until(WAIT, || selected().is_some_and(|b| b != old)
+                    && selector.text().ends_with(suffix)),
+                "{op}: {}",
+                selector.text()
+            );
+            let ok = Rc::new(Cell::new(false));
+            let check = ok.clone();
+            view.web.evaluate_javascript(
+                "document.body.textContent.trim()",
+                None,
+                None,
+                gio::Cancellable::NONE,
+                {
+                    let expected = expected.to_string();
+                    move |v| check.set(v.unwrap().to_str().as_str() == expected)
+                },
+            );
+            assert!(wait_until(WAIT, || ok.get()), "{op}: {expected}");
+        };
+        text.set_text("Second");
+        edit("add", ":nth-child(2)", "FirstSecond");
+        text.set_text("Updated");
+        edit("text", ":nth-child(2)", "FirstUpdated");
+        edit("up", ":nth-child(1)", "UpdatedFirst");
+        screenshot("dom-editor");
+        edit("down", ":nth-child(2)", "FirstUpdated");
+        edit("remove", ":nth-child(2)", "First");
+        edit("undo", ":nth-child(2)", "FirstUpdated");
+        edit("undo", ":nth-child(1)", "UpdatedFirst");
+        edit("undo", ":nth-child(2)", "FirstUpdated");
+        edit("undo", ":nth-child(2)", "FirstSecond");
+        edit("undo", ":nth-child(2)", "First");
     }
 
     #[gtk4::test]
