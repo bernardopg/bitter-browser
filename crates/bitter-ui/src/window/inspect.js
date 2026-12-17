@@ -1,12 +1,51 @@
 // Shared by the GTK panels and the isolated debugger. Arguments are JSON data.
 // `limit` caps the storage entries read and `clip` the length of a value;
 // `list` reads every entry after a change, not only the key changed.
-({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = []}) => {
+({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = [], edit}) => {
   if (panel === "Elements") {
-    const nodes = document.querySelectorAll(selector);
-    const node = nodes[0];
+    const undoing = tree && action === 'dom' && edit.op === 'undo';
+    const nodes = document.querySelectorAll(undoing ? 'body' : selector);
+    let node = nodes[0];
     if (!node) throw new Error("No element matches this selector");
-    if (tree && (action === "select" || action === "highlight")) {
+    if (tree && action === 'dom') {
+      const history = globalThis.bitterUndo ??= [];
+      const target = node;
+      const parent = target.parentElement, next = target.nextSibling;
+      const safe = /^(div|span|p|section|article|header|footer|main|aside|nav|h[1-6]|ol|ul|li|strong|em|small|b|i|label|button|a|pre|code|blockquote|figure|figcaption)$/;
+      if (undoing) {
+        const undo = history.pop();
+        if (!undo) throw new Error('No DOM edit to undo');
+        node = undo();
+      } else if (edit.op === 'add') {
+        const tag = edit.tag.trim().toLowerCase();
+        if (!safe.test(tag) || !(safe.test(node.localName) || node === document.body))
+          throw new Error('Choose a content container and a basic HTML tag');
+        const child = document.createElement(tag);
+        child.textContent = edit.text;
+        target.append(child);
+        history.push(() => { if (child.parentElement === target) child.remove(); return target; });
+        node = child;
+      } else if (!parent || target === document.body || !document.body?.contains(target)) {
+        throw new Error('Select an element inside the body');
+      } else if (edit.op === 'text') {
+        if (target.childElementCount || !safe.test(target.localName)) throw new Error('Select a text-only HTML element');
+        const before = Array.from(target.childNodes);
+        target.textContent = edit.text;
+        history.push(() => { target.replaceChildren(); for (const child of before) target.append(child); return target; });
+      } else {
+        if (edit.op === 'remove') { target.remove(); node = parent; }
+        else if (edit.op === 'up' && target.previousElementSibling) parent.insertBefore(target,target.previousElementSibling);
+        else if (edit.op === 'down' && target.nextElementSibling) parent.insertBefore(target,target.nextElementSibling.nextSibling);
+        else throw new Error('No sibling in that direction');
+        history.push(() => {
+          if (!parent.isConnected) return document.body;
+          parent.insertBefore(target,next?.parentNode === parent ? next : null);
+          return target;
+        });
+      }
+      if (history.length > 25) history.shift();
+      if (!node.isConnected) node = document.body;
+    } else if (tree && (action === "select" || action === "highlight")) {
       // Paint only a temporary outline. No overlay nodes or inline styles
       // are added to the page, even when selection changes rapidly.
       const mark = (el, color) => el.animate(
@@ -235,7 +274,9 @@
       const describe = (el, depth, selector) => ({
         depth, selector, current: el === node, count: el.childElementCount,
         label: el.localName + (el.id ? "#" + el.id.slice(0, 80) : "") +
-          Array.from(el.classList).slice(0, 3).map(c => "." + c.slice(0, 40)).join("")
+          Array.from(el.classList).slice(0, 3).map(c => "." + c.slice(0, 40)).join("") +
+          (!el.childElementCount && el.firstChild?.nodeType === Node.TEXT_NODE && !/^(script|style)$/i.test(el.localName)
+            ? "  " + el.firstChild.data.slice(0,80).trim() : "")
       });
       for (const [i, el] of chain.entries()) {
         if (i) path += ">:nth-child(" + (Array.prototype.indexOf.call(el.parentElement.children,el)+1) + ")";
@@ -245,7 +286,8 @@
         branch.push(describe(node.children[i], chain.length, path + ">:nth-child(" + (i+1) + ")"));
     }
     return {
-      rules, partial, layout, branch: tree ? branch : undefined, matches: nodes.length, element: node.tagName, id: node.id,
+      selectedPath: tree && action === 'dom' ? branch.find(el => el.current)?.selector : undefined,
+      rules, partial, layout, branch: tree ? branch : undefined, matches: action === 'dom' ? 1 : nodes.length, element: node.tagName, id: node.id,
       attributes: Object.fromEntries(Array.from(node.attributes).slice(0,100).map(a=>[a.name,a.value.slice(0,1024)])),
       box: {x:box.x, y:box.y, width:box.width, height:box.height},
       computed: Object.fromEntries([...new Set(properties.filter(Boolean))].slice(0, 180)

@@ -46,6 +46,17 @@ but the editor starts from the CSS size, including padding and borders.
 The grid button toggles a persistent [layout overlay](#inspect-the-layout-on-the-page).
 Reload to discard style edits.
 
+## Edit the DOM
+
+Select a container in **Elements** and press **DOM**. Enter a basic HTML
+tag such as `div` and plain text, then press **+** to append a child.
+The new child becomes the selection. The pencil replaces text on a leaf,
+the arrows move the element between siblings, and the trash button removes
+it and selects its parent. Use the curved arrow to undo up to 25 edits.
+Undo belongs to this document and panel session. Reloading loses edits.
+
+![DOM toolbar with the updated div selected above its sibling](assets/devtools/dom-editor.png)
+
 ## Compare document order with layout
 
 Select a grid or flex container in **Elements → Layout**. The numbered

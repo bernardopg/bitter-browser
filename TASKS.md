@@ -57,7 +57,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-05](#dev-05--network-panel) | Network panel | P1 | M6 | Agent | In progress |
 | [DEV-09](#dev-09--verification-of-the-developer-tools) | Verification of the developer tools | P1 | M7 | Agent | In progress |
 | [DEV-10](#dev-10--documentation-of-the-developer-tools) | Documentation of the developer tools | P1 | M7 | Agent | In progress |
-| [DEV-11](#dev-11--elements-and-layout) | Elements and layout | P0 | M8 | Agent | In progress |
 | [DEV-12](#dev-12--css-editor) | CSS editor | P0 | M8 | Agent | Not started |
 | [DEV-13](#dev-13--device-mode) | Device mode | P0 | M8 | Agent | Not started |
 | [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
@@ -910,16 +909,6 @@ publication are pending.
 
 For each visible change, include a guide example and review real light and
 dark captures in a wide and narrow dock. Test on local fixtures.
-
-### DEV-11 — Elements and layout
-
-P0 · M8 · Depends: DEV-08.1 · Agent
-
-**Status:** In progress. `dev/dev-11-2-layout-overlay` adds a persistent overlay to the layout map of DEV-11.1. DOM editing follows separately.
-
-- [x] **DEV-11.1 — Layout map.** Grid and Flexbox show measured item positions, dimensions, gaps and alignment. Verified 2026-12-17: `layout_map_tracks_grid_spans_and_reversed_flex_items` covers spans, gap hit testing, reversed items and switching to an ordinary element. [Guide and captures](docs/developer-tools.md#compare-document-order-with-layout).
-- [x] **DEV-11.2 — Persistent overlay.** Named areas, numbered grid lines and flex axes follow scroll and resize, and clear on toggle, navigation and dock close without changing page layout. Verified 2026-12-17: `overlay_follows_layout_without_touching_the_document` and light/dark captures with bottom and right docks. [Examples and limits](docs/developer-tools.md#inspect-the-layout-on-the-page).
-- [ ] **DEV-11.3 — DOM editing.** Done when creating, moving, editing and deleting nodes updates the tree, preserves a valid selection and supports undo on the fixture.
 
 ### DEV-12 — CSS editor
 
