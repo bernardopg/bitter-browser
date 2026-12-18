@@ -8,10 +8,10 @@ use webkit6::prelude::*;
 type Resources = Rc<RefCell<Vec<(String, webkit6::WebResource)>>>;
 
 #[derive(Default)]
-pub struct Stylesheets(RefCell<Resources>);
+pub struct Stylesheets(RefCell<Resources>, std::cell::Cell<bool>);
 
 impl Stylesheets {
-    pub fn watch(web: &webkit6::WebView, settings: &webkit6::Settings) -> Rc<Self> {
+    pub fn watch(web: &webkit6::WebView) -> Rc<Self> {
         let sheets = Rc::new(Self::default());
         let current = Rc::downgrade(&sheets);
         web.connect_load_changed(move |_, event| {
@@ -22,15 +22,11 @@ impl Stylesheets {
             }
         });
         let current = Rc::downgrade(&sheets);
-        let settings = settings.clone();
         web.connect_resource_load_started(move |_, resource, request| {
-            if !settings.enables_developer_extras() {
-                return;
-            }
             let (Some(current), Some(url)) = (current.upgrade(), request.uri()) else {
                 return;
             };
-            if url.len() > 8192 {
+            if !current.1.get() || url.len() > 8192 {
                 return;
             }
             // Late replies from a previous navigation cannot enter the new list.
@@ -53,6 +49,13 @@ impl Stylesheets {
             });
         });
         sheets
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        self.1.set(enabled);
+        if !enabled {
+            self.clear();
+        }
     }
 
     pub fn clear(&self) {

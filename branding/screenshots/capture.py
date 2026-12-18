@@ -176,8 +176,7 @@ class Shot:
         time.sleep(1.2)
 
     def capture(self, name):
-        """Captures the screen area of the browser window, so dialogs and
-        the command palette (separate windows) are included."""
+        """Captures the browser with its in-window dialogs."""
         time.sleep(1.5)
         OUT.mkdir(exist_ok=True)
         geometry = dict(line.split("=", 1) for line in
@@ -186,20 +185,6 @@ class Shot:
         subprocess.run(["import", "-window", "root", "-crop", crop, "+repage",
                         str(OUT / f"{name}.png")], check=True)
         print("captured", name, flush=True)
-
-    def center_popups(self):
-        """Centers windows the browser opened over the main one (the command
-        palette). Xvfb has no window manager to place them."""
-        main = dict(line.split("=", 1) for line in
-                    xdotool("getwindowgeometry", "--shell", self.window).splitlines())
-        for found in xdotool("search", "--onlyvisible", "--pid", str(self.process.pid), "--name", "").split():
-            if found == self.window:
-                continue
-            g = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", found).splitlines())
-            x = int(main["X"]) + (int(main["WIDTH"]) - int(g["WIDTH"])) // 2
-            y = int(main["Y"]) + int(int(main["HEIGHT"]) * 0.16)
-            xdotool("windowmove", found, str(x), str(y))
-        time.sleep(1)
 
     def visit_tabs(self, count):
         """Selects every tab of the workspace once, so each one loads and
@@ -258,7 +243,7 @@ def run(binary):
          second=SECOND[:2], sidebar=True)
     shot("palette-dark", "dark", "main", 1, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("ctrl+l"),
-                  lambda s: s.key("ctrl+k"), lambda s: s.type("tab"), lambda s: s.center_popups()])
+                  lambda s: s.key("ctrl+k"), lambda s: s.type("tab")])
     # The New Tab and History pages show the icons of the sites the engine
     # has seen: every listed site is opened once, then the page is reloaded.
     everything = MAIN + SECOND[:2]
@@ -270,7 +255,7 @@ def run(binary):
          second=everything + ["bitter://history"],
          actions=[lambda s: s.visit_tabs(len(everything) + 1), lambda s: s.key("ctrl+r"),
                   lambda s: time.sleep(2)])
-    # The Web Inspector docked under a documentation page.
+    # Bitter DevTools docked under a documentation page.
     shot("devtools-dark", "dark", "main", 1, 0,
          actions=[lambda s: s.visit_tabs(len(MAIN)), lambda s: s.key("F12"),
                   lambda s: time.sleep(6)])

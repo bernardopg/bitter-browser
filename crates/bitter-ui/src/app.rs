@@ -330,7 +330,7 @@ impl Session {
                 }
                 Err(error) => {
                     return self.fail(
-                        "The list of profiles could not be read",
+                        crate::i18n::tr("The list of profiles could not be read"),
                         &format!(
                             "{error}\n\nCorrect or move {}, then start Bitter Browser again.",
                             self.roots.config_root().join("profiles.json").display()
@@ -386,7 +386,7 @@ impl Session {
             };
             if let Some(error) = problem {
                 return self.fail(
-                    "The profile for automation could not be made",
+                    crate::i18n::tr("The profile for automation could not be made"),
                     &error.to_string(),
                 );
             }
@@ -405,7 +405,7 @@ impl Session {
                             .map(|entry| entry.name.as_str())
                             .collect();
                         return self.fail(
-                            "No such profile",
+                            crate::i18n::tr("No such profile"),
                             &format!(
                                 "There is no profile named “{name}”. The profiles are: {}.",
                                 known.join(", ")
@@ -450,16 +450,16 @@ impl Session {
             let _ = std::fs::remove_file(directory.join(bitter_agent::paths::REFUSED_NAME));
         }
         let question = adw::AlertDialog::builder()
-            .heading("Let a program control this window?")
-            .body(
+            .heading(crate::i18n::tr("Let a program control this window?"))
+            .body(crate::i18n::tr(
                 "A program on this computer asks to control this window. It could see and use \
                  every tab, with your profile: your sign-ins, your history and the sites you \
                  have open.\n\nAllow this only if you started that program yourself. It lasts \
                  until you close the window or the program ends it.",
-            )
+            ))
             .build();
-        question.add_response("refuse", "Refuse");
-        question.add_response("allow", "Allow");
+        question.add_response("refuse", crate::i18n::tr("Refuse"));
+        question.add_response("allow", crate::i18n::tr("Allow"));
         question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
         question.set_close_response("refuse");
         question.set_default_response(Some("refuse"));
@@ -490,10 +490,12 @@ impl Session {
             return;
         }
         let Some(directory) = bitter_agent::paths::control_dir_from_environment() else {
-            return self.notify("Sharing sign-ins needs a place for the control directory.");
+            return self.notify(crate::i18n::tr(
+                "Sharing sign-ins needs a place for the control directory.",
+            ));
         };
         if bitter_agent::paths::prepare_dir(&directory).is_err() {
-            return self.notify("The control directory cannot be used.");
+            return self.notify(crate::i18n::tr("The control directory cannot be used."));
         }
         for name in [
             bitter_agent::paths::SIGN_INS_NAME,
@@ -506,18 +508,23 @@ impl Session {
             None => return,
         };
         let question = adw::AlertDialog::builder()
-            .heading("Share your sign-ins with the Agent profile?")
-            .body(format!(
-                "A program on this computer asks for your sign-ins of {} from the profile \
+            .heading(crate::i18n::tr(
+                "Share your sign-ins with the Agent profile?",
+            ))
+            .body(
+                crate::i18n::tr(
+                    "A program on this computer asks for your sign-ins of {hosts} from the profile \
                  “{profile}”. They are copied into the Agent profile, which scripts and AI \
                  agents use: anything that drives the Agent profile can then act as you on \
                  these sites, until you sign out there.\n\nAllow this only if you started that \
                  program yourself.",
-                hosts.join(", ")
-            ))
+                )
+                .replace("{hosts}", &hosts.join(", "))
+                .replace("{profile}", &profile),
+            )
             .build();
-        question.add_response("refuse", "Refuse");
-        question.add_response("allow", "Share");
+        question.add_response("refuse", crate::i18n::tr("Refuse"));
+        question.add_response("allow", crate::i18n::tr("Share"));
         question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
         question.set_close_response("refuse");
         question.set_default_response(Some("refuse"));
@@ -567,7 +574,7 @@ impl Session {
                 tracing::warn!("The sign-ins could not be shared: {reason}");
                 let _ = std::fs::write(&refused, "");
                 if let Some(session) = session.upgrade() {
-                    session.notify("Your sign-ins could not be shared.");
+                    session.notify(crate::i18n::tr("Your sign-ins could not be shared."));
                 }
             }
         });
@@ -580,7 +587,9 @@ impl Session {
             return;
         }
         let Some(directory) = Self::attached_dir() else {
-            return self.notify("Automation needs a place for its control socket.");
+            return self.notify(crate::i18n::tr(
+                "Automation needs a place for its control socket.",
+            ));
         };
         if !allow {
             // The program that asked learns it without waiting.
@@ -625,7 +634,10 @@ impl Session {
                 self.attached.set(true);
                 window.mark_attached();
             }
-            Err(reason) => self.notify(&format!("Automation could not be turned on: {reason}")),
+            Err(reason) => self.notify(
+                &crate::i18n::tr("Automation could not be turned on: {reason}")
+                    .replace("{reason}", &reason.to_string()),
+            ),
         }
     }
 
@@ -713,18 +725,29 @@ impl Session {
     pub fn open(self: &Rc<Self>, id: &str, fallback: Option<String>) {
         self.close_current();
         let Some(entry) = self.entry(id) else {
-            return self.fail("No such profile", "This profile does not exist.");
+            return self.fail(
+                crate::i18n::tr("No such profile"),
+                crate::i18n::tr("This profile does not exist."),
+            );
         };
         let paths = match self.roots.open(id) {
             Ok(paths) => paths,
-            Err(error) => return self.fail("Browser profile unavailable", &error.to_string()),
+            Err(error) => {
+                return self.fail(
+                    crate::i18n::tr("Browser profile unavailable"),
+                    &error.to_string(),
+                );
+            }
         };
         crate::startup_step("profile directories open");
         match profile_session::plan_key_with(&entry, &paths, self.keys.as_ref(), self.storage) {
             KeyPlan::Ready(key, protection) => {
                 crate::startup_step("profile key read");
                 if let Err(error) = self.show(paths, &entry, key, protection) {
-                    self.fail("This profile could not be opened", &error.to_string());
+                    self.fail(
+                        crate::i18n::tr("This profile could not be opened"),
+                        &error.to_string(),
+                    );
                 }
             }
             KeyPlan::Failed(reason) => {
@@ -779,7 +802,8 @@ impl Session {
                                     .map(Profile::key_file)
                                     .ok_or("The profile is no longer open.")?;
                                 write_key_file(&file, &key).map_err(|error| {
-                                    format!("The key file could not be written: {error}")
+                                    crate::i18n::tr("The key file could not be written: {error}")
+                                        .replace("{error}", &error.to_string())
                                 })?;
                                 (key, Protection::KeyFile)
                             }
@@ -905,12 +929,14 @@ impl Session {
         crate::startup_step("window presented");
         let report = &unlocked.migration;
         if report.moved_anything() {
-            window.notify("Your data from the earlier version is now encrypted in this profile.");
+            window.notify(crate::i18n::tr(
+                "Your data from the earlier version is now encrypted in this profile.",
+            ));
         }
         if !report.problems.is_empty() {
-            window.notify(
+            window.notify(crate::i18n::tr(
                 "Some files of the earlier version could not be moved. They were left in place.",
-            );
+            ));
         }
         let entry = self.entry(&entry.id).unwrap_or_else(|| entry.clone());
         let automation = self.automation.borrow().clone();
@@ -953,7 +979,10 @@ impl Session {
                         paths,
                     }));
                     self.close_current();
-                    self.fail("Automation could not be turned on", &reason);
+                    self.fail(
+                        crate::i18n::tr("Automation could not be turned on"),
+                        &reason,
+                    );
                     return Ok(());
                 }
             }
@@ -987,7 +1016,12 @@ impl Session {
         };
         let paths = match self.roots.open(&entry.id) {
             Ok(paths) => paths,
-            Err(error) => return self.fail("Browser profile unavailable", &error.to_string()),
+            Err(error) => {
+                return self.fail(
+                    crate::i18n::tr("Browser profile unavailable"),
+                    &error.to_string(),
+                );
+            }
         };
         let was = entry.protection;
         let (key, protection, message) = match profile_session::rekey_profile(&paths, &old, &new) {
@@ -1003,8 +1037,12 @@ impl Session {
                     let _ = std::fs::remove_file(paths.key_file());
                 }
                 let message = match protection {
-                    Protection::Password => "The profile is now protected by the password.",
-                    _ => "The password was removed. The key is in the system keyring.",
+                    Protection::Password => {
+                        crate::i18n::tr("The profile is now protected by the password.")
+                    }
+                    _ => crate::i18n::tr(
+                        "The password was removed. The key is in the system keyring.",
+                    ),
                 };
                 (new, protection, message.to_owned())
             }
@@ -1017,14 +1055,19 @@ impl Session {
                 (
                     old,
                     was.unwrap_or(protection),
-                    "The profile's protection could not be changed. Nothing was changed."
-                        .to_owned(),
+                    crate::i18n::tr(
+                        "The profile's protection could not be changed. Nothing was changed.",
+                    )
+                    .to_owned(),
                 )
             }
         };
         match self.show(paths, &entry, key, protection) {
             Ok(()) => self.notify(&message),
-            Err(error) => self.fail("This profile could not be opened", &error.to_string()),
+            Err(error) => self.fail(
+                crate::i18n::tr("This profile could not be opened"),
+                &error.to_string(),
+            ),
         }
     }
 }
@@ -1111,10 +1154,12 @@ impl ProfileHost for Host {
     fn remove(&self, id: &str) -> Result<(), String> {
         let session = self.0.upgrade().ok_or(CLOSING)?;
         if self.current() == id {
-            return Err("Switch to another profile before removing this one.".to_owned());
+            return Err(
+                crate::i18n::tr("Switch to another profile before removing this one.").to_owned(),
+            );
         }
         if id == DEFAULT_PROFILE {
-            return Err("The default profile cannot be removed.".to_owned());
+            return Err(crate::i18n::tr("The default profile cannot be removed.").to_owned());
         }
         // The data goes first: a listed profile without data is harmless,
         // data without a list entry would stay on disk unseen.
@@ -1156,7 +1201,10 @@ impl ProfileHost for Host {
                 session
                     .keys
                     .keyring_store(&id, &name, &key)
-                    .map_err(|error| format!("The password was kept: {error}."))?;
+                    .map_err(|error| {
+                        crate::i18n::tr("The password was kept: {error}.")
+                            .replace("{error}", &error.to_string())
+                    })?;
                 (key, Protection::Keyring)
             }
         };
@@ -1169,7 +1217,11 @@ impl BitterApp {
     pub fn new() -> Self {
         let app = adw::Application::builder()
             .application_id("br.com.bebitterbebetter.browser.Bitter")
-            .flags(gio::ApplicationFlags::HANDLES_OPEN)
+            .flags(if std::env::var_os("BITTER_DEBUG_PROJECT").is_some() {
+                gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::NON_UNIQUE
+            } else {
+                gio::ApplicationFlags::HANDLES_OPEN
+            })
             .build();
         let startup_failed = Rc::new(Cell::new(false));
         app.add_main_option(
@@ -1490,7 +1542,11 @@ impl BitterApp {
                         Err(detail) => {
                             failure.set(true);
                             tracing::error!("Browser profile unavailable: {detail}");
-                            return startup_error(app, "Browser profile unavailable", &detail);
+                            return startup_error(
+                                app,
+                                crate::i18n::tr("Browser profile unavailable"),
+                                &detail,
+                            );
                         }
                     };
                     let automation = automation.borrow_mut().take();
@@ -1695,7 +1751,7 @@ fn startup_error(app: &adw::Application, heading: &str, detail: &str) {
         .description(glib::markup_escape_text(detail))
         .build();
     let close = gtk4::Button::builder()
-        .label("Close Bitter Browser")
+        .label(crate::i18n::tr("Close Bitter Browser"))
         .halign(gtk4::Align::Center)
         .css_classes(["pill"])
         .build();

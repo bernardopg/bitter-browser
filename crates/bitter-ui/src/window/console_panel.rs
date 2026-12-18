@@ -57,8 +57,8 @@ fn level_bit(level: &str) -> u8 {
 }
 
 /// The level in words, for the tooltip and the accessible name.
-fn level_word(level: &str) -> &'static str {
-    match level {
+pub(super) fn level_word(level: &str) -> &'static str {
+    crate::i18n::tr(match level {
         "error" => "Error",
         "warn" | "warning" => "Warning",
         "info" => "Info",
@@ -67,7 +67,7 @@ fn level_word(level: &str) -> &'static str {
         RESULT => "Result",
         PROPERTY => "Property",
         _ => "Log",
-    }
+    })
 }
 
 /// The icon of a level and its style class (brand book, "Console
@@ -431,11 +431,11 @@ impl Console {
                     lines.push(property(format!("… {} more", thousands(more)), None));
                 }
                 if lines.is_empty() {
-                    lines.push(property("No properties".into(), None));
+                    lines.push(property(crate::i18n::tr("No properties").into(), None));
                 }
             }
             None => lines.push(property(
-                "The page no longer holds this object.".into(),
+                crate::i18n::tr("The page no longer holds this object.").into(),
                 None,
             )),
         }
@@ -482,9 +482,9 @@ impl Console {
             let text = self.filter.text.borrow();
             self.unmatched
                 .set_description(Some(&glib::markup_escape_text(&if text.is_empty() {
-                    "No message has one of the chosen levels.".to_owned()
+                    crate::i18n::tr("No message has one of the chosen levels.").to_owned()
                 } else {
-                    format!("Nothing matches “{text}”.")
+                    crate::i18n::tr("Nothing matches “{text}”.").replace("{text}", &text)
                 })));
             "unmatched"
         } else {
@@ -502,7 +502,7 @@ impl Drop for Console {
 
 /// The widgets of a row, made once and filled for each line it shows: the
 /// level's icon, the expander, the message, the repeat count, the source
-/// and the time. A click on the source opens the Web Inspector of `view`.
+/// and the time. A click on the source opens Debug of `view`.
 fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("devtools-row");
@@ -554,11 +554,12 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     source.add_css_class("flat");
     source.add_css_class("devtools-source");
     let tab = view.clone();
+    let location = source_text.clone();
     source.connect_clicked(move |_| {
-        if let Some(view) = tab.upgrade() {
-            // Not while the row that was clicked still handles the click:
-            // the inspector takes over the dock.
-            glib::idle_add_local_once(move || super::panels::open_web_inspector(&view));
+        if let Some(view) = tab.upgrade()
+            && let Some(panels) = view.panels.borrow().as_ref()
+        {
+            super::panels::debug::open(&panels.stack, &location.text());
         }
     });
     let time = gtk4::Label::builder().valign(gtk4::Align::Start).build();
@@ -635,9 +636,9 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     expander.set_can_focus(expandable);
     expander.update_state(&[gtk4::accessible::State::Hidden(!expandable)]);
     let (expander_icon, action) = if line.expanded {
-        ("pan-down-symbolic", "Collapse")
+        ("pan-down-symbolic", crate::i18n::tr("Collapse"))
     } else {
-        ("pan-end-symbolic", "Expand")
+        ("pan-end-symbolic", crate::i18n::tr("Expand"))
     };
     if expander.icon_name().as_deref() != Some(expander_icon) {
         expander.set_icon_name(expander_icon);
@@ -664,10 +665,7 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     source.set_visible(!line.source.is_empty());
     source_text.set_label(&line.source);
     source.set_tooltip_text(Some(&source_tip(&line.source)));
-    source.update_property(&[gtk4::accessible::Property::Label(&format!(
-        "Open the Web Inspector: {}",
-        line.source
-    ))]);
+    source.update_property(&[gtk4::accessible::Property::Label(&source_tip(&line.source))]);
     time.set_label(&time_of_day(line.time));
     let mut name = format!("{word}: {first_line}");
     if line.count > 1 {
@@ -689,8 +687,8 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
 /// The tooltip of a source: what a click does, and what it cannot do.
 fn source_tip(source: &str) -> String {
     format!(
-        "{source}\nOpen the Web Inspector. It cannot be sent to this line: \
-         find the file in its Sources tab."
+        "{source}\n{}",
+        crate::i18n::tr("Show matching messages in Debug")
     )
 }
 
@@ -698,14 +696,14 @@ fn source_tip(source: &str) -> String {
 fn level_menu(filter: &Rc<Filter>, changed: impl Fn() + 'static) -> gtk4::MenuButton {
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     let button = gtk4::MenuButton::builder()
-        .label("All Levels")
-        .tooltip_text("Show messages of these levels")
+        .label(crate::i18n::tr("All Levels"))
+        .tooltip_text(crate::i18n::tr("Show messages of these levels"))
         .build();
     button.add_css_class("flat");
     let changed = Rc::new(changed);
     for (bit, label) in LEVELS {
         let check = gtk4::CheckButton::builder()
-            .label(label)
+            .label(crate::i18n::tr(label))
             .active(filter.levels.get() & bit != 0)
             .build();
         let (filter, changed, shown) = (filter.clone(), changed.clone(), button.downgrade());
@@ -718,9 +716,9 @@ fn level_menu(filter: &Rc<Filter>, changed: impl Fn() + 'static) -> gtk4::MenuBu
             filter.levels.set(levels);
             if let Some(button) = shown.upgrade() {
                 button.set_label(match levels {
-                    ALL_LEVELS => "All Levels",
-                    0 => "No Levels",
-                    _ => "Some Levels",
+                    ALL_LEVELS => crate::i18n::tr("All Levels"),
+                    0 => crate::i18n::tr("No Levels"),
+                    _ => crate::i18n::tr("Some Levels"),
                 });
             }
             changed();
@@ -750,7 +748,7 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
     );
     let row = super::panels::toolbar();
     let search = gtk4::SearchEntry::builder()
-        .placeholder_text("Filter by message or source")
+        .placeholder_text(crate::i18n::tr("Filter by message or source"))
         .hexpand(true)
         .build();
     row.append(&search);
@@ -2134,9 +2132,9 @@ mod tests {
     }
 
     /// DEV-04.4: an error no script caught and a rejected promise show
-    /// their stacks, and a click on their source opens the Web Inspector.
+    /// their stacks, and a click on their source opens Debug.
     #[gtk4::test]
-    fn errors_show_their_stack_and_open_the_web_inspector() {
+    fn errors_show_their_stack_and_open_native_debug() {
         let f = Fixture::new();
         f.window.window.set_size_request(1200, 900);
         let site = site();
@@ -2176,24 +2174,20 @@ mod tests {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         screenshot("console-errors-dark");
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
-        // The source is a link to the Web Inspector, which cannot be sent to
-        // the line: the tooltip says so.
         let source = source_of(&row_starting(&console, "Uncaught Error: boom"));
-        assert!(source.is_visible());
-        let tip = source.tooltip_text().unwrap();
-        assert!(tip.starts_with(&uncaught.source), "{tip}");
-        assert!(tip.contains("cannot be sent to this line"), "{tip}");
+        assert!(source.tooltip_text().unwrap().starts_with(&uncaught.source));
         source.emit_clicked();
-        let inspector = view.web.inspector().unwrap();
-        assert!(
-            wait_until(WAIT, || view.dock.end_child().is_some()
-                && view.dock.end_child()
-                    == inspector.web_view().map(|web| web.upcast())),
-            "the inspector did not open"
+        assert_eq!(
+            view.panels
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .stack
+                .visible_child_name()
+                .as_deref(),
+            Some("debug")
         );
-        inspector.close();
-        assert!(wait_until(WAIT, || view.panels.borrow().is_none()
-            && !view.recording.get()));
+        assert!(view.recording.get());
     }
 
     /// DEV-04.6 and ADR 0002, finding 2: *Clear Browsing Data* empties

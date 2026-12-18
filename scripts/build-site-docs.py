@@ -60,6 +60,8 @@ GUIDES = [
      "How startup, navigation, memory and long runs are measured, and the latest results.", "Project"),
     ("support", "docs/support.md", "Release and support contract",
      "What is supported, with the CI job behind each system, runtime policy and defaults.", "Project"),
+    ("sandbox", "docs/sandbox.md", "Sandbox and page boundaries",
+     "Sandbox layers, permissions and measurements by package and architecture.", "Project"),
     ("threat-model", "docs/threat-model.md", "Threat model",
      "Trust boundaries, threats and what is verified.", "Project"),
     ("changelog", "CHANGELOG.md", "Changelog",

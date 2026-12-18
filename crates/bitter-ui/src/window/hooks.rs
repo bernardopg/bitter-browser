@@ -81,7 +81,7 @@ impl Browser {
             types |= WebsiteDataTypes::DISK_CACHE | WebsiteDataTypes::MEMORY_CACHE;
         }
         let Some(manager) = self.network.website_data_manager() else {
-            done(Err("Website data is unavailable".into()));
+            done(Err(crate::i18n::tr("Website data is unavailable").into()));
             return;
         };
         let timespan = request.since.map_or(0, |since| {
@@ -117,17 +117,16 @@ impl Browser {
         let (bytes, message) = match kind {
             ExportKind::Bookmarks => (
                 backup::bookmarks_to_html(&bookmarks).into_bytes(),
-                format!("Exported {}", count(bookmarks.len(), "bookmark")),
+                crate::i18n::tr("Exported {items}")
+                    .replace("{items}", &count(bookmarks.len(), "bookmark")),
             ),
             ExportKind::Backup => {
                 let history = self.history.export().map_err(|error| error.to_string())?;
                 (
                     backup::to_json(&bookmarks, &history, glib::real_time() / 1_000_000),
-                    format!(
-                        "Exported {} and {}",
-                        count(bookmarks.len(), "bookmark"),
-                        count_entries(history.len())
-                    ),
+                    crate::i18n::tr("Exported {bookmarks} and {history}")
+                        .replace("{bookmarks}", &count(bookmarks.len(), "bookmark"))
+                        .replace("{history}", &count_entries(history.len())),
                 )
             }
         };
@@ -150,13 +149,19 @@ impl Browser {
         if let Some(tab) = self.active() {
             self.refresh_bookmark(&tab.uri());
         }
-        let mut message = format!("Imported {}", count(bookmarks.added, "bookmark"));
+        let mut message = crate::i18n::tr("Imported {items}")
+            .replace("{items}", &count(bookmarks.added, "bookmark"));
         if !backup.history.is_empty() {
-            message.push_str(&format!(" and {}", count_entries(history.added)));
+            message.push_str(
+                &crate::i18n::tr(" and {items}").replace("{items}", &count_entries(history.added)),
+            );
         }
         let kept = bookmarks.kept + history.kept;
         if kept > 0 {
-            message.push_str(&format!("; {kept} already here"));
+            message.push_str("; ");
+            message.push_str(
+                &crate::i18n::tr("{kept} already here").replace("{kept}", &kept.to_string()),
+            );
         }
         Ok(message)
     }
@@ -241,7 +246,7 @@ impl Hooks for BrowserHooks {
     fn export(&self, kind: ExportKind, path: &Path) -> Result<String, String> {
         match self.0.upgrade() {
             Some(browser) => browser.export(kind, path),
-            None => Err(CLOSED.into()),
+            None => Err(crate::i18n::tr(CLOSED).into()),
         }
     }
 
@@ -257,7 +262,7 @@ impl Hooks for BrowserHooks {
     fn import_backup(&self, path: &Path) -> Result<String, String> {
         match self.0.upgrade() {
             Some(browser) => browser.import_backup(path),
-            None => Err(CLOSED.into()),
+            None => Err(crate::i18n::tr(CLOSED).into()),
         }
     }
 
@@ -266,7 +271,7 @@ impl Hooks for BrowserHooks {
     }
 
     fn set_start_address(&self, address: Option<String>) -> Result<(), String> {
-        let browser = self.0.upgrade().ok_or(CLOSED)?;
+        let browser = self.0.upgrade().ok_or(crate::i18n::tr(CLOSED))?;
         let page = match address {
             Some(address) => bitter_core::new_tab::StartPage::Address(address),
             None => bitter_core::new_tab::StartPage::Builtin,
@@ -283,7 +288,7 @@ impl Hooks for BrowserHooks {
     fn clear_data(&self, request: ClearRequest, done: Box<dyn FnOnce(Result<(), String>)>) {
         match self.0.upgrade() {
             Some(browser) => browser.clear_data(request, done),
-            None => done(Err(CLOSED.into())),
+            None => done(Err(crate::i18n::tr(CLOSED).into())),
         }
     }
 }
@@ -292,15 +297,15 @@ const CLOSED: &str = "The browser window closed";
 
 fn count(count: usize, noun: &str) -> String {
     match count {
-        1 => format!("1 {noun}"),
-        count => format!("{count} {noun}s"),
+        1 => format!("1 {}", crate::i18n::tr(noun)),
+        count => format!("{count} {}", crate::i18n::tr(&format!("{noun}s"))),
     }
 }
 
 fn count_entries(entries: usize) -> String {
     match entries {
-        1 => "1 history entry".to_owned(),
-        entries => format!("{entries} history entries"),
+        1 => format!("1 {}", crate::i18n::tr("history entry")),
+        entries => format!("{entries} {}", crate::i18n::tr("history entries")),
     }
 }
 

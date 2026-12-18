@@ -417,7 +417,10 @@ jobs:
           path: pkgs
       - name: Install the package and the test tools
         run: |
-          scripts/ci-apt-install.sh dbus xvfb xauth xdotool openssl "./pkgs/bitter-browser_${VERSION}-1_amd64.deb"
+          scripts/ci-apt-install.sh dbus xvfb xauth xdotool openssl at-spi2-core \
+            gir1.2-atspi-2.0 python3-gi libglib2.0-bin "./pkgs/bitter-browser_${VERSION}-1_amd64.deb"
+      - name: Verify English and Portuguese in the installed package
+        run: scripts/headless-session.sh -- timeout 120s /usr/bin/python3 scripts/check-installed-locale.py
       - name: Drive the installed browser
         run: |
           scripts/headless-session.sh --screen 1440x1000x24 -- \

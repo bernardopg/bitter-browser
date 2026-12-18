@@ -1,4 +1,5 @@
 pub mod pins;
+mod quick_access;
 pub mod tab_item;
 pub mod tab_list;
 pub mod workspace;
@@ -14,11 +15,10 @@ pub struct Sidebar {
     pins: pins::Pins,
     profile_button: gtk4::Button,
     profile_avatar: adw::Avatar,
-    profile_name: gtk4::Label,
 }
 
 impl Sidebar {
-    pub fn new() -> Self {
+    pub fn new(store: bitter_core::vault::Store) -> Self {
         let container = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .hexpand(false)
@@ -32,7 +32,7 @@ impl Sidebar {
             .tooltip_text(crate::commands::tooltip("New Tab", "new_tab"))
             .child(
                 &adw::ButtonContent::builder()
-                    .label("New Tab")
+                    .label(crate::i18n::tr("New Tab"))
                     .icon_name("list-add-symbolic")
                     .halign(gtk4::Align::Start)
                     .build(),
@@ -42,7 +42,7 @@ impl Sidebar {
             .build();
         let new_folder_button = gtk4::Button::builder()
             .icon_name("folder-new-symbolic")
-            .tooltip_text("New Folder")
+            .tooltip_text(crate::i18n::tr("New Folder"))
             .action_name("win.new_folder")
             .css_classes(["flat"])
             .valign(gtk4::Align::Center)
@@ -62,19 +62,17 @@ impl Sidebar {
 
         let pins = pins::Pins::new();
         // The profile in use, at the foot of the sidebar; opens the list.
-        let profile_avatar = adw::Avatar::builder().size(22).show_initials(true).build();
-        let profile_name = gtk4::Label::builder()
-            .xalign(0.0)
-            .hexpand(true)
-            .ellipsize(gtk4::pango::EllipsizeMode::End)
+        let profile_avatar = adw::Avatar::builder()
+            .size(20)
+            .valign(gtk4::Align::Center)
+            .halign(gtk4::Align::Center)
+            .show_initials(true)
             .build();
-        let profile_content = gtk4::Box::builder().spacing(8).build();
-        profile_content.append(&profile_avatar);
-        profile_content.append(&profile_name);
         let profile_button = gtk4::Button::builder()
-            .child(&profile_content)
+            .child(&profile_avatar)
+            .hexpand(true)
             .action_name("win.profiles")
-            .tooltip_text("Profiles")
+            .tooltip_text(crate::i18n::tr("Profiles"))
             .css_classes(["flat", "profile-button"])
             .visible(false)
             .build();
@@ -84,7 +82,7 @@ impl Sidebar {
         container.append(pins.widget());
         container.append(&creation);
         container.append(&scrolled_window);
-        container.append(&profile_button);
+        container.append(&quick_access::build(&profile_button, store));
 
         Self {
             container,
@@ -94,7 +92,6 @@ impl Sidebar {
             pins,
             profile_button,
             profile_avatar,
-            profile_name,
         }
     }
 
@@ -119,18 +116,23 @@ impl Sidebar {
     }
 
     /// Shows which profile the window belongs to.
+    pub fn avatar(&self) -> adw::Avatar {
+        self.profile_avatar.clone()
+    }
+
     pub fn set_profile(&self, name: &str, color: u8) {
         self.profile_avatar.set_text(Some(name));
-        self.profile_name.set_label(name);
+
         for index in 0..bitter_core::profiles::COLORS {
             self.profile_button
                 .remove_css_class(&format!("profile-color-{index}"));
         }
         self.profile_button
             .add_css_class(&format!("profile-color-{color}"));
-        let label = format!("Profile: {name}");
+        let label = format!("{}: {name}", crate::i18n::tr("Profile"));
         self.profile_button
             .update_property(&[gtk4::accessible::Property::Label(&label)]);
+        self.profile_button.set_tooltip_text(Some(&label));
         self.profile_button.set_visible(true);
     }
 
@@ -138,6 +140,6 @@ impl Sidebar {
     pub fn profile_label(&self) -> Option<String> {
         self.profile_button
             .is_visible()
-            .then(|| self.profile_name.label().to_string())
+            .then(|| self.profile_avatar.text().unwrap_or_default().to_string())
     }
 }

@@ -13,12 +13,12 @@
 # xvfb-run picks the number before Xvfb takes the lock, and -displayfd turns
 # the lock off, so Xvfb then replaces the socket of any display whose server
 # has no abstract socket (Hyprland's Xwayland on :0) and deletes it at exit.
-# --screen sets the screen (default 1280x1024x24). scripts/headless-session-check.py
+# --screen sets the screen (X11 defaults to 1280x1024x24). scripts/headless-session-check.py
 # checks that parallel sessions get displays of their own.
 #
 # --wayland runs a headless Weston compositor (kiosk shell, no screen, no
 # input devices) instead of Xvfb, and sets GDK_BACKEND=wayland. BITTER_WESTON
-# names another Weston executable.
+# names another Weston executable. The default matches CI (1440x1000x24).
 #
 # --broadway runs GTK's Broadway display daemon (gtk4-broadwayd) instead of
 # Xvfb, and sets GDK_BACKEND=broadway and BROADWAY_DISPLAY. This is the
@@ -115,7 +115,9 @@ if [ -n "$wayland" ]; then
     # A compositor of the session's own, with its socket in the private
     # runtime directory: nothing reaches the desktop's display.
     unset DISPLAY
-    size=${screen:-1280x1024x24}
+    # Weston rejects clients larger than the output. The Network and Storage
+    # tests request 1400px to exercise their wide layout.
+    size=${screen:-1440x1000x24}
     width=${size%%x*}
     rest=${size#*x}
     height=${rest%%x*}

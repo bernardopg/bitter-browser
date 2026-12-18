@@ -40,13 +40,7 @@ struct Unloaded {
     muted: bool,
 }
 
-/// The window the Web Inspector of a tab shows in when it is not docked.
-pub struct InspectorWindow {
-    pub window: adw::Window,
-    pub title: adw::WindowTitle,
-}
-
-/// Bitter DevTools of a tab, docked where the Web Inspector docks.
+/// Bitter DevTools of a tab, in a single dock.
 pub struct DevtoolsPanels {
     /// The dock's end child: the panels' toolbar and the panels.
     pub frame: gtk4::Box,
@@ -61,27 +55,12 @@ pub struct DevtoolsPanels {
     pub keep: Vec<std::rc::Rc<dyn std::any::Any>>,
 }
 
-impl Drop for InspectorWindow {
-    /// The window goes with its tab: GTK would keep an open window alive.
-    /// The inspector's view leaves it first, so WebKit can place it again.
-    fn drop(&mut self) {
-        if let Some(content) =
-            adw::prelude::AdwWindowExt::content(&self.window).and_downcast::<adw::ToolbarView>()
-        {
-            content.set_content(None::<&gtk4::Widget>);
-        }
-        self.window.destroy();
-    }
-}
-
 pub struct TabView {
     /// The widget shown in the browser's page stack.
     pub root: gtk4::Overlay,
     pages: gtk4::Stack,
     /// The page and, when it is docked, the Web Inspector.
     pub dock: gtk4::Paned,
-    /// The browser's window of the Web Inspector, when it is not docked.
-    pub inspector_window: RefCell<Option<InspectorWindow>>,
     /// The browser is moving the dock's handle: not the person's size.
     pub placing_inspector: Rc<Cell<bool>>,
     pub web: WebView,
@@ -138,6 +117,18 @@ impl Tab {
             private,
             last_shown: Cell::new(Instant::now()),
             unloaded: Default::default(),
+        }
+    }
+
+    pub fn internal_title(uri: &str, private: bool) -> Option<&'static str> {
+        use crate::i18n::tr;
+        match uri {
+            bitter_core::session::HOME_URI => {
+                Some(tr(if private { "Private Tab" } else { "New Tab" }))
+            }
+            "bitter://history" => Some(tr("History")),
+            "bitter://bookmarks" => Some(tr("Bookmarks")),
+            _ => None,
         }
     }
 
@@ -232,7 +223,12 @@ impl Tab {
     }
 
     pub fn title(&self) -> String {
-        self.saved.borrow().title.clone()
+        // A background tab can remain unloaded indefinitely. Localize its
+        // browser-owned title without changing saved data or website titles.
+        let saved = self.saved.borrow();
+        Self::internal_title(&saved.uri, self.private)
+            .unwrap_or(&saved.title)
+            .to_owned()
     }
 }
 
@@ -251,7 +247,7 @@ impl TabView {
         let pages = gtk4::Stack::new();
         let problem = adw::StatusPage::builder().css_classes(["compact"]).build();
         let button = gtk4::Button::builder()
-            .label("Try Again")
+            .label(crate::i18n::tr("Try Again"))
             .halign(gtk4::Align::Center)
             .css_classes(["pill", "suggested-action"])
             .build();
@@ -322,9 +318,8 @@ impl TabView {
             root,
             pages,
             dock,
-            inspector_window: RefCell::default(),
             placing_inspector: Rc::default(),
-            stylesheets: super::stylesheets::Stylesheets::watch(&web, settings),
+            stylesheets: super::stylesheets::Stylesheets::watch(&web),
             web,
             content,
             permissions,
@@ -514,4 +509,16 @@ mod tests {
         assert!(popup.opener.borrow().is_none());
         assert!(popup.root.child().is_some());
     }
+}
+
+#[test]
+fn restored_titles_follow_browser_language_before_loading() {
+    use bitter_core::session::HOME_URI;
+    let tab = Tab::new(SavedTab::new("bitter://history", "Histórico"));
+    assert_eq!(tab.title(), "History");
+    assert!(!tab.has_view());
+    let private = Tab::with_privacy(SavedTab::new(HOME_URI, "New Tab"), true);
+    assert_eq!(private.title(), "Private Tab");
+    let site = Tab::new(SavedTab::new("https://example.org/", "Histórico"));
+    assert_eq!(site.title(), "Histórico");
 }

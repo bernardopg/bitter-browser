@@ -75,8 +75,10 @@ impl Editor {
             }
             match conflicts.iter().find(|(id, _)| *id == row.id) {
                 Some((_, other)) => {
-                    row.warning
-                        .set_tooltip_text(Some(&format!("Also used by “{other}”")));
+                    row.warning.set_tooltip_text(Some(
+                        &crate::i18n::tr("Also used by “{other}”")
+                            .replace("{other}", &other.to_string()),
+                    ));
                     row.warning.set_visible(true);
                 }
                 None => row.warning.set_visible(false),
@@ -87,9 +89,10 @@ impl Editor {
 
     fn report(&self, error: &str) {
         if let Some(dialog) = self.dialog.upgrade() {
-            dialog.add_toast(adw::Toast::new(&format!(
-                "The shortcut could not be saved: {error}"
-            )));
+            dialog.add_toast(adw::Toast::new(
+                &crate::i18n::tr("The shortcut could not be saved: {error}")
+                    .replace("{error}", error),
+            ));
         }
     }
 
@@ -131,16 +134,19 @@ impl Editor {
             return;
         };
         let question = adw::AlertDialog::builder()
-            .heading(format!("Set Shortcut for “{}”", command.title))
-            .body("Press the keys, with Ctrl, Alt or Super, or a function key. Backspace removes the shortcut.")
+            .heading(crate::i18n::tr("Set Shortcut for “{action}”").replace("{action}",crate::i18n::tr(command.title)))
+            .body(crate::i18n::tr("Press the keys, with Ctrl, Alt or Super, or a function key. Backspace removes the shortcut."))
             .build();
-        question.add_responses(&[("cancel", "Cancel"), ("set", "Set Shortcut")]);
+        question.add_responses(&[
+            ("cancel", crate::i18n::tr("Cancel")),
+            ("set", crate::i18n::tr("Set Shortcut")),
+        ]);
         question.set_close_response("cancel");
         question.set_default_response(Some("set"));
         question.set_response_appearance("set", adw::ResponseAppearance::Suggested);
         question.set_response_enabled("set", false);
         let keys = gtk4::Label::builder()
-            .label("Waiting for keys…")
+            .label(crate::i18n::tr("Waiting for keys…"))
             .css_classes(["title-2", "secondary-text"])
             .build();
         let note = gtk4::Label::builder()
@@ -206,15 +212,19 @@ impl Editor {
             let fixed = commands::fixed(&accelerator);
             match commands::used_by(&accelerator, id) {
                 Some(other) if fixed => {
-                    told.set_label(&format!(
-                        "“{other}” uses this shortcut, and it cannot be changed."
-                    ));
+                    told.set_label(
+                        &crate::i18n::tr("“{other}” uses this shortcut, and it cannot be changed.")
+                            .replace("{other}", crate::i18n::tr(&other)),
+                    );
                     told.set_visible(true);
                 }
                 Some(other) => {
-                    told.set_label(&format!(
-                        "“{other}” uses this shortcut. Setting it here removes it there."
-                    ));
+                    told.set_label(
+                        &crate::i18n::tr(
+                            "“{other}” uses this shortcut. Setting it here removes it there.",
+                        )
+                        .replace("{other}", crate::i18n::tr(&other)),
+                    );
                     told.set_visible(true);
                 }
                 None => told.set_visible(false),
@@ -251,10 +261,15 @@ impl Editor {
             return;
         };
         let question = adw::AlertDialog::builder()
-            .heading("Restore Every Shortcut?")
-            .body("Every command gets its original shortcut back.")
+            .heading(crate::i18n::tr("Restore Every Shortcut?"))
+            .body(crate::i18n::tr(
+                "Every command gets its original shortcut back.",
+            ))
             .build();
-        question.add_responses(&[("cancel", "Cancel"), ("restore", "Restore")]);
+        question.add_responses(&[
+            ("cancel", crate::i18n::tr("Cancel")),
+            ("restore", "Restore"),
+        ]);
         question.set_close_response("cancel");
         question.set_response_appearance("restore", adw::ResponseAppearance::Destructive);
         let editor = Rc::downgrade(self);
@@ -298,7 +313,7 @@ fn labels(accels: &[String]) -> String {
 /// The dialog. `changed` runs after every change, to apply the shortcuts.
 pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::builder()
-        .title("Keyboard Shortcuts")
+        .title(crate::i18n::tr("Keyboard Shortcuts"))
         .search_enabled(true)
         .content_width(620)
         .content_height(680)
@@ -310,16 +325,16 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
         changed: Box::new(changed),
     });
     let page = adw::PreferencesPage::builder()
-        .title("Shortcuts")
+        .title(crate::i18n::tr("Shortcuts"))
         .icon_name("preferences-desktop-keyboard-shortcuts-symbolic")
         .build();
     let intro = adw::PreferencesGroup::builder()
-        .description(
+        .description(crate::i18n::tr(
             "Select a command to change its shortcut. Your shortcuts are kept in this profile.",
-        )
+        ))
         .build();
     let restore = gtk4::Button::builder()
-        .label("Restore All")
+        .label(crate::i18n::tr("Restore All"))
         .valign(gtk4::Align::Center)
         .css_classes(["flat"])
         .build();
@@ -333,7 +348,7 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
     page.add(&intro);
     for group in Group::ALL {
         let section = adw::PreferencesGroup::builder()
-            .title(group.title())
+            .title(crate::i18n::tr(group.title()))
             .build();
         for command in COMMANDS
             .iter()
@@ -344,11 +359,13 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
         page.add(&section);
     }
     let other = adw::PreferencesGroup::builder()
-        .title("Other shortcuts")
-        .description("These cannot be changed.")
+        .title(crate::i18n::tr("Other shortcuts"))
+        .description(crate::i18n::tr("These cannot be changed."))
         .build();
     for (title, keys) in OTHER {
-        let row = adw::ActionRow::builder().title(*title).build();
+        let row = adw::ActionRow::builder()
+            .title(crate::i18n::tr(title))
+            .build();
         row.add_suffix(
             &gtk4::Label::builder()
                 .label(*keys)
@@ -371,7 +388,7 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
 
 fn command_row(editor: &Rc<Editor>, command: &'static commands::Command) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
-        .title(command.title)
+        .title(crate::i18n::tr(command.title))
         .activatable(command.editable())
         .build();
     let warning = gtk4::Image::builder()
@@ -386,14 +403,14 @@ fn command_row(editor: &Rc<Editor>, command: &'static commands::Command) -> adw:
         .build();
     let reset = gtk4::Button::builder()
         .icon_name("edit-undo-symbolic")
-        .tooltip_text("Restore the original shortcut")
+        .tooltip_text(crate::i18n::tr("Restore the original shortcut"))
         .valign(gtk4::Align::Center)
         .css_classes(["flat", "circular"])
         .visible(false)
         .build();
-    reset.update_property(&[gtk4::accessible::Property::Label(
+    reset.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
         "Restore the original shortcut",
-    )]);
+    ))]);
     row.add_suffix(&warning);
     row.add_suffix(&keys);
     row.add_suffix(&reset);

@@ -7,27 +7,102 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::rc::Rc;
 
-pub fn present(parent: &impl IsA<gtk4::Widget>, host: Rc<dyn ProfileHost>) {
-    build(host).present(Some(parent));
+pub fn present(parent: &impl IsA<gtk4::Widget>, host: Rc<dyn ProfileHost>, photo: Photo) {
+    build(host, Some(photo)).present(Some(parent));
+}
+
+#[derive(Clone)]
+pub struct Photo {
+    store: bitter_core::vault::Store,
+    avatar: adw::Avatar,
+}
+
+impl Photo {
+    pub fn load(store: bitter_core::vault::Store, avatar: adw::Avatar) -> Self {
+        if let Ok(Some(bytes)) = store.read(256 * 1024)
+            && !bytes.is_empty()
+            && let Ok(image) = gtk4::gdk::Texture::from_bytes(&gtk4::glib::Bytes::from_owned(bytes))
+        {
+            avatar.set_custom_image(Some(&image));
+        }
+        Self { store, avatar }
+    }
+}
+
+fn save_photo(context: &Rc<Context>, image: Option<gtk4::gdk::Texture>) {
+    let Some(photo) = &context.photo else { return };
+    let bytes = image.as_ref().map(|t| t.save_to_png_bytes());
+    if photo
+        .store
+        .write_durably(bytes.as_deref().unwrap_or_default())
+        .is_err()
+    {
+        notify(context, crate::i18n::tr("Could not save profile photo"));
+        return;
+    }
+    photo.avatar.set_custom_image(image.as_ref());
+    fill(context);
+}
+
+fn choose_photo(context: &Rc<Context>) {
+    let parent = context.dialog.root().and_downcast::<gtk4::Window>();
+    let filter = gtk4::FileFilter::new();
+    filter.add_mime_type("image/jpeg");
+    filter.add_mime_type("image/png");
+    let filters = gtk4::gio::ListStore::new::<gtk4::FileFilter>();
+    filters.append(&filter);
+    let chooser = gtk4::FileDialog::builder()
+        .title(crate::i18n::tr("Choose profile photo"))
+        .filters(&filters)
+        .build();
+    let weak = Rc::downgrade(context);
+    chooser.open(parent.as_ref(), gtk4::gio::Cancellable::NONE, move |file| {
+        let (Some(context), Ok(file)) = (weak.upgrade(), file) else {
+            return;
+        };
+        let image = file.path().and_then(|path| {
+            let meta = path.metadata().ok()?;
+            if !meta.is_file() || meta.len() > 8 * 1024 * 1024 {
+                return None;
+            }
+            let (format, w, h) = gtk4::gdk_pixbuf::Pixbuf::file_info(&path)?;
+            if !matches!(format.name().as_deref(), Some("png" | "jpeg"))
+                || i64::from(w) * i64::from(h) > 32_000_000
+            {
+                return None;
+            }
+            let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 192, 192, true).ok()?;
+            Some(gtk4::gdk::Texture::for_pixbuf(&pixbuf))
+        });
+        if image.is_some() {
+            save_photo(&context, image);
+        } else {
+            notify(
+                &context,
+                "Choose a PNG or JPEG up to 8 MiB and 32 megapixels",
+            );
+        }
+    });
 }
 
 struct Context {
     dialog: adw::Dialog,
     page: adw::PreferencesPage,
     toasts: adw::ToastOverlay,
+    photo: Option<Photo>,
     host: Rc<dyn ProfileHost>,
 }
 
 fn protection_text(entry: &ProfileEntry) -> &'static str {
     match entry.protection {
-        Some(Protection::Password) => "Protected by a password",
-        Some(Protection::Keyring) => "Key in the system keyring",
-        Some(Protection::KeyFile) => "Key in a file (not protected)",
-        None => "Not opened yet",
+        Some(Protection::Password) => crate::i18n::tr("Protected by a password"),
+        Some(Protection::Keyring) => crate::i18n::tr("Key in the system keyring"),
+        Some(Protection::KeyFile) => crate::i18n::tr("Key in a file (not protected)"),
+        None => crate::i18n::tr("Not opened yet"),
     }
 }
 
-pub fn build(host: Rc<dyn ProfileHost>) -> adw::Dialog {
+fn build(host: Rc<dyn ProfileHost>, photo: Option<Photo>) -> adw::Dialog {
     let page = adw::PreferencesPage::new();
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&page));
@@ -35,7 +110,7 @@ pub fn build(host: Rc<dyn ProfileHost>) -> adw::Dialog {
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&toasts));
     let dialog = adw::Dialog::builder()
-        .title("Profiles")
+        .title(crate::i18n::tr("Profiles"))
         .content_width(560)
         .content_height(760)
         .child(&view)
@@ -45,6 +120,7 @@ pub fn build(host: Rc<dyn ProfileHost>) -> adw::Dialog {
         page,
         toasts,
         host,
+        photo,
     });
     fill(&context);
     // The rows hold the context; the dialog keeps it until it closes.
@@ -88,9 +164,9 @@ fn fill(context: &Rc<Context>) {
     let profiles = context.host.profiles();
     let current = context.host.current();
     let list = adw::PreferencesGroup::builder()
-        .title("Profiles")
+        .title(crate::i18n::tr("Profiles"))
         .description(
-            "Each profile has its own settings, history, bookmarks, tabs, pins, sign-ins and site data, in its own encrypted databases.",
+            crate::i18n::tr("Each profile has its own settings, history, bookmarks, tabs, pins, sign-ins and site data, in its own encrypted databases."),
         )
         .build();
     for entry in &profiles {
@@ -98,21 +174,54 @@ fn fill(context: &Rc<Context>) {
         let row = adw::ActionRow::builder()
             .title(gtk4::glib::markup_escape_text(&entry.name))
             .subtitle(if in_use {
-                format!("In use · {}", protection_text(entry))
+                format!("{} · {}", crate::i18n::tr("In use"), protection_text(entry))
             } else {
                 protection_text(entry).to_owned()
             })
             .build();
         row.set_widget_name(&format!("profile-{}", entry.id));
         let avatar = adw::Avatar::builder()
-            .size(32)
+            .valign(gtk4::Align::Center)
+            .size(36)
             .text(&entry.name)
             .show_initials(true)
             .build();
-        row.add_prefix(&avatar);
+        if in_use && let Some(photo) = &context.photo {
+            avatar.set_custom_image(photo.avatar.custom_image().as_ref());
+            let change = gtk4::Button::builder()
+                .child(&avatar)
+                .tooltip_text(crate::i18n::tr("Choose profile photo"))
+                .css_classes(["flat", "circular"])
+                .valign(gtk4::Align::Center)
+                .build();
+            let weak = Rc::downgrade(context);
+            change.connect_clicked(move |_| {
+                if let Some(context) = weak.upgrade() {
+                    choose_photo(&context);
+                }
+            });
+            row.add_prefix(&change);
+            if photo.avatar.custom_image().is_some() {
+                let clear = gtk4::Button::builder()
+                    .icon_name("edit-clear-symbolic")
+                    .tooltip_text(crate::i18n::tr("Remove profile photo"))
+                    .valign(gtk4::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                let weak = Rc::downgrade(context);
+                clear.connect_clicked(move |_| {
+                    if let Some(context) = weak.upgrade() {
+                        save_photo(&context, None);
+                    }
+                });
+                row.add_suffix(&clear);
+            }
+        } else {
+            row.add_prefix(&avatar);
+        }
         let rename = gtk4::Button::builder()
             .icon_name("document-edit-symbolic")
-            .tooltip_text("Rename")
+            .tooltip_text(crate::i18n::tr("Rename"))
             .valign(gtk4::Align::Center)
             .css_classes(["flat"])
             .build();
@@ -127,7 +236,7 @@ fn fill(context: &Rc<Context>) {
             if entry.id != bitter_core::paths::DEFAULT_PROFILE {
                 let remove = gtk4::Button::builder()
                     .icon_name("user-trash-symbolic")
-                    .tooltip_text("Remove this profile and its data")
+                    .tooltip_text(crate::i18n::tr("Remove this profile and its data"))
                     .valign(gtk4::Align::Center)
                     .css_classes(["flat"])
                     .build();
@@ -141,7 +250,7 @@ fn fill(context: &Rc<Context>) {
                 row.add_suffix(&remove);
             }
             let switch = gtk4::Button::builder()
-                .label("Switch")
+                .label(crate::i18n::tr("Switch"))
                 .valign(gtk4::Align::Center)
                 .build();
             let (weak, id) = (Rc::downgrade(context), entry.id.clone());
@@ -159,10 +268,10 @@ fn fill(context: &Rc<Context>) {
     context.page.add(&list);
 
     let new = adw::PreferencesGroup::builder()
-        .title("New Profile")
+        .title(crate::i18n::tr("New Profile"))
         .build();
     let name = adw::EntryRow::builder()
-        .title("Name of the new profile")
+        .title(crate::i18n::tr("Name of the new profile"))
         .show_apply_button(true)
         .build();
     name.set_widget_name("new-profile-name");
@@ -174,7 +283,10 @@ fn fill(context: &Rc<Context>) {
         match context.host.create(&name.text()) {
             Ok(entry) => {
                 fill(&context);
-                notify(&context, &format!("Profile “{}” created", entry.name));
+                notify(
+                    &context,
+                    &crate::i18n::tr("Profile “{}” created").replace("{}", &entry.name),
+                );
             }
             Err(reason) => {
                 name.add_css_class("error");
@@ -195,23 +307,23 @@ fn fill(context: &Rc<Context>) {
 fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
     let has_password = entry.protection == Some(Protection::Password);
     let group = adw::PreferencesGroup::builder()
-        .title(format!("Password for “{}”", entry.name))
+        .title(crate::i18n::tr("Password for “{}”").replace("{}", &gtk4::glib::markup_escape_text(&entry.name)))
         .description(if has_password {
-            "The password is asked each time this profile is opened. It cannot be recovered if you forget it."
+            crate::i18n::tr("The password is asked each time this profile is opened. It cannot be recovered if you forget it.")
         } else {
-            "With a password, this profile's data cannot be opened by another person or program without it. It is asked each time the profile is opened and cannot be recovered if you forget it."
+            crate::i18n::tr("With a password, this profile's data cannot be opened by another person or program without it. It is asked each time the profile is opened and cannot be recovered if you forget it.")
         })
         .build();
     let password = adw::PasswordEntryRow::builder()
         .title(if has_password {
-            "New password"
+            crate::i18n::tr("New password")
         } else {
-            "Password"
+            crate::i18n::tr("Password")
         })
         .build();
     password.set_widget_name("profile-password");
     let repeat = adw::PasswordEntryRow::builder()
-        .title("Repeat password")
+        .title(crate::i18n::tr("Repeat password"))
         .build();
     repeat.set_widget_name("profile-password-repeat");
     group.add(&password);
@@ -223,9 +335,9 @@ fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
         .build();
     let set = gtk4::Button::builder()
         .label(if has_password {
-            "Change Password"
+            crate::i18n::tr("Change Password")
         } else {
-            "Set Password"
+            crate::i18n::tr("Set Password")
         })
         .css_classes(["suggested-action"])
         .build();
@@ -239,7 +351,10 @@ fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
             return;
         };
         if first.text() != second.text() {
-            notify(&context, "The two passwords are different.");
+            notify(
+                &context,
+                crate::i18n::tr("The two passwords are different."),
+            );
             return;
         }
         match context.host.set_password(Some(&first.text())) {
@@ -251,15 +366,19 @@ fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
         }
     });
     if has_password {
-        let remove = gtk4::Button::builder().label("Remove Password").build();
+        let remove = gtk4::Button::builder()
+            .label(crate::i18n::tr("Remove Password"))
+            .build();
         remove.set_widget_name("profile-password-remove");
         if context.host.keyring_available() {
-            remove.set_tooltip_text(Some("Keeps the key in the system keyring instead"));
+            remove.set_tooltip_text(Some(crate::i18n::tr(
+                "Keeps the key in the system keyring instead",
+            )));
         } else {
             remove.set_sensitive(false);
-            remove.set_tooltip_text(Some(
+            remove.set_tooltip_text(Some(crate::i18n::tr(
                 "Needs a system keyring to keep the key, and none is available",
-            ));
+            )));
         }
         let weak = Rc::downgrade(context);
         remove.connect_clicked(move |_| {
@@ -283,18 +402,18 @@ fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
 fn rename_dialog(context: &Rc<Context>, id: &str, name: &str) {
     let fields = adw::PreferencesGroup::new();
     let entry = adw::EntryRow::builder()
-        .title("Name")
+        .title(crate::i18n::tr("Name"))
         .text(name)
         .activates_default(true)
         .build();
     entry.set_widget_name("rename-profile-name");
     fields.add(&entry);
     let alert = adw::AlertDialog::builder()
-        .heading("Rename Profile")
+        .heading(crate::i18n::tr("Rename Profile"))
         .extra_child(&fields)
         .build();
-    alert.add_response("cancel", "Cancel");
-    alert.add_response("save", "Save");
+    alert.add_response("cancel", crate::i18n::tr("Cancel"));
+    alert.add_response("save", crate::i18n::tr("Save"));
     alert.set_close_response("cancel");
     alert.set_default_response(Some("save"));
     alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
@@ -313,11 +432,11 @@ fn rename_dialog(context: &Rc<Context>, id: &str, name: &str) {
 
 fn remove_dialog(context: &Rc<Context>, id: &str, name: &str) {
     let alert = adw::AlertDialog::builder()
-        .heading(format!("Remove “{name}”?"))
-        .body("Its settings, history, bookmarks, tabs, pins, sign-ins and site data are deleted from this computer. This cannot be undone.")
+        .heading(crate::i18n::tr("Remove “{name}”?").replace("{name}",name))
+        .body(crate::i18n::tr("Its settings, history, bookmarks, tabs, pins, sign-ins and site data are deleted from this computer. This cannot be undone."))
         .build();
-    alert.add_response("cancel", "Cancel");
-    alert.add_response("remove", "Remove Profile");
+    alert.add_response("cancel", crate::i18n::tr("Cancel"));
+    alert.add_response("remove", crate::i18n::tr("Remove Profile"));
     alert.set_close_response("cancel");
     alert.set_default_response(Some("cancel"));
     alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
@@ -329,7 +448,11 @@ fn remove_dialog(context: &Rc<Context>, id: &str, name: &str) {
         match context.host.remove(&id) {
             Ok(()) => {
                 fill(&context);
-                notify(&context, &format!("Profile “{name}” removed"));
+                notify(
+                    &context,
+                    &crate::i18n::tr("Profile “{name}” removed")
+                        .replace("{name}", &name.to_string()),
+                );
             }
             Err(reason) => notify(&context, &reason),
         }
@@ -459,6 +582,40 @@ mod tests {
     }
 
     #[gtk4::test]
+    fn profile_photo_round_trips_in_the_vault_and_can_be_cleared() {
+        let _guard = gtk_lock();
+        adw::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let key = bitter_core::vault::Key::generate().unwrap();
+        let vault = bitter_core::vault::Vault::open(&dir.path().join("photo.db"), &key).unwrap();
+        let load = || {
+            Photo::load(
+                vault.store("avatar.png"),
+                adw::Avatar::new(32, Some("Alice"), true),
+            )
+        };
+        let context = Rc::new(Context {
+            host: FakeHost::new(
+                vec![entry("default", "Alice", Some(Protection::KeyFile))],
+                "default",
+            ),
+            dialog: adw::Dialog::new(),
+            page: adw::PreferencesPage::new(),
+            toasts: adw::ToastOverlay::new(),
+            photo: Some(load()),
+        });
+        let pixbuf =
+            gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, true, 8, 8, 8)
+                .unwrap();
+        pixbuf.fill(0x336699ff);
+        save_photo(&context, Some(gtk4::gdk::Texture::for_pixbuf(&pixbuf)));
+        assert_eq!(load().avatar.custom_image().unwrap().intrinsic_width(), 8);
+        save_photo(&context, None);
+        assert!(load().avatar.custom_image().is_none());
+        assert_eq!(load().avatar.text().as_deref(), Some("Alice"));
+    }
+
+    #[gtk4::test]
     fn profiles_are_listed_switched_created_and_protected() {
         let _guard = gtk_lock();
         adw::init().unwrap();
@@ -471,7 +628,7 @@ mod tests {
         );
         let window = adw::Window::new();
         window.present();
-        let dialog = build(host.clone());
+        let dialog = build(host.clone(), None);
         dialog.present(Some(&window));
 
         let current: adw::ActionRow = named(&dialog, "profile-default").unwrap();
@@ -494,7 +651,7 @@ mod tests {
         assert_eq!(*host.calls.borrow(), ["switch p-work"]);
 
         // A new profile needs a name that is free.
-        let dialog = build(host.clone());
+        let dialog = build(host.clone(), None);
         dialog.present(Some(&window));
         let name: adw::EntryRow = named(&dialog, "new-profile-name").unwrap();
         name.set_text("default");
@@ -543,7 +700,7 @@ mod tests {
         window.present();
 
         let host = FakeHost::new(profiles.clone(), "default");
-        let dialog = build(host.clone());
+        let dialog = build(host.clone(), None);
         dialog.present(Some(&window));
         let set: gtk4::Button = named(&dialog, "profile-password-set").unwrap();
         assert_eq!(set.label().as_deref(), Some("Change Password"));
@@ -559,7 +716,7 @@ mod tests {
             keyring: false,
             calls: Default::default(),
         });
-        let dialog = build(without);
+        let dialog = build(without, None);
         dialog.present(Some(&window));
         let remove: gtk4::Button = named(&dialog, "profile-password-remove").unwrap();
         assert!(!remove.is_sensitive());

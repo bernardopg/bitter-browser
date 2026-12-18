@@ -23,12 +23,14 @@ jobs:
           persist-credentials: false
       - &native-deps
         name: Install native dependencies
-        run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl
+        run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good dbus xvfb xauth xdotool openssl iproute2 util-linux
       - name: Install Rust components
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check interface language catalogs
+        run: python3 scripts/check-locales.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -46,7 +48,9 @@ jobs:
           GTK_A11Y: none
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
-        run: scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+        run: |
+          scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+          scripts/devtools-engine-check.sh --coverage lcov.info
       - name: Check coverage against the recorded floors
         run: |
           python3 scripts/check-coverage.py --self-test

@@ -28,8 +28,8 @@ Published on <https://browser.bebitterbebetter.com.br/docs/>.
 
 | Document | Covers | State | Changes when |
 | --- | --- | --- | --- |
-| [daily-browsing.md](daily-browsing.md) | Shortcuts, profiles, tabs, pins, folders, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, Web Inspector, command line | Current | Any visible behavior changes |
-| [developer-tools.md](developer-tools.md) | Illustrated workflows in Bitter DevTools and when to use Web Inspector | Current | Panels or inspection workflows change |
+| [daily-browsing.md](daily-browsing.md) | Shortcuts, profiles, tabs, pins, folders, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, Bitter DevTools, command line | Current | Any visible behavior changes |
+| [developer-tools.md](developer-tools.md) | Illustrated workflows in the native Bitter DevTools dock | Current | Panels or inspection workflows change |
 | [distribution.md](distribution.md) | Every install channel, verifying a download, the default browser, repositories, upgrading, uninstalling, packaging for maintainers, secrets | Current | A channel, package or desktop integration changes |
 | [profile.md](profile.md) | Where data is, encryption, key protection, moving from earlier versions, recovery | Current | A store, path or key behavior changes |
 | [backup.md](backup.md) | Export and import of bookmarks and history | Current | The formats or limits change |
@@ -51,9 +51,9 @@ Published on the website.
 
 | Document | Covers | Published | State | Changes when |
 | --- | --- | --- | --- | --- |
-| [support.md](support.md) | What "supported" means, the matrix of channels, distributions, architectures and displays with the CI job behind each, runtime policy, default privacy behavior | Yes | Current (revision 2, 0.9.1); the Flatpak's row waits for SEC-01.7 | A CI job, the supported set or a default changes |
-| [threat-model.md](threat-model.md) | Trust boundaries, threats, controls, and the test or task behind each | Yes | Current (revision 2, 0.9.1); the network row waits for SEC-04, the Flatpak for SEC-01.7; independent review open (PRD-02) | A boundary, control or verification changes |
-| [sandbox.md](sandbox.md) | What confines the web processes, what a page and a web process can still reach, the Flatpak's sandboxes and the reason for each permission of its manifest, results per configuration | No | In progress: native packages on x86-64 under X11, and the development build under X11, Wayland and Broadway, checked; the Flatpak in CI on x86-64 and aarch64; the decision per configuration open (SEC-01.7) | The probe is run on a new configuration, or a layer or a finding changes |
+| [support.md](support.md) | What "supported" means, the matrix of channels, distributions, architectures and displays with the CI job behind each, runtime policy, default privacy behavior | Yes | Sandbox decision and package evidence updated on 2026-12-18 | A CI job, the supported set or a default changes |
+| [threat-model.md](threat-model.md) | Trust boundaries, threats, controls, and the test or task behind each | Yes | Sandbox decision and package evidence updated on 2026-12-18 | A boundary, control or verification changes |
+| [sandbox.md](sandbox.md) | What confines the web processes, what a page and a web process can still reach, the Flatpak's sandboxes and the reason for each permission of its manifest, results per configuration | Yes | Sandbox decision and package evidence updated on 2026-12-18 | The probe is run on a new configuration, or a layer or a finding changes |
 | [release-gates.md](release-gates.md) | What a production release must show | No | Current; to be aligned with the support matrix (PRD-04.1) | A gate changes |
 | [security-logging.md](security-logging.md) | What is logged; no telemetry | No | Draft until SEC-08 (log audit SEC-08.1, policy SEC-08.2) | A log line or policy changes |
 | [diagnostics-incident.md](diagnostics-incident.md) | Bug reports, crashes, incidents, rollback | No | Draft until OPS-04 (bundle OPS-04.1, rollback OPS-04.2, ownership OPS-04.3) | The procedure changes |

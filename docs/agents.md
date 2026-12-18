@@ -1057,9 +1057,8 @@ private tabs too.
   this mode: `js_breakpoint`, `js_stack`, `js_continue` and
   `js_exceptions` are absent from the tool list. They need WebKit's
   remote inspector, which has no authentication, and Bitter never opens
-  it for a personal profile. Open [Web Inspector](daily-browsing.md#web-inspector)
-  (F12) in the tab to pause it, or debug the build with the launcher
-  above.
+  it for a personal profile. For log inspection use [Bitter DevTools](developer-tools.md).
+  For manual stepping in the tab, open [Debug → Sources](developer-tools.md#debug-the-current-tab).
 
 The control ends when the MCP server exits, when you close the window
 or when you switch the profile. The window stays open. Everything the

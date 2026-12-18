@@ -43,7 +43,7 @@ _bitter_cli() {
         forward) options="--tab --timeout-ms"; words="" ;;
         reload) options="--tab --timeout-ms"; words="" ;;
         stop-loading) options="--tab"; words="" ;;
-        workspace) options=""; words="main second" ;;
+        workspace) options=""; words="main second third fourth fifth" ;;
         downloads) options="--cancel --to"; words="" ;;
         wait) options="--selector --text --script --network-idle --tab --timeout-ms"; words="" ;;
         snapshot) options="--tab --max-chars --offset"; words="" ;;

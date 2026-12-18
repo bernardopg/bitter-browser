@@ -22,10 +22,12 @@ impl Refusal {
     /// What the user is told when their own click was refused.
     pub fn message(self) -> &'static str {
         match self {
-            Self::LocalFile => "Web pages cannot open files on this computer.",
-            Self::InternalPage => "Web pages cannot open browser pages.",
-            Self::ExternalWithoutGesture => "A page tried to open another application.",
-            Self::Unsupported => "This address cannot be opened.",
+            Self::LocalFile => crate::i18n::tr("Web pages cannot open files on this computer."),
+            Self::InternalPage => crate::i18n::tr("Web pages cannot open browser pages."),
+            Self::ExternalWithoutGesture => {
+                crate::i18n::tr("A page tried to open another application.")
+            }
+            Self::Unsupported => crate::i18n::tr("This address cannot be opened."),
         }
     }
 }

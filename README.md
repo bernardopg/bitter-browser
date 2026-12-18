@@ -28,7 +28,7 @@
 </p>
 
 Bitter Browser is a web browser for the Linux desktop, built with Rust, GTK 4,
-libadwaita and WebKitGTK 6. Tabs live in a vertical sidebar, split across two
+libadwaita and WebKitGTK 6. Tabs live in a vertical sidebar, split across five
 workspaces, and the interface follows the GNOME design language. It is also
 a browser for AI agents: Claude Code, Codex, Gemini CLI, pi and other agent
 tools drive it through its MCP server, in a profile of their own.
@@ -66,7 +66,7 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
 | **HTTPS-only mode** | Loads sites over HTTPS and asks before opening a site that has no secure version. |
 | **Privacy controls** | Cross-site tracking prevention, third-party cookie blocking and clearing history, cookies, cache and downloads by time range, or single pages from the History page. |
 | **Context menu** | Open links and images in a new or background tab, and search the selected text. Hovered links show their address. |
-| **Developer tools** | [Bitter DevTools](docs/developer-tools.md) has an editable box model, Grid and Flexbox overlays, Console, Network, Storage and Performance. F12 or Ctrl+Shift+I opens WebKit's Web Inspector in the dock or a separate window; Ctrl+Shift+C picks an element. |
+| **Developer tools** | [Bitter DevTools](docs/developer-tools.md) has an editable box model, Grid and Flexbox overlays, Console, Network, Storage and Performance. F12 or Ctrl+Shift+I toggles the native dock; Ctrl+Shift+C picks an element. |
 | **Desktop integration** | Opens links from other applications in the running window; `bitter-cli` launches it from scripts and terminals, with shell completions and a manual page. |
 | **Native preferences** | General, appearance, privacy, permissions and advanced pages, saved immediately and atomically. |
 | **Local data** | History, bookmarks, settings and the session in SQLCipher-encrypted databases with versioned migrations, in a locked XDG profile; bookmarks and history can be exported and imported. |
@@ -82,11 +82,11 @@ Website and documentation: <https://browser.bebitterbebetter.com.br/>
   </tr>
   <tr>
     <td width="50%"><img src="site/assets/screens/split-1600.webp" alt="Two tabs side by side in the split view, dark color scheme"></td>
-    <td width="50%"><img src="site/assets/screens/devtools-1600.webp" alt="The Web Inspector docked under a documentation page, dark color scheme"></td>
+    <td width="50%"><img src="site/assets/screens/devtools-1600.webp" alt="Bitter DevTools docked under a documentation page, dark color scheme"></td>
   </tr>
   <tr>
     <td align="center"><sub>Split view · Ctrl+Alt+S</sub></td>
-    <td align="center"><sub>Web Inspector in the tab · F12</sub></td>
+    <td align="center"><sub>Bitter DevTools in the tab · F12</sub></td>
   </tr>
 </table>
 
@@ -106,8 +106,8 @@ the browser updates with the rest of the system. Or choose a channel:
 | Arch Linux (pacman) | the installer above, or [add the signed repository](docs/distribution.md#arch-linux-pacman-repository) by hand |
 | Debian 13, Ubuntu 26.04, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
 | Fedora 44 | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
-| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.2-x86_64.flatpak` |
-| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.2-linux-x86_64.tar.xz`, then `./install.sh` |
+| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.3-x86_64.flatpak` |
+| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.3-linux-x86_64.tar.xz`, then `./install.sh` |
 
 The `.deb`, the `.rpm`, the Flatpak bundle and the portable archive are also
 built for 64-bit ARM (`aarch64`); the installer picks the one for your
@@ -117,8 +117,8 @@ Packages are on every [release](https://github.com/bernardopg/bitter-browser/rel
 with a checksum file, an SPDX SBOM and GitHub build provenance attestations:
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.9.2-sha256.txt
-gh attestation verify bitter-browser-0.9.2-x86_64.flatpak --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.9.3-sha256.txt
+gh attestation verify bitter-browser-0.9.3-x86_64.flatpak --repo bernardopg/bitter-browser
 ```
 
 To make Bitter Browser your default browser, open **Preferences > General >
@@ -170,7 +170,7 @@ where it loses are in the [benchmark](docs/agent-benchmark.md).
 | History · bookmarks · bookmark page | <kbd>Ctrl</kbd>+<kbd>H</kbd> · <kbd>Ctrl</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>D</kbd> |
 | Split view · other pane · Zen Mode | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Ctrl</kbd>+<kbd>F6</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Z</kbd> |
 | Private tab · quick-access pin · mute tab | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> · <kbd>Ctrl</kbd>+<kbd>M</kbd> |
-| Web Inspector · pick an element | <kbd>F12</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
+| Bitter DevTools · pick an element | <kbd>F12</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | Preferences · quit | <kbd>Ctrl</kbd>+<kbd>,</kbd> · <kbd>Ctrl</kbd>+<kbd>Q</kbd> |
 
 Every shortcut can be changed, removed or restored in the browser
@@ -222,7 +222,7 @@ The usage guides are also on the website:
 
 | Guide | Covers |
 | --- | --- |
-| [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, the Web Inspector and the command line |
+| [Daily browsing](docs/daily-browsing.md) | Shortcuts, profiles, pins, folders, tabs, split view, memory saver, layout, permissions, private tabs, privacy, downloads, bookmarks, proxy, Bitter DevTools and the command line |
 | [Profiles and local data](docs/profile.md) | Profiles, encrypted databases, key protection, file locations, migration and recovery |
 | [Architecture](docs/architecture.md) | Crates, processes, where data lives and the main paths through the code |
 | [Component inventory](docs/components.md) | Ownership, runtime dependencies, local state and entry points |

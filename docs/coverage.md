@@ -8,7 +8,16 @@ It is the policy for TEST-04.
 
 - Tool: `cargo llvm-cov`, line coverage.
 - Scope: the workspace tests that CI runs, in the headless session
-  (`cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`).
+  plus the WebKit inspector test in a private network namespace. Run
+  these commands in order so the second report includes both runs.
+
+  ```sh
+  export GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo
+  scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+  scripts/devtools-engine-check.sh --coverage lcov.info
+  python3 scripts/check-coverage.py lcov.info
+  ```
+
 - Artifact: `lcov.info`, uploaded by CI and kept for 14 days.
 - Current measurement (2026-11-29, 304 tests):
 

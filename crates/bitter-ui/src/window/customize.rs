@@ -223,7 +223,7 @@ impl Browser {
             Ok(()) => Some(true),
             Err(error) => {
                 tracing::warn!("Could not change the New Tab page: {error}");
-                self.toast("The New Tab page could not be changed. Check disk space and profile permissions.");
+                self.toast(crate::i18n::tr("The New Tab page could not be changed. Check disk space and profile permissions."));
                 Some(false)
             }
         }
@@ -237,18 +237,18 @@ impl Browser {
         };
         let dialog = adw::AlertDialog::builder()
             .heading(if editing.is_some() {
-                "Edit Site"
+                crate::i18n::tr("Edit Site")
             } else {
-                "Add Site"
+                crate::i18n::tr("Add Site")
             })
-            .body("The site appears on the New Tab page.")
+            .body(crate::i18n::tr("The site appears on the New Tab page."))
             .build();
         let name = adw::EntryRow::builder()
-            .title("Name")
+            .title(crate::i18n::tr("Name"))
             .activates_default(true)
             .build();
         let address = adw::EntryRow::builder()
-            .title("Address")
+            .title(crate::i18n::tr("Address"))
             .input_purpose(gtk4::InputPurpose::Url)
             .activates_default(true)
             .build();
@@ -309,7 +309,10 @@ impl Browser {
             };
             match result {
                 Ok(()) => browser.refresh_new_tab_pages(),
-                Err(error) => browser.toast(&format!("The site could not be saved: {error}.")),
+                Err(error) => browser.toast(
+                    &crate::i18n::tr("The site could not be saved: {error}.")
+                        .replace("{error}", &error.to_string()),
+                ),
             }
         });
         dialog.present(Some(&window));

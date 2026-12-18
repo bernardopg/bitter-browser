@@ -22,8 +22,8 @@ type Channels = [gtk4::Scale; 4];
 
 fn sampler(view: &Rc<TabView>, channels: &Channels, status: &gtk4::Label) -> gtk4::ToggleButton {
     let pick = gtk4::ToggleButton::builder()
-        .label("Sample")
-        .tooltip_text("Pick a pixel from the visible page")
+        .label(crate::i18n::tr("Sample"))
+        .tooltip_text(crate::i18n::tr("Pick a pixel from the visible page"))
         .build();
     pick.set_widget_name("color-sample");
     let layer = RefCell::new(None::<gtk4::DrawingArea>);
@@ -45,7 +45,7 @@ fn sampler(view: &Rc<TabView>, channels: &Channels, status: &gtk4::Label) -> gtk
             .filter(|r| r.width() > 0. && r.height() > 0.)
         else {
             pick.set_active(false);
-            status.set_text("Page unavailable");
+            status.set_text(crate::i18n::tr("Page unavailable"));
             return;
         };
         let area = gtk4::DrawingArea::builder()
@@ -87,7 +87,7 @@ fn sampler(view: &Rc<TabView>, channels: &Channels, status: &gtk4::Label) -> gtk
                         channel.set_value(value.into());
                     }
                 } else {
-                    status.set_text("Sample unavailable");
+                    status.set_text(crate::i18n::tr("Sample unavailable"));
                 }
             });
         });
@@ -134,8 +134,8 @@ pub(super) fn install(
     let pick = sampler(view, &channels, &status);
     bar.append(&pick);
     bar.append(&status);
-    let cancel = gtk4::Button::with_label("Cancel");
-    let apply = gtk4::Button::with_label("Apply");
+    let cancel = gtk4::Button::with_label(crate::i18n::tr("Cancel"));
+    let apply = gtk4::Button::with_label(crate::i18n::tr("Apply"));
     cancel.set_widget_name("color-cancel");
     apply.set_widget_name("color-apply");
     apply.add_css_class("suggested-action");

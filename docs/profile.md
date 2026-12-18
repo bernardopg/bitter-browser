@@ -203,7 +203,7 @@ native dialog wrote the configuration in the sandbox's XDG directories.
 
 The Startup group in Preferences controls whether the next launch restores
 tabs. Session files live in `$XDG_DATA_HOME/bitter-browser/session.json` and
-contain tab addresses, titles, order and selection for Main and Second.
+contain tab addresses, titles, order and selection for all five workspaces.
 Web pages opened in the background and restored tabs create their WebKit view
 on first selection. Each workspace can hold 100 tabs. Reopening a recently
 closed tab restores its address and position for the current run.

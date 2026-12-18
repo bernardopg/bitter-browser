@@ -1,8 +1,9 @@
 # Developer tools
 
 Use Bitter DevTools to follow a request, change a style or inspect data in
-the current tab. Use WebKit's Web Inspector to pause JavaScript or record
-a timeline. Both share the same dock.
+the current tab. **F12** or **Ctrl+Shift+I** toggles the same native dock.
+Use **Ctrl+Shift+C** and click the page to select an element. Press
+the shortcut again to cancel.
 
 ## Start with a page
 
@@ -14,9 +15,99 @@ Other Side** to place it below or beside the page.
 
 Open the tools **before** reloading the page. Turn on **Preserve log** if
 the action you are investigating navigates away. Closing the dock ends
-recording in an ordinary tab. Switching to **Web Inspector** and returning
-with a panel command keeps the logs and filters; closing the inspector
-directly ends the session.
+recording in an ordinary tab. Switching panels keeps the filters and logs.
+
+## Debug
+
+Open **Debug** or click a source in Console to filter recorded messages
+by their location. Search for part of the message or source, then press
+Enter. **Errors only** limits the results to errors. Refresh to include
+new messages. Debug reads the current tab's recorder without fetching
+source files or opening a second inspector.
+
+### Debug the current tab
+
+Open **F12 → Debug → Sources**. The page keeps its current state, login
+and network session. Bitter connects the dock directly to this WebKit view.
+It does not open a network listener or grant access to automation clients.
+
+1. Choose a script. Click its line number to add or remove a breakpoint.
+   For a conditional breakpoint, enter a line and a JavaScript condition,
+   then click **Toggle breakpoint**. Conditions run with page privileges.
+2. Trigger the action on the page. The dock shows the call stack and marks
+   the paused line. Use **Step into**, **Step over**, **Step out** or
+   **Resume**. A pending breakpoint needs an executable line.
+3. From **Performance → CPU and memory** or the same **Sources** panel,
+   click **Start profiling**. Exercise the page, then click **Stop profiling**.
+   Recording continues until you stop it, detach or leave the page. The report shows
+   process CPU usage, memory by category and the 25 most frequent JavaScript
+   leaf frames. A shared web process can include work from other documents.
+4. **Heap snapshot** shows the 30 largest classes by shallow size. This
+   excludes objects referenced through properties. Large snapshots can
+   briefly slow down the page.
+5. Turn off **Sources** or close the dock to detach and release a pause.
+   Reloading or navigating can reset scripts, breakpoints and measurements.
+   The viewer limits each script to 50,000 lines or two million characters.
+
+The Sources view uses the engine's local inspector channel and a Bitter
+frontend loaded as a private GLib resource. The feature requires a writable
+runtime directory and a WebKitGTK build supporting that frontend interface.
+
+### Debug a trusted local project
+
+In **Debug** or **Performance**, choose **Debug local project…** and
+select an HTML entry point. Bitter opens the same native dock in a
+disposable browser with a temporary profile. The project must be trusted.
+The directory containing the HTML file is served over loopback inside
+a private network namespace. External resources and servers on the host
+are unavailable. Close the project window to end the session.
+
+WebKit's remote inspector has no authentication. Bitter starts it only
+inside this isolated session. The launcher needs Python 3, iproute2,
+util-linux and permission to create user and network namespaces. It never
+falls back to a listener in the personal browser. This is network and
+profile isolation, not a sandbox for running untrusted local projects.
+
+1. Choose a script under **Sources**, enter a one-based line and optionally
+   a JavaScript condition. Click **Toggle breakpoint**. Repeat to remove it.
+2. Trigger the action in the page. The panel shows the call stack and marks
+   the current line with an arrow. Use **Step into**, **Step over**,
+   **Step out** and **Resume**. A pending breakpoint needs executable code.
+3. Under **Performance → CPU and memory**, click **Start profiling**, run the
+   workload, then **Stop profiling**. There is no fixed recording duration.
+   CPU shows mean and peak process utilization. Memory shows first, current
+   and peak values by category. The JavaScript table groups leaf samples
+   by function and location and shows the 25 most frequent entries.
+4. **Heap snapshot** groups live JavaScript objects by class, ordered by
+   shallow bytes. These sizes exclude objects referenced through properties.
+   The panel keeps the top 30 classes. The transport limits each message
+   to 32 MiB. A larger snapshot can disconnect the debugger.
+
+Toggle **Sources** or **CPU and memory** off to see the log or timeline.
+The debugger attaches to the selected entry URL. Use one tab for it.
+The source view displays up to 50,000 lines or two million characters.
+
+### Long CPU and memory recordings
+
+Both profiling modes collect CPU and memory measurements continuously.
+Every five seconds Bitter asks WebKit to finish a batch of JavaScript
+stacks and immediately starts the next. The report accumulates the batches
+and includes the final partial batch when you stop. There can be a short
+gap in JavaScript sampling at each boundary.
+
+Bitter counts leaf samples for up to 2,048 distinct labels. Each label
+uses at most 512 characters of the function name and location. Additional
+labels share the **…** row. The table shows the top 25 by sample count.
+This bounds the retained summary. Page allocations, WebKit buffers and
+explicit heap snapshots can still consume additional memory. The five
+second interval is a scheduling target and can vary under load.
+
+### Browse IndexedDB
+
+In any ordinary web tab, open **Storage → IndexedDB**. Select a database
+and an object store. The arrows page through 25 primary keys at a time.
+Values are bounded previews. Refresh to read changes. Navigation discards
+the previous document's results. The viewer uses read-only transactions.
 
 ## Find out why a button is too wide
 
@@ -196,18 +287,14 @@ instantaneous event. Read the numeric duration before drawing conclusions.
 
 ![Performance with the navigation event selected and its transfer size shown](assets/devtools/performance-dark-compact.png)
 
-This is a snapshot of up to 100 recent entries, not a CPU profile. For a
-recording, open **Web Inspector → Timelines** before repeating the action.
-
-## When to use Web Inspector
-
-- **F12** or **Ctrl+Shift+I** opens Web Inspector. Use **Sources** for
-  breakpoints and stepping, or **Storage** for IndexedDB.
-- Right-click a page element and choose **Inspect Element** to start from
-  the rendered page rather than a selector.
-- Use **More rules in Web Inspector** for missing stylesheets, advanced
-  nesting or container queries. The native view limits CSS work and can
-  only recover cross-origin styles from responses the tab still holds.
+Click **Record**, perform the action and click **Stop recording**.
+The timeline shows entries started during that interval. Times are relative
+to its start. Navigation resets the interval. Refresh returns to the page
+timeline. A snapshot contains up to 100 entries retained by the engine. It does not measure CPU
+samples or heap allocations. Use [the tab profiler](#debug-the-current-tab) for those.
+Incomplete stylesheet
+coverage is indicated in Elements. Only retained responses can supply
+cross-origin styles.
 
 For exact limits, see the [panel reference](daily-browsing.md#bitter-devtools).
 For repeatable checks from a script, see [browser automation](agents.md).

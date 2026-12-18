@@ -284,6 +284,7 @@ impl Browser {
         let tabs = self.sidebar.tab_list();
         tabs.set_split(&left.id, true);
         tabs.set_split(&right.id, true);
+        tabs.pair(&left.id, &right.id);
         self.show_active_again();
     }
 
@@ -294,6 +295,9 @@ impl Browser {
             return false;
         };
         let tabs = self.sidebar.tab_list();
+        let previous = self.selecting.replace(true);
+        tabs.unpair();
+        self.selecting.set(previous);
         tabs.set_split(&split.left, false);
         tabs.set_split(&split.right, false);
         if let Some(page) = self.side.child() {
@@ -343,12 +347,16 @@ impl Browser {
             return;
         }
         if active.id == tab.id {
-            self.toast("Choose another tab to show beside this one.");
+            self.toast(crate::i18n::tr(
+                "Choose another tab to show beside this one.",
+            ));
             return;
         }
         let workspace = self.workspace.get();
         if self.tab_position(&tab.id).map(|(found, _)| found) != Some(workspace) {
-            self.toast("Split view needs two tabs of the same workspace.");
+            self.toast(crate::i18n::tr(
+                "Split view needs two tabs of the same workspace.",
+            ));
             return;
         }
         self.start_split(&active, tab);
@@ -398,18 +406,23 @@ impl Browser {
         if self.drop_split() {
             self.show_active_again();
         } else {
-            self.toast("No split view is open.");
+            self.toast(crate::i18n::tr("No split view is open."));
         }
     }
 
     /// The "Swap Split Panes" command.
     pub(super) fn swap_split(self: &Rc<Self>) {
         if self.visible_split().is_none() {
-            self.toast("No split view is open.");
+            self.toast(crate::i18n::tr("No split view is open."));
             return;
         }
         if let Some(split) = self.split.borrow_mut().as_mut() {
             std::mem::swap(&mut split.left, &mut split.right);
+        }
+        if let Some(split) = self.split.borrow().clone() {
+            let previous = self.selecting.replace(true);
+            self.sidebar.tab_list().pair(&split.left, &split.right);
+            self.selecting.set(previous);
         }
         self.show_active_again();
     }
@@ -418,7 +431,7 @@ impl Browser {
     pub(super) fn focus_other_pane(self: &Rc<Self>) {
         match self.beside_active() {
             Some(tab) => self.select_id(&tab.id),
-            None => self.toast("No split view is open."),
+            None => self.toast(crate::i18n::tr("No split view is open.")),
         }
     }
 
@@ -459,6 +472,7 @@ impl Browser {
             let tabs = self.sidebar.tab_list();
             tabs.set_split(&left, true);
             tabs.set_split(&right, true);
+            tabs.pair(&left, &right);
             self.split.replace(Some(Split { left, right }));
         }
     }
@@ -765,6 +779,9 @@ mod tests {
                             ..Default::default()
                         },
                         SavedWorkspace::default(),
+                        Default::default(),
+                        Default::default(),
+                        Default::default(),
                     ],
                     pins: Vec::new(),
                 },

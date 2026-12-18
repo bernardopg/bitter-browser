@@ -12,6 +12,151 @@ Until 2026-12-12 these entries were part of `TASKS.md`. Three of them
 "Partial" although the gaps it named were closed in the same text; the word
 was corrected to "Done" when they were moved here.
 
+## M2 — Security boundaries
+
+### SEC-01 — Engine and sandbox review
+
+P0 · M2 · Depends: none · Agent
+
+**Status:** Completed on 2026-12-18. [Sandbox and page boundaries](sandbox.md)
+records the decisions, limitations, permissions and results. The native
+matrix includes all twelve artifacts from Packages run 49677012022.
+The Flatpak remains test-only. A passing configuration requires both
+sandboxes and does not establish portal support.
+
+- [x] **SEC-01.1 — Spike and probe.** Find how to observe the sandbox of a
+  running browser from outside, on the development machine (Arch, native):
+  the helper processes and their parents, `Seccomp` and `NoNewPrivs` in
+  `/proc/PID/status`, the namespaces in `/proc/PID/ns` against the
+  browser's, the mounts the web process sees, and the D-Bus proxy. Write
+  it as `scripts/sandbox-probe.py`, which starts the browser on a loopback
+  page in the headless session and prints one JSON report. *Done when* the
+  report for the development build is in the pull request with the
+  WebKitGTK and bubblewrap versions, and the script fails when a layer is
+  missing.
+  *Evidence (2026-12-12):* the report of the development build is the
+  first row of [Results](sandbox.md#results) (WebKitGTK 2.54.4,
+  bubblewrap 0.13.1, every layer). `--self-test` removes each layer from a
+  made-up process tree and the probe fails by its name; two negative
+  controls on the real browser are recorded in the same section. The *CI*
+  workflow runs the self-test and the probe on every pull request.
+- [x] **SEC-01.2 — Hostile local page.** A browser test and a smoke
+  scenario with a page loaded from `file:` and one from loopback that try
+  to read files outside their directory (frame, `fetch`, `XMLHttpRequest`,
+  a link, a download), to open the browser's own pages and to reach a
+  loopback port. Record what the engine allows and what the navigation
+  policy refuses. *Done when* each attempt has an expected result in the
+  test and a row in `docs/sandbox.md`.
+  *Evidence (2026-12-12):* `window::sandbox_tests` (two browser tests) and
+  `page_boundaries` in `scripts/daily-smoke.py` hold a result for every
+  attempt, and [What a page can reach](sandbox.md#what-a-page-can-reach)
+  has the rows. The suite passed with 527 tests and the smoke test passed
+  on the development machine. What the engine allows a local page: a
+  script from any file runs, any file can be shown in a frame or in the
+  tab without being read, and requests to loopback are sent.
+- [x] **SEC-01.3 — Every native package.** Run the probe on the installed
+  `.deb`, `.rpm`, pacman and portable packages, x86-64 and aarch64, in the
+  *Packages* workflow. The install jobs run in containers, where the
+  sandbox needs the two options above: decide per job between those
+  options and the runner itself, and say which was used. Check Ubuntu
+  24.04 and later on its own, where AppArmor restricts unprivileged user
+  namespaces. *Done when* the workflow publishes one report per job and
+  fails on a missing layer.
+  *State (2026-12-12):* written and run by hand; the box waits for the
+  first run of the workflow. `packaging/linux/probe-in-container.sh`
+  installs a package in a container with the usual confinement, then runs
+  the probe as a user that is not root in a container with the two
+  options; the new *sandbox* job of the *Packages* workflow runs it for
+  every native package on both architectures, puts the report in the job
+  summary, uploads it, and is part of the required *Packages result*. The
+  *smoke* job probes the installed `.deb` on the Ubuntu runner itself, for
+  the AppArmor case. Run by hand with the released 0.9.0 packages on
+  Debian 13, Ubuntu 26.04, Linux Mint 23, Fedora 44, Arch and openSUSE
+  Tumbleweed, x86-64: every layer on each. Not run anywhere yet: aarch64,
+  Fedora Rawhide, and a real Ubuntu kernel, whose AppArmor limits on user
+  namespaces may also stop bubblewrap inside a container on the runner;
+  the first run shows it.
+  *Evidence (2026-12-15):* the *Packages* run of pull request #151
+  (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022) passed the *sandbox* job for all eleven packages and
+  distributions, x86-64 and aarch64, including Fedora Rawhide and Ubuntu
+  26.04 and 24.04 runners, each with its report uploaded as an artifact.
+  The run before it failed on every job with `bwrap: Failed to make /
+  slave: Permission denied`: the probe fails when a sandbox cannot be
+  made. That came from Docker's AppArmor profile on the Ubuntu runners;
+  the container now runs with `apparmor=unconfined`, still as a user that
+  is not root, and the runner lifts Ubuntu's limit on unprivileged user
+  namespaces (see [docs/sandbox.md](sandbox.md#running-the-checks)).
+  *Pitfall found:* the first form ran the install as root with
+  `systempaths=unconfined` and the packages' scripts changed kernel
+  settings of the host; see the warning in
+  [docs/sandbox.md](sandbox.md#running-the-checks).
+- [x] **SEC-01.4 — Flatpak.** Run the probe on the installed Flatpak on
+  both architectures: the application sandbox, the permissions of the
+  manifest as `flatpak info --show-permissions` gives them, and what the
+  web process is confined by inside it. Compare the permissions with what
+  the browser needs and remove what it does not. *Done when* the report is
+  in CI and every permission of the manifest has a reason in
+  `docs/sandbox.md`.
+  *Evidence (2026-12-16):* the *Flatpak bundle* jobs of *Packages* run
+  [49741368120](https://github.com/bernardopg/bitter-browser/actions/runs/49741368120)
+  (commit 54d679d) passed the probe on x86-64 (`ubuntu-26.04`, Flatpak
+  1.16.6) and aarch64 (`ubuntu-26.04-arm`): every layer of the application
+  sandbox and of each web process, and the installed permissions equal the
+  manifest's, each with a reason in
+  [Inside the Flatpak](sandbox.md#inside-the-flatpak); reports
+  `sandbox-probe-flatpak-<arch>`. None was removed: a feature needs each
+  one. The first CI run, on `ubuntu-24.04-arm` with host Flatpak 1.14.6,
+  found web processes without a sandbox of their own: before Flatpak
+  1.16.0 the portal looks for the application with its own environment
+  and WebKitGTK then starts web processes unconfined, with only a warning
+  in the log. The probe fails on that, and it is in
+  [Findings](sandbox.md#findings) and `BACKLOG.md`, with the owner's
+  decision on what the browser should do open there.
+- [x] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
+  Wayland compositor and Broadway (headless without Xvfb). *Done when*
+  each has a row, or a reason why it cannot be run in CI and a line in the
+  release record checklist instead.
+  *Evidence (2026-12-15):* the three rows of 2026-12-15 in
+  [Results](sandbox.md#results): the development build with
+  WebKitGTK 2.54.5, bubblewrap 0.13.1 and GTK 4.24.2 had every layer on
+  every web process under Xvfb, Weston 15.0.1 (headless) and
+  `gtk4-broadwayd`. All three run in CI, so no release checklist line is
+  needed: X11 in *Rust checks and coverage*, Wayland and Broadway in
+  *Tests on Wayland*. `scripts/headless-session.sh --broadway` is new;
+  the probe links the session's Wayland or Broadway socket into the
+  browser's runtime directory, and reports whether a web process can
+  reach the display's socket: yes under X11 and Wayland, no under
+  Broadway.
+- [x] **SEC-01.6 — Failure behavior.** Find what happens when the sandbox
+  cannot start (no user namespaces, no `bwrap`): the browser must show
+  why and load no page, never run a page unconfined. *Done when* a test
+  starts the browser in such an environment and checks the message and
+  that no page loaded.
+  *Evidence (2026-12-12):* `crates/bitter-ui/src/sandbox.rs` tries
+  bubblewrap before a profile is opened; `sandbox::tests` and the smoke
+  scenario `sandbox_refusal` check the message, the exit status and that
+  no profile was opened, with a `bwrap` that refuses. Against the real
+  thing, by hand: where the system forbids new namespaces the browser
+  ended with status 1 and bubblewrap's own reason (before: status -5 and
+  nothing). The same module drops the two variables that loosen WebKit's
+  sandbox; *CI* runs the probe with the switch set and expects every
+  layer. Not covered: a system with no `bwrap` on the search path, where
+  the check is left to WebKit.
+- [x] **SEC-01.7 — Document and decide.** `docs/sandbox.md`: the table of
+  channel, architecture and display with the result, date and versions;
+  the layers and what each protects; the Flatpak permissions with
+  reasons. Each configuration is *supported*, *fixed* or *refused*, and
+  `docs/support.md` and `docs/threat-model.md` say the same. *Done when*
+  the document is published and the threat model no longer says "review
+  during SEC-01".
+
+  *Evidence (2026-12-18).* All 24 web processes in the twelve native
+  reports passed every layer. The local 0.9.2 build also passed the ten checks
+  on each of two web processes under each of X11, Wayland and Broadway.
+  Versioned rows and channel decisions appear
+  in the sandbox guide included by the website builder. The support and
+  threat model guides link to that decision.
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

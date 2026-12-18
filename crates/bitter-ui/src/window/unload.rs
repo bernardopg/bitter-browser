@@ -88,7 +88,7 @@ impl Browser {
             })
             .collect();
         if candidates.is_empty() {
-            self.toast("No other tabs can be unloaded now.");
+            self.toast(crate::i18n::tr("No other tabs can be unloaded now."));
             return;
         }
         // (checks still running, tabs unloaded)
@@ -104,8 +104,9 @@ impl Browser {
                 {
                     browser.toast(&match done + usize::from(unloaded) {
                         0 => "No other tabs can be unloaded now.".to_owned(),
-                        1 => "Unloaded 1 tab".to_owned(),
-                        tabs => format!("Unloaded {tabs} tabs"),
+                        1 => crate::i18n::tr("Unloaded 1 tab").to_owned(),
+                        tabs => crate::i18n::tr("Unloaded {tabs} tabs")
+                            .replace("{tabs}", &tabs.to_string()),
                     });
                 }
             });
@@ -115,20 +116,20 @@ impl Browser {
     /// The tab menu's "Unload Tab".
     pub(super) fn unload_tab(self: &Rc<Self>, tab: &Rc<Tab>) {
         if self.on_screen(tab) {
-            self.toast("Switch to another tab to unload this one.");
+            self.toast(crate::i18n::tr("Switch to another tab to unload this one."));
             return;
         }
         if !tab.has_view() {
-            self.toast("This tab is not loaded.");
+            self.toast(crate::i18n::tr("This tab is not loaded."));
             return;
         }
         let weak = Rc::downgrade(self);
         self.unload_unless_typed(tab, Reason::Asked, move |unloaded| {
             if let Some(browser) = weak.upgrade() {
                 browser.toast(if unloaded {
-                    "Tab unloaded. It loads again when you open it."
+                    crate::i18n::tr("Tab unloaded. It loads again when you open it.")
                 } else {
-                    "This tab has text you typed, so it stays loaded."
+                    crate::i18n::tr("This tab has text you typed, so it stays loaded.")
                 });
             }
         });

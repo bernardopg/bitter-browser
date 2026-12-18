@@ -78,12 +78,14 @@ impl ListKind {
     /// The empty page's explanation, with the current shortcut.
     fn empty_message(&self) -> String {
         match self {
-            Self::History => self.empty().1.to_owned(),
+            Self::History => crate::i18n::tr(self.empty().1).to_owned(),
             Self::Bookmarks => match crate::commands::shortcut_of("bookmark_page") {
                 shortcut if shortcut.is_empty() => {
-                    "Use the star in the address bar on any page to save it here.".to_owned()
+                    crate::i18n::tr("Use the star in the address bar on any page to save it here.")
+                        .to_owned()
                 }
-                shortcut => format!("Press {shortcut} on any page to save it here."),
+                shortcut => crate::i18n::tr("Press {shortcut} on any page to save it here.")
+                    .replace("{shortcut}", &shortcut),
             },
         }
     }
@@ -125,6 +127,13 @@ fn encoded(url: &str) -> String {
 }
 
 pub fn new_tab(look: &Look, view: &NewTabView) -> String {
+    let add_site_text = translated("Add site");
+    let add_a_site_text = translated("Add a site");
+    let use_frequently_visited_text = translated("Use frequently visited");
+    let edit_text = translated("Edit");
+    let move_earlier_text = translated("Move earlier");
+    let move_later_text = translated("Move later");
+    let remove_text = translated("Remove");
     let mut tiles = String::new();
     let sites: Vec<_> = view
         .sites
@@ -143,7 +152,7 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
         let url = encoded(&site.url);
         let earlier = if index > 0 {
             format!(
-                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="Move earlier" aria-label="Move earlier">&#x2039;</a>"#,
+                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="{move_earlier_text}" aria-label="{move_earlier_text}">&#x2039;</a>"#,
                 to = index - 1
             )
         } else {
@@ -151,7 +160,7 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
         };
         let later = if index + 1 < count {
             format!(
-                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="Move later" aria-label="Move later">&#x203a;</a>"#,
+                r#"<a class="tile-action" href="bitter://newtab/move?url={url}&amp;to={to}" title="{move_later_text}" aria-label="{move_later_text}">&#x203a;</a>"#,
                 to = index + 1
             )
         } else {
@@ -159,7 +168,7 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
         };
         let _ = write!(
             tiles,
-            r#"<div class="tile" data-url="{url}" data-index="{index}"><a class="tile-link" href="{href}">{avatar}<span class="tile-title">{label}</span><span class="tile-host">{host}</span></a><div class="tile-actions"><span class="tile-move">{earlier}{later}</span><span class="tile-edit"><a class="tile-action" href="bitter://newtab/edit?url={url}" title="Edit" aria-label="Edit">&#x270e;</a><a class="tile-action" href="bitter://newtab/remove?url={url}" title="Remove" aria-label="Remove">&#xd7;</a></span></div></div>"#,
+            r#"<div class="tile" data-url="{url}" data-index="{index}"><a class="tile-link" href="{href}">{avatar}<span class="tile-title">{label}</span><span class="tile-host">{host}</span></a><div class="tile-actions"><span class="tile-move">{earlier}{later}</span><span class="tile-edit"><a class="tile-action" href="bitter://newtab/edit?url={url}" title="{edit_text}" aria-label="{edit_text}">&#x270e;</a><a class="tile-action" href="bitter://newtab/remove?url={url}" title="{remove_text}" aria-label="{remove_text}">&#xd7;</a></span></div></div>"#,
             href = escape_html(&site.url),
             avatar = avatar_for(&site.url, &host, label),
             label = escape_html(label),
@@ -169,24 +178,27 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
     let can_add = count < bitter_core::new_tab::MAX_SITES;
     // With sites, Add is a link of the heading; alone, it is a tile.
     if count == 0 {
-        tiles.push_str(
-            r#"<a class="tile add" href="bitter://newtab/add" title="Add a site"><span class="avatar add-mark" aria-hidden="true">+</span><span class="tile-title">Add site</span><span class="tile-host">&#xa0;</span></a>"#,
-        );
+        tiles.push_str(&format!(
+            r#"<a class="tile add" href="bitter://newtab/add" title="{add_a_site_text}"><span class="avatar add-mark" aria-hidden="true">+</span><span class="tile-title">{add_site_text}</span><span class="tile-host">&#xa0;</span></a>"#,
+        ));
     }
     let heading = if view.customized {
         "Your sites"
     } else {
         "Frequently visited"
     };
+    let heading = translated(heading);
     let reset = if view.customized {
-        r#"<a class="section-action" href="bitter://newtab/reset">Use frequently visited</a>"#
+        format!(
+            r#"<a class="section-action" href="bitter://newtab/reset">{use_frequently_visited_text}</a>"#
+        )
     } else {
-        ""
+        String::new()
     };
     let add = if can_add && count > 0 {
-        r#"<a class="section-action" href="bitter://newtab/add">Add site</a>"#
+        format!(r#"<a class="section-action" href="bitter://newtab/add">{add_site_text}</a>"#)
     } else {
-        ""
+        String::new()
     };
     let hints = [
         ("focus_omnibar", "Address bar"),
@@ -196,18 +208,23 @@ pub fn new_tab(look: &Look, view: &NewTabView) -> String {
     .iter()
     .filter_map(|(id, label)| {
         let keys = keys(id);
+        let label = translated(label);
         (!keys.is_empty()).then(|| format!("<li>{keys} {label}</li>"))
     })
     .collect::<String>();
+    let customize = translated("Customize");
+    let shortcuts = translated("Shortcuts");
+    let address_hint = translated("Type an address or a search in the bar above.");
+    let greeting = translated("Where to next?");
     let body = format!(
         r#"<header class="hero">
   <div class="mark" aria-hidden="true">{MARK}</div>
-  <h1>Where to next?</h1>
-  <p class="lede">Type an address or a search in the bar above.</p>
-  <ul class="hints" aria-label="Shortcuts">{hints}</ul>
+  <h1>{greeting}</h1>
+  <p class="lede">{address_hint}</p>
+  <ul class="hints" aria-label="{shortcuts}">{hints}</ul>
 </header>
 <section class="frequent">
-  <div class="section-head"><h2>{heading}</h2><div class="section-actions">{add}{reset}<a class="section-action" href="bitter://newtab/settings">Customize</a></div></div>
+  <div class="section-head"><h2>{heading}</h2><div class="section-actions">{add}{reset}<a class="section-action" href="bitter://newtab/settings">{customize}</a></div></div>
   <div class="tiles" id="tiles">{tiles}</div>
 </section>"#
     );
@@ -263,31 +280,44 @@ addEventListener("pointerup", () => {
 /// The page a new private tab opens with: what the mode keeps and what it
 /// does not, in plain words.
 pub fn private_tab(look: &Look) -> String {
+    let privacy_limit = translated(
+        "Websites, your network and your internet provider can still see what you visit.",
+    );
+    let saved_bookmarks = translated("Bookmarks you save");
+    let downloads = translated("Files you download");
+    let kept = translated("Kept");
+    let tab_lifetime = translated("The tab itself: it is not restored or reopened");
+    let cached_files = translated("Cached files, zoom levels and permission answers");
+    let cookies = translated("Cookies, sign-ins and site data, once the last private tab closes");
+    let history_suggestions = translated("History and address suggestions");
+    let not_kept = translated("Not kept");
+    let privacy_summary = translated("Pages you open here leave no trace in this browser.");
+    let private_tab = translated("Private tab");
     let body = format!(
         r#"<header class="hero private">
   <div class="mark" aria-hidden="true">{MARK}</div>
-  <h1>Private tab</h1>
-  <p class="lede">Pages you open here leave no trace in this browser.</p>
+  <h1>{private_tab}</h1>
+  <p class="lede">{privacy_summary}</p>
 </header>
 <section class="private-notes">
   <div>
-    <h2>Not kept</h2>
+    <h2>{not_kept}</h2>
     <ul>
-      <li>History and address suggestions</li>
-      <li>Cookies, sign-ins and site data, once the last private tab closes</li>
-      <li>Cached files, zoom levels and permission answers</li>
-      <li>The tab itself: it is not restored or reopened</li>
+      <li>{history_suggestions}</li>
+      <li>{cookies}</li>
+      <li>{cached_files}</li>
+      <li>{tab_lifetime}</li>
     </ul>
   </div>
   <div>
-    <h2>Kept</h2>
+    <h2>{kept}</h2>
     <ul>
-      <li>Files you download</li>
-      <li>Bookmarks you save</li>
+      <li>{downloads}</li>
+      <li>{saved_bookmarks}</li>
     </ul>
   </div>
 </section>
-<p class="private-limit">Websites, your network and your internet provider can still see what you visit.</p>"#
+<p class="private-limit">{privacy_limit}</p>"#
     );
     page(
         look,
@@ -299,12 +329,14 @@ pub fn private_tab(look: &Look) -> String {
 }
 
 pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
-    let title = kind.title();
+    let edit_bookmark_text = translated("Edit bookmark");
+    let title = crate::i18n::tr(kind.title());
+    let display_title = escape_html(title);
     if rows.is_empty() {
-        let heading = kind.empty().0;
+        let heading = translated(kind.empty().0);
         let message = escape_html(&kind.empty_message());
         let body = format!(
-            r#"<h1>{title}</h1><section class="empty"><div class="empty-mark" aria-hidden="true">{MARK}</div><h2>{heading}</h2><p>{message}</p></section>"#
+            r#"<h1>{display_title}</h1><section class="empty"><div class="empty-mark" aria-hidden="true">{MARK}</div><h2>{heading}</h2><p>{message}</p></section>"#
         );
         return page(look, title, "page-list", &body, false);
     }
@@ -323,13 +355,13 @@ pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
         let remove = format!(
             r#"<a class="remove" href="{page}/delete?url={encoded}" aria-label="{label}" title="{label}">&#xd7;</a>"#,
             page = kind.address(),
-            label = kind.remove_label(),
+            label = translated(kind.remove_label()),
             encoded = escape_html(&encoded),
         );
         // Bookmarks can also be edited from their list.
         let remove = if matches!(kind, ListKind::Bookmarks) {
             format!(
-                r#"<a class="remove edit" href="bitter://bookmarks/edit?url={encoded}" aria-label="Edit bookmark" title="Edit bookmark">&#x270e;</a>{remove}"#,
+                r#"<a class="remove edit" href="bitter://bookmarks/edit?url={encoded}" aria-label="{edit_bookmark_text}" title="{edit_bookmark_text}">&#x270e;</a>{remove}"#,
                 encoded = escape_html(&encoded),
             )
         } else {
@@ -352,11 +384,13 @@ pub fn list(look: &Look, kind: ListKind, rows: &[(String, String)]) -> String {
     }
     let count = rows.len();
     let body = format!(
-        r#"<div class="toolbar"><h1>{title}</h1><span class="count">{count}</span></div>
-<input id="filter" class="filter" type="search" placeholder="Filter {lower}" aria-label="Filter {lower}" autocomplete="off" autofocus>
+        r#"<div class="toolbar"><h1>{display_title}</h1><span class="count">{count}</span></div>
+<input id="filter" class="filter" type="search" placeholder="{filter} {lower}" aria-label="{filter} {lower}" autocomplete="off" autofocus>
 <div class="list" id="rows">{items}</div>
-<p class="no-match" id="no-match" hidden>No matches</p>"#,
-        lower = title.to_lowercase(),
+<p class="no-match" id="no-match" hidden>{no_match}</p>"#,
+        filter = translated("Filter"),
+        no_match = translated("No matches"),
+        lower = display_title.to_lowercase(),
     );
     page(look, title, "page-list", &body, true)
 }
@@ -492,7 +526,7 @@ fn page_with(look: &Look, title: &str, class: &str, body: &str, script: &str) ->
     let theme = if look.dark { "dark" } else { "light" };
     format!(
         r#"<!doctype html>
-<html class="{theme}" lang="en">
+<html class="{theme}" lang="{language}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
@@ -507,8 +541,13 @@ fn page_with(look: &Look, title: &str, class: &str, body: &str, script: &str) ->
 {script}
 </body>
 </html>"#,
-        title = escape_html(title),
+        language = crate::i18n::LANGUAGES[crate::i18n::selected()],
+        title = translated(title),
     )
+}
+
+fn translated(text: &str) -> String {
+    escape_html(crate::i18n::tr(text))
 }
 
 const STYLE: &str = r#"

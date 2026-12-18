@@ -213,12 +213,11 @@ pub fn plan_key_with(
     storage: KeyStorage,
 ) -> KeyPlan {
     let key_file = paths.key_file();
-    let from_file = || match read_key_file(&key_file) {
+    let from_file = || {
+        match read_key_file(&key_file) {
         Ok(key) => KeyPlan::Ready(key, Protection::KeyFile),
-        Err(error) => KeyPlan::Failed(format!(
-            "The key file of this profile could not be read ({error}). Without it the profile's data cannot be opened: {}",
-            key_file.display()
-        )),
+        Err(error) => KeyPlan::Failed(crate::i18n::tr("The key file of this profile could not be read ({error}). Without it the profile's data cannot be opened: {file}").replace("{error}",&error.to_string()).replace("{file}", &key_file.display().to_string())),
+    }
     };
     match entry.protection {
         Some(Protection::Password) => KeyPlan::AskPassword,
@@ -226,12 +225,10 @@ pub fn plan_key_with(
         Some(Protection::Keyring) => match sources.keyring_lookup(&entry.id) {
             Ok(Some(key)) => KeyPlan::Ready(key, Protection::Keyring),
             Ok(None) => KeyPlan::Failed(
-                "The key of this profile is no longer in the system keyring. Without it the profile's data cannot be opened. Restore the keyring from a backup, or remove the profile."
+                crate::i18n::tr("The key of this profile is no longer in the system keyring. Without it the profile's data cannot be opened. Restore the keyring from a backup, or remove the profile.")
                     .to_owned(),
             ),
-            Err(error) => KeyPlan::Failed(format!(
-                "The key of this profile is in the system keyring, but {error}. Unlock the keyring and start Bitter Browser again."
-            )),
+            Err(error) => KeyPlan::Failed(crate::i18n::tr("The key of this profile is in the system keyring, but {error}. Unlock the keyring and start Bitter Browser again.").replace("{error}",&error.to_string())),
         },
         // Opened for the first time, or the list of profiles was lost.
         None if paths.vault_db().exists() => {
@@ -246,14 +243,12 @@ pub fn plan_key_with(
         None => {
             let new_key = match Key::generate() {
                 Ok(key) => key,
-                Err(error) => return KeyPlan::Failed(format!("No random key could be made: {error}")),
+                Err(error) => return KeyPlan::Failed(crate::i18n::tr("No random key could be made: {error}").replace("{error}",&error.to_string())),
             };
             if storage == KeyStorage::File {
                 return match write_key_file(&key_file, &new_key) {
                     Ok(()) => KeyPlan::Ready(new_key, Protection::KeyFile),
-                    Err(error) => KeyPlan::Failed(format!(
-                        "The key file could not be written: {error}"
-                    )),
+                    Err(error) => KeyPlan::Failed(crate::i18n::tr("The key file could not be written: {error}").replace("{error}",&error.to_string())),
                 };
             }
             if storage == KeyStorage::Keyring
@@ -278,7 +273,9 @@ pub enum OpenError {
 impl std::fmt::Display for OpenError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongKey => formatter.write_str("That password does not open this profile."),
+            Self::WrongKey => {
+                formatter.write_str(crate::i18n::tr("That password does not open this profile."))
+            }
             Self::Other(detail) => formatter.write_str(detail),
         }
     }
@@ -288,9 +285,7 @@ fn database_error(error: bitter_core::DatabaseError) -> OpenError {
     if error.is_wrong_key() {
         OpenError::WrongKey
     } else {
-        OpenError::Other(format!(
-            "{error}\n\nCheck permissions and available disk space. If the file is damaged, back up the profile before trying to recover it."
-        ))
+        OpenError::Other(crate::i18n::tr("{error}\n\nCheck permissions and available disk space. If the file is damaged, back up the profile before trying to recover it.").replace("{error}",&error.to_string()))
     }
 }
 

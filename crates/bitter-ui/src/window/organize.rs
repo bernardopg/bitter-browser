@@ -128,7 +128,9 @@ impl Browser {
                 self.arrange(workspace);
                 self.save_snapshot();
             }
-            None => self.toast("This workspace has reached its 50-folder limit."),
+            None => self.toast(crate::i18n::tr(
+                "This workspace has reached its 50-folder limit.",
+            )),
         }
         id
     }
@@ -140,7 +142,7 @@ impl Browser {
         {
             let mut all = self.workspaces.borrow_mut();
             let folder = &mut all[workspace.index()].folders[index];
-            folder.name = session::clean_name(name, "Folder");
+            folder.name = session::clean_name(name, crate::i18n::tr("Folder"));
             folder.icon = icon;
             folder.color = color;
         }
@@ -169,9 +171,10 @@ impl Browser {
         self.arrange(workspace);
         self.save_snapshot();
         self.toast(&match kept {
-            0 => "Folder deleted".to_owned(),
-            1 => "Folder deleted; its tab stays open".to_owned(),
-            kept => format!("Folder deleted; its {kept} tabs stay open"),
+            0 => crate::i18n::tr("Folder deleted").to_owned(),
+            1 => crate::i18n::tr("Folder deleted; its tab stays open").to_owned(),
+            kept => crate::i18n::tr("Folder deleted; its {kept} tabs stay open")
+                .replace("{kept}", &kept.to_string()),
         });
     }
 
@@ -220,7 +223,9 @@ impl Browser {
         match verb {
             "folder_new_tab" => {
                 if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
-                    self.toast("This workspace has reached its 100-tab limit.");
+                    self.toast(crate::i18n::tr(
+                        "This workspace has reached its 100-tab limit.",
+                    ));
                     return;
                 }
                 // Show the new tab even if the folder was closed.
@@ -300,7 +305,7 @@ impl Browser {
         let fields = adw::PreferencesGroup::new();
         let name = adw::EntryRow::builder()
             .name("name-field")
-            .title("Name")
+            .title(crate::i18n::tr("Name"))
             .text(initial)
             .activates_default(true)
             .build();
@@ -308,9 +313,9 @@ impl Browser {
         let icon = adw::EntryRow::builder()
             .name("icon-field")
             .title(if color.is_some() {
-                "Emoji (optional)"
+                crate::i18n::tr("Emoji (optional)")
             } else {
-                "Emoji (blank uses site icon)"
+                crate::i18n::tr("Emoji (blank uses site icon)")
             })
             .text(current_icon.unwrap_or_default())
             .activates_default(true)
@@ -324,7 +329,7 @@ impl Browser {
         });
         let emoji = gtk4::MenuButton::builder()
             .icon_name("face-smile-symbolic")
-            .tooltip_text("Choose Emoji")
+            .tooltip_text(crate::i18n::tr("Choose Emoji"))
             .css_classes(["flat"])
             .valign(gtk4::Align::Center)
             .popover(&picker)
@@ -332,10 +337,10 @@ impl Browser {
         icon.add_suffix(&emoji);
         fields.add(&icon);
         let colors = color.map(|color| {
-            let options = FolderColor::ALL.map(FolderColor::name);
+            let options = FolderColor::ALL.map(FolderColor::name).map(crate::i18n::tr);
             let row = adw::ComboRow::builder()
                 .name("color-field")
-                .title("Color")
+                .title(crate::i18n::tr("Color"))
                 .model(&gtk4::StringList::new(&options))
                 .selected(
                     FolderColor::ALL
@@ -351,8 +356,8 @@ impl Browser {
             .heading(heading)
             .extra_child(&fields)
             .build();
-        alert.add_response("cancel", "Cancel");
-        alert.add_response("save", "Save");
+        alert.add_response("cancel", crate::i18n::tr("Cancel"));
+        alert.add_response("save", crate::i18n::tr("Save"));
         alert.set_close_response("cancel");
         alert.set_default_response(Some("save"));
         alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
@@ -396,7 +401,7 @@ impl Browser {
         };
         self.ask_appearance(
             "New Folder",
-            "New folder",
+            crate::i18n::tr("New folder"),
             None,
             Some(FolderColor::Neutral),
             move |browser, name, icon, color| {
@@ -417,7 +422,7 @@ impl Browser {
         let current = self.workspaces.borrow()[workspace.index()].folders[index].clone();
         let id = id.to_owned();
         self.ask_appearance(
-            "Customize Folder",
+            crate::i18n::tr("Customize Folder"),
             &current.name,
             current.icon.as_deref(),
             Some(current.color),
@@ -464,7 +469,7 @@ impl Browser {
     /// Pins the tab's page for quick access, or removes its pin.
     pub(super) fn toggle_pin(self: &Rc<Self>, tab: &Tab) {
         if tab.private {
-            self.toast("Private tabs cannot be pinned.");
+            self.toast(crate::i18n::tr("Private tabs cannot be pinned."));
             return;
         }
         let uri = tab.uri();
@@ -478,15 +483,15 @@ impl Browser {
                 let Some(pin) =
                     SavedPin::new(&uri, &tab.title()).filter(|_| is_recordable_uri(&uri))
                 else {
-                    self.toast("Open a web page to pin it.");
+                    self.toast(crate::i18n::tr("Open a web page to pin it."));
                     return;
                 };
                 if self.pins.borrow().len() >= MAX_PINS {
-                    self.toast("Quick access is full. Remove a pin first.");
+                    self.toast(crate::i18n::tr("Quick access is full. Remove a pin first."));
                     return;
                 }
                 self.pins.borrow_mut().push(pin);
-                "Pinned to quick access"
+                crate::i18n::tr("Pinned to quick access")
             }
         };
         self.sync_pins();
@@ -529,7 +534,7 @@ impl Browser {
                 let pin = self.pins.borrow()[index].clone();
                 let uri = pin.uri;
                 self.ask_appearance(
-                    "Customize Pin",
+                    crate::i18n::tr("Customize Pin"),
                     &pin.title,
                     pin.icon.as_deref(),
                     None,
@@ -549,7 +554,7 @@ impl Browser {
             }
             "pin_remove" => {
                 self.pins.borrow_mut().remove(index);
-                self.toast("Pin removed");
+                self.toast(crate::i18n::tr("Pin removed"));
             }
             "pin_move_earlier" if index > 0 => self.pins.borrow_mut().swap(index, index - 1),
             "pin_move_later" if index + 1 < count => self.pins.borrow_mut().swap(index, index + 1),
@@ -566,7 +571,7 @@ impl Browser {
         };
         if window.visible_dialog().is_none() {
             self.with_view(|_, view| view.show_link(None));
-            crate::profiles_dialog::present(&window, host);
+            crate::profiles_dialog::present(&window, host, self.photo.clone());
         }
     }
 }

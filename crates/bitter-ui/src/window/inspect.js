@@ -324,12 +324,17 @@
     const keys = key && !list ? [key] : Array.from({length:Math.min(store.length,limit)},(_,i)=>store.key(i));
     return {origin:location.origin,area,total:store.length,entries:keys.map(k=>[k,store.getItem(k)?.slice(0,clip) ?? null])};
   }
-  const entries = performance.getEntries();
+  // Only the native dock in its private inspection world uses this range.
+  const now = performance.now();
+  if (action === "start") globalThis.__bitterRangeStart = now;
+  const from = action === "stop" ? globalThis.__bitterRangeStart ?? now : 0;
+  if (action === "stop") delete globalThis.__bitterRangeStart;
+  const entries = action === "start" ? [] : performance.getEntries().filter(e => e.startTime >= from && e.startTime <= now);
   return {
     timeOrigin:performance.timeOrigin, elapsedMs:performance.now(), nodes:document.getElementsByTagName("*").length,
     navigation:performance.getEntriesByType("navigation")[0]?.toJSON(),
     total:entries.length,entries:entries.slice(-100).map(e=>({
-      type:e.entryType, name:e.name.slice(0,1024), startMs:e.startTime, durationMs:e.duration,
+      type:e.entryType, name:e.name.slice(0,1024), startMs:e.startTime-from, durationMs:e.duration,
       initiator:e.initiatorType, bytes:e.transferSize
     }))
   };

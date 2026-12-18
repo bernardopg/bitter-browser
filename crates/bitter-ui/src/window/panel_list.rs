@@ -254,8 +254,8 @@ pub(super) fn save_text(
         return;
     }
     let dialog = gtk4::FileDialog::builder()
-        .title("Save as Text")
-        .accept_label("Save")
+        .title(crate::i18n::tr("Save as Text"))
+        .accept_label(crate::i18n::tr("Save"))
         .modal(true)
         .initial_name(name)
         .build();

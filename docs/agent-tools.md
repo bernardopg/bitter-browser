@@ -249,7 +249,7 @@ Open an address in a new tab and wait until it has loaded.
 | --- | --- | --- | --- |
 | `url` | string | yes | The address, starting with https:// or http://. |
 | `background` | boolean | no | Keep the tab on screen where it is. |
-| `workspace` | one of main, second | no | The workspace: main or second. Without it, the one on screen. |
+| `workspace` | one of main, second, third, fourth, fifth | no | The workspace: main, second, third, fourth or fifth. Without it, the one on screen. |
 | `timeout_ms` | integer, 1 to 300000 | no | How long to wait, in milliseconds. The default is 30000. |
 
 ### Select a tab
@@ -347,7 +347,7 @@ Stop the load of a page.
 
 ### Show a workspace
 
-Show the main or the second workspace. Without a name, say which one is on screen and how many tabs each has.
+Show a workspace. Without a name, say which one is on screen and how many tabs each has.
 
 - Command line: `bitter-cli agent workspace [WORKSPACE]`
 - MCP tool: `browser_workspace`
@@ -355,7 +355,7 @@ Show the main or the second workspace. Without a name, say which one is on scree
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `workspace` | one of main, second | no | main or second. |
+| `workspace` | one of main, second, third, fourth, fifth | no | main, second, third, fourth or fifth. |
 
 ### Emulate a device
 

@@ -113,7 +113,7 @@ case $command in
     forward) options=(--tab --timeout-ms); choices=() ;;
     reload) options=(--tab --timeout-ms); choices=() ;;
     stop-loading) options=(--tab); choices=() ;;
-    workspace) options=(); choices=(main second) ;;
+    workspace) options=(); choices=(main second third fourth fifth) ;;
     downloads) options=(--cancel --to); choices=() ;;
     wait) options=(--selector --text --script --network-idle --tab --timeout-ms); choices=() ;;
     snapshot) options=(--tab --max-chars --offset); choices=() ;;

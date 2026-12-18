@@ -49,7 +49,7 @@ table repeats its state and adds the channel to choose.
 | Fedora 44 | RPM repository | Supported, x86-64 and aarch64 |
 | openSUSE Tumbleweed | portable archive | Supported, x86-64 and aarch64; updates by hand |
 | Fedora Rawhide | RPM repository | Built and tested, not supported |
-| Any distribution with Flatpak | Flatpak | Built and tested, not supported until SEC-01.7 decides; its sandbox is checked in CI (SEC-01.4) |
+| Any distribution with Flatpak | Flatpak | Built and tested, outside release support under the [sandbox decision](sandbox.md#decision-by-configuration); its sandbox is checked in CI (SEC-01.4) |
 | Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages; the Flatpak row applies |
 | EndeavourOS, Manjaro, CachyOS, Pop!_OS, other releases of Ubuntu and Fedora, other distributions | the native package of the distribution they follow, or Flatpak | Not tested |
 

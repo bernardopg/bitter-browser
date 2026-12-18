@@ -36,7 +36,7 @@ confident wit that comes from the bitter metaphor, used sparingly.
 | Do | Avoid |
 | --- | --- |
 | "Ads and trackers blocked. Nothing added." | "The most amazing privacy experience ever!" |
-| "Tabs in a sidebar, in two workspaces." | "Revolutionary tab management." |
+| "Tabs in a sidebar, in five workspaces." | "Revolutionary tab management." |
 | "Native GTK 4. Starts fast, feels at home." | "Blazing-fast next-gen browsing." |
 
 Campaign lines: *Zero added trackers.* · *No sugar-coated ads.* · *Taste the
@@ -436,7 +436,7 @@ Each PNG has an SVG source beside it.
 
 **Boilerplate (50 words).** Bitter Browser is an open-source web browser for
 Linux, written in Rust with GTK 4, libadwaita and WebKitGTK. It keeps tabs in
-a vertical sidebar organized in two workspaces, blocks ads and trackers by
+a vertical sidebar organized in five workspaces, blocks ads and trackers by
 default, and installs on Arch, Debian, Ubuntu, Fedora and any Flatpak
 system. *The web, unsweetened.*
 

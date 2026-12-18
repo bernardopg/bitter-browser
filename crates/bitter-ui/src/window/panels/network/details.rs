@@ -169,11 +169,11 @@ pub(super) enum Body {
 /// language, or as a message.
 pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
     if bytes.is_empty() {
-        return Body::Message("The response has no body.".into());
+        return Body::Message(crate::i18n::tr("The response has no body.").into());
     }
     // WebKitGTK gives a single NUL for a body it discarded.
     if bytes == [0] {
-        return Body::Message("The engine did not keep this body.".into());
+        return Body::Message(crate::i18n::tr("The engine did not keep this body.").into());
     }
     if bytes.len() > KEPT_BODY_BYTES {
         return Body::Message(too_large(bytes.len() as u64));
@@ -201,15 +201,18 @@ pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
         return Body::Image { texture, caption };
     }
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return Body::Message(format!(
-            "A body of {} that is not text{}.",
-            size(bytes.len() as u64),
-            if essence.is_empty() {
-                String::new()
-            } else {
-                format!(" ({essence})")
-            }
-        ));
+        return Body::Message(
+            crate::i18n::tr("A body of {size} that is not text{mime}.")
+                .replace("{size}", &size(bytes.len() as u64))
+                .replace(
+                    "{mime}",
+                    &if essence.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({essence})")
+                    },
+                ),
+        );
     };
     let syntax = highlight::syntax(mime, url);
     let mut note = Vec::new();
@@ -217,7 +220,7 @@ pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
         // Formatted, so a long answer is not one line.
         Syntax::Json => match serde_json::from_str::<Value>(text) {
             Ok(value) => {
-                note.push("JSON shown formatted.".to_owned());
+                note.push(crate::i18n::tr("JSON shown formatted.").to_owned());
                 serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_owned())
             }
             Err(_) => text.to_owned(),
@@ -225,10 +228,10 @@ pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
         _ => text.to_owned(),
     };
     if syntax != Syntax::Plain && text.len() > COLORED_BYTES {
-        note.push(format!(
-            "Colors stop after the first {}.",
-            size(COLORED_BYTES as u64)
-        ));
+        note.push(
+            crate::i18n::tr("Colors stop after the first {size}.")
+                .replace("{size}", &size(COLORED_BYTES as u64)),
+        );
     }
     Body::Text {
         text,
@@ -258,9 +261,9 @@ impl Pane {
         root.append(&scrolling(&bar));
 
         let (scroll, headers) = text_view("network-headers");
-        pages.add_titled(&scroll, Some("headers"), "Headers");
+        pages.add_titled(&scroll, Some("headers"), crate::i18n::tr("Headers"));
         let (scroll, payload) = text_view("network-payload");
-        pages.add_titled(&scroll, Some("payload"), "Payload");
+        pages.add_titled(&scroll, Some("payload"), crate::i18n::tr("Payload"));
 
         let response = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         let body_note = gtk4::Label::builder()
@@ -303,9 +306,9 @@ impl Pane {
         body_message.set_widget_name("network-body-message");
         body.add_named(&body_message, Some("message"));
         response.append(&body);
-        pages.add_titled(&response, Some("response"), "Response");
+        pages.add_titled(&response, Some("response"), crate::i18n::tr("Response"));
         let (scroll, timing) = text_view("network-timing");
-        pages.add_titled(&scroll, Some("timing"), "Timing");
+        pages.add_titled(&scroll, Some("timing"), crate::i18n::tr("Timing"));
         root.append(&pages);
 
         let probes = ["accent", "success"].map(|class| {
@@ -372,7 +375,7 @@ impl Pane {
         let Some(entry) = network.selected() else {
             if self.shown.take().is_some() || self.generation.get() == 0 {
                 self.generation.set(self.generation.get() + 1);
-                self.nothing("Select a request to see its details.");
+                self.nothing(crate::i18n::tr("Select a request to see its details."));
             }
             return;
         };
@@ -438,24 +441,30 @@ impl Pane {
     fn load_body(self: &Rc<Self>, entry: &Rc<RefCell<Request>>, row: &Row, generation: u64) {
         let has_body = entry.borrow().kept.is_some();
         let message = match row.status {
-            Status::Pending if !has_body => Some("The response has not arrived yet.".to_owned()),
-            Status::Failed | Status::Blocked => Some(format!(
-                "No response: {}",
-                row.error.as_deref().unwrap_or("the request did not end.")
-            )),
+            Status::Pending if !has_body => {
+                Some(crate::i18n::tr("The response has not arrived yet.").to_owned())
+            }
+            Status::Failed | Status::Blocked => Some(
+                crate::i18n::tr("No response: {error}").replace(
+                    "{error}",
+                    row.error
+                        .as_deref()
+                        .unwrap_or(crate::i18n::tr("the request did not end.")),
+                ),
+            ),
             _ if has_body => None,
             _ if row.size as usize > KEPT_BODY_BYTES => Some(too_large(row.size)),
             // A media stream can be long and never end.
-            _ if row.kind == Kind::Media => {
-                Some("The panel does not read the bodies of media streams.".to_owned())
-            }
+            _ if row.kind == Kind::Media => Some(
+                crate::i18n::tr("The panel does not read the bodies of media streams.").to_owned(),
+            ),
             _ => None,
         };
         if let Some(message) = message {
             self.show_body(Body::Message(message));
             return;
         }
-        self.show_body(Body::Message("Reading the body…".into()));
+        self.show_body(Body::Message(crate::i18n::tr("Reading the body…").into()));
         let pane = Rc::downgrade(self);
         let entry = entry.clone();
         let (mime, url) = (row.mime.clone(), row.url.clone());
@@ -508,12 +517,12 @@ impl Pane {
 
 fn headers_doc(request: &Request, row: &Row) -> Doc {
     let mut doc = Doc::default();
-    doc.heading("General");
+    doc.heading(crate::i18n::tr("General"));
     doc.pair("Address", &row.url);
-    doc.pair("Method", &row.method);
+    doc.pair(crate::i18n::tr("Method"), &row.method);
     doc.pair("Status", &row.status.text());
     for (status, to) in &request.redirects {
-        doc.pair("Redirected", &format!("{status} to {to}"));
+        doc.pair(crate::i18n::tr("Redirected"), &format!("{status} to {to}"));
     }
     doc.pair(
         "Type",
@@ -524,7 +533,7 @@ fn headers_doc(request: &Request, row: &Row) -> Doc {
         },
     );
     doc.pair(
-        "Initiator",
+        crate::i18n::tr("Initiator"),
         if row.referrer.is_empty() {
             &row.initiator
         } else {
@@ -532,24 +541,27 @@ fn headers_doc(request: &Request, row: &Row) -> Doc {
         },
     );
     doc.pair(
-        "Size",
+        crate::i18n::tr("Size"),
         &format!(
             "{} transferred, {} resource",
             size(row.transferred),
             size(row.size)
         ),
     );
-    doc.pair("Time", &row.time());
+    doc.pair(crate::i18n::tr("Time"), &row.time());
     if let Some(error) = &row.error {
-        doc.pair("Error", error);
+        doc.pair(crate::i18n::tr("Error"), error);
     }
     for (title, list) in [
-        ("Request headers", &request.request_headers),
-        ("Response headers", &request.response_headers),
+        (crate::i18n::tr("Request headers"), &request.request_headers),
+        (
+            crate::i18n::tr("Response headers"),
+            &request.response_headers,
+        ),
     ] {
         doc.heading(title);
         if list.is_empty() {
-            doc.line("None.");
+            doc.line(crate::i18n::tr("None."));
         }
         for (name, value) in headers(list) {
             doc.pair(name, value);
@@ -564,7 +576,7 @@ fn payload_doc(request: &Request, sent: Option<&str>) -> Doc {
         .map(|url| url.query_pairs().into_owned().collect())
         .unwrap_or_default();
     if !query.is_empty() {
-        doc.heading("Query string");
+        doc.heading(crate::i18n::tr("Query string"));
         for (name, value) in &query {
             doc.pair(name, value);
         }
@@ -579,12 +591,12 @@ fn payload_doc(request: &Request, sent: Option<&str>) -> Doc {
                 && body.split('&').all(|pair| pair.contains('='))
                 && !body.contains(char::is_whitespace));
         if form {
-            doc.heading("Form data");
+            doc.heading(crate::i18n::tr("Form data"));
             for (name, value) in url::form_urlencoded::parse(body.as_bytes()) {
                 doc.pair(&name, &value);
             }
         } else {
-            doc.heading("Request body");
+            doc.heading(crate::i18n::tr("Request body"));
             let syntax = highlight::syntax(&kind, "");
             match serde_json::from_str::<Value>(body) {
                 Ok(value) if syntax == Syntax::Json || kind.is_empty() => {
@@ -597,20 +609,22 @@ fn payload_doc(request: &Request, sent: Option<&str>) -> Doc {
         }
     }
     if doc.text.is_empty() {
-        doc.line("This request has no query string, and the page reported no body for it.");
+        doc.line(crate::i18n::tr(
+            "This request has no query string, and the page reported no body for it.",
+        ));
     }
     doc
 }
 
 fn timing_doc(row: &Row, phase: Option<&Value>) -> Doc {
     let mut doc = Doc::default();
-    doc.heading("Request");
+    doc.heading(crate::i18n::tr("Request"));
     doc.pair(
-        "Started",
+        crate::i18n::tr("Started"),
         &format!("{} after the tab began recording", duration(row.started_ms)),
     );
-    doc.pair("Total", &row.time());
-    doc.heading("Phases");
+    doc.pair(crate::i18n::tr("Total"), &row.time());
+    doc.heading(crate::i18n::tr("Phases"));
     let Some(phase) = phase.filter(|phase| phase.get("wait_ms").is_some()) else {
         doc.line(
             "The page reports no phases for this request: it belongs to a frame or an earlier \
@@ -619,13 +633,13 @@ fn timing_doc(row: &Row, phase: Option<&Value>) -> Doc {
         return doc;
     };
     let ms = |name: &str| phase[name].as_u64().map_or("—".to_owned(), duration);
-    doc.pair("DNS lookup", &ms("dns_ms"));
-    doc.pair("Connection", &ms("connect_ms"));
+    doc.pair(crate::i18n::tr("DNS lookup"), &ms("dns_ms"));
+    doc.pair(crate::i18n::tr("Connection"), &ms("connect_ms"));
     doc.pair("Secure connection", &ms("tls_ms"));
-    doc.pair("Waiting for the server", &ms("wait_ms"));
-    doc.pair("Download", &ms("receive_ms"));
+    doc.pair(crate::i18n::tr("Waiting for the server"), &ms("wait_ms"));
+    doc.pair(crate::i18n::tr("Download"), &ms("receive_ms"));
     if let Some(protocol) = phase["protocol"].as_str() {
-        doc.pair("Protocol", protocol);
+        doc.pair(crate::i18n::tr("Protocol"), protocol);
     }
     doc
 }

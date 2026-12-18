@@ -2,7 +2,10 @@
 Type=Application
 Name=Bitter Browser
 GenericName=Web Browser
+GenericName[pt_BR]=Navegador web
 Comment=Focused, native web browser for the Linux desktop
+Comment[pt_BR]=Navegador nativo para Linux com abas na barra lateral
+Keywords[pt_BR]=web;navegador;internet;www;http;https;
 Keywords=web;browser;internet;www;http;https;
 Exec=bitter-ui %U
 Icon=br.com.bebitterbebetter.browser.Bitter

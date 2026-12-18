@@ -548,6 +548,9 @@ fn workspace_id(workspace: Workspace) -> WorkspaceId {
     match workspace {
         Workspace::Main => WorkspaceId::Main,
         Workspace::Second => WorkspaceId::Second,
+        Workspace::Third => WorkspaceId::Third,
+        Workspace::Fourth => WorkspaceId::Fourth,
+        Workspace::Fifth => WorkspaceId::Fifth,
     }
 }
 
@@ -555,6 +558,9 @@ fn workspace_name(workspace: WorkspaceId) -> &'static str {
     match workspace {
         WorkspaceId::Main => "main",
         WorkspaceId::Second => "second",
+        WorkspaceId::Third => "third",
+        WorkspaceId::Fourth => "fourth",
+        WorkspaceId::Fifth => "fifth",
     }
 }
 
@@ -1331,10 +1337,10 @@ impl Browser {
         json!({
             "workspaces": list,
             "message": format!(
-                "The {} workspace is on screen ({} tabs; the other has {}).",
+                "The {} workspace is on screen ({} tabs).",
                 workspace_name(shown),
                 all[shown.index()].tabs.len(),
-                all[super::other_workspace(shown).index()].tabs.len(),
+
             ),
         })
     }
@@ -4314,6 +4320,9 @@ document.getElementById("slow").addEventListener("click", (event) => {
             json!([
                 { "name": "main", "shown": true, "tabs": 1 },
                 { "name": "second", "shown": false, "tabs": 0 },
+                { "name": "third", "shown": false, "tabs": 0 },
+                { "name": "fourth", "shown": false, "tabs": 0 },
+                { "name": "fifth", "shown": false, "tabs": 0 },
             ])
         );
         // A tab opened in the other workspace stays in the background.
@@ -4329,7 +4338,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
         let second = ok(&f, "browser.workspace", json!({ "workspace": "second" }));
         assert_eq!(
             text(&second["message"]),
-            "The second workspace is on screen (1 tabs; the other has 1)."
+            "The second workspace is on screen (1 tabs)."
         );
         assert_eq!(f.browser.workspace.get(), WorkspaceId::Second);
         assert_eq!(f.active().id[..8], *text(&opened["tab"]));

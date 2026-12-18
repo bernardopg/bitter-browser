@@ -42,7 +42,7 @@ fn pin_menu(index: usize) -> gtk4::gio::Menu {
         ("Move Later", "pin_move_later"),
         ("Remove Pin", "pin_remove"),
     ] {
-        let item = MenuItem::new(Some(label), None);
+        let item = MenuItem::new(Some(crate::i18n::tr(label)), None);
         item.set_action_and_target_value(
             Some(&format!("win.{action}")),
             Some(&(index as i32).to_variant()),
@@ -93,7 +93,9 @@ impl Pins {
             .column_spacing(4)
             .css_classes(["pins"])
             .build();
-        grid.update_property(&[gtk4::accessible::Property::Label("Quick access")]);
+        grid.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Quick access",
+        ))]);
         let container = gtk4::Box::builder().visible(false).build();
         container.append(&grid);
         Self {
@@ -147,7 +149,9 @@ impl Pins {
                 .tooltip_text(format!("{title}\n{uri}"))
                 .css_classes(["flat", "pin"])
                 .build();
-            button.update_property(&[gtk4::accessible::Property::Label(&format!("Pin: {title}"))]);
+            button.update_property(&[gtk4::accessible::Property::Label(
+                &crate::i18n::tr("Pin: {title}").replace("{title}", &title.to_string()),
+            )]);
             let activated = self.activated.clone();
             button.connect_clicked(move |button| {
                 // Ctrl+click asks for a new tab, like a link.

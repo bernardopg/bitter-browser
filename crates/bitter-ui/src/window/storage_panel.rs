@@ -78,7 +78,7 @@ const COLUMNS: [&str; 8] = [
 ];
 
 fn yes_no(flag: bool) -> String {
-    if flag { "Yes" } else { "No" }.to_owned()
+    crate::i18n::tr(if flag { "Yes" } else { "No" }).to_owned()
 }
 
 fn cell_text(column: usize, entry: &Entry) -> String {
@@ -116,7 +116,7 @@ fn expiry_text(expires: Option<&glib::DateTime>) -> String {
     expires
         .and_then(|time| time.to_local().ok())
         .and_then(|time| time.format("%Y-%m-%d %H:%M:%S").ok())
-        .map_or_else(|| "Session".to_owned(), String::from)
+        .map_or_else(|| crate::i18n::tr("Session").to_owned(), String::from)
 }
 
 /// Reads an expiry typed in the panel: `YYYY-MM-DD`, with `HH:MM` or
@@ -290,7 +290,7 @@ impl StoragePanel {
             return;
         };
         let Some(manager) = self.session().and_then(|session| session.cookie_manager()) else {
-            self.show(Err("This tab keeps no cookies.".to_owned()));
+            self.show(Err(crate::i18n::tr("This tab keeps no cookies.").to_owned()));
             return;
         };
         manager.all_cookies(gio::Cancellable::NONE, move |result| {
@@ -491,13 +491,11 @@ impl StoragePanel {
             return;
         };
         let alert = adw::AlertDialog::builder()
-            .heading("Clear Site Data?")
-            .body(format!(
-                "Removes the cookies, local and session storage, databases and other data that {host} keeps in this profile. This signs you out of the site."
-            ))
+            .heading(crate::i18n::tr("Clear Site Data?"))
+            .body(crate::i18n::tr("Removes the cookies, local and session storage, databases and other data that {host} keeps in this profile. This signs you out of the site.").replace("{host}",&host))
             .build();
-        alert.add_response("cancel", "Cancel");
-        alert.add_response("clear", "Clear Site Data");
+        alert.add_response("cancel", crate::i18n::tr("Cancel"));
+        alert.add_response("clear", crate::i18n::tr("Clear Site Data"));
         alert.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
         alert.set_default_response(Some("cancel"));
         alert.set_close_response("cancel");
@@ -518,7 +516,9 @@ impl StoragePanel {
             .session()
             .and_then(|session| session.website_data_manager())
         else {
-            self.show(Err("This tab keeps no site data.".to_owned()));
+            self.show(Err(
+                crate::i18n::tr("This tab keeps no site data.").to_owned()
+            ));
             return;
         };
         let types = SITE_DATA | webkit6::WebsiteDataTypes::COOKIES;
@@ -565,13 +565,13 @@ impl StoragePanel {
         let cookies = self.area() == Area::Cookies;
         for (index, column) in self.columns.iter().enumerate() {
             if index == 0 {
-                column.set_title(Some(if cookies { "Name" } else { "Key" }));
+                column.set_title(Some(crate::i18n::tr(if cookies { "Name" } else { "Key" })));
             } else if index > 1 {
                 column.set_visible(cookies);
             }
         }
         self.name
-            .set_placeholder_text(Some(if cookies { "Name" } else { "Key" }));
+            .set_placeholder_text(Some(crate::i18n::tr(if cookies { "Name" } else { "Key" })));
         self.expiry.set_visible(cookies);
         self.selection.set_selected(gtk4::INVALID_LIST_POSITION);
         for field in [&self.name, &self.value, &self.expiry] {
@@ -586,13 +586,13 @@ impl StoragePanel {
 /// A text field of the panel, named for tests and screen readers.
 fn field(name: &str, placeholder: &str, label: &str) -> gtk4::Entry {
     let entry = gtk4::Entry::builder()
-        .placeholder_text(placeholder)
+        .placeholder_text(crate::i18n::tr(placeholder))
         .hexpand(true)
         .build();
     entry.set_width_chars(6);
     entry.set_widget_name(name);
     entry.add_css_class("monospace");
-    entry.update_property(&[gtk4::accessible::Property::Label(label)]);
+    entry.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(label))]);
     entry
 }
 
@@ -647,7 +647,7 @@ fn table(selection: &gtk4::SingleSelection) -> (gtk4::ColumnView, Vec<gtk4::Colu
             );
         });
         let column = gtk4::ColumnViewColumn::builder()
-            .title(*title)
+            .title(crate::i18n::tr(title))
             .factory(&factory)
             .resizable(true)
             .expand(index == 1)
@@ -662,9 +662,11 @@ fn table(selection: &gtk4::SingleSelection) -> (gtk4::ColumnView, Vec<gtk4::Colu
 pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let bar = toolbar();
-    let area = gtk4::DropDown::from_strings(&AREAS.map(|(_, label)| label));
+    let area = gtk4::DropDown::from_strings(&AREAS.map(|(_, label)| crate::i18n::tr(label)));
     area.set_widget_name("storage-area");
-    area.update_property(&[gtk4::accessible::Property::Label("Storage area")]);
+    area.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Storage area",
+    ))]);
     bar.append(&area);
     let refresh = icon_button("view-refresh-symbolic", "Refresh");
     refresh.set_widget_name("storage-refresh");
@@ -673,7 +675,7 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     clear.set_widget_name("storage-clear");
     bar.append(&clear);
     bar.append(&gtk4::Box::builder().hexpand(true).build());
-    let clear_site = gtk4::Button::with_label("Clear Site Data…");
+    let clear_site = gtk4::Button::with_label(crate::i18n::tr("Clear Site Data…"));
     clear_site.add_css_class("flat");
     clear_site.set_widget_name("storage-clear-site");
     bar.append(&clear_site);
@@ -682,9 +684,9 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     let name = field("storage-name", "Name", "Name or key");
     let value = field("storage-value", "Value", "Value");
     let expiry = field("storage-expiry", "YYYY-MM-DD HH:MM", "Expires");
-    expiry.set_tooltip_text(Some(
+    expiry.set_tooltip_text(Some(crate::i18n::tr(
         "Expires in local time. Leave empty for a session cookie.",
-    ));
+    )));
     let save = icon_button("document-save-symbolic", "Save");
     save.remove_css_class("flat");
     save.add_css_class("suggested-action");

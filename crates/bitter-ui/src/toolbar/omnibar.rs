@@ -26,8 +26,14 @@ impl Security {
 
     fn icon(self) -> (&'static str, &'static str) {
         match self {
-            Self::Secure => ("channel-secure-symbolic", "Secure connection"),
-            Self::Insecure => ("channel-insecure-symbolic", "Connection is not secure"),
+            Self::Secure => (
+                "channel-secure-symbolic",
+                crate::i18n::tr("Secure connection"),
+            ),
+            Self::Insecure => (
+                "channel-insecure-symbolic",
+                crate::i18n::tr("Connection is not secure"),
+            ),
             Self::Local => ("system-search-symbolic", "Search or enter address"),
         }
     }
@@ -43,7 +49,7 @@ pub struct Omnibar {
 impl Omnibar {
     pub fn new() -> Self {
         let entry = gtk4::Entry::builder()
-            .placeholder_text("Search or enter address")
+            .placeholder_text(crate::i18n::tr("Search or enter address"))
             .width_chars(24)
             .max_width_chars(45)
             .hexpand(true)
@@ -52,7 +58,9 @@ impl Omnibar {
             .primary_icon_activatable(false)
             .build();
 
-        entry.update_property(&[gtk4::accessible::Property::Label("Address and search")]);
+        entry.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Address and search",
+        ))]);
         Self {
             entry,
             updating: Rc::new(Cell::new(false)),
@@ -76,7 +84,8 @@ impl Omnibar {
     pub fn set_security(&self, security: Security) {
         let (icon, tooltip) = security.icon();
         self.entry.set_primary_icon_name(Some(icon));
-        self.entry.set_primary_icon_tooltip_text(Some(tooltip));
+        self.entry
+            .set_primary_icon_tooltip_text(Some(crate::i18n::tr(tooltip)));
         for (class, active) in [
             ("secure", security == Security::Secure),
             ("insecure", security == Security::Insecure),
@@ -101,7 +110,7 @@ impl Omnibar {
             Some(false) => (
                 Some("non-starred-symbolic"),
                 Some(crate::commands::tooltip(
-                    "Bookmark this page",
+                    crate::i18n::tr("Bookmark this page"),
                     "bookmark_page",
                 )),
             ),
@@ -123,11 +132,11 @@ impl Omnibar {
         if private {
             self.entry.add_css_class("private");
             self.entry
-                .set_placeholder_text(Some("Search or enter address privately"));
+                .set_placeholder_text(Some(crate::i18n::tr("Search or enter address privately")));
         } else {
             self.entry.remove_css_class("private");
             self.entry
-                .set_placeholder_text(Some("Search or enter address"));
+                .set_placeholder_text(Some(crate::i18n::tr("Search or enter address")));
         }
     }
 
