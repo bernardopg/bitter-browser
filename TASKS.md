@@ -86,7 +86,7 @@ Browser Repositories* key; the *Repositories* workflow publishes each
 release and installs from them on Debian, Ubuntu and Fedora (#142). The
 `.deb` and `.rpm` add the repositories from 0.9.0 on.
 
-- [ ] **DIST-06.1 — First real update.** 0.9.0 is the first release whose
+- [x] **DIST-06.1 — First real update.** 0.9.0 is the first release whose
   packages add the repository, so the next release is the first that can
   prove an update. *Done when* the release workflow of that release shows
   `apt` and `dnf` taking a machine from 0.9.0 to it, and the run is
@@ -104,8 +104,14 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
 
   *Evidence (2026-12-18).* Local containers upgraded from 0.9.0 to 0.9.2
   through the published repositories on all three distributions. The
-  release matrix now checks both 0.9.0 and the preceding version. Link
-  the 0.9.3 workflow here after it verifies the published repositories.
+  release matrix now checks both 0.9.0 and the preceding version.
+
+  *Done on 2026-12-18.* The [0.9.3 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536)
+  took 0.9.0 to 0.9.3 through the signed repositories: `apt-get upgrade`
+  on [Debian 13](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498027267) and
+  [Ubuntu 26.04](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498026580), and `dnf upgrade` on
+  [Fedora 44](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498027910). The same run upgraded 0.9.2 on all
+  three.
 
 - [ ] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
   openSUSE, and openSUSE is installed from the portable archive in CI.
@@ -272,7 +278,8 @@ The installed Debian package check in the Packages workflow uses
 Bookmarks page through AT-SPI, then checks the desktop entry and AppStream
 summary. On 2026-12-18 both languages passed locally on Debian 13 and Ubuntu
 26.04 after upgrading the installed 0.9.0 package to the 0.9.3 candidate.
-The first successful CI run is still pending. Engine-supplied
+The check first passed in CI on 2026-12-18, in the *Smoke test the
+installed .deb (Ubuntu 26.04)* job of pull request #202. Engine-supplied
 text is outside the catalog. UI-06.4, secondary
 text uses the `.secondary-text` class instead of libadwaita's
 `.dim-label` and measures at least 5.04:1 in the light and the dark style
@@ -280,12 +287,22 @@ text uses the `.secondary-text` class instead of libadwaita's
 fail below 4.5:1. The screenshots at 200% and with high contrast are
 still to do.
 
-- [ ] **UI-06.1 — Localization design.** Choose the mechanism (gettext
-  with the application's domain, as GTK and libadwaita use) for Rust
+- [x] **UI-06.1 — Localization design.** Choose the mechanism for Rust
   code, the internal pages (`bitter://`), the desktop file and the
   metainfo, and how every package installs the catalogs. Short record in
   `docs/adr/`. *Done when* one string of each kind is translated end to
   end in a package built in CI.
+
+  *Done on 2026-12-18 (#202).* [ADR 0003](docs/adr/0003-interface-language.md)
+  chooses a JSON catalog embedded in the executable for Rust code and the
+  internal pages, instead of the gettext domain this subtask first named;
+  GTK and libadwaita keep their own gettext catalogs, and the desktop file
+  and the metainfo carry `pt_BR` entries. No package installs a catalog
+  file. Evidence: `scripts/check-installed-locale.py` read "Nova aba" in
+  the GTK sidebar and "Nenhum favorito ainda" on the WebKit Bookmarks
+  page of the installed `.deb`, then the English text, and checked the
+  desktop entry and the AppStream summary
+  ([job](https://github.com/bernardopg/bitter-browser/actions/runs/50383318780/job/155445277292)).
 - [ ] **UI-06.2 — Externalize strings.** Every user-visible string goes
   through the catalog: one crate or one area of the window per pull
   request. A test fails on a new literal in a widget label, tooltip or

@@ -14,8 +14,8 @@ when it ships.
 | M1 — Hosted inspector | The Web Inspector lives in the browser's dock and window | 0.9.0 | — | Closed 2026-12-11 |
 | — (no milestone) | Sandbox fixes, MCP fixes, the MCP JavaScript debugger and a first version of Bitter DevTools ([decision](ROADMAP.md#decision-log)) | 0.9.1 | 1 | Released 2026-12-16 |
 | — (no milestone) | Bitter DevTools in the dock, the first DevTools extensions (DEV-11.1 to DEV-12.2) and HTTPS-only upgrades before the first request ([decision](ROADMAP.md#decision-log)) | 0.9.2 | 1 | Releasing |
-| [M2 — Security boundaries](#m2--security-boundaries) | Sandbox and transport security verified per configuration | 0.9.3 | 1, 2 | Next |
-| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.4 | 3, 4 | Planned |
+| [M2 — Security boundaries](#m2--security-boundaries) | Sandbox and transport security verified per configuration | 0.9.3 | 1, 2 | Closed 2026-12-18 |
+| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.4 | 3, 4 | Next |
 | [M4 — Display and people](#m4--display-and-people) | Wayland tests, high contrast, scaling, translatable strings | 0.10.0 | 5 to 7 | Planned |
 | [M5 — Operations and candidate](#m5--operations-and-candidate) | Policies written, a candidate run through every gate | 0.11.0 | 8, 9 | Planned |
 | [M6 — DevTools: Console and Network](#m6--devtools-console-and-network) | Two native panels in the dock | 0.12.0 | 10 to 13 | Planned |

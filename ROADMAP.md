@@ -94,6 +94,7 @@ old one.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-18 | UI-06.1 uses a JSON catalog embedded in the executable ([ADR 0003](docs/adr/0003-interface-language.md)) instead of a gettext domain, and starts in Sprint 1 instead of M4. | Owner request for English and Brazilian Portuguese now, with Crowdin as the translation source. The catalog covers Rust code and the internal pages with one lookup and needs no installed file. GTK and libadwaita keep their gettext catalogs. JSON generates no `.pot` template, so UI-06.2's acceptance needs a new check when it starts. |
 | 2026-12-18 | Use the native Bitter DevTools dock for every entry point. Retire the separate WebKit frontend and its handoff button in DEV-08.1. | Owner request for a consistent interface. Native Debug filters recorded messages. Breakpoints, stepping and CPU profiling remain unavailable. |
 | 2026-12-18 | Keep the Flatpak bundle test-only after SEC-01.7. | The nested sandbox depends on the portal finding the installation. Portal and update coverage remain incomplete. |
 | 2026-12-17 | Release 0.9.2 ships before M2 closes, with Bitter DevTools in the dock, DEV-11.1 to DEV-12.2 and the HTTPS-only fixes of SEC-10. M2 takes 0.9.3 and M3 0.9.4; M4 stays 0.10.0. Open DEV tasks stay open against their acceptance. | Owner decision: the merged DevTools work and the HTTPS-only fixes should reach users without waiting for the rest of M2 (SEC-01.7 and the Flatpak checks). |
