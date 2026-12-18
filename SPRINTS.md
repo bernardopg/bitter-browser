@@ -43,9 +43,9 @@ browser on the development machine and in every native package.
   `docs/distribution.md` agree.
 - [x] Release 0.9.1 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.1) on 2026-12-16 (#152).
 - [x] Release 0.9.2 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.2) on 2026-12-17 (#201).
-- [ ] DIST-06.1 — Verify the upgrade from 0.9.0 in the release workflow.
+- [x] DIST-06.1 — Verify the upgrade from 0.9.0 in the release workflow. Done on 2026-12-18: the [0.9.3 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536) upgraded 0.9.0 with `apt` on Debian 13 and Ubuntu 26.04 and with `dnf` on Fedora 44.
 - [x] UI-02.2 — Sidebar, profile photo and in-window command palette (owner request, 2026-12-18).
-- [ ] UI-06.1 — Start the language selector and catalog integration (owner request, 2026-12-18).
+- [x] UI-06.1 — Start the language selector and catalog integration (owner request, 2026-12-18). Done on 2026-12-18 in pull request #202: `scripts/check-installed-locale.py` on the installed `.deb` in CI.
 
 ## Planned
 
@@ -74,7 +74,7 @@ browser on the development machine and in every native package.
   `doc/doc-01-contracts`).
 - [x] DOC-01.4 — Drafts marked. Done early, on 2026-12-16 (branch
   `doc/doc-01-contracts`).
-- [ ] Release 0.9.3. M2 review.
+- [x] Release 0.9.3 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.3) on 2026-12-18 (#202), ahead of its sprint. M2 review: every exit criterion has its evidence; see [MILESTONES.md](MILESTONES.md#m2--security-boundaries).
 
 **Sprint 3 — 2026-12-28 to 2027-01-03 — M3: drive the Flatpak.**
 
@@ -105,7 +105,8 @@ design.**
   `scripts/headless-session.sh`. Done early, on 2026-12-15.
 - [x] TEST-02.2 — The suite on Wayland in CI. Done early, on 2026-12-16;
   the smoke test stays on X11 (finding in the task).
-- [ ] UI-06.1 — Localization design, one string of each kind end to end.
+- [x] UI-06.1 — Localization design, one string of each kind end to end.
+  Done early, on 2026-12-18 (#202).
 - [ ] UI-06.5 — Accessibility tree check.
 
 **Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**
@@ -236,6 +237,7 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| 1 | 2026-12-18 | Pull request #202 merged UI-02.2, UI-06.1, SEC-01.7, breakpoints, stepping, profiling and IndexedDB in Bitter DevTools, and release 0.9.3. DIST-06.1 closed with the release workflow. M2 is closed. | UI-02.2, UI-06.1 and the DevTools debugger added to this sprint by the owner. SEC-01.7 and release 0.9.3 finished ahead of Sprint 2. One pull request held all of it, by the owner's decision. |
 | 1 | 2026-12-17 | Pull requests #192 to #200 merged Bitter DevTools in the dock, DEV-08.5, DEV-10.1's guide and DEV-11.1 to DEV-12.2. | Release 0.9.2 added to this sprint by the owner; M2 moves to 0.9.3 and M3 to 0.9.4. |
 | — | 2026-12-16 | DEV-03.3 of Sprint 10, ahead of its sprint: the design specification of the panels in the brand book; DEV-03 is closed (branch `dev/dev-03-3-design-spec`). | — |
 | — | 2026-12-16 | DEV-03.1 and DEV-03.2 of Sprint 10, ahead of their sprint: the measurements of the panels and ADR 0002 (branch `dev/dev-03-slice-and-record`). | — |
