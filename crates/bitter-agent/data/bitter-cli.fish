@@ -116,7 +116,7 @@ complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_su
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from reload' -l tab
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from reload' -l timeout-ms
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from stop-loading' -l tab
-complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from workspace' -a 'main second'
+complete -c bitter-cli -f -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from workspace' -a 'main second third fourth fifth'
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from downloads' -l cancel
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from downloads' -l to
 complete -c bitter-cli -n '__fish_seen_subcommand_from agent; and __fish_seen_subcommand_from wait' -l selector

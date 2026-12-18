@@ -61,7 +61,7 @@ Priority: optional
 Homepage: https://browser.bebitterbebetter.com.br/
 Description: focused, native web browser for the Linux desktop
  Bitter Browser is a web browser built with Rust, GTK 4, libadwaita and
- WebKitGTK. It keeps tabs in a vertical sidebar organized in two
+ WebKitGTK. It keeps tabs in a vertical sidebar organized in five
  workspaces, restores sessions, and blocks ads and trackers.
 CONTROL
 install -m755 "$here/postinst" "$here/prerm" "$here/postrm" "$pkg/DEBIAN/"

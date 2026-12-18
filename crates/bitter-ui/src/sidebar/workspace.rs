@@ -4,28 +4,36 @@ use std::rc::Rc;
 
 pub struct Workspace {
     container: gtk4::Box,
-    buttons: [gtk4::ToggleButton; 2],
+    buttons: [gtk4::ToggleButton; 5],
 }
 
 impl Workspace {
     pub fn new() -> Self {
         let container = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .css_classes(["linked", "workspace-switcher"])
+            .css_classes(["workspace-switcher"])
             .build();
-        let buttons = ["Main", "Second"].map(|label| {
+        let buttons = ["1", "2", "3", "4", "5"].map(|label| {
             let button = gtk4::ToggleButton::builder()
                 .label(label)
                 .hexpand(true)
                 .build();
-            button.set_tooltip_text(Some(match label {
-                "Main" => "Main workspace (Alt+1)",
-                _ => "Second workspace (Alt+2)",
-            }));
+            button.set_tooltip_text(Some(crate::i18n::tr(match label {
+                "1" => "Workspace 1 (Alt+1)",
+                "2" => "Workspace 2 (Alt+2)",
+                "3" => "Workspace 3 (Alt+3)",
+                "4" => "Workspace 4 (Alt+4)",
+                _ => "Workspace 5 (Alt+5)",
+            })));
+            button.update_property(&[gtk4::accessible::Property::Label(
+                &button.tooltip_text().unwrap(),
+            )]);
             container.append(&button);
             button
         });
-        buttons[1].set_group(Some(&buttons[0]));
+        for button in &buttons[1..] {
+            button.set_group(Some(&buttons[0]));
+        }
         buttons[0].set_active(true);
         Self { container, buttons }
     }
@@ -63,6 +71,7 @@ mod tests {
         let chosen = Rc::new(RefCell::new(Vec::new()));
         let seen = chosen.clone();
         workspace.connect_selected(move |id| seen.borrow_mut().push(id));
+        assert_eq!(workspace.buttons[0].label().as_deref(), Some("1"));
         assert!(workspace.buttons[0].is_active());
 
         workspace.show(WorkspaceId::Second);
@@ -73,8 +82,8 @@ mod tests {
         assert_eq!(*chosen.borrow(), [WorkspaceId::Second, WorkspaceId::Main]);
         assert_eq!(
             workspace.buttons[1].tooltip_text().as_deref(),
-            Some("Second workspace (Alt+2)")
+            Some("Workspace 2 (Alt+2)")
         );
-        assert_eq!(workspace.widget().observe_children().n_items(), 2);
+        assert_eq!(workspace.widget().observe_children().n_items(), 5);
     }
 }

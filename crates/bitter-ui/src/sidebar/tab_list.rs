@@ -28,11 +28,18 @@ pub type FolderNames = Rc<RefCell<Vec<(String, String)>>>;
 
 const FOLDER_PREFIX: &str = "folder:";
 
+struct Pair {
+    list: gtk4::ListBox,
+    wrapper: gtk4::ListBoxRow,
+    cells: [(gtk4::ListBox, gtk4::ListBoxRow, i32); 2],
+}
+
 pub struct TabList {
+    pair: RefCell<Option<Pair>>,
     stack: gtk4::Stack,
-    lists: [gtk4::ListBox; 2],
+    lists: [gtk4::ListBox; 5],
     items: RefCell<HashMap<String, TabItem>>,
-    folders: [FolderNames; 2],
+    folders: [FolderNames; 5],
 }
 
 /// The menu of a folder header. Each item targets the folder by its id.
@@ -53,7 +60,7 @@ fn folder_menu(id: &str, pinned: bool) -> gtk4::gio::Menu {
     ] {
         let section = Menu::new();
         for (label, action) in items {
-            let item = MenuItem::new(Some(label), None);
+            let item = MenuItem::new(Some(crate::i18n::tr(label)), None);
             item.set_action_and_target_value(
                 Some(&format!("win.{action}")),
                 Some(&id.to_variant()),
@@ -123,7 +130,7 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
     if pinned {
         let pin = gtk4::Image::from_icon_name("view-pin-symbolic");
         pin.set_pixel_size(12);
-        pin.set_tooltip_text(Some("Pinned folder"));
+        pin.set_tooltip_text(Some(crate::i18n::tr("Pinned folder")));
         content.append(&pin);
     }
     content.append(
@@ -134,7 +141,7 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
     );
     let options = gtk4::MenuButton::builder()
         .icon_name("view-more-symbolic")
-        .tooltip_text("Folder Options")
+        .tooltip_text(crate::i18n::tr("Folder Options"))
         .menu_model(&folder_menu(id, pinned))
         .css_classes(["flat", "folder-options"])
         .valign(gtk4::Align::Center)
@@ -147,7 +154,11 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
     } else {
         format!("{count} tabs")
     };
-    let kind = if pinned { "Pinned folder" } else { "Folder" };
+    let kind = if pinned {
+        "Pinned folder"
+    } else {
+        crate::i18n::tr("Folder")
+    };
     let label = format!("{kind} {name}, {tabs}, {state}");
     row.set_tooltip_text(Some(&format!("{name} · {tabs}")));
     row.update_property(&[gtk4::accessible::Property::Label(&label)]);
@@ -193,6 +204,7 @@ impl TabList {
             list
         });
         Self {
+            pair: RefCell::default(),
             stack,
             lists,
             items: RefCell::new(HashMap::new()),
@@ -204,6 +216,9 @@ impl TabList {
         match workspace {
             WorkspaceId::Main => "main",
             WorkspaceId::Second => "second",
+            WorkspaceId::Third => "third",
+            WorkspaceId::Fourth => "fourth",
+            WorkspaceId::Fifth => "fifth",
         }
     }
 
@@ -239,6 +254,14 @@ impl TabList {
     /// The selected tab stays selected.
     pub fn arrange(&self, workspace: WorkspaceId, rows: &[Row]) {
         let list = &self.lists[workspace.index()];
+        if self
+            .pair
+            .borrow()
+            .as_ref()
+            .is_some_and(|pair| pair.list == *list)
+        {
+            self.unpair();
+        }
         let selected = list.selected_row();
         // A row removed while selected keeps its own "selected" mark, and
         // the list then refuses to select it again: clear it first.
@@ -275,11 +298,100 @@ impl TabList {
         }
     }
 
+    // Keep the real tab rows, including their menus, audio and close controls.
+    // Their original positions matter when a pair spans two folders.
+    pub fn unpair(&self) {
+        let Some(mut pair) = self.pair.take() else {
+            return;
+        };
+        pair.list.remove(&pair.wrapper);
+        pair.cells.sort_by_key(|cell| cell.2);
+        for (cell, row, index) in pair.cells {
+            let selected = row.is_selected();
+            cell.unselect_all();
+            cell.remove(&row);
+            pair.list.insert(&row, index);
+            if selected {
+                pair.list.select_row(Some(&row));
+            }
+        }
+    }
+
+    pub fn pair(&self, left: &str, right: &str) {
+        self.unpair();
+        let items = self.items.borrow();
+        let (Some(a), Some(b)) = (items.get(left), items.get(right)) else {
+            return;
+        };
+        let (a, b) = (a.row(), b.row());
+        if a == b || !a.get_visible() || !b.get_visible() || a.parent() != b.parent() {
+            return;
+        }
+        let Some(list) = a.parent().and_downcast::<gtk4::ListBox>() else {
+            return;
+        };
+        let indices = [a.index(), b.index()];
+        let content = gtk4::Box::builder()
+            .homogeneous(true)
+            .spacing(2)
+            .css_classes(["split-row"])
+            .build();
+        let wrapper = gtk4::ListBoxRow::builder()
+            .activatable(false)
+            .selectable(false)
+            .child(&content)
+            .build();
+        let cells = [(a, indices[0]), (b, indices[1])].map(|(row, index)| {
+            let selected = row.is_selected();
+            if selected {
+                list.unselect_all();
+            }
+            list.remove(row);
+            let cell = gtk4::ListBox::builder().css_classes(["tab-list"]).build();
+            cell.append(row);
+            if selected {
+                cell.select_row(Some(row));
+            }
+            let weak = list.downgrade();
+            cell.connect_row_selected(move |_, row| {
+                if let (Some(list), Some(row)) = (weak.upgrade(), row) {
+                    list.emit_by_name::<()>("row-selected", &[row]);
+                }
+            });
+            content.append(&cell);
+            (cell, row.clone(), index)
+        });
+        list.insert(&wrapper, indices[0].min(indices[1]));
+        self.pair.replace(Some(Pair {
+            list,
+            wrapper,
+            cells,
+        }));
+    }
+
     pub fn show(&self, workspace: WorkspaceId, id: &str) {
         let row = self.items.borrow().get(id).map(|item| item.row().clone());
         self.stack.set_visible_child_name(Self::name(workspace));
         if let Some(row) = row {
-            self.lists[workspace.index()].select_row(Some(&row));
+            let list = &self.lists[workspace.index()];
+            if let Some(pair) = self
+                .pair
+                .borrow()
+                .as_ref()
+                .filter(|pair| pair.list == *list)
+            {
+                for (cell, child, _) in &pair.cells {
+                    if child != &row {
+                        cell.unselect_all();
+                    }
+                }
+            }
+            if let Some(parent) = row.parent().and_downcast::<gtk4::ListBox>() {
+                if parent != *list {
+                    list.unselect_all();
+                }
+                parent.select_row(Some(&row));
+            }
         }
     }
 
@@ -362,6 +474,26 @@ mod tests {
             nested: false,
             visible: true,
         }
+    }
+
+    #[gtk4::test]
+    fn split_before_mapping_uses_one_row_and_keeps_selection() {
+        let _guard = crate::test_support::gtk_lock();
+        libadwaita::init().unwrap();
+        let list = TabList::new();
+        let ws = WorkspaceId::Main;
+        for id in ["a", "b", "c"] {
+            list.insert(id, id, ws, false, |_, _| {});
+        }
+        list.pair("c", "a");
+        assert!(list.lists[0].row_at_index(2).is_none());
+        list.show(ws, "a");
+        assert!(list.items.borrow()["a"].row().is_selected());
+        list.show(ws, "c");
+        assert!(!list.items.borrow()["a"].row().is_selected());
+        list.unpair();
+        assert_eq!(list.lists[0].selected_row().unwrap().widget_name(), "c");
+        assert_eq!(list.lists[0].row_at_index(0).unwrap().widget_name(), "a");
     }
 
     #[gtk4::test]

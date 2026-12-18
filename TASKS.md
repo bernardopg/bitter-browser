@@ -33,7 +33,6 @@ Status: one of the five words below, then what exists and what is missing.
 
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
-| [SEC-01](#sec-01--engine-and-sandbox-review) | Engine and sandbox review | P0 | M2 | Agent | In progress |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
@@ -62,7 +61,7 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
 | [DEV-15](#dev-15--changes-and-overrides) | Changes and overrides | P1 | M8 | Agent | Not started |
 | [DEV-16](#dev-16--advanced-storage) | Advanced storage | P1 | M8 | Agent | Not started |
-| [DEV-17](#dev-17--performance-recording) | Performance recording | P1 | M8 | Agent | Not started |
+| [DEV-17](#dev-17--performance-recording) | Performance recording | P1 | M8 | Agent | In progress |
 | [DEV-18](#dev-18--trace-viewer) | Trace viewer | P1 | M8 | Agent | Not started |
 | [DEV-19](#dev-19--test-recorder) | Test recorder | P2 | M8 | Agent | Not started |
 | [DEV-20](#dev-20--mcp-diagnostics) | MCP diagnostics | P2 | M8 | Agent | Not started |
@@ -75,174 +74,6 @@ Status: one of the five words below, then what exists and what is missing.
 ---
 
 ## M2 — Security boundaries
-
-### SEC-01 — Engine and sandbox review
-
-P0 · M2 · Depends: none · Agent
-
-**Why.** WebKit confines its web and network processes with bubblewrap,
-seccomp and a D-Bus proxy on native installs, and inside the Flatpak the
-application sandbox is a second layer. Nobody has checked which of these
-are active in each package the project ships. The threat model names this
-task as the place where that is verified.
-
-**Status:** In progress (SEC-01.1, .2, .3 and .6 merged in pull request
-#151; SEC-01.5 done on branch `sec/sec-01-5-displays`; SEC-01.4 done on
-branch `sec/sec-01-4-flatpak`; .7 open).
-[docs/sandbox.md](docs/sandbox.md) holds what is known. On 2026-12-12
-every web process of version 0.9.0 had all ten layers (bubblewrap; user,
-mount, PID and network namespaces; a seccomp filter; no new privileges; no
-home directory, no profile and no direct session bus) in a build of the
-repository and in the `.deb`, `.rpm`, pacman and portable packages on
-x86-64 under X11, and on 2026-12-15 in CI for every native package on
-x86-64 and aarch64 (SEC-01.3). On 2026-12-15 the development build had
-all ten under X11, Wayland and Broadway (SEC-01.5). On 2026-12-16 the
-Flatpak bundle on x86-64 had every layer of the application sandbox and
-of the sandbox Flatpak makes for each web process, and in CI on x86-64
-and aarch64 (SEC-01.4). The
-[support contract](docs/support.md#matrix) lists the Flatpak as built and
-tested, not supported, until SEC-01.7 (DOC-01.1, 2026-12-16).
-Found on the way, each in the document's [Findings](docs/sandbox.md#findings):
-
-- A variable in the environment turned WebKit's sandbox off: fixed
-  (SEC-01.6).
-- Where bubblewrap cannot make namespaces, the browser ended with status
-  -5 and no message: fixed (SEC-01.6).
-- A web process got the whole cache directory of the account, read and
-  write: fixed, it gets a registry directory of the browser's own. A
-  report upstream is left for SEC-01.7.
-- WebKitGTK's network process is not confined at all, and a web process
-  has the sound, camera and graphics devices: stated in the document and
-  the threat model; not the browser's to change.
-- Inside the Flatpak, `--talk-name=org.freedesktop.secrets` reaches every
-  item of an unlocked keyring, and a locale the runtime lacks stops every
-  web process from starting: both in `BACKLOG.md` (SEC-01.4).
-
-- [x] **SEC-01.1 — Spike and probe.** Find how to observe the sandbox of a
-  running browser from outside, on the development machine (Arch, native):
-  the helper processes and their parents, `Seccomp` and `NoNewPrivs` in
-  `/proc/PID/status`, the namespaces in `/proc/PID/ns` against the
-  browser's, the mounts the web process sees, and the D-Bus proxy. Write
-  it as `scripts/sandbox-probe.py`, which starts the browser on a loopback
-  page in the headless session and prints one JSON report. *Done when* the
-  report for the development build is in the pull request with the
-  WebKitGTK and bubblewrap versions, and the script fails when a layer is
-  missing.
-  *Evidence (2026-12-12):* the report of the development build is the
-  first row of [Results](docs/sandbox.md#results) (WebKitGTK 2.54.4,
-  bubblewrap 0.13.1, every layer). `--self-test` removes each layer from a
-  made-up process tree and the probe fails by its name; two negative
-  controls on the real browser are recorded in the same section. The *CI*
-  workflow runs the self-test and the probe on every pull request.
-- [x] **SEC-01.2 — Hostile local page.** A browser test and a smoke
-  scenario with a page loaded from `file:` and one from loopback that try
-  to read files outside their directory (frame, `fetch`, `XMLHttpRequest`,
-  a link, a download), to open the browser's own pages and to reach a
-  loopback port. Record what the engine allows and what the navigation
-  policy refuses. *Done when* each attempt has an expected result in the
-  test and a row in `docs/sandbox.md`.
-  *Evidence (2026-12-12):* `window::sandbox_tests` (two browser tests) and
-  `page_boundaries` in `scripts/daily-smoke.py` hold a result for every
-  attempt, and [What a page can reach](docs/sandbox.md#what-a-page-can-reach)
-  has the rows. The suite passed with 527 tests and the smoke test passed
-  on the development machine. What the engine allows a local page: a
-  script from any file runs, any file can be shown in a frame or in the
-  tab without being read, and requests to loopback are sent.
-- [x] **SEC-01.3 — Every native package.** Run the probe on the installed
-  `.deb`, `.rpm`, pacman and portable packages, x86-64 and aarch64, in the
-  *Packages* workflow. The install jobs run in containers, where the
-  sandbox needs the two options above: decide per job between those
-  options and the runner itself, and say which was used. Check Ubuntu
-  24.04 and later on its own, where AppArmor restricts unprivileged user
-  namespaces. *Done when* the workflow publishes one report per job and
-  fails on a missing layer.
-  *State (2026-12-12):* written and run by hand; the box waits for the
-  first run of the workflow. `packaging/linux/probe-in-container.sh`
-  installs a package in a container with the usual confinement, then runs
-  the probe as a user that is not root in a container with the two
-  options; the new *sandbox* job of the *Packages* workflow runs it for
-  every native package on both architectures, puts the report in the job
-  summary, uploads it, and is part of the required *Packages result*. The
-  *smoke* job probes the installed `.deb` on the Ubuntu runner itself, for
-  the AppArmor case. Run by hand with the released 0.9.0 packages on
-  Debian 13, Ubuntu 26.04, Linux Mint 23, Fedora 44, Arch and openSUSE
-  Tumbleweed, x86-64: every layer on each. Not run anywhere yet: aarch64,
-  Fedora Rawhide, and a real Ubuntu kernel, whose AppArmor limits on user
-  namespaces may also stop bubblewrap inside a container on the runner;
-  the first run shows it.
-  *Evidence (2026-12-15):* the *Packages* run of pull request #151
-  (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022) passed the *sandbox* job for all eleven packages and
-  distributions, x86-64 and aarch64, including Fedora Rawhide and Ubuntu
-  26.04 and 24.04 runners, each with its report uploaded as an artifact.
-  The run before it failed on every job with `bwrap: Failed to make /
-  slave: Permission denied`: the probe fails when a sandbox cannot be
-  made. That came from Docker's AppArmor profile on the Ubuntu runners;
-  the container now runs with `apparmor=unconfined`, still as a user that
-  is not root, and the runner lifts Ubuntu's limit on unprivileged user
-  namespaces (see [docs/sandbox.md](docs/sandbox.md#running-the-checks)).
-  *Pitfall found:* the first form ran the install as root with
-  `systempaths=unconfined` and the packages' scripts changed kernel
-  settings of the host; see the warning in
-  [docs/sandbox.md](docs/sandbox.md#running-the-checks).
-- [x] **SEC-01.4 — Flatpak.** Run the probe on the installed Flatpak on
-  both architectures: the application sandbox, the permissions of the
-  manifest as `flatpak info --show-permissions` gives them, and what the
-  web process is confined by inside it. Compare the permissions with what
-  the browser needs and remove what it does not. *Done when* the report is
-  in CI and every permission of the manifest has a reason in
-  `docs/sandbox.md`.
-  *Evidence (2026-12-16):* the *Flatpak bundle* jobs of *Packages* run
-  [49741368120](https://github.com/bernardopg/bitter-browser/actions/runs/49741368120)
-  (commit 54d679d) passed the probe on x86-64 (`ubuntu-26.04`, Flatpak
-  1.16.6) and aarch64 (`ubuntu-26.04-arm`): every layer of the application
-  sandbox and of each web process, and the installed permissions equal the
-  manifest's, each with a reason in
-  [Inside the Flatpak](docs/sandbox.md#inside-the-flatpak); reports
-  `sandbox-probe-flatpak-<arch>`. None was removed: a feature needs each
-  one. The first CI run, on `ubuntu-24.04-arm` with host Flatpak 1.14.6,
-  found web processes without a sandbox of their own: before Flatpak
-  1.16.0 the portal looks for the application with its own environment
-  and WebKitGTK then starts web processes unconfined, with only a warning
-  in the log. The probe fails on that, and it is in
-  [Findings](docs/sandbox.md#findings) and `BACKLOG.md`, with the owner's
-  decision on what the browser should do open there.
-- [x] **SEC-01.5 — Displays.** Repeat the probe under X11 (Xvfb), a
-  Wayland compositor and Broadway (headless without Xvfb). *Done when*
-  each has a row, or a reason why it cannot be run in CI and a line in the
-  release record checklist instead.
-  *Evidence (2026-12-15):* the three rows of 2026-12-15 in
-  [Results](docs/sandbox.md#results): the development build with
-  WebKitGTK 2.54.5, bubblewrap 0.13.1 and GTK 4.24.2 had every layer on
-  every web process under Xvfb, Weston 15.0.1 (headless) and
-  `gtk4-broadwayd`. All three run in CI, so no release checklist line is
-  needed: X11 in *Rust checks and coverage*, Wayland and Broadway in
-  *Tests on Wayland*. `scripts/headless-session.sh --broadway` is new;
-  the probe links the session's Wayland or Broadway socket into the
-  browser's runtime directory, and reports whether a web process can
-  reach the display's socket: yes under X11 and Wayland, no under
-  Broadway.
-- [x] **SEC-01.6 — Failure behavior.** Find what happens when the sandbox
-  cannot start (no user namespaces, no `bwrap`): the browser must show
-  why and load no page, never run a page unconfined. *Done when* a test
-  starts the browser in such an environment and checks the message and
-  that no page loaded.
-  *Evidence (2026-12-12):* `crates/bitter-ui/src/sandbox.rs` tries
-  bubblewrap before a profile is opened; `sandbox::tests` and the smoke
-  scenario `sandbox_refusal` check the message, the exit status and that
-  no profile was opened, with a `bwrap` that refuses. Against the real
-  thing, by hand: where the system forbids new namespaces the browser
-  ended with status 1 and bubblewrap's own reason (before: status -5 and
-  nothing). The same module drops the two variables that loosen WebKit's
-  sandbox; *CI* runs the probe with the switch set and expects every
-  layer. Not covered: a system with no `bwrap` on the search path, where
-  the check is left to WebKit.
-- [ ] **SEC-01.7 — Document and decide.** `docs/sandbox.md`: the table of
-  channel, architecture and display with the result, date and versions;
-  the layers and what each protects; the Flatpak permissions with
-  reasons. Each configuration is *supported*, *fixed* or *refused*, and
-  `docs/support.md` and `docs/threat-model.md` say the same. *Done when*
-  the document is published and the threat model no longer says "review
-  during SEC-01".
 
 ### DIST-06 — Package repositories and updates
 
@@ -265,9 +96,17 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
   `packaging/linux/verify-published.sh apt-update|dnf-update 0.9.1 0.9.0`
   in containers on x86-64, `apt-get upgrade` took Debian 13 and Ubuntu
   26.04 from 0.9.0-1 to 0.9.1-1 through the signed repository, and
-  `dnf upgrade` took Fedora 44 from 0.9.0-1 to 0.9.1-1. The *verify* job
-  now runs those three checks against the previous tag, so the next
-  release's run closes this box.
+  `dnf upgrade` took Fedora 44 from 0.9.0-1 to 0.9.1-1.
+
+  *Evidence (2026-12-17).* The [0.9.2 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/49992313237)
+  upgraded 0.9.1 through the signed repositories on Debian 13, Ubuntu
+  26.04 and Fedora 44. A workflow run starting from 0.9.0 is still missing.
+
+  *Evidence (2026-12-18).* Local containers upgraded from 0.9.0 to 0.9.2
+  through the published repositories on all three distributions. The
+  release matrix now checks both 0.9.0 and the preceding version. Link
+  the 0.9.3 workflow here after it verifies the published repositories.
+
 - [ ] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
   openSUSE, and openSUSE is installed from the portable archive in CI.
   Decide between a `zypper` repository built from the same RPM and
@@ -421,8 +260,20 @@ P0 · M4 · Depends: none · Both
 buttons and a busy state during loading. Every command has a main menu or
 palette entry, the tab menu opens from the keyboard (Menu or Shift+F10),
 keyboard focus is visible on tab rows, and a Keyboard Shortcuts dialog
-lists every shortcut from the table that registers them. No string is
-externalized: the code has no call to `gettext`. For UI-06.4, secondary
+lists every shortcut from the table that registers them.
+The [catalogs](docs/adr/0003-interface-language.md) cover the native dock,
+sidebar, commands, profiles, settings, internal pages and startup errors.
+On 2026-12-18 the Crowdin API returned all 953 pt-BR translations approved,
+identical to the local catalog, with no per-string failures. The project
+dictionary covers technical words. The catalog test checks placeholders,
+and `scripts/check-locales.py` checks direct GTK labels and literal lookups.
+The installed Debian package check in the Packages workflow uses
+`scripts/check-installed-locale.py` to read the GTK sidebar and WebKit
+Bookmarks page through AT-SPI, then checks the desktop entry and AppStream
+summary. On 2026-12-18 both languages passed locally on Debian 13 and Ubuntu
+26.04 after upgrading the installed 0.9.0 package to the 0.9.3 candidate.
+The first successful CI run is still pending. Engine-supplied
+text is outside the catalog. UI-06.4, secondary
 text uses the `.secondary-text` class instead of libadwaita's
 `.dim-label` and measures at least 5.04:1 in the light and the dark style
 (#179); tests in `crates/bitter-ui/src/contrast.rs`
@@ -491,6 +342,31 @@ profile, which is now the product's contract (roadmap, 2026-12-12).
   list: close-last-tab, reorder, background tabs, pop-ups, workspace
   switch and keyboard behavior. *Done when* the table of behavior and
   test is in the pull request.
+
+- [x] **UI-02.2 — Compact sidebar and dialogs.** Verified on
+  `ui/ui-02-sidebar` (2026-12-18). Keep workspace names available as
+  tooltips, group split tabs without losing either tab's controls, and put
+  the current avatar and Preferences in the footer. Store the optional
+  picture in the profile vault. Keep the palette inside the main window,
+  window controls on the right and external links legible in About.
+  *Done when* the desktop checks cover a restored pair, switching panes,
+  setting and removing a photo and opening the palette on Hyprland.
+
+  *Evidence (2026-12-18).* X11 sessions with temporary profiles covered
+  a restored split, PNG selection and persistence after restart, and the
+  change from Portuguese to English after restart. The vault test also
+  checks removal. The About link was checked with the Dux icon theme.
+  The palette tests checked the parent window on X11 and headless Weston.
+  On the owner's Hyprland session with Dux icons, an isolated profile
+  migrated from two workspaces to five. Alt+1 through Alt+5 selected the
+  corresponding workspace. The palette, About, Profiles and Preferences
+  stayed in the same window on the same compositor workspace. Checked the
+  private tab, History, Bookmarks and Downloads actions, changed pins with
+  the context menu, restarted to check persistence and restored defaults.
+  Daily smoke passed. The final workspace run passed 639 tests, skipped
+  two and found one assertion expecting a raw internal URI. Updated that
+  expectation to the localized title and reran all seven suggestion tests
+  successfully. The regression test also checks that saved data is unchanged.
 
 ---
 
@@ -648,41 +524,32 @@ Missing: a candidate taken through them, and sign-off.
 
 Native panels drawn with GTK and libadwaita for the everyday tasks, in the
 dock that DEV-02 built, on top of what the automation layer already
-records. WebKit's Web Inspector stays for elements and styles, the
-debugger, timelines and layers. Scope reduced on 2026-12-12: no Page panel
-and no IndexedDB (both in the [backlog](BACKLOG.md)).
+records. As of 2026-12-18 all browser entry points use the native
+dock. Elements includes the CSS editor. Debug shows recorder messages
+by source. Debug → Sources attaches directly to the current tab. On
+2026-12-18 `local_debugger_stays_on_its_tab` verified breakpoints, stepping,
+CPU and memory samples, a heap snapshot and detach on X11 and Wayland
+with two tabs at the same address. The optional local project mode has
+a separate test in `scripts/devtools-engine-check.sh`. Its `--coverage`
+mode includes the isolated test in the workspace report.
 
 ### DEV-08 — Panel experience
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** In progress. DEV-08.1 is done (branch
-`dev/dev-08-1-panel-frame`, 2026-12-16): the panels live in the tab's
-dock, on the inspector's side and at its size, as text tabs (Console,
-Network, Storage, and the Elements and Performance pages of 0.9.1) with a
-*Web Inspector* button that hands the dock to the inspector and a close
-button; `inspector.json` keeps the last tab, and the dock's size per side
-serves both. Empty lists, a filter that hides every row, storage that
-cannot be read and pages of the browser show the brand book's empty
-states. DEV-08.2 is done (branch `dev/dev-08-2-panel-commands`,
-2026-12-16): *Show Console* (Ctrl+Shift+J), *Show Network*
-(Ctrl+Shift+E) and *Show Storage* (Shift+F9) open the dock on their
-panel and move the focus into it, from the palette, the shortcut editor
-and their keys; *Open Bitter DevTools* stays, without a key, for the
-panel shown last. The keys are proposed defaults that take no key of the
-browser, GTK, WebKit or the Web Inspector; Network and Storage follow
-Firefox. The owner may change them. Keyboard and screen reader checks
-remain open. DEV-08.5 has a visual review on `dev/dev-08-5-panel-finish`
-with `BITTER_PANEL_SHOTS` (2026-12-17). Whether Elements and
-Performance stay as tabs is left to DEV-08.5 and the owner: the design
-names three panels, and the Web Inspector covers both.
+**Status:** In progress. DEV-08.1 and DEV-08.2 have browser tests.
+On 2026-12-18 the native dock replaced the WebKit frontend on F12,
+Ctrl+Shift+I, the page context menu and the element picker shortcut.
+On Hyprland with a temporary profile, Ctrl+Shift+C selected a button,
+Elements showed its styles, Performance captured its mark and Debug
+showed a logged error. Keyboard, screen reader and density audits remain.
 
-- [x] **DEV-08.1 — Frame.** The panel lives in the dock of DEV-02 as tabs
-  (Console, Network, Storage) with a button that opens the Web Inspector
-  in the same dock; it remembers the last tab and its size per profile
-  (`inspector.json`). *Done when* a browser test opens it, switches tabs,
-  restarts and finds the same tab and size. Done on 2026-12-16:
-  `window::panels::tests::the_panels_dock_and_keep_their_tab_and_size_after_a_restart`.
+- [x] **DEV-08.1 — Frame.** The native panels share a per-tab dock with
+  size, side and last panel stored per profile. The owner requested the
+  removal of the Web Inspector handoff on 2026-12-18. *Done when* a browser
+  test switches panels, restarts and finds the same panel and size.
+  Covered by `the_panels_dock_and_keep_their_tab_and_size_after_a_restart`.
+
 - [x] **DEV-08.2 — Commands and shortcuts.** *Show Console*, *Show
   Network*, *Show Storage*, in the palette and the shortcut editor, with
   defaults that conflict with nothing (the owner picks; Ctrl+Shift+J is
@@ -950,16 +817,56 @@ P1 · M8 · Depends: DEV-12.1 · Agent
 
 P1 · M8 · Depends: DEV-06 · Agent
 
-**Status:** Not started.
+**Status:** In progress. On 2026-12-18 the WebKit test
+`indexed_pages_are_bounded_and_reset_on_navigation` verified 26 large
+records, paging and navigation to an empty origin.
 
-- [ ] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
+- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
 - [ ] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
 
 ### DEV-17 — Performance recording
 
 P1 · M8 · Depends: DEV-08.1 · Agent
 
-**Status:** Not started.
+**Status:** In progress. Record and Stop select the entries that started
+in that document interval, relative to its start. The dock shows the last
+100 retained entries. `native_picker_and_performance_range_share_the_dock`
+checks marks before and during the interval. Browser buffer limits and
+frame measurements remain to be verified. CPU and memory recording
+continues until stopped. Both frontends aggregate five-second JavaScript
+batches across the whole recording. The 2026-12-18 memory run below
+covers the profiler, separately from the document timeline.
+On 2026-12-18 `scripts/devtools-engine-check.sh` exercised JavaScript
+sampling, CPU utilization, memory categories and heap snapshots with
+WebKitGTK 2.54.5 inside an isolated network namespace.
+
+**Profiler memory check, 2026-12-18.** Native debug build, Xvfb,
+WebKitGTK 2.54.5. Two overlapping runs loaded the same loopback fixture
+(18 ms of JavaScript every 50 ms) with the debugger attached. Only the
+profiled run recorded. Values are summed RSS in MiB for the browser and
+its descendants, sampled once per second. Start and end are medians over
+seconds 0–10 and 290–300. The last reading is 30 seconds after stopping
+with the page and dock still open.
+
+| Mode | Start | Peak | End | After |
+| --- | ---: | ---: | ---: | ---: |
+| Recording | 1125.9 | 1187.5 | 1161.7 | 1163.7 |
+| Control | 1156.6 | 1158.5 | 1156.5 | 1156.6 |
+
+RSS counts shared pages more than once. Compare changes within a run.
+The runs overlapped other browser tests, so proportional and private
+memory vary with other processes. A five-minute run cannot establish
+a bound on WebKit memory. To repeat, install psutil, Pillow and xdotool,
+build bitter-ui and run the following in separate terminals.
+
+```sh
+scripts/headless-session.sh -- python3 scripts/devtools-memory.py target/debug/bitter-ui /tmp/profile.csv
+scripts/headless-session.sh -- python3 scripts/devtools-memory.py target/debug/bitter-ui /tmp/control.csv --control
+```
+
+The isolated mode also passed `BITTER_PROFILE_TEST_SECONDS=45
+scripts/devtools-engine-check.sh`. The test checks that the recording is
+still active and that JavaScript samples arrived before stopping.
 
 - [ ] **DEV-17.1 — Capture.** Reuse start/stop measurements for a selectable time range, requests and paint markers. Verify timestamps and bounded memory on a long recording.
 - [ ] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.

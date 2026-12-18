@@ -18,10 +18,12 @@ pub struct FindBar {
 impl FindBar {
     pub fn new() -> Rc<Self> {
         let entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Find in page")
+            .placeholder_text(crate::i18n::tr("Find in page"))
             .width_chars(28)
             .build();
-        entry.update_property(&[gtk4::accessible::Property::Label("Find in page")]);
+        entry.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Find in page",
+        ))]);
         let matches = gtk4::Label::builder()
             .css_classes(["secondary-text", "numeric"])
             .width_chars(12)
@@ -36,8 +38,11 @@ impl FindBar {
             button.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
             button
         };
-        let previous = button("go-up-symbolic", "Previous match (Shift+Enter)");
-        let next = button("go-down-symbolic", "Next match (Enter)");
+        let previous = button(
+            "go-up-symbolic",
+            crate::i18n::tr("Previous match (Shift+Enter)"),
+        );
+        let next = button("go-down-symbolic", crate::i18n::tr("Next match (Enter)"));
         let navigation = gtk4::Box::builder().css_classes(["linked"]).build();
         navigation.append(&previous);
         navigation.append(&next);

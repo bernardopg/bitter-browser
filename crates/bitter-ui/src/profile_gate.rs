@@ -106,15 +106,19 @@ pub fn ask_password(
     let (window, content) = shell(
         app,
         "dialog-password-symbolic",
-        &format!("Unlock “{profile}”"),
-        "This profile is protected by a password. Its history, bookmarks, settings and tabs are encrypted with it.",
+        &crate::i18n::tr("Unlock “{profile}”").replace("{profile}", profile),
+        crate::i18n::tr(
+            "This profile is protected by a password. Its history, bookmarks, settings and tabs are encrypted with it.",
+        ),
     );
     let fields = adw::PreferencesGroup::new();
-    let password = adw::PasswordEntryRow::builder().title("Password").build();
+    let password = adw::PasswordEntryRow::builder()
+        .title(crate::i18n::tr("Password"))
+        .build();
     fields.add(&password);
     let error = error_label();
     let submit = gtk4::Button::builder()
-        .label("Unlock")
+        .label(crate::i18n::tr("Unlock"))
         .css_classes(["pill", "suggested-action"])
         .halign(gtk4::Align::Center)
         .build();
@@ -137,7 +141,7 @@ pub fn ask_password(
                 return;
             };
             if password.text().is_empty() {
-                show_error(&error, "Enter the password.");
+                show_error(&error, crate::i18n::tr("Enter the password."));
                 return;
             }
             match open(&password.text()) {
@@ -180,27 +184,29 @@ pub fn choose_protection(
     let (window, content) = shell(
         app,
         "channel-secure-symbolic",
-        &format!("Protect “{profile}”"),
+        &crate::i18n::tr("Protect “{profile}”").replace("{profile}", profile),
         "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
     );
     let fields = adw::PreferencesGroup::new();
-    let password = adw::PasswordEntryRow::builder().title("Password").build();
+    let password = adw::PasswordEntryRow::builder()
+        .title(crate::i18n::tr("Password"))
+        .build();
     let repeat = adw::PasswordEntryRow::builder()
-        .title("Repeat password")
+        .title(crate::i18n::tr("Repeat password"))
         .build();
     fields.add(&password);
     fields.add(&repeat);
     let error = error_label();
     let submit = gtk4::Button::builder()
-        .label("Set Password")
+        .label(crate::i18n::tr("Set Password"))
         .css_classes(["pill", "suggested-action"])
         .halign(gtk4::Align::Center)
         .build();
     let key_file = gtk4::Button::builder()
-        .label("Use a key file instead (not protected)")
-        .tooltip_text(
+        .label(crate::i18n::tr("Use a key file instead (not protected)"))
+        .tooltip_text(crate::i18n::tr(
             "Keeps the key in a file only you can read. Other programs you run can read it too.",
-        )
+        ))
         .css_classes(["flat"])
         .halign(gtk4::Align::Center)
         .build();
@@ -245,7 +251,7 @@ pub fn choose_protection(
                 return;
             };
             if password.text() != repeat.text() {
-                show_error(&error, "The two passwords are different.");
+                show_error(&error, crate::i18n::tr("The two passwords are different."));
                 return;
             }
             finish(Choice::Password(password.text().to_string()));

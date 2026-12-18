@@ -45,10 +45,15 @@ impl Browser {
                 .build(),
         );
         let (icon, connection) = match Security::for_address(&uri, certificate_failed) {
-            Security::Secure => ("channel-secure-symbolic", "Connection is secure"),
+            Security::Secure => (
+                "channel-secure-symbolic",
+                crate::i18n::tr("Connection is secure"),
+            ),
             _ => (
                 "channel-insecure-symbolic",
-                "Connection is not secure. Avoid entering passwords or payment details.",
+                crate::i18n::tr(
+                    "Connection is not secure. Avoid entering passwords or payment details.",
+                ),
             ),
         };
         let status = gtk4::Box::builder().spacing(8).build();
@@ -69,7 +74,7 @@ impl Browser {
             .build();
         if self.blocker.is_enabled() {
             let row = adw::SwitchRow::builder()
-                .title("Block ads and trackers")
+                .title(crate::i18n::tr("Block ads and trackers"))
                 .active(!self.sites.borrow().is_unblocked(&host))
                 .build();
             let weak = Rc::downgrade(self);
@@ -100,8 +105,10 @@ impl Browser {
             .collect();
         for entry in remembered {
             let row = adw::ComboRow::builder()
-                .title(entry.permission.label())
-                .model(&gtk4::StringList::new(&["Allow", "Block"]))
+                .title(crate::i18n::tr(entry.permission.label()))
+                .model(&gtk4::StringList::new(
+                    &["Allow", "Block"].map(crate::i18n::tr),
+                ))
                 .selected(if entry.allowed { 0 } else { 1 })
                 .build();
             let weak = Rc::downgrade(self);
@@ -121,7 +128,7 @@ impl Browser {
             content.append(&list);
         }
         let settings = gtk4::Button::builder()
-            .label("Site Permissions…")
+            .label(crate::i18n::tr("Site Permissions…"))
             .css_classes(["flat"])
             .halign(gtk4::Align::Start)
             .build();

@@ -19,7 +19,7 @@ pub(super) fn install(view: &TabView, page: &gtk4::Box, controls: &gtk4::Box, in
     });
     let toggle = gtk4::ToggleButton::builder()
         .label("DOM")
-        .tooltip_text("Edit the selected element")
+        .tooltip_text(crate::i18n::tr("Edit the selected element"))
         .build();
     toggle.set_widget_name("dom-toggle");
     controls.append(&toggle);
@@ -28,11 +28,11 @@ pub(super) fn install(view: &TabView, page: &gtk4::Box, controls: &gtk4::Box, in
         .text("div")
         .width_chars(5)
         .max_length(32)
-        .tooltip_text("New child tag")
+        .tooltip_text(crate::i18n::tr("New child tag"))
         .build();
     tag.set_widget_name("dom-tag");
     let text = gtk4::Entry::builder()
-        .placeholder_text("Text for new child or selected leaf")
+        .placeholder_text(crate::i18n::tr("Text for new child or selected leaf"))
         .width_chars(12)
         .hexpand(true)
         .max_length(4096)

@@ -1026,7 +1026,7 @@ def agent_automation(binary, directory, base, launcher):
         saved = Path(result("browser.downloads")["downloads"][0]["path"])
         assert saved.parent == browser.downloads and saved.read_bytes() == DOWNLOAD_BODY, saved
         assert result("page.wait", network_idle=True)["message"] == "The network is idle."
-        assert [w["name"] for w in result("browser.workspace")["workspaces"]] == ["main", "second"]
+        assert [w["name"] for w in result("browser.workspace")["workspaces"]] == ["main", "second", "third", "fourth", "fifth"]
         # Without grants the browser's own pages and local files stay closed.
         assert hello["result"].get("grants", []) == [] and result("browser.info")["grants"] == []
         for address in ("bitter://history", "file:///etc/hostname"):
@@ -1316,7 +1316,7 @@ def run_flow(browser, base, launcher=None):
     def snapshot(workspace, index):
         def check():
             saved = browser.current()
-            if saved and saved["workspace"] == ("main", "second")[workspace]:
+            if saved and saved["workspace"] == ("main", "second", "third", "fourth", "fifth")[workspace]:
                 return saved if saved["workspaces"][workspace]["selected"] == index else None
             return None
         return eventually(check, f"Workspace {workspace}, tab {index} was not saved")
@@ -1381,17 +1381,17 @@ def run_flow(browser, base, launcher=None):
     reopened = snapshot(0, 2)
     assert tab_paths(reopened, 0)[2] == f"{base}/target", reopened
 
-    browser.click(154, 24)
+    browser.click(72, 17)
     snapshot(1, 0)
     browser.enter(f"{base}/second")
     expect("/second")
     eventually(lambda: browser.matching_history(f"{base}/second", "Second"), "Second workspace did not load")
     check_last_tab_lifecycle(browser, f"{base}/second")
-    browser.click(58, 24)
+    browser.click(30, 17)
     snapshot(0, 2)
-    browser.click(154, 24)
+    browser.click(72, 17)
     snapshot(1, 0)
-    browser.click(58, 24)
+    browser.click(30, 17)
     snapshot(0, 2)
     browser.frame("workspaces")
 
@@ -1446,7 +1446,7 @@ def run_flow(browser, base, launcher=None):
     assert Fixture.count("/background") == background
     assert Fixture.count("/home") == home
     assert Fixture.count("/target") == target
-    browser.click(58, 24)
+    browser.click(30, 17)
     expect("/target", target + 1)
     assert tab_paths(browser.current(), 0) == tab_paths(saved, 0)
     browser.key("ctrl+Page_Down")
@@ -2041,7 +2041,7 @@ def web_platform(binary, directory, base, screenshots):
         since = Fixture.event_mark()
         browser.plain_key(F12)
         eventually(lambda: (value := Fixture.event("height", since)) and int(value) < start_height * 0.7,
-                   "F12 did not dock the Web Inspector under the page")
+                   "F12 did not dock Bitter DevTools under the page")
         time.sleep(1)
         browser.frame("devtools")
         # The palette moves it beside the page.
@@ -2066,7 +2066,7 @@ def web_platform(binary, directory, base, screenshots):
         since = Fixture.event_mark()
         browser.plain_key(F12)
         eventually(lambda: (value := Fixture.event("height", since)) and int(value) == start_height,
-                   "F12 did not close the Web Inspector")
+                   "F12 did not close Bitter DevTools")
 
         browser.click(406, 29)
         time.sleep(0.6)
@@ -2350,7 +2350,7 @@ def main():
                 lambda: dialogs_and_persistence(args.binary, directory / "dialogs", base,
                                                 args.screenshots))), flush=True)
             print(json.dumps(x11_only(
-                "web_platform", "pop-ups, permission prompts, context menus and Web Inspector "
+                "web_platform", "pop-ups, permission prompts, context menus and Bitter DevTools "
                 "are used with clicks and keys",
                 lambda: web_platform(args.binary, directory / "platform", base,
                                      args.screenshots))), flush=True)

@@ -41,11 +41,11 @@ browser on the development machine and in every native package.
 - [x] DOC-01.1 — One support matrix. Done on 2026-12-16 (branch
   `doc/doc-01-contracts`): `docs/support.md` revision 2, the roadmap and
   `docs/distribution.md` agree.
-- [ ] Release 0.9.1 (added on 2026-12-15, see the decision log of the
-  roadmap); DIST-06.1 — the first update through `apt` and `dnf`
-  recorded by its release workflow.
-- [ ] Release 0.9.2 (added on 2026-12-17, see the decision log of the
-  roadmap).
+- [x] Release 0.9.1 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.1) on 2026-12-16 (#152).
+- [x] Release 0.9.2 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.2) on 2026-12-17 (#201).
+- [ ] DIST-06.1 — Verify the upgrade from 0.9.0 in the release workflow.
+- [x] UI-02.2 — Sidebar, profile photo and in-window command palette (owner request, 2026-12-18).
+- [ ] UI-06.1 — Start the language selector and catalog integration (owner request, 2026-12-18).
 
 ## Planned
 
@@ -55,7 +55,7 @@ browser on the development machine and in every native package.
   reasons. Done on 2026-12-16; evidence in `TASKS.md`.
 - [x] SEC-01.5 — X11, Wayland and Broadway. Done on 2026-12-15
   (branch `sec/sec-01-5-displays`): every layer on each, in CI.
-- [ ] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
+- [x] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
 - [x] SEC-04.1 — Trusted test authority. Done on 2026-12-16 (branch
   `sec/sec-04-tls-and-mixed-content`): `scripts/test-authority.sh` and the
   smoke scenario `trusted_authority`.
@@ -215,7 +215,8 @@ candidate.**
 - [x] DEV-12.1 — Cascade. 2026-12-17: `rule_toggle_restores_priority_and_parent_values`.
 - [x] DEV-12.2 — Color editor. 2026-12-17: `color_editor_samples_visible_page_and_keeps_alpha`.
 - [ ] DEV-12.3, DEV-13, DEV-14 — States, devices and requests.
-- [ ] DEV-15 through DEV-18 — Changes, storage, performance and traces.
+- [x] DEV-16.1 — IndexedDB. 2026-12-18, `indexed_pages_are_bounded_and_reset_on_navigation`.
+- [ ] DEV-15, DEV-16.2, DEV-17 and DEV-18 — Changes, cache, workers, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 
 ## Sprint review

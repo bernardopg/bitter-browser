@@ -78,8 +78,8 @@ impl Downloads {
             .build();
         let empty = adw::StatusPage::builder()
             .icon_name("folder-download-symbolic")
-            .title("No downloads")
-            .description("Files you download appear here")
+            .title(crate::i18n::tr("No downloads"))
+            .description(crate::i18n::tr("Files you download appear here"))
             .css_classes(["compact", "downloads-empty"])
             .build();
         list.set_placeholder(Some(&empty));
@@ -90,7 +90,7 @@ impl Downloads {
             .child(&list)
             .build();
         let heading = gtk4::Label::builder()
-            .label("Downloads")
+            .label(crate::i18n::tr("Downloads"))
             .xalign(0.0)
             .hexpand(true)
             .css_classes(["heading"])
@@ -104,8 +104,14 @@ impl Downloads {
             button.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
             button
         };
-        let clear = header_button("edit-clear-all-symbolic", "Clear finished downloads");
-        let open_dir = header_button("folder-open-symbolic", "Open downloads folder");
+        let clear = header_button(
+            "edit-clear-all-symbolic",
+            crate::i18n::tr("Clear finished downloads"),
+        );
+        let open_dir = header_button(
+            "folder-open-symbolic",
+            crate::i18n::tr("Open downloads folder"),
+        );
         let header = gtk4::Box::builder().spacing(4).margin_start(6).build();
         header.append(&heading);
         header.append(&clear);
@@ -132,7 +138,9 @@ impl Downloads {
             .visible(false)
             .css_classes(["flat"])
             .build();
-        button.update_property(&[gtk4::accessible::Property::Label("Downloads")]);
+        button.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Downloads",
+        ))]);
 
         let (history, error) = DownloadList::open(saved);
         if let Some(error) = error {
@@ -293,14 +301,20 @@ impl Downloads {
                     row.finish(format!("{} · {when}", glib::format_size(record.size)));
                     row.ready();
                 }
-                DownloadOutcome::Completed => row.finish(format!("Deleted · {when}")),
+                DownloadOutcome::Completed => row.finish(
+                    crate::i18n::tr("Deleted · {when}").replace("{when}", &when.to_string()),
+                ),
                 DownloadOutcome::Failed => {
                     row.failed.set(true);
-                    row.finish(format!("Failed · {when}"));
+                    row.finish(
+                        crate::i18n::tr("Failed · {when}").replace("{when}", &when.to_string()),
+                    );
                 }
                 DownloadOutcome::Cancelled => {
                     row.failed.set(true);
-                    row.finish(format!("Cancelled · {when}"));
+                    row.finish(
+                        crate::i18n::tr("Cancelled · {when}").replace("{when}", &when.to_string()),
+                    );
                 }
             }
         }
@@ -384,15 +398,19 @@ impl Downloads {
                 row.failed.set(true);
                 let cancelled = error.matches(webkit6::DownloadError::CancelledByUser);
                 row.finish(if cancelled {
-                    "Cancelled".to_owned()
+                    crate::i18n::tr("Cancelled").to_owned()
                 } else {
-                    format!("Failed: {}", error.message())
+                    crate::i18n::tr("Failed: {error}").replace("{error}", error.message())
                 });
                 let outcome = if cancelled {
                     DownloadOutcome::Cancelled
                 } else {
                     tracing::warn!("Download failed");
-                    downloads.toast(&format!("Download failed: {}", row.name.label()), None);
+                    downloads.toast(
+                        &crate::i18n::tr("Download failed: {file}")
+                            .replace("{file}", row.name.label().as_ref()),
+                        None,
+                    );
                     DownloadOutcome::Failed
                 };
                 downloads.remember(&row, download, outcome);
@@ -417,13 +435,17 @@ impl Downloads {
                 return;
             }
             let size = glib::format_size(download.received_data_length());
-            row.finish(format!("Completed · {size}"));
+            row.finish(crate::i18n::tr("Completed · {size}").replace("{size}", size.as_ref()));
             row.ready();
             downloads.remember(&row, download, DownloadOutcome::Completed);
             let path = row.path.borrow().clone();
             if let Some(path) = path {
                 tracing::info!("Download finished");
-                downloads.toast(&format!("Downloaded {}", row.name.label()), Some(path));
+                downloads.toast(
+                    &crate::i18n::tr("Downloaded {file}")
+                        .replace("{file}", row.name.label().as_ref()),
+                    Some(path),
+                );
             }
         });
 
@@ -438,8 +460,8 @@ impl Downloads {
     /// Asks for a destination. WebKit waits until one is set.
     fn choose_destination(self: &Rc<Self>, download: &Download, row: &Rc<Row>, suggested: &str) {
         let dialog = gtk4::FileDialog::builder()
-            .title("Save File")
-            .accept_label("Save")
+            .title(crate::i18n::tr("Save File"))
+            .accept_label(crate::i18n::tr("Save"))
             .modal(true)
             .initial_folder(&gio::File::for_path(&self.directory))
             .initial_name(safe_file_name(suggested))
@@ -528,7 +550,7 @@ impl Downloads {
     fn toast(self: &Rc<Self>, title: &str, open: Option<PathBuf>) {
         let toast = adw::Toast::new(title);
         if let Some(path) = open {
-            toast.set_button_label(Some("Open"));
+            toast.set_button_label(Some(crate::i18n::tr("Open")));
             let weak = Rc::downgrade(self);
             toast.connect_button_clicked(move |_| {
                 if let Some(downloads) = weak.upgrade() {
@@ -570,7 +592,7 @@ impl Downloads {
 impl Row {
     fn new() -> Self {
         let name = gtk4::Label::builder()
-            .label("Starting download…")
+            .label(crate::i18n::tr("Starting download…"))
             .xalign(0.0)
             .ellipsize(gtk4::pango::EllipsizeMode::Middle)
             .css_classes(["download-name"])
@@ -607,8 +629,16 @@ impl Row {
             button.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
             button
         };
-        let cancel = button("process-stop-symbolic", "Cancel download", true);
-        let folder = button("folder-open-symbolic", "Show in folder", false);
+        let cancel = button(
+            "process-stop-symbolic",
+            crate::i18n::tr("Cancel download"),
+            true,
+        );
+        let folder = button(
+            "folder-open-symbolic",
+            crate::i18n::tr("Show in folder"),
+            false,
+        );
         let layout = gtk4::Box::builder()
             .spacing(12)
             .margin_top(10)
@@ -660,8 +690,9 @@ impl Row {
             .map_or(0, |response| response.content_length());
         let text = if total > 0 {
             format!(
-                "{} of {}",
+                "{} {} {}",
                 glib::format_size(received),
+                crate::i18n::tr("of"),
                 glib::format_size(total)
             )
         } else {
@@ -683,7 +714,9 @@ impl Row {
             self.path
                 .borrow()
                 .as_ref()
-                .map(|path| format!("Open {}", path.display()))
+                .map(|path| {
+                    crate::i18n::tr("Open {path}").replace("{path}", &path.display().to_string())
+                })
                 .as_deref(),
         );
     }

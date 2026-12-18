@@ -8,7 +8,7 @@
 | Move between tabs in the current workspace | Ctrl+Page Up or Ctrl+Page Down |
 | Switch to a tab by position, or to the last tab | Ctrl+1 to Ctrl+8, or Ctrl+9 |
 | Move the current tab earlier or later | Alt+Shift+Left or Alt+Shift+Right |
-| Show the Main or the Second workspace | Alt+1 or Alt+2 |
+| Select a numbered workspace | Alt+1 through Alt+5 |
 | Mute or unmute the current tab | Ctrl+M |
 | Pin the page to quick access, or remove its pin | Ctrl+Shift+B |
 | Focus the address bar or command palette | Ctrl+L (also Alt+D, F6) or Ctrl+K |
@@ -22,7 +22,7 @@
 | Enter or leave full screen | F11 (Escape also leaves) |
 | Show downloads | Ctrl+J |
 | Print the page | Ctrl+P |
-| Open or close the Web Inspector | F12 or Ctrl+Shift+I |
+| Toggle Bitter DevTools | F12 or Ctrl+Shift+I |
 | Pick an element to inspect | Ctrl+Shift+C |
 | Show the Console, Network or Storage panel of Bitter DevTools | Ctrl+Shift+J, Ctrl+Shift+E or Shift+F9 |
 | Clear browsing data | Ctrl+Shift+Delete |
@@ -78,8 +78,17 @@ open the built-in page, so they never load a site by themselves.
 
 ## Profiles
 
-The button at the foot of the sidebar shows the profile in use and opens
-**Profiles** (also in the main menu and the command palette). There you
+The avatar at the foot of the sidebar opens **Profiles**. Hover over it
+to see the active profile name. In **Profiles**, click the active avatar
+to choose a PNG or JPEG up to 8 MiB and 32 megapixels. Removing the photo
+restores the initials. The browser stores a small copy in the encrypted
+profile database.
+
+The gear opens **Preferences**. Under **Appearance ›
+Language**, choose English (US) or Português (Brasil), then quit and reopen
+Bitter Browser. The language applies to all profiles.
+
+In **Profiles** (also in the main menu and command palette) you can
 switch to another profile, make a new one, rename one, protect the one in
 use with a password, and remove one with all its data. Each profile has its
 own settings, history, bookmarks, tabs, folders, pins, sign-ins and site
@@ -87,10 +96,18 @@ data, in its own encrypted databases. `bitter-ui --profile NAME` starts
 with a given profile. How the data is stored and protected is in
 [Profiles and local data](profile.md).
 
+## Sidebar shortcuts
+
+Right-click the footer, or focus one of its buttons and press Shift+F10.
+Check or uncheck a command to pin or unpin it. **Restore defaults** brings
+back New Private Tab, History, Bookmarks, Downloads and Preferences. The
+profile avatar stays available even if all shortcuts are removed. Extra
+buttons wrap to another row. The selection belongs to the current profile.
+
 ## Quick access
 
 Pins are sites kept one click away, as a grid of icons at the top of the
-sidebar. They belong to the profile and show in both workspaces.
+sidebar. They belong to the profile and show in all five workspaces.
 
 - **Pin**: Ctrl+Shift+B on a web page, **Pin to Quick Access** in a tab's
   menu, or the command palette. The same command removes the pin of the
@@ -136,7 +153,7 @@ follow.
 
 With ordinary session restore on, unpinned folders also come back on
 restart. Empty folders and their appearance are kept under the same rules.
-A workspace keeps up to 50 folders. Moving a tab to the other workspace
+A workspace keeps up to 50 folders. Moving a tab to another workspace
 takes it out of its folder. The browser excludes private tabs from every
 saved folder.
 
@@ -144,17 +161,22 @@ saved folder.
 
 Middle-click a tab to close it. The secondary mouse button, the Menu key or
 Shift+F10 on a tab opens its menu: **Reload**, **Duplicate**, **Mute or
-Unmute**, **Unload Tab**, **Open in Split View**, **Copy Address**, **Pin to Quick Access**, **Move to Other
-Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
-moved to the other workspace keeps its loaded page and the browser follows
+Unmute**, **Unload Tab**, **Open in Split View**, **Copy Address**, **Pin to Quick Access**,
+**Move to Workspace**, **Move to Other Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
+moved to another workspace keeps its loaded page and the browser follows
 it there. A tab that plays sound shows a speaker button; press it to mute
 the tab, and again to unmute it.
 
-Main and Second keep their own order and selected tab. Closing the last tab
+The numbered buttons select workspaces 1 through 5. Each remembers its own
+tabs, folders, order and selection. **Move to Workspace** in a tab's menu
+lets you choose the destination. The original **Move to Other Workspace**
+still switches between 1 and 2. From 3, 4 or 5 it advances to 4, 5 or 1.
+Closing the last tab
 in the active workspace creates a fresh New Tab there. Ctrl+Shift+T reopens a
 closed page at its previous position and selects it in its original workspace.
-The other workspace keeps its tabs and selection.
- Ctrl-click or
+The other workspaces keep their tabs and selection.
+
+Ctrl-click or
 middle-click on a web link makes a background tab. Clicking a link that
 requests a new window opens it in the current workspace. Windows a page opens
 with `window.open`, such as sign-in and payment pop-ups, open as the next tab
@@ -165,7 +187,7 @@ without a click or key press.
 The context menu opens links, images and media in a new or background tab,
 and searches selected text with the configured provider. Hovering a link
 shows its address in the page's bottom corner. Address suggestions
-can switch to an existing tab in either workspace. History and bookmarks are
+can switch to an existing tab in any workspace. History and bookmarks are
 queried locally after a 90 ms typing pause, with SQLite reads on a worker.
 Entering a search and confirming sends it to the configured provider.
 Ctrl+L focuses and selects the address. Enter commits the draft. Escape in
@@ -199,9 +221,10 @@ Reload brings it back.
 
 ### Split view
 
-The split view shows two tabs of a workspace side by side. Both stay
-ordinary tabs, each with its own row in the sidebar, marked with an accent
-bar.
+The split view shows two tabs from one workspace side by side. The two
+tabs share one sidebar row in pane order when both are visible. Each keeps
+its own close button and context menu. Closing the split restores the
+individual rows in their original positions.
 
 ![Two tabs side by side in the split view, with the left pane in use](assets/screenshots/split-dark.png)
 
@@ -287,12 +310,12 @@ the command palette (Ctrl+K) or with its keys:
 
 Network and Storage use the keys Firefox gives its panels of the same
 name. None of the keys is used by another command, by GTK, by WebKit or
-by the Web Inspector. Change them in **Keyboard Shortcuts** (Ctrl+?), as
+by the page. Change them in **Keyboard Shortcuts** (Ctrl+?), as
 any other shortcut. When the panels are open, a command switches to its
 panel and moves the keyboard into it.
 
 The panels open in the tab's dock,
-where the Web Inspector docks: on the same side and at the same size.
+which remembers its side and size.
 **Move Inspector to the Other Side**
 moves them too. A narrow dock replaces the panel tabs with a menu.
 Each tab has its own panels. Reload the page to capture
@@ -354,7 +377,7 @@ reading every message and request.
   another one, and a mark on the left means only part of a shorthand
   lost. Hover over a declaration to read its status.
   **Computed** shows the final values, including the effects of inheritance
-  and animations. Use **More rules in Web Inspector** when the list is
+  and animations. A warning appears when the list is
   incomplete, for example after clearing data, for unavailable responses,
   advanced nesting or container queries. The compact panel inspects up to
   3,000 rules and displays up to 120 declarations. It reads up to 4 MiB
@@ -397,46 +420,14 @@ reading every message and request.
 The log holds the last 500 messages and 500 requests; the Console says
 how many older messages it dropped. **Preserve log** keeps them across
 navigation. Bodies are limited to 2 MiB each and
-32 MiB in total. Text previews stop at 2,000 characters. The
-**Web Inspector** button of the toolbar hides the panels and opens the
-Web Inspector in the same dock, for the full tree, JavaScript
-breakpoints, timeline recordings and storage beyond the page's
-JavaScript access. A panel's command brings the panels back with
-their filters and recording intact. Closing the Web Inspector directly
-ends the panel session.
+32 MiB in total. Text previews stop at 2,000 characters.
 
-## Web Inspector
-
-The Web Inspector is WebKit's developer tool: Elements (the page's tree,
-its styles, the box model and the computed values), Console, Sources with
-breakpoints, Network, Timelines, Storage (cookies, local and session
-storage), Graphics, Layers and Audit. Each tab has its own inspector, which
-stays open while you switch to other tabs.
-
-- **Open or close**: F12 or Ctrl+Shift+I, **Developer Tools** in the
-  command palette, or **Inspect Element** in a page's context menu, which
-  also selects the element under the pointer.
-- **Pick an element**: Ctrl+Shift+C on the page, then click the element.
-  The first press opens the inspector when it is closed; press it again to
-  pick. The crosshair button of the inspector does the same.
-- **Dock**: the inspector opens in the tab, under the page or beside it.
-  Drag the line between them to give it more room. The side and the size
-  are kept in the profile and used for every tab, also after a restart.
-  The dock buttons at the inspector's top left, or **Move Inspector to the
-  Other Side** in the command palette, switch between under and beside the
-  page; its left and right buttons both dock it on the right.
-- **Window**: the window button at its top left moves the inspector to a
-  window of its own, named after the inspected site, with buttons to dock
-  it again. The window keeps its size; closing it closes the inspector.
-  When the page is too small to share the tab, the inspector opens in its
-  window.
-- The memory saver never unloads a tab whose inspector is open, and a page
-  in full screen hides the docked inspector until it leaves full screen.
-
-The inspector follows the light or dark style of the browser. Its own
-words follow the system language. **Preferences › Advanced › Developer
-tools** turns it off, together with **Inspect Element** in the context
-menu.
+Use **Storage → IndexedDB** for read-only database browsing.
+Open **Debug** to search recorded console messages and errors.
+For breakpoints, stepping, CPU and memory profiling, see
+[debugging the current tab](developer-tools.md#debug-the-current-tab).
+Click a source in Console to select that location. Refresh for new messages.
+Open **Debug → Sources** to attach to this tab. Close the dock to detach.
 
 ## Layout and Zen Mode
 
@@ -671,7 +662,7 @@ launch, downloads with hostile and repeated names, find in page, zoom, full
 screen, favicons, window size persistence and the command-line options,
 pop-ups that keep `window.opener` and close themselves, a notification
 permission that is remembered and reported to the page, the context menu,
-the Web Inspector, element hiding by the built-in filter list and the site,
+Bitter DevTools, element hiding by the built-in filter list and the site,
 clearing and permissions panels. It also checks that a split view follows
 Ctrl+F6 and a click, and comes back after a restart. Filter list downloads are disabled in the
 test through `BITTER_OFFLINE_FILTER_LISTS`; the unit test

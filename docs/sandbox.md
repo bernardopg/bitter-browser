@@ -5,16 +5,24 @@ page can still reach, and how each statement is checked. This is the
 evidence for SEC-01 in the [task list](../TASKS.md); the
 [threat model](threat-model.md) says which threats it answers.
 
-**State on 2026-12-16:** native packages on x86-64 under X11 are checked,
-and so is what the browser does when the sandbox cannot start. The
-development build is checked under X11 (Xvfb), Wayland (Weston) and
-Broadway, by hand and in continuous integration. The Flatpak is checked
-on x86-64 by hand, with every permission of its manifest given a reason
-[below](#inside-the-flatpak); continuous integration runs the same probe on
-the installed bundle on x86-64 and aarch64, and its results are recorded
-after the first run. The results on aarch64 and on a real Ubuntu kernel
-come from continuous integration and are not recorded here until its
-first run.
+## Decision by configuration
+
+On 2026-12-18 we reviewed the [native package reports](https://github.com/bernardopg/bitter-browser/actions/runs/49677012022)
+and the Flatpak runs below. A passing probe verifies confinement for the
+measured configuration. Product support also requires the
+[release contract](support.md#matrix).
+
+| Configuration | Sandbox decision | Limit |
+| --- | --- | --- |
+| Debian 13 and Ubuntu 26.04 deb, Fedora 44 rpm, Tumbleweed archive on x86-64 and aarch64, Arch and Mint 23 on x86-64 | Supported | Installed under X11. Wayland uses the same launcher, verified separately on Weston. |
+| Development build on X11 and Wayland, Broadway for headless use, Rawhide rpm | Supported for testing | No release support. The X11 and Wayland sockets remain reachable. |
+| GNOME 51 bundle with working nested sandbox on both architectures | Fixed in the test environment and verified | Remains test-only pending portal testing and a supported update path. |
+| Flatpak portal cannot find the installation or cannot create a nested sandbox | Refused for supported use | WebKit can silently lose the inner boundary. The probe rejects this case. The application itself cannot guarantee refusal here. |
+| Native user namespaces or bubblewrap startup denied | Refused | The startup probe stops before opening a profile when namespace creation fails. |
+
+Do not infer support for unmeasured combinations. The CI runner allows
+namespace creation for the probe. A passing report there cannot certify
+the default AppArmor policy of every Ubuntu desktop.
 
 ## The processes
 
@@ -279,6 +287,9 @@ ten layers above on every web process.
 
 | Configuration | Architecture | Display | WebKitGTK | bubblewrap | Result | Date and where |
 | --- | --- | --- | --- | --- | --- | --- |
+| Local 0.9.2 development build, Arch Linux | x86-64 | X11 (Xvfb) | 2.54.5 | 0.13.1 | Every layer on both web processes | 2026-12-18, headless session |
+| Local 0.9.2 development build, Arch Linux | x86-64 | Wayland (Weston) | 2.54.5 | 0.13.1 | Every layer on both web processes | 2026-12-18, headless session |
+| Local 0.9.2 development build, Arch Linux | x86-64 | Broadway | 2.54.5 | 0.13.1 | Every layer on both web processes | 2026-12-18, headless session |
 | Build from this repository, Arch Linux | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer | 2026-12-12, development machine |
 | `.deb` 0.9.0, Debian 13 | x86-64 | X11 (Xvfb) | 2.54.3 | 0.12.0 | Every layer | 2026-12-12, `probe-in-container.sh` on the development machine |
 | `.deb` 0.9.0, Ubuntu 26.04 | x86-64 | X11 (Xvfb) | 2.52.6 | 0.11.1 | Every layer | 2026-12-12, `probe-in-container.sh` on the development machine |
@@ -286,9 +297,18 @@ ten layers above on every web process.
 | `.rpm` 0.9.0, Fedora 44 | x86-64 | X11 (Xvfb) | 2.54.3 | 0.12.0 | Every layer | 2026-12-12, `probe-in-container.sh` on the development machine |
 | pacman package 0.9.0, Arch Linux | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer | 2026-12-12, `probe-in-container.sh` on the development machine |
 | Portable archive 0.9.0, openSUSE Tumbleweed | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer | 2026-12-12, `probe-in-container.sh` on the development machine |
-| `.rpm`, Fedora Rawhide | x86-64 | X11 | | | Not run yet | *Packages* workflow |
-| `.deb`, `.rpm` and portable archive | aarch64 | X11 | | | Not run yet | *Packages* workflow |
-| `.deb` on a real Ubuntu 26.04 kernel (AppArmor limits user namespaces) | x86-64 | X11 | | | Not run yet | *Packages* and *CI* workflows, on the runner itself |
+| deb 0.9.0, Debian 13 | x86-64 | X11 | 2.54.3 | 0.12.0 | Every layer | 2026-12-15, Packages artifact 16945960147 |
+| deb 0.9.0, Ubuntu 26.04 | x86-64 | X11 | 2.52.6 | 0.11.1 | Every layer | 2026-12-15, Packages artifact 16945566027 |
+| rpm 0.9.0, Fedora Rawhide | x86-64 | X11 | 2.54.3 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16945545184 |
+| deb 0.9.0, Mint 23 | x86-64 | X11 | 2.52.6 | 0.11.1 | Every layer | 2026-12-15, Packages artifact 16945295612 |
+| deb 0.9.0, Debian 13 | aarch64 | X11 | 2.54.3 | 0.12.0 | Every layer | 2026-12-15, Packages artifact 16945261023 |
+| deb 0.9.0, Ubuntu 26.04 | aarch64 | X11 | 2.52.6 | 0.11.1 | Every layer | 2026-12-15, Packages artifact 16945255697 |
+| rpm 0.9.0, Fedora 44 | aarch64 | X11 | 2.54.3 | 0.12.0 | Every layer | 2026-12-15, Packages artifact 16944562820 |
+| deb 0.9.0, Ubuntu 26.04 runner kernel | x86-64 | X11 | 2.52.6 | 0.11.1 | Every layer | 2026-12-15, Packages artifact 16943974350 |
+| rpm 0.9.0, Fedora 44 | x86-64 | X11 | 2.54.3 | 0.12.0 | Every layer | 2026-12-15, Packages artifact 16943499271 |
+| tarball 0.9.0, Tumbleweed | aarch64 | X11 | 2.54.4 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943304397 |
+| tarball 0.9.0, Tumbleweed | x86-64 | X11 | 2.54.4 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943284262 |
+| pacman 0.9.0, Arch | x86-64 | X11 | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943234683 |
 | Flatpak bundle (GNOME 51 runtime), Arch Linux host, Flatpak 1.18.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer of the application sandbox and of each web process | 2026-12-16, development machine, user installation in a temporary directory |
 | Flatpak bundle, Ubuntu 26.04 runner, Flatpak 1.16.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.11.1 | Every layer of the application sandbox and of each web process. The first run failed the application on the home directory and on `--socket=x11`, both misread by the probe ([Inside the Flatpak](#inside-the-flatpak)) | 2026-12-16, *Packages* runs 49727907131 (first) and 49734206664 |
 | Flatpak bundle, Ubuntu 24.04 runner, Flatpak 1.14.6 | aarch64 | X11 (Xvfb) | 2.54.4 | 0.9.0 | **No sandbox of its own for any web process**: WebKit's test of `flatpak-spawn --sandbox` failed (the portal looked in the test session's installation) | 2026-12-16, *Packages* run 49727907131; the job moved to Ubuntu 26.04 |
@@ -305,10 +325,9 @@ display server. Only the display's socket differs, as described above.
 On the CI runner (Ubuntu 26.04) the versions are those of its packages,
 including Weston 14.
 
-The containers ran on the development machine's kernel (7.3.8, Arch), so
+The local containers ran on the development machine's kernel (7.3.8, Arch), so
 they show each distribution's WebKitGTK, bubblewrap and package, not its
-kernel policy. The rows marked "Not run yet" are filled from the first run
-of the workflows.
+kernel policy.
 
 Two negative controls, both on 2026-12-12, show that the probe fails when
 it should:
@@ -330,7 +349,7 @@ Found while writing the probe, on 2026-12-12.
 | --- | --- |
 | A variable of the environment turned WebKit's sandbox off, and the browser passed it on: pages ran unconfined and nothing said so | Fixed: the browser drops it at start and logs a warning |
 | Where bubblewrap cannot make namespaces, the browser ended with a trap (status -5), without a window or a word | Fixed: it explains and ends with status 1, before it opens a profile |
-| A web process could write to the whole cache directory of the account | Fixed: only a registry directory of the browser's own. The cause is in WebKit's launcher and is worth a report upstream (SEC-01.7) |
+| A web process could write to the whole cache directory of the account | Fixed: only a registry directory of the browser's own. The cause is in WebKit's launcher and is documented here for an upstream report |
 | The network process is not confined | Not the browser's to change; stated in the [threat model](threat-model.md) |
 | A web process has the sound, camera and graphics devices whatever a site was allowed | Not the browser's to change; the browser decides what a page may use |
 | The portable archive installed on a system without a font, where GTK then ends with a segmentation fault | Fixed: its installer says so and stops |

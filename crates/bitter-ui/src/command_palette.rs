@@ -6,7 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub struct CommandPalette {
-    window: gtk4::Window,
+    window: adw::Dialog,
+    parent: gtk4::glib::WeakRef<gtk4::Window>,
     search_entry: gtk4::SearchEntry,
     list_box: gtk4::ListBox,
     visible_commands: Rc<RefCell<Vec<&'static Command>>>,
@@ -14,16 +15,10 @@ pub struct CommandPalette {
 
 impl CommandPalette {
     pub fn new(parent: &impl IsA<gtk4::Window>) -> Self {
-        let window = gtk4::Window::builder()
-            .transient_for(parent)
-            .modal(true)
-            // A modal window left open takes the keys of every window of
-            // the application, also after its own window closed.
-            .destroy_with_parent(true)
-            .decorated(false)
-            .hide_on_close(true)
-            .default_width(640)
-            .default_height(420)
+        let window = adw::Dialog::builder()
+            .title(crate::i18n::tr("Command Palette"))
+            .content_width(640)
+            .content_height(420)
             .css_classes(vec!["command-palette"])
             .build();
 
@@ -37,7 +32,7 @@ impl CommandPalette {
             .build();
 
         let search_entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Search browser commands")
+            .placeholder_text(crate::i18n::tr("Search browser commands"))
             .hexpand(true)
             .build();
 
@@ -47,9 +42,11 @@ impl CommandPalette {
             // The card ends at its last row instead of filling the window.
             .valign(gtk4::Align::Start)
             .build();
-        list_box.update_property(&[gtk4::accessible::Property::Label("Commands")]);
+        list_box.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Commands",
+        ))]);
         let empty = gtk4::Label::builder()
-            .label("No commands match")
+            .label(crate::i18n::tr("No commands match"))
             .css_classes(["secondary-text", "command-palette-empty"])
             .build();
         list_box.set_placeholder(Some(&empty));
@@ -69,12 +66,13 @@ impl CommandPalette {
         rebuild_command_rows(&list_box, &visible_commands, "");
 
         let key_controller = gtk4::EventControllerKey::new();
+        key_controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let window_clone = window.downgrade();
         key_controller.connect_key_pressed(move |_, keyval, _, _| {
             if keyval == gtk4::gdk::Key::Escape
                 && let Some(window) = window_clone.upgrade()
             {
-                window.set_visible(false);
+                window.force_close();
                 return gtk4::glib::Propagation::Stop;
             }
             gtk4::glib::Propagation::Proceed
@@ -122,6 +120,7 @@ impl CommandPalette {
 
         Self {
             window,
+            parent: parent.as_ref().downgrade(),
             search_entry,
             list_box,
             visible_commands,
@@ -131,13 +130,16 @@ impl CommandPalette {
     pub fn show(&self) {
         self.search_entry.set_text("");
         rebuild_command_rows(&self.list_box, &self.visible_commands, "");
-        self.window.present();
+        let Some(parent) = self.parent.upgrade() else {
+            return;
+        };
+        self.window.present(Some(&parent));
         self.search_entry.grab_focus();
     }
 
     #[cfg(test)]
     pub fn is_open(&self) -> bool {
-        self.window.is_visible()
+        self.window.root().is_some()
     }
 
     /// Opens the palette, types `query` and presses Enter, as a person
@@ -164,7 +166,7 @@ impl CommandPalette {
                 .map(|command| command.id);
             if let Some(id) = id {
                 if let Some(window) = window.upgrade() {
-                    window.set_visible(false);
+                    window.force_close();
                 }
                 f(id);
             }
@@ -192,7 +194,7 @@ fn rebuild_command_rows(
 
 fn build_command_row(command: &Command) -> gtk4::ListBoxRow {
     let row = adw::ActionRow::builder()
-        .title(command.title)
+        .title(crate::i18n::tr(command.title))
         .activatable(true)
         .build();
     let icon = gtk4::Image::builder()
@@ -225,7 +227,8 @@ mod tests {
             return;
         }
         adw::init().unwrap();
-        let parent = gtk4::Window::new();
+        let parent = adw::Window::new();
+        parent.present();
         let palette = CommandPalette::new(&parent);
         palette.show();
         let shown = palette.window.clone();
@@ -243,7 +246,7 @@ mod tests {
             "command palette, empty",
             &palette.list_box,
         );
-        palette.window.destroy();
+        palette.window.force_close();
         parent.destroy();
     }
 
@@ -253,7 +256,7 @@ mod tests {
     fn the_palette_closes_with_its_window() {
         let _guard = gtk_lock();
         adw::init().unwrap();
-        let parent = gtk4::Window::new();
+        let parent = adw::Window::new();
         parent.present();
         let palette = CommandPalette::new(&parent);
         palette.show();
@@ -278,14 +281,16 @@ mod tests {
     fn palette_filters_selects_and_runs_commands() {
         let _guard = gtk_lock();
         adw::init().unwrap();
-        let parent = gtk4::Window::new();
+        let parent = adw::Window::new();
+        parent.present();
         let palette = CommandPalette::new(&parent);
         let ran = Rc::new(RefCell::new(Vec::new()));
         let seen = ran.clone();
         palette.connect_command_activated(move |id| seen.borrow_mut().push(id.to_owned()));
 
         palette.show();
-        assert!(palette.window.is_visible());
+        assert!(palette.is_open());
+        assert_eq!(palette.window.root(), parent.root());
         let all = palette.visible_commands.borrow().len();
         assert_eq!(all, commands::search("").len());
         assert_eq!(palette.list_box.selected_row().unwrap().index(), 0);
@@ -303,7 +308,10 @@ mod tests {
 
         palette.list_box.row_at_index(1).unwrap().activate();
         assert_eq!(*ran.borrow(), ["zoom_out"]);
-        assert!(!palette.window.is_visible());
+        assert!(crate::test_support::wait_until(
+            std::time::Duration::from_secs(3),
+            || !palette.is_open()
+        ));
 
         rebuild_command_rows(&palette.list_box, &palette.visible_commands, "nothing");
         assert!(palette.visible_commands.borrow().is_empty());

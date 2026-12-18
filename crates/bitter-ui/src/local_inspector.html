@@ -1,0 +1,526 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+/>
+<style>
+  :root {
+    color-scheme: light dark;
+    --accent: light-dark(#145aba, #8cc3ff);
+    --line: light-dark(#ddd, #414147);
+    --bar: light-dark(#fafafa, #242427);
+    --focus: light-dark(#e3efff, #243a51);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font: 13px system-ui;
+    color: light-dark(#292a31, #eaeaf0);
+    background: light-dark(white, #1c1c1f);
+  }
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: auto;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 3px 7px;
+  }
+  button {
+    cursor: pointer;
+    font-weight: 550;
+  }
+  button:hover,
+  button.active,
+  button:focus-visible {
+    background: var(--focus);
+    color: var(--accent);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  select {
+    min-width: 125px;
+    max-width: 360px;
+    flex: 1;
+  }
+  input {
+    width: 115px;
+  }
+  #line {
+    width: 75px;
+  }
+  #status {
+    color: var(--accent);
+    font-weight: 600;
+    margin-right: 6px;
+  }
+  #profile {
+    margin-left: auto;
+  }
+  #stack {
+    max-height: 55px;
+    overflow: auto;
+    color: var(--accent);
+    background: var(--focus);
+  }
+  pre {
+    margin: 0;
+    font: 13px/1.55 monospace;
+    tab-size: 4;
+  }
+  #source,
+  #stats {
+    flex: 1;
+    overflow: auto;
+    padding: 5px 9px;
+  }
+  #stats {
+    border-top: 1px solid var(--line);
+    background: var(--bar);
+  }
+</style>
+<header>
+  <span id="status"></span><button id="pause"></button
+  ><button id="stepOver">Step over</button
+  ><button id="stepInto">Step into</button><button id="stepOut">Step out</button
+  ><button id="profile">Start profiling</button
+  ><button id="heap">Heap snapshot</button>
+</header>
+<header>
+  <select id="scripts"></select
+  ><input id="line" type="number" min="1" value="1" /><input
+    id="condition"
+  /><button id="point">Toggle breakpoint</button>
+</header>
+<pre id="stack"></pre>
+<pre id="source"></pre>
+<pre id="stats" hidden></pre>
+<script>
+  "use strict";
+  // This is WebKit's separate inspector world. No page code runs here.
+  // Protocol payloads are data only, including all URLs, names and source.
+  const labels = /*LABELS*/ {},
+    t = (s) => labels[s] || s,
+    el = (id) => document.getElementById(id);
+  const menu = el("scripts"),
+    source = el("source"),
+    stats = el("stats"),
+    line = el("line");
+  for (const b of document.querySelectorAll("button"))
+    b.textContent = t(b.textContent);
+  menu.title = t("Sources");
+  line.title = t("Line number");
+  el("condition").placeholder = t("Condition");
+  const status = (s) => (el("status").textContent = t(s));
+  const pending = new Map(),
+    scripts = new Map(),
+    points = new Map();
+  let target,
+    serial = 0,
+    current = null,
+    code = "",
+    recording = false,
+    timer,
+    profile;
+  function send(method, params = {}, done) {
+    if (!target) return;
+    const id = ++serial;
+    pending.set(id, { done });
+    const message = JSON.stringify({ id, method, params });
+    InspectorFrontendHost.sendMessageToBackend(
+      JSON.stringify({
+        id,
+        method: "Target.sendMessageToTarget",
+        params: { targetId: target, message },
+      }),
+    );
+  }
+  function paused(frame) {
+    current = frame;
+    el("pause").textContent = t(frame ? "Resume" : "Pause");
+    for (const id of ["stepOver", "stepInto", "stepOut"])
+      el(id).disabled = !frame;
+    if (!frame) el("stack").textContent = "";
+  }
+  el("pause").onclick = () =>
+    send(current ? "Debugger.resume" : "Debugger.pause");
+  for (const id of ["stepOver", "stepInto", "stepOut"])
+    el(id).onclick = () => send("Debugger." + id);
+  function key(s, n) {
+    return (s.url || s.scriptId) + ":" + n;
+  }
+  function render() {
+    const s = scripts.get(menu.value);
+    if (!s) {
+      source.textContent = "";
+      return;
+    }
+    const at = current?.scriptId === s.scriptId ? current.lineNumber : -1;
+    source.textContent = code
+      .split("\n", 50000)
+      .map((text, i) => {
+        const n = i + s.startLine;
+        return (
+          (at === n ? "▶" : points.has(key(s, n)) ? "●" : " ") +
+          String(n + 1).padStart(5) +
+          "   " +
+          text
+        );
+      })
+      .join("\n");
+    if (at >= 0)
+      source.scrollTop =
+        (at - s.startLine - 2) *
+        parseFloat(getComputedStyle(source).lineHeight);
+  }
+  function select() {
+    const scriptId = menu.value;
+    code = "";
+    render();
+    if (scriptId)
+      send("Debugger.getScriptSource", { scriptId }, (r) => {
+        if (scriptId !== menu.value) return;
+        code = r.scriptSource.slice(0, 2000000);
+        render();
+      });
+  }
+  menu.onchange = select;
+  source.onclick = (e) => {
+    const s = scripts.get(menu.value);
+    if (!s) return;
+    const style = getComputedStyle(source);
+    const index = Math.floor(
+      (e.offsetY + source.scrollTop - parseFloat(style.paddingTop)) /
+        parseFloat(style.lineHeight),
+    );
+    if (index < 0) return;
+    line.value = s.startLine + index + 1;
+    if (e.offsetX < 55) el("point").click();
+  };
+  el("point").onclick = () => {
+    const s = scripts.get(menu.value),
+      n = line.valueAsNumber - 1;
+    if (!s || !Number.isInteger(n) || n < 0) return;
+    const k = key(s, n),
+      breakpointId = points.get(k);
+    if (breakpointId) {
+      send("Debugger.removeBreakpoint", { breakpointId }, () => {
+        points.delete(k);
+        render();
+        status("Breakpoint removed");
+      });
+      return;
+    }
+    const options = { condition: el("condition").value };
+    const done = (r) => {
+      points.set(k, r.breakpointId);
+      render();
+      status(
+        r.locations?.length === 0 ? "Breakpoint pending" : "Breakpoint set",
+      );
+    };
+    if (s.url)
+      send(
+        "Debugger.setBreakpointByUrl",
+        { url: s.url, lineNumber: n, options },
+        done,
+      );
+    else
+      send(
+        "Debugger.setBreakpoint",
+        { location: { scriptId: s.scriptId, lineNumber: n }, options },
+        done,
+      );
+  };
+  function showStats() {
+    stats.hidden = false;
+    const p = profile;
+    const rows = [];
+    if (p.count)
+      rows.push(
+        "CPU   " +
+          t("Mean") +
+          " " +
+          (p.cpu / p.count).toFixed(1) +
+          "%    " +
+          t("Peak") +
+          " " +
+          p.peak.toFixed(1) +
+          "%",
+      );
+    if (p.memory.size)
+      rows.push(
+        t("Memory") + " (MiB)       " + t("Current") + "    " + t("Peak"),
+      );
+    for (const [name, [size, peak]] of p.memory)
+      rows.push(
+        name.padEnd(18) +
+          [size, peak]
+            .map((v) => (v / 1048576).toFixed(2).padStart(9))
+            .join(""),
+      );
+    stats.textContent = rows.join("\n") + p.samples + p.heap;
+  }
+  function stop() {
+    clearInterval(timer);
+    recording = false;
+    el("profile").textContent = t("Start profiling");
+    el("profile").classList.remove("active");
+    for (const name of ["CPUProfiler", "Memory", "ScriptProfiler"])
+      send(name + ".stopTracking");
+  }
+  function fresh() {
+    return {
+      count: 0,
+      cpu: 0,
+      peak: 0,
+      memory: new Map(),
+      samples: "",
+      counts: new Map(),
+      total: 0,
+      heap: "",
+    };
+  }
+  profile = fresh();
+  el("profile").onclick = () => {
+    if (recording) {
+      stop();
+      return;
+    }
+    profile = fresh();
+    recording = true;
+    stats.scrollTop = 0;
+    el("profile").textContent = t("Stop profiling");
+    el("profile").classList.add("active");
+    stats.hidden = false;
+    stats.textContent = t("Recording…");
+    send("CPUProfiler.startTracking");
+    send("Memory.startTracking");
+    send("ScriptProfiler.startTracking", { includeSamples: true });
+    // WebKit returns raw stacks only at the end of a sampling interval.
+    // Drain them periodically while CPU and memory tracking stay active.
+    timer = setInterval(() => {
+      send("ScriptProfiler.stopTracking");
+      send("ScriptProfiler.startTracking", { includeSamples: true });
+    }, 5000);
+  };
+  el("heap").onclick = () =>
+    send("Heap.snapshot", {}, (r) => {
+      const data = JSON.parse(r.snapshotData);
+      if (
+        data.version !== 3 ||
+        data.type !== "Inspector" ||
+        data.nodes.length % 4
+      ) {
+        status("Unsupported heap snapshot");
+        return;
+      }
+      const totals = new Map();
+      for (let i = 4; i < data.nodes.length; i += 4) {
+        const name = data.nodeClassNames[data.nodes[i + 2]];
+        const row = totals.get(name) || [0, 0];
+        row[0] += data.nodes[i + 1];
+        row[1]++;
+        totals.set(name, row);
+      }
+      const beforeHeap = stats.textContent
+        .split(t("JS heap · shallow bytes / objects"))[0]
+        .trimEnd();
+      profile.heap =
+        "\n" +
+        t("JS heap · shallow bytes / objects") +
+        "\n" +
+        [...totals]
+          .sort((a, b) => b[1][0] - a[1][0])
+          .slice(0, 30)
+          .map(
+            ([name, [size, count]]) =>
+              String(size).padStart(10) +
+              " B   " +
+              String(count).padStart(7) +
+              "   " +
+              name,
+          )
+          .join("\n");
+      showStats();
+      stats.scrollTop = beforeHeap
+        ? beforeHeap.split("\n").length *
+          parseFloat(getComputedStyle(stats).lineHeight)
+        : 0;
+    });
+  function reset() {
+    clearInterval(timer);
+    recording = false;
+    profile = fresh();
+    pending.clear();
+    scripts.clear();
+    points.clear();
+    paused(null);
+    delete menu.dataset.inline;
+    menu.replaceChildren();
+    code = "";
+    render();
+    stats.textContent = "";
+    stats.hidden = true;
+    el("profile").textContent = t("Start profiling");
+    el("profile").classList.remove("active");
+  }
+  function receive({ id, result, error, method, params: p }) {
+    if (id) {
+      const request = pending.get(id);
+      pending.delete(id);
+      if (error) status(String(error.message).slice(0, 120));
+      else request?.done?.(result);
+      return;
+    }
+    switch (method) {
+      case "Debugger.globalObjectCleared":
+        if (recording) stop();
+        for (const breakpointId of points.values())
+          send("Debugger.removeBreakpoint", { breakpointId });
+        reset();
+        status("Running");
+        break;
+      case "Debugger.scriptParsed": {
+        if (p.isContentScript || scripts.size >= 2000) return;
+        const first = !menu.length;
+        scripts.set(p.scriptId, p);
+        const name = (p.url || p.sourceURL || "#" + p.scriptId).slice(0, 1024);
+        const option = new Option(name + ":" + (p.startLine + 1), p.scriptId);
+        menu.add(option);
+        if (first || ((p.startLine || p.startColumn) && !menu.dataset.inline)) {
+          if (p.startLine || p.startColumn) menu.dataset.inline = "yes";
+          menu.value = p.scriptId;
+          line.value = p.startLine + 1;
+          select();
+        }
+        break;
+      }
+      case "Debugger.paused": {
+        const frames = p.callFrames;
+        if (!frames.length) return;
+        const loc = frames[0].location;
+        paused(loc);
+        status("Paused");
+        el("stack").textContent = frames
+          .slice(0, 20)
+          .map(
+            (f, i) =>
+              "  #" +
+              i +
+              "   " +
+              f.functionName +
+              "   " +
+              (scripts.get(f.location.scriptId)?.url || "") +
+              " : " +
+              (f.location.lineNumber + 1),
+          )
+          .join("\n");
+        line.value = loc.lineNumber + 1;
+        menu.value = loc.scriptId;
+        select();
+        break;
+      }
+      case "Debugger.resumed":
+        paused(null);
+        status("Running");
+        render();
+        break;
+      case "CPUProfiler.trackingUpdate":
+        profile.count++;
+        profile.cpu += p.event.usage;
+        profile.peak = Math.max(profile.peak, p.event.usage);
+        showStats();
+        break;
+      case "Memory.trackingUpdate":
+        for (const { type, size } of p.event.categories)
+          profile.memory.set(type, [
+            size,
+            Math.max(size, profile.memory.get(type)?.[1] || 0),
+          ]);
+        showStats();
+        break;
+      case "ScriptProfiler.trackingComplete": {
+        const counts = profile.counts,
+          traces = p.samples?.stackTraces || [];
+        for (const trace of traces) {
+          const f = trace.stackFrames[0];
+          if (!f) continue;
+          profile.total++;
+          let key = (f.name + "  " + f.url + ":" + f.line).slice(0, 512);
+          if (counts.size >= 2048 && !counts.has(key)) key = "…";
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        profile.samples =
+          "\n" +
+          t("JavaScript · self time") +
+          " · " +
+          profile.total +
+          " " +
+          t("samples") +
+          "\n" +
+          [...counts]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 25)
+            .map(
+              ([k, n]) => ((100 * n) / profile.total).toFixed(1) + "%   " + k,
+            )
+            .join("\n");
+        showStats();
+        break;
+      }
+    }
+  }
+  function dispatch(raw) {
+    const m = typeof raw === "string" ? JSON.parse(raw) : raw,
+      p = m.params;
+    if (m.method === "Target.targetCreated" && p.targetInfo.type === "page") {
+      reset();
+      target = p.targetInfo.targetId;
+      status("Running");
+      send("Debugger.enable");
+      send("Debugger.setBreakpointsActive", { active: true });
+      send("Debugger.setPauseOnDebuggerStatements", { enabled: true });
+      send("Memory.enable");
+      send("Heap.enable");
+    } else if (
+      m.method === "Target.dispatchMessageFromTarget" &&
+      p.targetId === target
+    )
+      receive(JSON.parse(p.message));
+    else if (m.method === "Target.targetDestroyed" && p.targetId === target) {
+      target = null;
+      reset();
+      status("Debugger disconnected");
+    } else if (m.error) receive(m);
+  }
+  status("Connecting…");
+  paused(null);
+  window.InspectorFrontendAPI = {
+    dispatchMessageAsync: dispatch,
+    dispatchMessage: dispatch,
+    dispatch() {},
+  };
+  InspectorFrontendHost.loaded();
+</script>

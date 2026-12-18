@@ -299,11 +299,15 @@ fn local_results(browser: &Browser, input: &str, result: Option<ResultSet>) -> V
     let mut results = Vec::new();
     let query = input.to_lowercase();
     let direct = match navigation_target(input, engine) {
-        Ok(Some(Target::Address(uri))) => {
-            Some((format!("Open {input}"), "web-browser-symbolic", uri))
-        }
+        Ok(Some(Target::Address(uri))) => Some((
+            crate::i18n::tr("Open {input}").replace("{input}", input),
+            "web-browser-symbolic",
+            uri,
+        )),
         Ok(Some(Target::Search(uri))) => Some((
-            format!("Search {} for “{input}”", engine.label()),
+            crate::i18n::tr("Search {engine} for “{input}”")
+                .replace("{engine}", engine.label())
+                .replace("{input}", input),
             "edit-find-symbolic",
             uri,
         )),
@@ -323,14 +327,9 @@ fn local_results(browser: &Browser, input: &str, result: Option<ResultSet>) -> V
         .tabs
         .get(all[workspace.index()].selected)
         .map(|tab| tab.id.as_str());
-    for candidate in [
-        workspace,
-        if workspace == WorkspaceId::Main {
-            WorkspaceId::Second
-        } else {
-            WorkspaceId::Main
-        },
-    ] {
+    for candidate in
+        std::iter::once(workspace).chain(WorkspaceId::ALL.into_iter().filter(|id| *id != workspace))
+    {
         let entries = all[candidate.index()].tabs.iter().filter_map(|tab| {
             if Some(tab.id.as_str()) == active_id {
                 return None;
@@ -340,13 +339,17 @@ fn local_results(browser: &Browser, input: &str, result: Option<ResultSet>) -> V
             if !title.to_lowercase().contains(&query) && !uri.to_lowercase().contains(&query) {
                 return None;
             }
-            let workspace = if candidate == WorkspaceId::Main {
-                "Main"
-            } else {
-                "Second"
-            };
+            let workspace = crate::i18n::tr(
+                [
+                    "Workspace 1",
+                    "Workspace 2",
+                    "Workspace 3",
+                    "Workspace 4",
+                    "Workspace 5",
+                ][candidate.index()],
+            );
             Some(Suggestion {
-                title: format!("Switch to {title}"),
+                title: crate::i18n::tr("Switch to {title}").replace("{title}", &title),
                 detail: format!("{workspace} · {uri}"),
                 icon: "tab-new-symbolic",
                 destination: Destination::Switch(tab.id.clone()),
@@ -363,6 +366,7 @@ fn local_results(browser: &Browser, input: &str, result: Option<ResultSet>) -> V
         ("Bookmarks", "bitter://bookmarks", "user-bookmarks-symbolic"),
         ("Preferences", "bitter://settings", "emblem-system-symbolic"),
     ] {
+        let title = crate::i18n::tr(title);
         if title.to_lowercase().contains(&query) {
             results.push(Suggestion {
                 title: title.to_owned(),
@@ -558,7 +562,7 @@ pub(super) mod tests {
     fn append_saved_dedups_against_navigate_rows_only() {
         let mut results = vec![Suggestion {
             title: "Switch to Example".into(),
-            detail: "Main · https://example.test/".into(),
+            detail: "Workspace 1 · https://example.test/".into(),
             icon: "tab-new-symbolic",
             destination: Destination::Switch("tab-1".into()),
         }];
@@ -617,11 +621,11 @@ pub(super) mod tests {
             titles(&rows),
             [
                 "Search DuckDuckGo for “book”",
-                "Switch to bitter://bookmarks",
+                "Switch to Bookmarks",
                 "Bookmarks"
             ]
         );
-        assert_eq!(rows[1].detail, "Second · bitter://bookmarks");
+        assert_eq!(rows[1].detail, "Workspace 2 · bitter://bookmarks");
         assert!(matches!(rows[1].destination, Destination::Switch(_)));
         assert_eq!(
             rows[2].destination,

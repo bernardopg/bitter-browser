@@ -114,8 +114,8 @@ const WORKSPACE: Param = Param {
     kind: Kind::Text,
     required: false,
     positional: false,
-    help: "The workspace: main or second. Without it, the one on screen.",
-    choices: &["main", "second"],
+    help: "The workspace: main, second, third, fourth or fifth. Without it, the one on screen.",
+    choices: &["main", "second", "third", "fourth", "fifth"],
 };
 
 const fn switch(name: &'static str, help: &'static str) -> Param {
@@ -290,15 +290,15 @@ pub static TOOLS: &[Tool] = &[
         method: "browser.workspace",
         group: Group::Navigate,
         title: "Show a workspace",
-        summary: "Show the main or the second workspace. Without a name, say which one is \
+        summary: "Show a workspace. Without a name, say which one is \
                   on screen and how many tabs each has.",
         params: &[Param {
             name: "workspace",
             kind: Kind::Text,
             required: false,
             positional: true,
-            help: "main or second.",
-            choices: &["main", "second"],
+            help: "main, second, third, fourth or fifth.",
+            choices: &["main", "second", "third", "fourth", "fifth"],
         }],
         page_content: false,
     },

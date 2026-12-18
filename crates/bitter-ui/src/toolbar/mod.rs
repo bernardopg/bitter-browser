@@ -18,7 +18,9 @@ pub struct Toolbar {
 
 impl Toolbar {
     pub fn new() -> Self {
-        let header = adw::HeaderBar::builder().build();
+        let header = adw::HeaderBar::builder()
+            .decoration_layout(":minimize,maximize,close")
+            .build();
         let container = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         let actions = actions::Actions::new();
         let omnibar = omnibar::Omnibar::new();
@@ -28,22 +30,28 @@ impl Toolbar {
             .tooltip_text(crate::commands::tooltip("Toggle sidebar", "toggle_sidebar"))
             .action_name("win.toggle_sidebar")
             .build();
-        sidebar.update_property(&[gtk4::accessible::Property::Label("Toggle sidebar")]);
+        sidebar.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Toggle sidebar",
+        ))]);
         header.pack_start(&sidebar);
         header.pack_start(actions.widget());
         let menu = gtk4::MenuButton::builder()
             .icon_name("open-menu-symbolic")
-            .tooltip_text("Main menu (F10)")
+            .tooltip_text(crate::i18n::tr("Main menu (F10)"))
             .menu_model(&main_menu())
             .primary(true)
             .build();
-        menu.update_property(&[gtk4::accessible::Property::Label("Main menu")]);
+        menu.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Main menu",
+        ))]);
         header.pack_end(&menu);
         header.set_title_widget(Some(omnibar.widget()));
         let progress = gtk4::ProgressBar::builder()
             .css_classes(["navigation-progress"])
             .build();
-        progress.update_property(&[gtk4::accessible::Property::Label("Page loading progress")]);
+        progress.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Page loading progress",
+        ))]);
         progress.update_state(&[gtk4::accessible::State::Hidden(true)]);
         container.append(&header);
 
@@ -119,7 +127,7 @@ fn main_menu() -> gtk4::gio::Menu {
     let section = |items: &[(&str, &str)]| {
         let section = Menu::new();
         for (label, action) in items {
-            section.append(Some(label), Some(&format!("win.{action}")));
+            section.append(Some(crate::i18n::tr(label)), Some(&format!("win.{action}")));
         }
         section
     };
@@ -137,7 +145,7 @@ fn main_menu() -> gtk4::gio::Menu {
         ("Reset Zoom", "zoom-original-symbolic", "zoom_reset"),
         ("Zoom In", "zoom-in-symbolic", "zoom_in"),
     ] {
-        let item = MenuItem::new(Some(label), Some(&format!("win.{action}")));
+        let item = MenuItem::new(Some(crate::i18n::tr(label)), Some(&format!("win.{action}")));
         item.set_attribute_value("verb-icon", Some(&icon.to_variant()));
         zoom.append_item(&item);
     }

@@ -108,6 +108,7 @@ struct Browser {
     arranging_panes: Cell<bool>,
     toolbar: Toolbar,
     sidebar: Sidebar,
+    photo: crate::profiles_dialog::Photo,
     palette: CommandPalette,
     feedback: adw::ToastOverlay,
     downloads: Rc<Downloads>,
@@ -122,7 +123,7 @@ struct Browser {
     key_bindings: RefCell<KeyBindings>,
     /// What a new tab shows.
     new_tab_page: RefCell<NewTabPage>,
-    /// Where the Web Inspector docks and how much room it takes.
+    /// Where Bitter DevTools docks and how much room it takes.
     inspector_layout: RefCell<InspectorLayout>,
     /// The pending save of the inspector's size while its handle moves.
     inspector_save: Cell<Option<glib::SourceId>>,
@@ -142,8 +143,8 @@ struct Browser {
     /// The content filter that makes HTTPS-only mode upgrade pages.
     https: web::HttpsFilter,
     menu_actions: OnceCell<MenuActions>,
-    workspaces: RefCell<[WorkspaceTabs; 2]>,
-    /// Quick-access pins, shared by both workspaces of the profile.
+    workspaces: RefCell<[WorkspaceTabs; 5]>,
+    /// Quick-access pins, shared by all workspaces of the profile.
     pins: RefCell<Vec<SavedPin>>,
     /// Lists and switches profiles; absent in tests of a single window.
     host: Option<Rc<dyn ProfileHost>>,
@@ -197,7 +198,9 @@ impl BitterWindow {
         if let Some(error) = layout_error {
             tracing::warn!("Could not read the inspector layout: {error}");
         }
-        let sidebar = Sidebar::new();
+        let sidebar = Sidebar::new(profile.store("quick-access.json"));
+        let photo =
+            crate::profiles_dialog::Photo::load(profile.store("avatar.png"), sidebar.avatar());
         let toolbar = Toolbar::new();
         let stack = gtk4::Stack::builder()
             .hexpand(true)
@@ -225,8 +228,10 @@ impl BitterWindow {
         if config.borrow().is_err() {
             feedback.add_toast(
                 adw::Toast::builder()
-                    .title("Settings could not be loaded. Defaults are active.")
-                    .button_label("Preferences")
+                    .title(crate::i18n::tr(
+                        "Settings could not be loaded. Defaults are active.",
+                    ))
+                    .button_label(crate::i18n::tr("Preferences"))
                     .action_name("win.preferences")
                     .timeout(0)
                     .build(),
@@ -246,8 +251,9 @@ impl BitterWindow {
                     writer = SessionWriter::new(store)
                         .map_err(|error| {
                             tracing::warn!("Could not start session writer: {error}");
-                            feedback
-                                .add_toast(adw::Toast::new("Session changes could not be saved."));
+                            feedback.add_toast(adw::Toast::new(crate::i18n::tr(
+                                "Session changes could not be saved.",
+                            )));
                         })
                         .ok();
                 }
@@ -256,7 +262,9 @@ impl BitterWindow {
                     feedback.add_toast(
                         adw::Toast::builder()
                             .timeout(0)
-                            .title("Could not restore session. The saved file was preserved.")
+                            .title(crate::i18n::tr(
+                                "Could not restore session. The saved file was preserved.",
+                            ))
                             .build(),
                     );
                 }
@@ -291,7 +299,7 @@ impl BitterWindow {
         web_settings.set_enable_webrtc(true);
         web_settings.set_enable_media_stream(true);
         web_settings.set_enable_back_forward_navigation_gestures(true);
-        web_settings.set_enable_developer_extras(initial.developer_tools);
+        web_settings.set_enable_developer_extras(false);
         let (sites, sites_error) = SiteSettings::open(profile.store("site-settings.json"));
         if let Some(error) = sites_error {
             tracing::warn!("Could not read site permissions: {error}");
@@ -319,6 +327,7 @@ impl BitterWindow {
             arranging_panes: Cell::new(false),
             toolbar,
             sidebar,
+            photo,
             feedback,
             downloads,
             find,
@@ -423,7 +432,8 @@ impl BitterWindow {
 
     /// Shows that a program can control this window.
     pub fn mark_automated(&self, grants: &[bitter_agent::protocol::Grant]) {
-        self.window.set_title(Some("Bitter Browser (automation)"));
+        self.window
+            .set_title(Some(crate::i18n::tr("Bitter Browser (automation)")));
         self.window.add_css_class("automated");
         self.notify(&automation::notice(grants));
         self.browser.agent.grants.replace(grants.to_vec());
@@ -440,7 +450,8 @@ impl BitterWindow {
     /// their own window, with their profile, until they or the program
     /// end it.
     pub fn mark_attached(&self) {
-        self.window.set_title(Some("Bitter Browser (automation)"));
+        self.window
+            .set_title(Some(crate::i18n::tr("Bitter Browser (automation)")));
         self.window.add_css_class("automated");
         self.notify(
             "Automation is on: a program can see and use the tabs of this window, with your \
@@ -456,7 +467,9 @@ impl BitterWindow {
         self.window.set_title(Some("Bitter Browser"));
         self.window.remove_css_class("automated");
         self.browser.end_automation();
-        self.notify("Automation ended: no program controls this window.");
+        self.notify(crate::i18n::tr(
+            "Automation ended: no program controls this window.",
+        ));
     }
 
     /// Gives the window the web process extension, so network rules of a
@@ -684,7 +697,7 @@ impl Browser {
                 Some(uri) => {
                     browser.new_tab(browser.workspace.get(), &uri, true);
                 }
-                None => browser.toast("This address scheme is unavailable."),
+                None => browser.toast(crate::i18n::tr("This address scheme is unavailable.")),
             }
         });
         window.add_action(&open_uri);
@@ -773,7 +786,14 @@ impl Browser {
                 browser.search_selection();
             }
         };
-        let _ = self.menu_actions.set(MenuActions::new(open, search));
+        let _ = self.menu_actions.set(MenuActions::new(open, search, {
+            let weak = Rc::downgrade(self);
+            move || {
+                if let Some(browser) = weak.upgrade() {
+                    browser.inspect_element()
+                }
+            }
+        }));
         if let Some(context) = webkit6::WebContext::default() {
             let weak = Rc::downgrade(self);
             context.connect_initialize_notification_permissions(move |context| {
@@ -803,7 +823,7 @@ impl Browser {
                         Err(error) if !browser.session_failed.replace(true) => {
                             tracing::warn!("Could not save session: {error}");
                             browser.toast(
-                                "Session changes could not be saved. Check disk space and profile permissions.",
+                                crate::i18n::tr("Session changes could not be saved. Check disk space and profile permissions."),
                             );
                         }
                         Err(_) => {}
@@ -857,6 +877,9 @@ impl Browser {
             }
             "workspace_main" => self.show_workspace(WorkspaceId::Main),
             "workspace_second" => self.show_workspace(WorkspaceId::Second),
+            "workspace_third" => self.show_workspace(WorkspaceId::Third),
+            "workspace_fourth" => self.show_workspace(WorkspaceId::Fourth),
+            "workspace_fifth" => self.show_workspace(WorkspaceId::Fifth),
             "toggle_mute" => {
                 if let Some(tab) = self.active() {
                     self.toggle_mute(&tab);
@@ -1067,6 +1090,9 @@ impl Browser {
         };
         let selecting = self.selecting.replace(true);
         self.sidebar.tab_list().arrange(workspace, &rows);
+        if let Some(split) = self.split.borrow().as_ref() {
+            self.sidebar.tab_list().pair(&split.left, &split.right);
+        }
         self.selecting.set(selecting);
     }
 
@@ -1127,7 +1153,9 @@ impl Browser {
         private: bool,
     ) -> bool {
         if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
-            self.toast("This workspace has reached its 100-tab limit.");
+            self.toast(crate::i18n::tr(
+                "This workspace has reached its 100-tab limit.",
+            ));
             return false;
         }
         let title = if uri == HOME_URI {
@@ -1187,6 +1215,11 @@ impl Browser {
             "tab_close_others" => self.close_others(id),
             "tab_duplicate" => self.duplicate(id),
             "tab_move_workspace" => self.move_to_other_workspace(id),
+            "tab_move_1" => self.move_to(id, WorkspaceId::Main),
+            "tab_move_2" => self.move_to(id, WorkspaceId::Second),
+            "tab_move_3" => self.move_to(id, WorkspaceId::Third),
+            "tab_move_4" => self.move_to(id, WorkspaceId::Fourth),
+            "tab_move_5" => self.move_to(id, WorkspaceId::Fifth),
             "tab_reload" => {
                 if let Some(view) = tab.view() {
                     self.retry(&tab, &view);
@@ -1206,10 +1239,10 @@ impl Browser {
     fn copy_address(&self, tab: &Tab) {
         let uri = tab.uri();
         if address_text(&uri).is_empty() {
-            self.toast("This page has no address to copy.");
+            self.toast(crate::i18n::tr("This page has no address to copy."));
         } else if let Some(display) = gtk4::gdk::Display::default() {
             display.clipboard().set_text(&uri);
-            self.toast("Address copied");
+            self.toast(crate::i18n::tr("Address copied"));
         }
     }
 
@@ -1220,7 +1253,7 @@ impl Browser {
             return;
         }
         let Some(view) = tab.view() else {
-            self.toast("Open this tab before muting it.");
+            self.toast(crate::i18n::tr("Open this tab before muting it."));
             return;
         };
         view.web.set_is_muted(!view.web.is_muted());
@@ -1241,7 +1274,9 @@ impl Browser {
             return;
         };
         if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
-            self.toast("This workspace has reached its 100-tab limit.");
+            self.toast(crate::i18n::tr(
+                "This workspace has reached its 100-tab limit.",
+            ));
             return;
         }
         let original = self.workspaces.borrow()[workspace.index()].tabs[index].clone();
@@ -1283,20 +1318,32 @@ impl Browser {
             self.close(&other);
         }
         self.toast(&match count {
-            1 => "Closed 1 other tab".to_owned(),
-            count => format!("Closed {count} other tabs"),
+            1 => crate::i18n::tr("Closed 1 other tab").to_owned(),
+            count => {
+                crate::i18n::tr("Closed {count} other tabs").replace("{count}", &count.to_string())
+            }
         });
     }
 
     /// Moves a tab, with its loaded page, to the end of the other workspace
     /// and follows it there.
     fn move_to_other_workspace(self: &Rc<Self>, id: &str) {
+        let Some((workspace, _)) = self.tab_position(id) else {
+            return;
+        };
+        self.move_to(id, other_workspace(workspace));
+    }
+    fn move_to(self: &Rc<Self>, id: &str, target: WorkspaceId) {
         let Some((workspace, index)) = self.tab_position(id) else {
             return;
         };
-        let target = other_workspace(workspace);
+        if workspace == target {
+            return;
+        }
         if self.workspaces.borrow()[target.index()].tabs.len() >= MAX_TABS {
-            self.toast("The other workspace has reached its 100-tab limit.");
+            self.toast(crate::i18n::tr(
+                "The other workspace has reached its 100-tab limit.",
+            ));
             return;
         }
         // Both tabs of a split view are in one workspace.
@@ -1323,8 +1370,11 @@ impl Browser {
         }
         self.select(target, index);
         self.toast(match target {
-            WorkspaceId::Main => "Tab moved to Main",
-            WorkspaceId::Second => "Tab moved to Second",
+            WorkspaceId::Main => "Tab moved to Workspace 1",
+            WorkspaceId::Second => "Tab moved to Workspace 2",
+            WorkspaceId::Third => "Tab moved to Workspace 3",
+            WorkspaceId::Fourth => "Tab moved to Workspace 4",
+            WorkspaceId::Fifth => "Tab moved to Workspace 5",
         });
     }
 
@@ -1337,7 +1387,7 @@ impl Browser {
         }
         self.with_view(|tab, view| {
             if view.retry_online.replace(false) {
-                self.toast("Back online. Reloading the page.");
+                self.toast(crate::i18n::tr("Back online. Reloading the page."));
                 self.retry(tab, view);
             }
         });
@@ -1486,15 +1536,16 @@ impl Browser {
     fn close_private_tabs(self: &Rc<Self>) {
         let ids = self.private_tab_ids();
         if ids.is_empty() {
-            self.toast("No private tabs are open.");
+            self.toast(crate::i18n::tr("No private tabs are open."));
             return;
         }
         for id in &ids {
             self.close(id);
         }
         self.toast(&match ids.len() {
-            1 => "Closed 1 private tab".to_owned(),
-            count => format!("Closed {count} private tabs"),
+            1 => crate::i18n::tr("Closed 1 private tab").to_owned(),
+            count => crate::i18n::tr("Closed {count} private tabs")
+                .replace("{count}", &count.to_string()),
         });
     }
 
@@ -1527,7 +1578,9 @@ impl Browser {
             >= MAX_TABS
         {
             self.closed.borrow_mut().push_front(closed);
-            self.toast("Close a tab in that workspace before reopening this one.");
+            self.toast(crate::i18n::tr(
+                "Close a tab in that workspace before reopening this one.",
+            ));
             return;
         }
         let index = self.insert(closed.workspace, closed.tab, Some(closed.index));
@@ -1617,7 +1670,8 @@ impl Browser {
     fn toast(&self, message: &str) {
         #[cfg(test)]
         self.toasts.borrow_mut().push(message.to_owned());
-        self.feedback.add_toast(adw::Toast::new(message));
+        self.feedback
+            .add_toast(adw::Toast::new(crate::i18n::tr(message)));
     }
 
     /// Recently visited sites for the New Tab page, one per host.
@@ -1670,7 +1724,9 @@ impl Browser {
                 }
             }
             let title = match &host {
-                Some(host) => format!("Zoom {:.0}% for {host}", level * 100.0),
+                Some(host) => crate::i18n::tr("Zoom {percent}% for {host}")
+                    .replace("{percent}", &format!("{:.0}", level * 100.0))
+                    .replace("{host}", host),
                 None => format!("Zoom {:.0}%", level * 100.0),
             };
             let toast = adw::Toast::builder().title(title).timeout(2).build();
@@ -1697,7 +1753,7 @@ impl Browser {
         if fullscreen {
             self.find.close();
             if !self.page_fullscreen.get() {
-                self.toast("Press F11 or Esc to exit full screen");
+                self.toast(crate::i18n::tr("Press F11 or Esc to exit full screen"));
             }
         }
     }
@@ -1719,10 +1775,10 @@ impl Browser {
         }
         self.apply_preferences(next);
         self.toast(match (on, saved.is_ok()) {
-            (true, true) => {
-                "Zen Mode is on. Point at the left or top edge to show the sidebar or toolbar."
-            }
-            (false, true) => "Zen Mode is off",
+            (true, true) => crate::i18n::tr(
+                "Zen Mode is on. Point at the left or top edge to show the sidebar or toolbar.",
+            ),
+            (false, true) => crate::i18n::tr("Zen Mode is off"),
             (true, false) => {
                 "Zen Mode is on until the browser closes. Preferences could not be saved."
             }
@@ -1819,12 +1875,7 @@ impl Browser {
             _ => None,
         };
         view.listed_sites.replace(listed);
-        let title = match uri {
-            HOME_URI => home_title(tab.private),
-            "bitter://history" => "History",
-            "bitter://bookmarks" => "Bookmarks",
-            _ => uri,
-        };
+        let title = Tab::internal_title(uri, tab.private).unwrap_or(uri);
         *view.requested.borrow_mut() = uri.to_owned();
         // Internal pages have fixed titles, also when restored or reopened.
         if tab.uri() != uri || html.is_some() {
@@ -1899,6 +1950,8 @@ impl Browser {
     }
 
     fn connect_view(self: &Rc<Self>, tab: &Rc<Tab>, view: &TabView) {
+        view.stylesheets
+            .set_enabled(preferences::current(&self.preferences).developer_tools);
         if self.agent.automated.get() {
             self.agent_watch(view);
         }
@@ -2002,8 +2055,8 @@ impl Browser {
                 let address = view.requested.borrow().clone();
                 tab.update(&address, &address);
                 view.show_problem(
-                    "This page was blocked",
-                    "The site tried to send the browser to an address that web pages may not open.",
+                    crate::i18n::tr("This page was blocked"),
+                    crate::i18n::tr("The site tried to send the browser to an address that web pages may not open."),
                     "action-unavailable-symbolic",
                 );
                 browser.display_active_address(&tab);
@@ -2025,14 +2078,14 @@ impl Browser {
                 tab.update(uri, uri);
                 if browser.online.get() {
                     view.show_problem(
-                        "Could not load this page",
-                        "Check your connection and try again.",
+                        crate::i18n::tr("Could not load this page"),
+                        crate::i18n::tr("Check your connection and try again."),
                         "network-error-symbolic",
                     );
                 } else {
                     view.show_problem(
-                        "You are offline",
-                        "This page loads again when the connection returns.",
+                        crate::i18n::tr("You are offline"),
+                        crate::i18n::tr("This page loads again when the connection returns."),
                         "network-offline-symbolic",
                     );
                     view.retry_online.set(true);
@@ -2062,7 +2115,7 @@ impl Browser {
                 tab.update(uri, uri);
                 view.certificate_failed.set(true);
                 view.show_problem(
-                    "Secure connection failed",
+                    crate::i18n::tr("Secure connection failed"),
                     certificate_problem(errors),
                     "channel-insecure-symbolic",
                 );
@@ -2081,8 +2134,8 @@ impl Browser {
                 let view = &*view;
                 *view.requested.borrow_mut() = tab.uri();
                 view.show_problem(
-                    "This tab stopped responding",
-                    "Reload this tab to continue browsing.",
+                    crate::i18n::tr("This tab stopped responding"),
+                    crate::i18n::tr("Reload this tab to continue browsing."),
                     "dialog-warning-symbolic",
                 );
                 // The address bar may show where the page was going when
@@ -2418,16 +2471,18 @@ impl Browser {
         let site = url::Url::parse(source)
             .ok()
             .and_then(|url| url.host_str().map(str::to_owned))
-            .unwrap_or_else(|| "This page".to_owned());
+            .unwrap_or_else(|| crate::i18n::tr("This page").to_owned());
         let alert = adw::AlertDialog::builder()
-            .heading("Open in another application?")
-            .body(format!(
-                "{site} wants to open a “{kind}” link:\n{}",
-                crate::navigation::shortened(target, 200)
-            ))
+            .heading(crate::i18n::tr("Open in another application?"))
+            .body(
+                crate::i18n::tr("{site} wants to open a “{kind}” link:\n{url}")
+                    .replace("{site}", &site)
+                    .replace("{kind}", &kind)
+                    .replace("{url}", &crate::navigation::shortened(target, 200)),
+            )
             .build();
-        alert.add_response("cancel", "Cancel");
-        alert.add_response("open", "Open Link");
+        alert.add_response("cancel", crate::i18n::tr("Cancel"));
+        alert.add_response("open", crate::i18n::tr("Open Link"));
         alert.set_close_response("cancel");
         alert.set_default_response(Some("cancel"));
         let weak = window.downgrade();
@@ -2503,18 +2558,18 @@ impl Browser {
         let Some(tab) = self.active() else { return };
         let uri = tab.uri();
         if !is_recordable_uri(&uri) {
-            self.toast("Open a web page to bookmark it.");
+            self.toast(crate::i18n::tr("Open a web page to bookmark it."));
             return;
         }
         let result = match self.bookmarks.is_bookmarked(&uri) {
             Ok(true) => self
                 .bookmarks
                 .remove_bookmark(&uri)
-                .map(|()| "Bookmark removed"),
+                .map(|()| crate::i18n::tr("Bookmark removed")),
             Ok(false) => self
                 .bookmarks
                 .add_bookmark(&uri, Some(&tab.title()))
-                .map(|()| "Bookmark saved"),
+                .map(|()| crate::i18n::tr("Bookmark saved")),
             Err(error) => Err(error),
         };
         self.refresh_bookmark(&uri);
@@ -2522,7 +2577,9 @@ impl Browser {
             Ok(message) => self.toast(message),
             Err(error) => {
                 tracing::warn!("Could not change bookmark: {error}");
-                self.toast("Could not change bookmark. Check disk space and profile permissions.");
+                self.toast(crate::i18n::tr(
+                    "Could not change bookmark. Check disk space and profile permissions.",
+                ));
             }
         }
     }
@@ -2539,25 +2596,25 @@ impl Browser {
         let title = match self.bookmarks.title(uri) {
             Ok(Some(title)) => title,
             Ok(None) => {
-                self.toast("Bookmark this page before editing it.");
+                self.toast(crate::i18n::tr("Bookmark this page before editing it."));
                 return;
             }
             Err(error) => {
                 tracing::warn!("Could not read bookmark: {error}");
-                self.toast("The saved bookmark could not be read.");
+                self.toast(crate::i18n::tr("The saved bookmark could not be read."));
                 return;
             }
         };
         let fields = adw::PreferencesGroup::new();
         let title_row = adw::EntryRow::builder()
             .name("bookmark-title")
-            .title("Title")
+            .title(crate::i18n::tr("Title"))
             .text(&title)
             .activates_default(true)
             .build();
         let address_row = adw::EntryRow::builder()
             .name("bookmark-address")
-            .title("Address")
+            .title(crate::i18n::tr("Address"))
             .text(uri)
             .input_purpose(gtk4::InputPurpose::Url)
             .activates_default(true)
@@ -2565,11 +2622,11 @@ impl Browser {
         fields.add(&title_row);
         fields.add(&address_row);
         let alert = adw::AlertDialog::builder()
-            .heading("Edit Bookmark")
+            .heading(crate::i18n::tr("Edit Bookmark"))
             .extra_child(&fields)
             .build();
-        alert.add_response("cancel", "Cancel");
-        alert.add_response("save", "Save");
+        alert.add_response("cancel", crate::i18n::tr("Cancel"));
+        alert.add_response("save", crate::i18n::tr("Save"));
         alert.set_close_response("cancel");
         alert.set_default_response(Some("save"));
         alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
@@ -2614,16 +2671,18 @@ impl Browser {
             }
             use bitter_core::bookmarks::BookmarkUpdate;
             match browser.bookmarks.update(&uri, address, title) {
-                Ok(BookmarkUpdate::Updated) => browser.toast("Bookmark updated"),
-                Ok(BookmarkUpdate::Missing) => browser.toast("This bookmark was removed."),
-                Ok(BookmarkUpdate::AddressTaken) => {
-                    browser.toast("Another bookmark already has this address.")
+                Ok(BookmarkUpdate::Updated) => browser.toast(crate::i18n::tr("Bookmark updated")),
+                Ok(BookmarkUpdate::Missing) => {
+                    browser.toast(crate::i18n::tr("This bookmark was removed."))
                 }
+                Ok(BookmarkUpdate::AddressTaken) => browser.toast(crate::i18n::tr(
+                    "Another bookmark already has this address.",
+                )),
                 Err(error) => {
                     tracing::warn!("Could not update bookmark: {error}");
-                    browser.toast(
+                    browser.toast(crate::i18n::tr(
                         "Could not update bookmark. Check disk space and profile permissions.",
-                    );
+                    ));
                 }
             }
             // The star and an open Bookmarks page follow the change.
@@ -2653,7 +2712,9 @@ impl Browser {
             Ok(()) => self.history_failed.set(false),
             Err(error) if !self.history_failed.replace(true) => {
                 tracing::warn!("Could not record a history visit: {error}");
-                self.toast("History could not be saved. Check disk space and profile permissions.");
+                self.toast(crate::i18n::tr(
+                    "History could not be saved. Check disk space and profile permissions.",
+                ));
             }
             Err(_) => {}
         }
@@ -2680,12 +2741,12 @@ impl Browser {
             Err(error) => {
                 tracing::warn!("Could not remove an entry from {list:?}: {error}");
                 self.toast(match list {
-                    InternalList::History => {
-                        "Could not remove history entry. Check disk space and profile permissions."
-                    }
-                    InternalList::Bookmarks => {
-                        "Could not remove bookmark. Check disk space and profile permissions."
-                    }
+                    InternalList::History => crate::i18n::tr(
+                        "Could not remove history entry. Check disk space and profile permissions.",
+                    ),
+                    InternalList::Bookmarks => crate::i18n::tr(
+                        "Could not remove bookmark. Check disk space and profile permissions.",
+                    ),
                 });
                 Some(false)
             }
@@ -2705,7 +2766,7 @@ fn upgrade(browser: &Weak<Browser>, tab: &Weak<Tab>) -> Option<(Rc<Browser>, Rc<
 }
 
 fn home_title(private: bool) -> &'static str {
-    if private { "Private Tab" } else { "New Tab" }
+    crate::i18n::tr(if private { "Private Tab" } else { "New Tab" })
 }
 
 /// The selected index to save when private tabs are left out of a
@@ -2733,34 +2794,41 @@ fn selection_after_close(selected: usize, removed: usize, remaining: usize) -> u
 /// explains the others comes first.
 fn certificate_problem(errors: gio::TlsCertificateFlags) -> &'static str {
     use gio::TlsCertificateFlags as Flags;
-    const REASONS: [(Flags, &str); 6] = [
+    let reasons: [(Flags, &str); 6] = [
         (
             Flags::UNKNOWN_CA,
-            "The certificate is not from an authority this browser trusts.",
+            crate::i18n::tr("The certificate is not from an authority this browser trusts."),
         ),
-        (Flags::REVOKED, "The certificate was revoked by its issuer."),
+        (
+            Flags::REVOKED,
+            crate::i18n::tr("The certificate was revoked by its issuer."),
+        ),
         (
             Flags::BAD_IDENTITY,
-            "The certificate was issued for another site.",
+            crate::i18n::tr("The certificate was issued for another site."),
         ),
         (
             Flags::EXPIRED,
-            "The certificate has expired. If your computer's date is wrong, correct it and try again.",
+            crate::i18n::tr(
+                "The certificate has expired. If your computer's date is wrong, correct it and try again.",
+            ),
         ),
         (
             Flags::NOT_ACTIVATED,
-            "The certificate is not valid yet. If your computer's date is wrong, correct it and try again.",
+            crate::i18n::tr(
+                "The certificate is not valid yet. If your computer's date is wrong, correct it and try again.",
+            ),
         ),
         (
             Flags::INSECURE,
-            "The certificate uses an algorithm that is no longer secure.",
+            crate::i18n::tr("The certificate uses an algorithm that is no longer secure."),
         ),
     ];
-    REASONS
+    reasons
         .iter()
         .find(|(flag, _)| errors.contains(*flag))
         .map_or(
-            "The site's certificate could not be verified.",
+            crate::i18n::tr("The site's certificate could not be verified."),
             |(_, reason)| reason,
         )
 }
@@ -2906,9 +2974,9 @@ fn navigation_target(input: &str, engine: SearchEngine) -> Result<Option<Target>
             .strip_prefix("//")
             .and_then(|rest| rest.split(['/', '?', '#']).next());
         if matches!(scheme.as_str(), "http" | "https") && authority.unwrap_or_default().is_empty() {
-            return Err("Enter a complete web address.");
+            return Err(crate::i18n::tr("Enter a complete web address."));
         }
-        let uri = url::Url::parse(input).map_err(|_| "Enter a valid address.")?;
+        let uri = url::Url::parse(input).map_err(|_| crate::i18n::tr("Enter a valid address."))?;
         return Ok(Some(Target::Address(uri.into())));
     }
 
@@ -2919,8 +2987,8 @@ fn navigation_target(input: &str, engine: SearchEngine) -> Result<Option<Target>
             || host.eq_ignore_ascii_case("localhost")
             || host.to_ascii_lowercase().starts_with("localhost:"))
     {
-        let uri =
-            url::Url::parse(&format!("https://{input}")).map_err(|_| "Enter a valid address.")?;
+        let uri = url::Url::parse(&format!("https://{input}"))
+            .map_err(|_| crate::i18n::tr("Enter a valid address."))?;
         return Ok(Some(Target::Address(uri.into())));
     }
     Ok(Some(Target::Search(engine.search_url(input))))
@@ -2978,7 +3046,7 @@ fn internal_edit_target(uri: &str) -> Option<String> {
 }
 
 /// Tab menu actions; each takes the tab id as its parameter.
-const TAB_VERBS: [&str; 12] = [
+const TAB_VERBS: [&str; 17] = [
     "tab_pin",
     "tab_new_folder",
     "tab_leave_folder",
@@ -2986,6 +3054,11 @@ const TAB_VERBS: [&str; 12] = [
     "tab_close_others",
     "tab_duplicate",
     "tab_move_workspace",
+    "tab_move_1",
+    "tab_move_2",
+    "tab_move_3",
+    "tab_move_4",
+    "tab_move_5",
     "tab_reload",
     "tab_copy_address",
     "tab_toggle_mute",
@@ -2996,7 +3069,9 @@ const TAB_VERBS: [&str; 12] = [
 fn other_workspace(workspace: WorkspaceId) -> WorkspaceId {
     match workspace {
         WorkspaceId::Main => WorkspaceId::Second,
-        WorkspaceId::Second => WorkspaceId::Main,
+        WorkspaceId::Second | WorkspaceId::Fifth => WorkspaceId::Main,
+        WorkspaceId::Third => WorkspaceId::Fourth,
+        WorkspaceId::Fourth => WorkspaceId::Fifth,
     }
 }
 

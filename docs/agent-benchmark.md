@@ -98,7 +98,7 @@ body by ID. Three separate browser starts gave the same results.
 The expected text was `fixture-offline`. The tool returned a single
 NUL byte inside the page-content markers. A successful MCP response
 alone would have missed the error. The 50 advertised tools include
-console, network, evaluation and snapshots. For breakpoints in an existing tab, use Web Inspector. For a local
+console, network, evaluation and snapshots. The native dock supports breakpoints directly in the tab. For a local
 script or build, see the [separate debugger](agents.md#javascript-breakpoints-in-a-local-file).
 
 **Corrected build.** The new check distinguishes a UTF-8 success

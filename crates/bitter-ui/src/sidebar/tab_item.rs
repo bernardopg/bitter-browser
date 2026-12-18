@@ -50,7 +50,14 @@ fn context_menu(
     use gtk4::gio::{Menu, MenuItem};
     let menu = Menu::new();
     let item = |label: &str, action: &str, target: &str| {
-        let item = MenuItem::new(Some(label), None);
+        let item = MenuItem::new(
+            Some(if action == "tab_to_folder" {
+                label
+            } else {
+                crate::i18n::tr(label)
+            }),
+            None,
+        );
         item.set_action_and_target_value(
             Some(&format!("win.{action}")),
             Some(&target.to_variant()),
@@ -84,6 +91,15 @@ fn context_menu(
         }
         menu.append_section(None, &section);
     }
+    let destinations = Menu::new();
+    for number in 1..=5 {
+        destinations.append_item(&item(
+            &number.to_string(),
+            &format!("tab_move_{number}"),
+            id,
+        ));
+    }
+    menu.append_submenu(Some(crate::i18n::tr("Move to Workspace")), &destinations);
     // Folders: the existing ones, a new one, and the way out.
     let organize = Menu::new();
     let move_to = Menu::new();
@@ -91,7 +107,7 @@ fn context_menu(
         move_to.append_item(&item(name, "tab_to_folder", &format!("{id}\n{folder}")));
     }
     move_to.append_item(&item("New Folder…", "tab_new_folder", id));
-    organize.append_submenu(Some("Move to Folder"), &move_to);
+    organize.append_submenu(Some(crate::i18n::tr("Move to Folder")), &move_to);
     if nested {
         organize.append_item(&item("Remove from Folder", "tab_leave_folder", id));
     }
@@ -232,14 +248,16 @@ impl TabItem {
 
     pub fn update(&self, title: &str, loading: bool) {
         let accessible_title = if title.trim().is_empty() {
-            "Untitled tab"
+            crate::i18n::tr("Untitled tab")
         } else {
             title
         };
-        let close_label = format!("Close {accessible_title}");
+        let close_label = crate::i18n::tr("Close {accessible_title}")
+            .replace("{accessible_title}", accessible_title);
         // A private tab says so to people who cannot see its icon.
         let row_label = if self.private {
-            format!("{accessible_title} (private tab)")
+            crate::i18n::tr("{accessible_title} (private tab)")
+                .replace("{accessible_title}", accessible_title)
         } else {
             accessible_title.to_owned()
         };
@@ -283,10 +301,10 @@ impl TabItem {
         let name = self.name.borrow();
         let mut label = name.clone();
         if self.split.get() {
-            label.push_str(" (in split view)");
+            label.push_str(crate::i18n::tr(" (in split view)"));
         }
         if self.unloaded.get() {
-            label.push_str(" (unloaded, loads when shown)");
+            label.push_str(crate::i18n::tr(" (unloaded, loads when shown)"));
         }
         self.row.set_tooltip_text(Some(&label));
         self.row
@@ -510,6 +528,11 @@ mod tests {
                 "win.tab_copy_address",
                 "win.tab_pin",
                 "win.tab_move_workspace",
+                "win.tab_move_1",
+                "win.tab_move_2",
+                "win.tab_move_3",
+                "win.tab_move_4",
+                "win.tab_move_5",
                 "win.tab_to_folder",
                 "win.tab_to_folder",
                 "win.tab_new_folder",
@@ -520,16 +543,16 @@ mod tests {
         );
         // A folder item names the tab and the folder; the others the tab.
         assert_eq!(
-            items[8],
+            items[13],
             (
                 "Work".to_owned(),
                 "win.tab_to_folder".to_owned(),
                 "tab-9\nf-work".to_owned()
             )
         );
-        assert_eq!(items[9].2, "tab-9\nf-read");
+        assert_eq!(items[14].2, "tab-9\nf-read");
         for (index, (_, _, target)) in items.iter().enumerate() {
-            if index != 8 && index != 9 {
+            if index != 13 && index != 14 {
                 assert_eq!(target, "tab-9");
             }
         }

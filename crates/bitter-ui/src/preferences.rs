@@ -64,8 +64,8 @@ pub struct BackupPreview {
 
 fn counted(count: usize, one: &str, many: &str) -> String {
     match count {
-        1 => format!("1 {one}"),
-        count => format!("{count} {many}"),
+        1 => format!("1 {}", crate::i18n::tr(one)),
+        count => format!("{count} {}", crate::i18n::tr(many)),
     }
 }
 
@@ -82,21 +82,21 @@ pub fn import_question(preview: BackupPreview) -> Option<String> {
     if parts.is_empty() {
         return None;
     }
-    let mut question = format!(
-        "The file holds {}. Bookmarks and history you already have are kept as they are.",
-        parts.join(" and ")
-    );
+    let mut question = crate::i18n::tr(
+        "The file holds {items}. Bookmarks and history you already have are kept as they are.",
+    )
+    .replace("{items}", &parts.join(crate::i18n::tr(" and ")));
     if preview.skipped > 0 {
-        question.push_str(&format!(
-            " {} left out because {} not a web address or {} repeated.",
-            counted(preview.skipped, "entry is", "entries are"),
-            if preview.skipped == 1 {
-                "it is"
-            } else {
-                "they are"
-            },
-            if preview.skipped == 1 { "is" } else { "are" },
-        ));
+        let skipped = if preview.skipped == 1 {
+            crate::i18n::tr(" 1 entry is left out because it is not a web address or is repeated.")
+                .to_owned()
+        } else {
+            crate::i18n::tr(
+                " {count} entries are left out because they are not a web address or are repeated.",
+            )
+            .replace("{count}", &preview.skipped.to_string())
+        };
+        question.push_str(&skipped);
     }
     Some(question)
 }
@@ -206,7 +206,7 @@ impl Context {
                 .heading(heading)
                 .body(detail)
                 .build();
-            alert.add_response("close", "Close");
+            alert.add_response("close", crate::i18n::tr("Close"));
             alert.set_close_response("close");
             alert.set_default_response(Some("close"));
             alert.present(Some(&dialog));
@@ -220,7 +220,7 @@ fn build_dialog(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> adw::Preferenc
 
 fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDialog, Rc<Context>) {
     let dialog = adw::PreferencesDialog::builder()
-        .title("Bitter Browser Preferences")
+        .title(crate::i18n::tr("Bitter Browser Preferences"))
         .search_enabled(true)
         .content_width(880)
         .content_height(680)
@@ -240,7 +240,7 @@ fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDial
     .map(|(name, title, icon)| {
         let page = adw::PreferencesPage::builder()
             .name(name)
-            .title(title)
+            .title(crate::i18n::tr(title))
             .icon_name(icon)
             .build();
         dialog.add(&page);
@@ -250,14 +250,17 @@ fn build(state: &PreferenceState, hooks: Rc<dyn Hooks>) -> (adw::PreferencesDial
     for page in &pages {
         let group = adw::PreferencesGroup::new();
         if let Some(error) = &load_issue {
-            group.set_title("Settings could not be loaded");
-            group.set_description(Some("Defaults are active."));
+            group.set_title(crate::i18n::tr("Settings could not be loaded"));
+            group.set_description(Some(crate::i18n::tr("Defaults are active.")));
             group.add(
                 &adw::ActionRow::builder()
-                    .title("Configuration file")
-                    .subtitle(format!(
-                        "{error}\nCorrect the file or move it to a backup, then restart."
-                    ))
+                    .title(crate::i18n::tr("Configuration file"))
+                    .subtitle(
+                        crate::i18n::tr(
+                            "{error}\nCorrect the file or move it to a backup, then restart.",
+                        )
+                        .replace("{error}", &error.to_string()),
+                    )
                     .subtitle_selectable(true)
                     .use_markup(false)
                     .build(),
@@ -298,8 +301,10 @@ fn group(
     title: &str,
     description: Option<&str>,
 ) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title(title).build();
-    group.set_description(description);
+    let group = adw::PreferencesGroup::builder()
+        .title(crate::i18n::tr(title))
+        .build();
+    group.set_description(description.map(crate::i18n::tr));
     page.add(&group);
     group
 }
@@ -313,8 +318,8 @@ fn switch(
     set: fn(&mut Preferences, bool),
 ) -> adw::SwitchRow {
     let row = adw::SwitchRow::builder()
-        .title(title)
-        .subtitle(subtitle)
+        .title(crate::i18n::tr(title))
+        .subtitle(crate::i18n::tr(subtitle))
         .active(get(&current(&context.state)))
         .sensitive(context.editable)
         .build();
@@ -348,11 +353,14 @@ fn choice<T: Copy + PartialEq + 'static>(
     get: fn(&Preferences) -> T,
     set: fn(&mut Preferences, T),
 ) -> adw::ComboRow {
-    let labels: Vec<&str> = choices.iter().map(|(_, label)| label.as_str()).collect();
+    let labels: Vec<&str> = choices
+        .iter()
+        .map(|(_, label)| crate::i18n::tr(label))
+        .collect();
     let selected = index_of(&choices, get(&current(&context.state)));
     let row = adw::ComboRow::builder()
-        .title(title)
-        .subtitle(subtitle)
+        .title(crate::i18n::tr(title))
+        .subtitle(crate::i18n::tr(subtitle))
         .model(&gtk4::StringList::new(&labels))
         .selected(selected)
         .sensitive(context.editable)
@@ -391,26 +399,30 @@ fn index_of<T: PartialEq>(choices: &[(T, String)], value: T) -> u32 {
 fn default_browser_row(group: &adw::PreferencesGroup) {
     use crate::default_browser::{self, RowState};
     let row = adw::ActionRow::builder()
-        .title("Default browser")
+        .title(crate::i18n::tr("Default browser"))
         .use_markup(false)
         .build();
     group.add(&row);
     match default_browser::row_state(default_browser::support(), default_browser::is_default) {
         RowState::SystemSettings => {
-            row.set_subtitle(
+            row.set_subtitle(crate::i18n::tr(
                 "Choose Bitter Browser under Default Applications in your system settings",
-            );
+            ));
             return;
         }
         RowState::IsDefault => {
-            row.set_subtitle("Bitter Browser opens web links on this computer");
+            row.set_subtitle(crate::i18n::tr(
+                "Bitter Browser opens web links on this computer",
+            ));
             return;
         }
         RowState::CanMakeDefault => {}
     }
-    row.set_subtitle("Another application opens web links on this computer");
+    row.set_subtitle(crate::i18n::tr(
+        "Another application opens web links on this computer",
+    ));
     let button = gtk4::Button::builder()
-        .label("Make Default")
+        .label(crate::i18n::tr("Make Default"))
         .valign(gtk4::Align::Center)
         .css_classes(vec!["suggested-action"])
         .build();
@@ -420,11 +432,15 @@ fn default_browser_row(group: &adw::PreferencesGroup) {
         row,
         move |button| match default_browser::make_default() {
             Ok(()) => {
-                row.set_subtitle("Bitter Browser opens web links on this computer");
+                row.set_subtitle(crate::i18n::tr(
+                    "Bitter Browser opens web links on this computer",
+                ));
                 button.set_visible(false);
             }
-            Err(error) =>
-                row.set_subtitle(&format!("Could not change the default browser: {error}")),
+            Err(error) => row.set_subtitle(
+                &crate::i18n::tr("Could not change the default browser: {error}")
+                    .replace("{error}", &error.to_string())
+            ),
         }
     ));
 }
@@ -444,7 +460,7 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
     start_page_rows(context, &startup);
     let keyboard = group(page, "Keyboard", None);
     let shortcuts = adw::ButtonRow::builder()
-        .title("Customize Keyboard Shortcuts")
+        .title(crate::i18n::tr("Customize Keyboard Shortcuts"))
         .end_icon_name("go-next-symbolic")
         .build();
     let weak = Rc::downgrade(context);
@@ -504,14 +520,18 @@ fn general_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
 fn start_page_rows(context: &Rc<Context>, group: &adw::PreferencesGroup) {
     let current = context.hooks.start_address();
     let choice = adw::ComboRow::builder()
-        .title("New tabs open")
-        .subtitle("The start page with your sites, or a page of the web")
-        .model(&gtk4::StringList::new(&["Start page", "A web address"]))
+        .title(crate::i18n::tr("New tabs open"))
+        .subtitle(crate::i18n::tr(
+            "The start page with your sites, or a page of the web",
+        ))
+        .model(&gtk4::StringList::new(
+            &["Start page", "A web address"].map(crate::i18n::tr),
+        ))
         .selected(u32::from(current.is_some()))
         .sensitive(context.editable)
         .build();
     let address = adw::EntryRow::builder()
-        .title("Address, such as google.com")
+        .title(crate::i18n::tr("Address, such as google.com"))
         .input_purpose(gtk4::InputPurpose::Url)
         .show_apply_button(true)
         .text(current.as_deref().unwrap_or_default())
@@ -531,7 +551,7 @@ fn start_page_rows(context: &Rc<Context>, group: &adw::PreferencesGroup) {
             // The address is saved once it is applied.
             field.grab_focus();
         } else if let Err(error) = context.hooks.set_start_address(None) {
-            context.report("The start page could not be saved", &error);
+            context.report(crate::i18n::tr("The start page could not be saved"), &error);
         }
     });
     let weak = Rc::downgrade(context);
@@ -544,9 +564,11 @@ fn start_page_rows(context: &Rc<Context>, group: &adw::PreferencesGroup) {
                 Ok(()) => {
                     row.set_text(&address);
                     row.remove_css_class("error");
-                    context.notify("New tabs open this address.");
+                    context.notify(crate::i18n::tr("New tabs open this address."));
                 }
-                Err(error) => context.report("The start page could not be saved", &error),
+                Err(error) => {
+                    context.report(crate::i18n::tr("The start page could not be saved"), &error)
+                }
             },
             None => row.add_css_class("error"),
         }
@@ -576,6 +598,25 @@ fn start_address(input: &str) -> Option<String> {
 
 fn appearance_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
     let style = group(page, "Style", None);
+    let language = adw::ComboRow::builder()
+        .title(crate::i18n::tr("Language"))
+        .subtitle(crate::i18n::tr("Restart Bitter Browser to apply"))
+        .model(&gtk4::StringList::new(&[
+            "English (US)",
+            "Português (Brasil)",
+        ]))
+        .sensitive(context.editable)
+        .selected(crate::i18n::configured() as u32)
+        .build();
+    let weak = Rc::downgrade(context);
+    language.connect_selected_notify(move |row| {
+        if crate::i18n::save(row.selected() as usize).is_err()
+            && let Some(context) = weak.upgrade()
+        {
+            context.notify(crate::i18n::tr("Could not save language"));
+        }
+    });
+    style.add(&language);
     choice(
         context,
         &style,
@@ -639,7 +680,7 @@ fn appearance_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         context,
         &buttons,
         "Back and Forward",
-        "Alt+Left and Alt+Right",
+        crate::i18n::tr("Alt+Left and Alt+Right"),
         |prefs| prefs.toolbar.navigation,
         |prefs, value| prefs.toolbar.navigation = value,
     );
@@ -689,12 +730,12 @@ fn privacy_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         glib::ControlFlow::Continue
     });
     let update = gtk4::Button::builder()
-        .label("Update Now")
+        .label(crate::i18n::tr("Update Now"))
         .valign(gtk4::Align::Center)
         .build();
     let update_row = adw::ActionRow::builder()
-        .title("Filter lists")
-        .subtitle("Download the latest versions")
+        .title(crate::i18n::tr("Filter lists"))
+        .subtitle(crate::i18n::tr("Download the latest versions"))
         .build();
     update_row.add_suffix(&update);
     update_row.set_activatable_widget(Some(&update));
@@ -702,8 +743,10 @@ fn privacy_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
     update.connect_clicked(move |_| hooks.update_filter_lists());
     blocking.add(&update_row);
     let exceptions = adw::ExpanderRow::builder()
-        .title("Sites with blocking off")
-        .subtitle("Turn blocking off for a site from its address bar icon")
+        .title(crate::i18n::tr("Sites with blocking off"))
+        .subtitle(crate::i18n::tr(
+            "Turn blocking off for a site from its address bar icon",
+        ))
         .build();
     blocking.add(&exceptions);
     fill_exceptions(context, &exceptions);
@@ -738,7 +781,7 @@ fn privacy_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
 
     let data = group(page, "Browsing Data", None);
     let clear = adw::ButtonRow::builder()
-        .title("Clear Browsing Data…")
+        .title(crate::i18n::tr("Clear Browsing Data…"))
         .start_icon_name("user-trash-symbolic")
         .build();
     let weak = Rc::downgrade(context);
@@ -760,8 +803,9 @@ fn privacy_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
 fn fill_exceptions(context: &Rc<Context>, expander: &adw::ExpanderRow) {
     let sites = context.hooks.unblocked_sites();
     expander.set_subtitle(&match sites.len() {
-        0 => "None. Turn blocking off for a site from its address bar icon".to_owned(),
-        1 => "1 site".to_owned(),
+        0 => crate::i18n::tr("None. Turn blocking off for a site from its address bar icon")
+            .to_owned(),
+        1 => crate::i18n::tr("1 site").to_owned(),
         count => format!("{count} sites"),
     });
     expander.set_enable_expansion(!sites.is_empty());
@@ -769,7 +813,7 @@ fn fill_exceptions(context: &Rc<Context>, expander: &adw::ExpanderRow) {
         let row = adw::ActionRow::builder().title(&host).build();
         let remove = gtk4::Button::builder()
             .icon_name("edit-delete-symbolic")
-            .tooltip_text("Block ads on this site again")
+            .tooltip_text(crate::i18n::tr("Block ads on this site again"))
             .valign(gtk4::Align::Center)
             .css_classes(["flat"])
             .build();
@@ -787,7 +831,7 @@ fn fill_exceptions(context: &Rc<Context>, expander: &adw::ExpanderRow) {
                 let remaining = context.hooks.unblocked_sites().len();
                 expander.set_subtitle(&match remaining {
                     0 => "None".to_owned(),
-                    1 => "1 site".to_owned(),
+                    1 => crate::i18n::tr("1 site").to_owned(),
                     count => format!("{count} sites"),
                 });
             }
@@ -804,7 +848,7 @@ fn permissions_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         ),
     );
     let reset = gtk4::Button::builder()
-        .label("Forget All")
+        .label(crate::i18n::tr("Forget All"))
         .valign(gtk4::Align::Center)
         .css_classes(["destructive-action"])
         .build();
@@ -830,7 +874,7 @@ fn permissions_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
             reset.set_sensitive(!entries.is_empty());
             if entries.is_empty() {
                 let empty = adw::ActionRow::builder()
-                    .title("No site has asked for access yet")
+                    .title(crate::i18n::tr("No site has asked for access yet"))
                     .css_classes(["secondary-text"])
                     .build();
                 list.add(&empty);
@@ -877,8 +921,10 @@ fn permission_row(
     refill: std::rc::Weak<Refill>,
 ) -> adw::ComboRow {
     let row = adw::ComboRow::builder()
-        .title(entry.permission.label())
-        .model(&gtk4::StringList::new(&["Allow", "Block"]))
+        .title(crate::i18n::tr(entry.permission.label()))
+        .model(&gtk4::StringList::new(
+            &["Allow", "Block"].map(crate::i18n::tr),
+        ))
         .selected(if entry.allowed { 0 } else { 1 })
         .build();
     if let Some(days) = entry.days_left(glib::real_time() / 1_000_000) {
@@ -886,7 +932,7 @@ fn permission_row(
     }
     let forget = gtk4::Button::builder()
         .icon_name("edit-delete-symbolic")
-        .tooltip_text("Forget, so the site asks again")
+        .tooltip_text(crate::i18n::tr("Forget, so the site asks again"))
         .valign(gtk4::Align::Center)
         .css_classes(["flat"])
         .build();
@@ -917,8 +963,9 @@ fn permission_row(
 /// When an unused grant is forgotten, in words.
 fn expiry_note(days: i64) -> String {
     match days {
-        ..=1 => "Forgotten tomorrow unless the site uses it".to_owned(),
-        days => format!("Forgotten in {days} days unless the site uses it"),
+        ..=1 => crate::i18n::tr("Forgotten tomorrow unless the site uses it").to_owned(),
+        days => crate::i18n::tr("Forgotten in {days} days unless the site uses it")
+            .replace("{days}", &days.to_string()),
     }
 }
 
@@ -935,7 +982,7 @@ fn advanced_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
         context,
         &developer,
         "Developer tools",
-        "Web Inspector with F12, Ctrl+Shift+I or Inspect Element",
+        "Bitter DevTools with F12, Ctrl+Shift+I or Inspect Element",
         |prefs| prefs.developer_tools,
         |prefs, value| prefs.developer_tools = value,
     );
@@ -943,7 +990,7 @@ fn advanced_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
     backup_group(context, page);
     page.add(
         &adw::PreferencesGroup::builder()
-            .title("About")
+            .title(crate::i18n::tr("About"))
             .description(format!(
                 "Bitter Browser {} · WebKitGTK {}.{}.{}",
                 env!("CARGO_PKG_VERSION"),
@@ -968,23 +1015,27 @@ fn network_group(context: &Rc<Context>, page: &adw::PreferencesPage) {
         .as_ref()
         .map(|store| store.manual_proxy().clone())
         .unwrap_or_default();
-    let labels = ProxyMode::ALL.map(ProxyMode::label);
+    let labels = ProxyMode::ALL.map(ProxyMode::label).map(crate::i18n::tr);
     let mode = adw::ComboRow::builder()
-        .title("Proxy")
-        .subtitle("System settings follow your desktop and environment")
+        .title(crate::i18n::tr("Proxy"))
+        .subtitle(crate::i18n::tr(
+            "System settings follow your desktop and environment",
+        ))
         .model(&gtk4::StringList::new(&labels))
         .selected(proxy_index(current(&context.state).proxy))
         .sensitive(context.editable)
         .build();
     let address = adw::EntryRow::builder()
-        .title("Proxy address, such as http://proxy.example:8080")
+        .title(crate::i18n::tr(
+            "Proxy address, such as http://proxy.example:8080",
+        ))
         .text(&stored.url)
         .show_apply_button(true)
         .input_purpose(gtk4::InputPurpose::Url)
         .sensitive(context.editable)
         .build();
     let exceptions = adw::EntryRow::builder()
-        .title("No proxy for (hosts separated by commas)")
+        .title(crate::i18n::tr("No proxy for (hosts separated by commas)"))
         .text(stored.ignore_text())
         .show_apply_button(true)
         .sensitive(context.editable)
@@ -1105,8 +1156,8 @@ fn backup_group(context: &Rc<Context>, page: &adw::PreferencesPage) {
             .valign(gtk4::Align::Center)
             .build();
         let row = adw::ActionRow::builder()
-            .title(title)
-            .subtitle(subtitle)
+            .title(crate::i18n::tr(title))
+            .subtitle(crate::i18n::tr(subtitle))
             .activatable_widget(&button)
             .build();
         row.add_suffix(&button);
@@ -1156,8 +1207,8 @@ fn parent_window(context: &Context) -> Option<gtk4::Window> {
 
 fn choose_export(context: &Rc<Context>, kind: ExportKind) {
     let chooser = gtk4::FileDialog::builder()
-        .title("Export")
-        .accept_label("Export")
+        .title(crate::i18n::tr("Export"))
+        .accept_label(crate::i18n::tr("Export"))
         .modal(true)
         .initial_name(kind.file_name())
         .build();
@@ -1178,21 +1229,21 @@ fn choose_export(context: &Rc<Context>, kind: ExportKind) {
 fn export_to(context: &Context, kind: ExportKind, path: &Path) {
     match context.hooks.export(kind, path) {
         Ok(message) => context.notify(&message),
-        Err(error) => context.report("Could not export", &error),
+        Err(error) => context.report(crate::i18n::tr("Could not export"), &error),
     }
 }
 
 fn choose_import(context: &Rc<Context>) {
     let filter = gtk4::FileFilter::new();
-    filter.set_name(Some("Bookmark files and backups"));
+    filter.set_name(Some(crate::i18n::tr("Bookmark files and backups")));
     for pattern in ["*.html", "*.htm", "*.json"] {
         filter.add_pattern(pattern);
     }
     let filters = gtk4::gio::ListStore::new::<gtk4::FileFilter>();
     filters.append(&filter);
     let chooser = gtk4::FileDialog::builder()
-        .title("Import")
-        .accept_label("Open")
+        .title(crate::i18n::tr("Import"))
+        .accept_label(crate::i18n::tr("Open"))
         .modal(true)
         .filters(&filters)
         .build();
@@ -1231,17 +1282,17 @@ fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog>
     };
     let Some(question) = import_question(preview) else {
         context.report(
-            "Nothing to import",
-            "The file has no bookmarks or history entries with web addresses.",
+            crate::i18n::tr("Nothing to import"),
+            crate::i18n::tr("The file has no bookmarks or history entries with web addresses."),
         );
         return None;
     };
     let alert = adw::AlertDialog::builder()
-        .heading("Import this file?")
+        .heading(crate::i18n::tr("Import this file?"))
         .body(question)
         .build();
-    alert.add_response("cancel", "Cancel");
-    alert.add_response("import", "Import");
+    alert.add_response("cancel", crate::i18n::tr("Cancel"));
+    alert.add_response("import", crate::i18n::tr("Import"));
     alert.set_close_response("cancel");
     alert.set_default_response(Some("import"));
     alert.set_response_appearance("import", adw::ResponseAppearance::Suggested);
@@ -1251,7 +1302,7 @@ fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog>
         if let Some(context) = weak.upgrade() {
             match context.hooks.import_backup(&path) {
                 Ok(message) => context.notify(&message),
-                Err(error) => context.report("Could not import", &error),
+                Err(error) => context.report(crate::i18n::tr("Could not import"), &error),
             }
         }
     });
@@ -1283,17 +1334,17 @@ fn save_with_proxy(context: &Context, next: Preferences, proxy: Option<ManualPro
         }
         Ok(SaveOutcome::DirectorySyncFailed(error)) => {
             apply_theme(next.theme);
-            context
-                .feedback
-                .show("Change applied. The filesystem could not confirm it will survive a crash.");
+            context.feedback.show(crate::i18n::tr(
+                "Change applied. The filesystem could not confirm it will survive a crash.",
+            ));
             tracing::warn!("Could not sync configuration directory: {error}");
             context.hooks.applied(next);
             true
         }
         Err(error) => {
-            context
-                .feedback
-                .show("Could not save preferences. Your previous settings are still active.");
+            context.feedback.show(crate::i18n::tr(
+                "Could not save preferences. Your previous settings are still active.",
+            ));
             if let Some(dialog) = context.dialog.upgrade() {
                 show_error(&dialog, &error.to_string());
             }
@@ -1304,10 +1355,10 @@ fn save_with_proxy(context: &Context, next: Preferences, proxy: Option<ManualPro
 
 fn show_error(dialog: &adw::PreferencesDialog, error: &str) {
     let alert = adw::AlertDialog::builder()
-        .heading("Preferences could not be saved")
+        .heading(crate::i18n::tr("Preferences could not be saved"))
         .body(error)
         .build();
-    alert.add_response("close", "Close");
+    alert.add_response("close", crate::i18n::tr("Close"));
     alert.set_close_response("close");
     alert.set_default_response(Some("close"));
     alert.present(Some(dialog));
@@ -1329,16 +1380,21 @@ pub fn present_clear_data(
     done: impl Fn(String) + 'static,
 ) {
     let alert = adw::AlertDialog::builder()
-        .heading("Clear Browsing Data")
-        .body("Removes the selected data from this device.")
+        .heading(crate::i18n::tr("Clear Browsing Data"))
+        .body(crate::i18n::tr(
+            "Removes the selected data from this device.",
+        ))
         .build();
     let content = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
         .spacing(6)
         .build();
-    let range = gtk4::DropDown::from_strings(&CLEAR_RANGES.map(|(label, _)| label));
+    let range =
+        gtk4::DropDown::from_strings(&CLEAR_RANGES.map(|(label, _)| crate::i18n::tr(label)));
     range.set_selected(1);
-    range.update_property(&[gtk4::accessible::Property::Label("Time range")]);
+    range.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Time range",
+    ))]);
     content.append(&range);
     let check = |label: &str, active: bool| {
         let check = gtk4::CheckButton::builder()
@@ -1348,13 +1404,19 @@ pub fn present_clear_data(
         content.append(&check);
         check
     };
-    let history = check("Browsing history", true);
-    let site_data = check("Cookies and site data (signs you out of these sites)", true);
-    let cache = check("Cached images and files", true);
-    let downloads = check("Download list (all finished downloads)", false);
+    let history = check(crate::i18n::tr("Browsing history"), true);
+    let site_data = check(
+        crate::i18n::tr("Cookies and site data (signs you out of these sites)"),
+        true,
+    );
+    let cache = check(crate::i18n::tr("Cached images and files"), true);
+    let downloads = check(
+        crate::i18n::tr("Download list (all finished downloads)"),
+        false,
+    );
     alert.set_extra_child(Some(&content));
-    alert.add_response("cancel", "Cancel");
-    alert.add_response("clear", "Clear Data");
+    alert.add_response("cancel", crate::i18n::tr("Cancel"));
+    alert.add_response("clear", crate::i18n::tr("Clear Data"));
     alert.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
     alert.set_default_response(Some("cancel"));
     alert.set_close_response("cancel");
@@ -1378,8 +1440,9 @@ pub fn present_clear_data(
             request,
             Box::new(move |result| {
                 done(match result {
-                    Ok(()) => "Browsing data cleared".to_owned(),
-                    Err(error) => format!("Some data could not be cleared: {error}"),
+                    Ok(()) => crate::i18n::tr("Browsing data cleared").to_owned(),
+                    Err(error) => crate::i18n::tr("Some data could not be cleared: {error}")
+                        .replace("{error}", &error.to_string()),
                 })
             }),
         );

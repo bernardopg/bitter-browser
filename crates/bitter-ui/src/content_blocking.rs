@@ -47,27 +47,30 @@ pub enum Status {
 impl Status {
     pub fn describe(&self) -> String {
         match self {
-            Self::Off => "Off".into(),
-            Self::Preparing => "Preparing filter lists…".into(),
-            Self::Updating => "Updating filter lists…".into(),
-            Self::Ready { lists, .. } if lists.is_empty() => {
-                "Built-in list only. EasyList and EasyPrivacy will download when online.".into()
-            }
+            Self::Off => crate::i18n::tr("Off").into(),
+            Self::Preparing => crate::i18n::tr("Preparing filter lists…").into(),
+            Self::Updating => crate::i18n::tr("Updating filter lists…").into(),
+            Self::Ready { lists, .. } if lists.is_empty() => crate::i18n::tr(
+                "Built-in list only. EasyList and EasyPrivacy will download when online.",
+            )
+            .into(),
             Self::Ready { lists, updated } => {
                 let age = updated.and_then(|time| time.elapsed().ok()).map(|elapsed| {
                     match elapsed.as_secs() / 86_400 {
-                        0 => "updated today".to_owned(),
-                        1 => "updated yesterday".to_owned(),
-                        days => format!("updated {days} days ago"),
+                        0 => crate::i18n::tr("updated today").to_owned(),
+                        1 => crate::i18n::tr("updated yesterday").to_owned(),
+                        days => crate::i18n::tr("updated {days} days ago")
+                            .replace("{days}", &days.to_string()),
                     }
                 });
-                let names = lists.join(" and ");
+                let names = lists.join(crate::i18n::tr(" and "));
                 match age {
                     Some(age) => format!("{names}, {age}"),
                     None => names,
                 }
             }
-            Self::Failed(error) => format!("Using saved lists. Update failed: {error}"),
+            Self::Failed(error) => crate::i18n::tr("Using saved lists. Update failed: {error}")
+                .replace("{error}", error),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Visual projections of the isolated inspection world's bounded snapshots.
 //! Keep all page-supplied text out of Pango markup.
 use super::*;
+use crate::i18n::tr;
 
 fn label(text: &str, class: &str) -> gtk4::Label {
     let label = gtk4::Label::builder()
@@ -337,7 +338,7 @@ fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
     {
         let val = string(&layout[name]);
         if !matches!(val, "" | "none" | "normal") {
-            let title = label(caption, "caption");
+            let title = label(crate::i18n::tr(caption), "caption");
             title.set_ellipsize(gtk4::pango::EllipsizeMode::None);
             facts.attach(&title, 0, i as i32, 1, 1);
             let detail = label(val, "monospace");
@@ -360,11 +361,12 @@ pub(super) fn elements(
     let (key, value) = (editor.key, editor.value);
     let bounds = &data["box"];
     let mut description = format!(
-        "{}    {:.1} × {:.1} px    ·    {} matched\n",
+        "{}    {:.1} × {:.1} px    ·    {} {}\n",
         string(&data["element"]),
         number(&bounds["width"]),
         number(&bounds["height"]),
-        data["matches"]
+        data["matches"],
+        tr("matched")
     );
     for (name, val) in data["attributes"].as_object().into_iter().flatten() {
         description.push_str(&format!("\n{name} = {}", string(val)));
@@ -383,9 +385,9 @@ pub(super) fn elements(
         if let Some(score) = rule["specificity"].as_str().filter(|s| !s.is_empty()) {
             let badge = label(score, "caption");
             badge.set_widget_name("css-specificity");
-            badge.set_tooltip_text(Some(
+            badge.set_tooltip_text(Some(crate::i18n::tr(
                 "Specificity: IDs – classes, attributes and pseudo-classes – types",
-            ));
+            )));
             badge.set_margin_end(8);
             source.append(&badge);
         }
@@ -417,15 +419,15 @@ pub(super) fn elements(
             edit.set_widget_name("css-rule");
             let state = if item["disabled"] == true {
                 edit.add_css_class("css-overridden");
-                "Disabled"
+                crate::i18n::tr("Disabled")
             } else if item["wins"] == 0 {
                 edit.add_css_class("css-overridden");
-                "Overridden"
+                crate::i18n::tr("Overridden")
             } else if item["wins"] != item["fields"] {
                 edit.add_css_class("css-mixed");
-                "Partly overridden"
+                crate::i18n::tr("Partly overridden")
             } else {
-                "Active among matched author rules"
+                crate::i18n::tr("Active among matched author rules")
             };
             let caption = format!("{state} · {}", edit.tooltip_text().unwrap_or_default());
             edit.set_tooltip_text(Some(&caption));
@@ -436,10 +438,10 @@ pub(super) fn elements(
                     .active(item["disabled"] != true)
                     .build();
                 check.set_widget_name("css-enabled");
-                check.set_tooltip_text(Some(&format!(
-                    "Toggle {} in this rule",
-                    string(&item["name"])
-                )));
+                check.set_tooltip_text(Some(
+                    &crate::i18n::tr("Toggle {property} in this rule")
+                        .replace("{property}", string(&item["name"])),
+                ));
                 check.connect_toggled(move |check| {
                     let _ = check
                         .activate_action("elements.toggle", Some(&(token as u32).to_variant()));
@@ -451,7 +453,10 @@ pub(super) fn elements(
         }
     }
     if rules.first_child().is_none() {
-        rules.append(&label("No readable author rules", "css-selector"));
+        rules.append(&label(
+            crate::i18n::tr("No readable author rules"),
+            "css-selector",
+        ));
     }
     if data["partial"] == true {
         rules.append(&label("Some rules are inaccessible or omitted", "caption"));
@@ -461,16 +466,16 @@ pub(super) fn elements(
         .filter(|v| !v.is_empty())
     {
         let group = gtk4::Expander::builder()
-            .label(format!(
-                "Inherited values · {}",
-                string(&data["inherited"]["from"])
-            ))
+            .label(
+                crate::i18n::tr("Inherited values · {element}")
+                    .replace("{element}", string(&data["inherited"]["from"])),
+            )
             .build();
         group.set_widget_name("css-inherited");
         group.set_margin_start(8);
-        group.set_tooltip_text(Some(
+        group.set_tooltip_text(Some(crate::i18n::tr(
             "Inheritable properties matching the parent without a matched local declaration",
-        ));
+        )));
         let list = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         for (name, value) in values {
             list.append(&label(&format!("{name}: {}", string(value)), "monospace"));
@@ -486,12 +491,12 @@ pub(super) fn elements(
         }
         computed.append(&edit);
     }
-    book.add_titled(&rules, Some("rules"), "Rules");
-    book.add_titled(&computed, Some("computed"), "Computed");
+    book.add_titled(&rules, Some("rules"), crate::i18n::tr("Rules"));
+    book.add_titled(&computed, Some("computed"), crate::i18n::tr("Computed"));
     book.add_titled(
         &box_model(data, &selector.text(), &editor),
         Some("layout"),
-        "Layout",
+        crate::i18n::tr("Layout"),
     );
     if let Some(previous) = previous {
         book.set_visible_child_name(&previous);
@@ -549,7 +554,7 @@ pub(super) fn elements(
         .any(|n| n["current"] == true && n["count"].as_u64().unwrap_or(0) > 100)
     {
         rows.append(&label(
-            "First 100 children · use a selector for more",
+            crate::i18n::tr("First 100 children · use a selector for more"),
             "caption",
         ));
     }
@@ -570,19 +575,24 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
         .fold(1.0, f64::max);
     let nav = &data["navigation"];
     let mut report = format!(
-        "{} DOM nodes\n{} entries\n\nDOM ready    {:.1} ms\nLoad         {:.1} ms\nFirst byte   {:.1} ms\n\nRecent activity\n",
+        "{} {}\n{} {}\n\n{}    {:.1} ms\n{}         {:.1} ms\n{}   {:.1} ms\n\n{}\n",
         data["nodes"],
+        tr("DOM nodes"),
         data["total"],
+        tr("entries"),
+        tr("DOM ready"),
         number(&nav["domContentLoadedEventEnd"]),
+        tr("Load"),
         number(&nav["loadEventEnd"]),
-        number(&nav["responseStart"])
+        tr("First byte"),
+        number(&nav["responseStart"]),
+        tr("Recent activity")
     );
     let axis = label(
-        &format!(
-            "Timeline    0 – {span:.1} ms    ·    {} of {} entries",
-            entries.len(),
-            data["total"]
-        ),
+        &crate::i18n::tr("Timeline    0 – {span} ms    ·    {count} of {total} entries")
+            .replace("{span}", &format!("{span:.1}"))
+            .replace("{count}", &entries.len().to_string())
+            .replace("{total}", &data["total"].to_string()),
         "heading",
     );
     axis.set_margin_start(10);
@@ -596,7 +606,11 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
         let kind = string(&entry["type"]);
         let start = number(&entry["startMs"]);
         let duration = number(&entry["durationMs"]);
-        let detail = format!("{kind}  ·  {name}\nStart {start:.1} ms    Duration {duration:.1} ms");
+        let detail = format!(
+            "{kind}  ·  {name}\n{} {start:.1} ms    {} {duration:.1} ms",
+            tr("Start"),
+            tr("Duration")
+        );
         report.push_str(&format!("\n{detail}\n"));
         let button = row(&detail);
         button.set_widget_name("timeline-entry");
@@ -651,8 +665,10 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
         button.set_child(Some(&line));
         let text = text.downgrade();
         let info = format!(
-            "{detail}\nInitiator: {}\nTransferred: {}\n",
+            "{detail}\n{}: {}\n{}: {}\n",
+            tr("Initiator"),
             string(&entry["initiator"]),
+            tr("Transferred"),
             entry["bytes"]
                 .as_u64()
                 .map_or_else(|| "—".to_owned(), |n| format!("{n} bytes"))

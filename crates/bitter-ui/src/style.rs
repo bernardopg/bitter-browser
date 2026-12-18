@@ -114,32 +114,41 @@ const APP_CSS: &str = r#"
 }
 
 .workspace-switcher {
-  margin: 10px 12px 8px 12px;
-  padding: 3px;
-  border-radius: 12px;
-  background-color: alpha(currentColor, 0.065);
+  margin: 5px 8px;
+  padding: 0;
 }
-
 .workspace-switcher button {
-  min-height: 28px;
-  border-radius: 9px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  margin: 0 2px;
+  border-radius: 7px;
   border: none;
   background: transparent;
   box-shadow: none;
   font-weight: 600;
-  opacity: 0.7;
-  transition: background-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+  font-feature-settings: "tnum";
 }
-
-.workspace-switcher button:hover {
-  opacity: 1;
-}
-
+.workspace-switcher button:hover { background-color: alpha(currentColor, 0.08); }
 .workspace-switcher button:checked {
-  opacity: 1;
-  background-color: mix(@window_bg_color, white, 0.12);
-  box-shadow: 0 1px 3px alpha(black, 0.12), 0 0 0 1px alpha(currentColor, 0.04);
+  background-color: alpha(@accent_bg_color, 0.18);
+  color: @accent_color;
+  box-shadow: inset 0 -2px @accent_bg_color;
 }
+.sidebar > separator { margin: 0 10px 5px; }
+.sidebar .quick-access {
+  border-top: 1px solid alpha(currentColor, 0.15);
+  margin: 0 8px;
+  padding: 5px 0;
+}
+.sidebar .quick-access button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0;
+  margin: 0;
+  border-radius: 9px;
+}
+.sidebar .quick-access button:hover { background-color: alpha(currentColor, 0.10); }
 
 .sidebar .new-tab {
   margin: 2px 0 6px 0;
@@ -208,6 +217,8 @@ window.automated {
 }
 
 /* A tab shown in the split view: an accent bar on its leading edge. */
+.split-row .tab-item { padding: 0; margin: 0; }
+.split-row .tab-item .tab-close { min-width: 16px; padding: 0; }
 .tab-item.split {
   box-shadow: inset 3px 0 0 0 alpha(@accent_bg_color, 0.75);
 }
@@ -234,7 +245,7 @@ window.automated {
   min-width: 1px;
 }
 
-/* The docked Web Inspector: a hairline like the split view's, with room
+/* The native developer dock: a hairline like the split view's, with room
    to grab it. */
 .inspector-dock > separator {
   background-color: alpha(currentColor, 0.14);
@@ -341,17 +352,9 @@ window.automated {
 }
 
 /* The profile in use, at the foot of the sidebar. */
-.sidebar .profile-button {
-  margin: 4px 8px 8px 8px;
-  min-height: 34px;
-  border-radius: 10px;
-  font-weight: 500;
-  opacity: 0.85;
-}
 
-.sidebar .profile-button:hover {
-  opacity: 1;
-}
+
+
 
 /* Private tabs and the address bar while one is shown. */
 .tab-item.private-tab {
@@ -479,14 +482,6 @@ window.automated {
 }
 
 /* Command palette. */
-.command-palette {
-  background-color: @window_bg_color;
-  color: @window_fg_color;
-  border-radius: 16px;
-  border: 1px solid alpha(currentColor, 0.08);
-  box-shadow: 0 18px 48px alpha(black, 0.28);
-}
-
 .command-palette searchentry {
   min-height: 42px;
   border-radius: 12px;
@@ -570,7 +565,7 @@ window.automated {
 }
 
 .density-compact .workspace-switcher {
-  margin: 7px 10px 6px 10px;
+  margin: 4px 8px;
 }
 
 .density-compact .workspace-switcher button {
@@ -612,9 +607,7 @@ window.automated {
   margin: 0 8px 4px 8px;
 }
 
-.density-compact .sidebar .profile-button {
-  margin: 2px 6px 6px 6px;
-}
+
 
 /* Ultra compact: the smallest controls that stay readable. */
 .density-ultra-compact headerbar {
@@ -639,8 +632,8 @@ window.automated {
 }
 
 .density-ultra-compact .workspace-switcher {
-  margin: 5px 8px 4px 8px;
-  padding: 2px;
+  margin: 3px 8px;
+  padding: 0;
   border-radius: 9px;
 }
 
@@ -703,10 +696,7 @@ window.automated {
   margin: 0 6px 3px 6px;
 }
 
-.density-ultra-compact .sidebar .profile-button {
-  margin: 0 4px 4px 4px;
-  min-height: 28px;
-}
+
 
 /* Bitter DevTools in the tab's dock: toolbars on the window background,
    panels on the view background, toolbar heights per density

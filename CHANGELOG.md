@@ -7,6 +7,33 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-18
+
+### Added
+
+- Five numbered workspaces, custom profile photos and configurable sidebar
+  shortcuts. Right-click the shortcuts to pin or unpin them.
+- US English and Brazilian Portuguese in Preferences. The selection applies
+  across profiles on the next launch.
+- JavaScript breakpoints, stepping, CPU and memory profiling and heap
+  snapshots in the current tab. An optional isolated mode opens trusted
+  local HTML projects. Storage can browse IndexedDB records read-only.
+
+### Changed
+
+- Split tabs share a sidebar row. The command palette opens inside the
+  browser window. Window controls are on the right.
+- F12 opens Bitter DevTools. Use Debug → Sources for the current tab.
+  Profiling aggregates JavaScript samples in batches with no fixed stop time.
+
+### Limitations
+
+- This experimental release uses WebKitGTK's local inspector frontend
+  interface. The isolated project launcher additionally needs Python 3,
+  iproute2, util-linux and permission to create network and user namespaces.
+- Flatpak remains a test channel. See the support contract and sandbox
+  report for the configurations checked.
+
 ## [0.9.2] - 2026-12-17
 
 ### Security
@@ -1017,6 +1044,7 @@ but its release workflow could not start, so 0.6.1 was never published.
 
 - Meson installation of the executable and the application icon.
 
+[0.9.3]: https://github.com/bernardopg/bitter-browser/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/bernardopg/bitter-browser/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/bernardopg/bitter-browser/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/bernardopg/bitter-browser/compare/v0.8.0...v0.9.0

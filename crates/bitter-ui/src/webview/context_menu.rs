@@ -11,11 +11,16 @@ pub struct MenuActions {
     /// Opens the address in a new tab without switching to it.
     pub open_background: gio::SimpleAction,
     /// Searches the page's selected text in a new tab.
+    pub inspect: gio::SimpleAction,
     pub search_selection: gio::SimpleAction,
 }
 
 impl MenuActions {
-    pub fn new(open: impl Fn(String, bool) + Clone + 'static, search: impl Fn() + 'static) -> Self {
+    pub fn new(
+        open: impl Fn(String, bool) + Clone + 'static,
+        search: impl Fn() + 'static,
+        pick: impl Fn() + 'static,
+    ) -> Self {
         let tab_action = |name: &str, foreground: bool| {
             let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
             let open = open.clone();
@@ -28,7 +33,10 @@ impl MenuActions {
         };
         let search_selection = gio::SimpleAction::new("search-selection", None);
         search_selection.connect_activate(move |_, _| search());
+        let inspect = gio::SimpleAction::new("inspect-element", None);
+        inspect.connect_activate(move |_, _| pick());
         Self {
+            inspect,
             open_tab: tab_action("open-tab", true),
             open_background: tab_action("open-background-tab", false),
             search_selection,
@@ -55,7 +63,7 @@ fn replacement(action: ContextMenuAction, hit: &HitTestResult) -> Option<(&'stat
     }
 }
 
-/// English labels for WebKit's own items, which otherwise follow the system
+/// Source labels for WebKit's own items, which otherwise follow the system
 /// language while the rest of the browser is in English.
 fn label(action: ContextMenuAction) -> Option<&'static str> {
     use ContextMenuAction::*;
@@ -108,7 +116,7 @@ pub fn customize(menu: &ContextMenu, hit: &HitTestResult, actions: &MenuActions,
             let position = index as i32 + shift;
             menu.remove(&item);
             menu.insert(
-                &ContextMenuItem::from_stock_action_with_label(action, label),
+                &ContextMenuItem::from_stock_action_with_label(action, crate::i18n::tr(label)),
                 position,
             );
             continue;
@@ -125,14 +133,18 @@ pub fn customize(menu: &ContextMenu, hit: &HitTestResult, actions: &MenuActions,
         let position = index as i32 + shift;
         menu.remove(&item);
         menu.insert(
-            &ContextMenuItem::from_gaction(&actions.open_tab, label, Some(&target)),
+            &ContextMenuItem::from_gaction(
+                &actions.open_tab,
+                crate::i18n::tr(label),
+                Some(&target),
+            ),
             position,
         );
         if action == ContextMenuAction::OpenLinkInNewWindow {
             menu.insert(
                 &ContextMenuItem::from_gaction(
                     &actions.open_background,
-                    "Open Link in Background Tab",
+                    crate::i18n::tr("Open Link in Background Tab"),
                     Some(&target),
                 ),
                 position + 1,
@@ -144,7 +156,7 @@ pub fn customize(menu: &ContextMenu, hit: &HitTestResult, actions: &MenuActions,
         menu.append(&ContextMenuItem::new_separator());
         menu.append(&ContextMenuItem::from_gaction(
             &actions.search_selection,
-            &format!("Search {engine} for Selection"),
+            &crate::i18n::tr("Search {engine} for Selection").replace("{engine}", engine),
             None,
         ));
     }

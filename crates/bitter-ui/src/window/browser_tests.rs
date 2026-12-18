@@ -435,6 +435,24 @@ fn closed_tabs_are_remembered_up_to_a_limit_and_workspaces_are_capped() {
 }
 
 #[gtk4::test]
+fn all_five_workspaces_switch_and_accept_a_moved_tab() {
+    let f = Fixture::new();
+    f.browser.new_tab(WorkspaceId::Main, HISTORY, true);
+    let id = f.active().id.clone();
+    for (slot, name) in ["main", "second", "third", "fourth", "fifth"]
+        .into_iter()
+        .enumerate()
+    {
+        f.browser.command(&format!("workspace_{name}"));
+        assert_eq!(f.browser.workspace.get().index(), slot);
+        f.browser
+            .tab_command(&format!("tab_move_{}", slot + 1), &id);
+        assert_eq!(f.active().id, id);
+        assert_eq!(f.active().uri(), HISTORY);
+    }
+}
+
+#[gtk4::test]
 fn tabs_duplicate_move_between_workspaces_and_close_the_others() {
     let f = Fixture::new();
     let (main, second) = (WorkspaceId::Main, WorkspaceId::Second);
@@ -450,14 +468,14 @@ fn tabs_duplicate_move_between_workspaces_and_close_the_others() {
     assert_eq!(f.uris(second), [HISTORY]);
     assert_eq!(f.browser.workspace.get(), second);
     assert_eq!(f.active().id, moved, "the browser follows the moved tab");
-    assert_eq!(f.toasts(), ["Tab moved to Second"]);
+    assert_eq!(f.toasts(), ["Tab moved to Workspace 2"]);
 
     f.browser.command("move_to_other_workspace");
     assert_eq!(f.uris(main), [HOME_URI, HISTORY, HISTORY]);
     assert!(f.uris(second).is_empty());
     assert_eq!(f.browser.workspace.get(), main);
     assert_eq!(f.active().id, moved);
-    assert_eq!(f.toasts(), ["Tab moved to Main"]);
+    assert_eq!(f.toasts(), ["Tab moved to Workspace 1"]);
 
     f.browser.command("close_other_tabs");
     assert_eq!(f.uris(main), [HISTORY]);
@@ -1009,6 +1027,9 @@ fn the_session_is_restored_lazily_and_saved_when_the_window_closes() {
                 workspaces: [
                     saved(&[HISTORY, BOOKMARKS], 1),
                     saved(&[HOME_URI, HISTORY], 1),
+                    Default::default(),
+                    Default::default(),
+                    Default::default(),
                 ],
                 pins: Vec::new(),
             },
@@ -1077,6 +1098,9 @@ fn restored_and_reopened_internal_tabs_show_their_names_before_they_load() {
                 workspaces: [
                     saved(&[HOME_URI, HISTORY, BOOKMARKS], 0),
                     saved(&[HOME_URI], 0),
+                    Default::default(),
+                    Default::default(),
+                    Default::default(),
                 ],
                 pins: Vec::new(),
             },
@@ -1085,9 +1109,11 @@ fn restored_and_reopened_internal_tabs_show_their_names_before_they_load() {
     });
     let main = WorkspaceId::Main;
     let tab = |index: usize| f.browser.workspaces.borrow()[main.index()].tabs[index].clone();
-    // Not shown yet: they keep the titles they were saved with.
-    assert_eq!(tab(1).title(), HISTORY);
-    assert_eq!(tab(2).title(), BOOKMARKS);
+    // The sidebar localizes internal titles even before a view exists.
+    assert_eq!(tab(1).title(), "History");
+    assert_eq!(tab(2).title(), "Bookmarks");
+    assert_eq!(tab(1).saved().title, HISTORY);
+    assert_eq!(tab(2).saved().title, BOOKMARKS);
     assert!(tab(1).view().is_none() && tab(2).view().is_none());
     // The page has not loaded, so its title cannot have come from it.
     let unloaded = |tab: &Tab| {
@@ -1147,7 +1173,13 @@ fn restoring_can_be_turned_off_and_broken_settings_fall_back_to_defaults() {
             &profile.data_dir().join("session.json"),
             Session {
                 workspace: WorkspaceId::Main,
-                workspaces: [saved(&[HISTORY, BOOKMARKS], 0), saved(&[], 0)],
+                workspaces: [
+                    saved(&[HISTORY, BOOKMARKS], 0),
+                    saved(&[], 0),
+                    Default::default(),
+                    Default::default(),
+                    Default::default(),
+                ],
                 pins: Vec::new(),
             },
         )
@@ -1203,7 +1235,9 @@ fn preference_hooks_change_permissions_blocking_and_the_engine() {
     assert!(!hooks.blocking_status().is_empty());
     hooks.update_filter_lists();
 
-    assert!(f.browser.web_settings.enables_developer_extras());
+    assert!(!f.browser.web_settings.enables_developer_extras());
+    f.browser.command("devtools");
+    assert!(f.active().view().unwrap().panels.borrow().is_some());
     assert!(f.browser.blocker.is_enabled());
     hooks.applied(Preferences {
         developer_tools: false,
@@ -1214,6 +1248,7 @@ fn preference_hooks_change_permissions_blocking_and_the_engine() {
         ..Preferences::default()
     });
     assert!(!f.browser.web_settings.enables_developer_extras());
+    assert!(f.active().view().unwrap().panels.borrow().is_none());
     assert!(!f.browser.blocker.is_enabled());
     assert!(!f.browser.network.is_itp_enabled());
     assert_eq!(hooks.blocking_status(), "Off");
@@ -3181,6 +3216,9 @@ fn pinned_folders_keep_their_tabs_when_ordinary_restore_is_off() {
                         split: None,
                     },
                     SavedWorkspace::default(),
+                    Default::default(),
+                    Default::default(),
+                    Default::default(),
                 ],
                 pins: vec![SavedPin::new(WEB.as_str(), "Pin").unwrap()],
             },

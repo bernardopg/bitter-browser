@@ -185,11 +185,15 @@ jobs:
           - {distro: 'debian:trixie', image: *debian, method: apt-update, arch: x86_64}
           - {distro: 'ubuntu:26.04', image: *ubuntu, method: apt-update, arch: x86_64}
           - {distro: 'fedora:44', image: *fedora, method: dnf-update, arch: x86_64}
+          # Exercise the first signed repositories as well as the previous release.
+          - {distro: 'debian:trixie from 0.9.0', image: *debian, method: apt-update, arch: x86_64, baseline: '0.9.0'}
+          - {distro: 'ubuntu:26.04 from 0.9.0', image: *ubuntu, method: apt-update, arch: x86_64, baseline: '0.9.0'}
+          - {distro: 'fedora:44 from 0.9.0', image: *fedora, method: dnf-update, arch: x86_64, baseline: '0.9.0'}
     container:
       image: ${{ matrix.image }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
-      PREVIOUS: ${{ needs.check.outputs.previous }}
+      PREVIOUS: ${{ matrix.baseline || needs.check.outputs.previous }}
       METHOD: ${{ matrix.method }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

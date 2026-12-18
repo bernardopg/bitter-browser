@@ -81,6 +81,13 @@ impl Browser {
             {
                 let engine = preferences::current(&browser.preferences).search;
                 context_menu::customize(menu, hit, actions, engine.label());
+                if preferences::current(&browser.preferences).developer_tools {
+                    menu.append(&webkit6::ContextMenuItem::from_gaction(
+                        &actions.inspect,
+                        crate::i18n::tr("Inspect Element"),
+                        None,
+                    ));
+                }
             }
             false
         });
@@ -113,7 +120,9 @@ impl Browser {
     ) -> Option<gtk4::Widget> {
         let (workspace, index) = self.tab_position(&opener.id)?;
         if self.workspaces.borrow()[workspace.index()].tabs.len() >= MAX_TABS {
-            self.toast("A page tried to open a tab, but this workspace has 100 tabs.");
+            self.toast(crate::i18n::tr(
+                "A page tried to open a tab, but this workspace has 100 tabs.",
+            ));
             return None;
         }
         let uri = action
@@ -273,7 +282,9 @@ impl Browser {
         };
         if let Err(error) = result {
             tracing::warn!("Could not save the site permission: {error}");
-            self.toast("Could not save the permission. Check disk space and profile permissions.");
+            self.toast(crate::i18n::tr(
+                "Could not save the permission. Check disk space and profile permissions.",
+            ));
         }
         if permission == Permission::Notifications
             && let Some(context) = webkit6::WebContext::default()
@@ -285,7 +296,9 @@ impl Browser {
     pub(super) fn reset_site_permissions(&self) {
         if let Err(error) = self.sites.borrow_mut().clear_permissions() {
             tracing::warn!("Could not reset site permissions: {error}");
-            self.toast("Could not reset permissions. Check disk space and profile permissions.");
+            self.toast(crate::i18n::tr(
+                "Could not reset permissions. Check disk space and profile permissions.",
+            ));
         }
         if let Some(context) = webkit6::WebContext::default() {
             self.sync_notification_permissions(&context);
@@ -405,7 +418,7 @@ impl Browser {
         *view.requested.borrow_mut() = original.to_owned();
         tab.update(original, original);
         view.show_problem(
-            "Secure connection unavailable",
+            crate::i18n::tr("Secure connection unavailable"),
             &format!(
                 "{host} does not support a secure connection. Others on your network could see or change what you send and receive on this site."
             ),
@@ -414,7 +427,7 @@ impl Browser {
         let weak = Rc::downgrade(self);
         let web = view.web.downgrade();
         let original = original.to_owned();
-        view.set_alternative("Continue to HTTP Site", move || {
+        view.set_alternative(crate::i18n::tr("Continue to HTTP Site"), move || {
             let Some(browser) = weak.upgrade() else {
                 return;
             };
@@ -516,7 +529,9 @@ impl Browser {
         for decision in self.https.held.take() {
             decision.ignore();
         }
-        self.toast("HTTPS-only mode could not start. Pages over plain HTTP are not opened.");
+        self.toast(crate::i18n::tr(
+            "HTTPS-only mode could not start. Pages over plain HTTP are not opened.",
+        ));
     }
 
     /// Keeps a navigation to a page HTTPS-only mode upgrades until the
@@ -601,7 +616,9 @@ impl Browser {
     pub(super) fn set_unblocked(&self, host: &str, unblocked: bool) {
         if let Err(error) = self.sites.borrow_mut().set_unblocked(host, unblocked) {
             tracing::warn!("Could not save the blocking exception: {error}");
-            self.toast("Could not save the change. Check disk space and profile permissions.");
+            self.toast(crate::i18n::tr(
+                "Could not save the change. Check disk space and profile permissions.",
+            ));
             return;
         }
         // Element hiding holds the exceptions itself; it follows once
@@ -615,8 +632,6 @@ impl Browser {
     pub(super) fn apply_preferences(self: &Rc<Self>, preferences: Preferences) {
         self.chrome.apply(crate::chrome::Layout::from(&preferences));
         self.toolbar.set_buttons(preferences.toolbar);
-        self.web_settings
-            .set_enable_developer_extras(preferences.developer_tools);
         self.apply_network_preferences(&self.network, preferences);
         let private = self.private_network.borrow().clone();
         if let Some(private) = private {
@@ -636,8 +651,8 @@ impl Browser {
         self.set_https_only(preferences.https_only);
         for tab in self.loaded_tabs() {
             if let Some(view) = tab.view() {
+                view.stylesheets.set_enabled(preferences.developer_tools);
                 if !preferences.developer_tools {
-                    view.stylesheets.clear();
                     super::panels::close_panels(&view);
                 }
                 view.web.set_zoom_level(self.saved_zoom(&tab.uri()));

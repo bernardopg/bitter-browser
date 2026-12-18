@@ -199,7 +199,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "workspace_main",
-        "Show Main Workspace",
+        "Show Workspace 1",
         "view-paged-symbolic",
         &["<Alt>1"],
         &["workspace", "switch", "first"],
@@ -207,10 +207,34 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "workspace_second",
-        "Show Second Workspace",
+        "Show Workspace 2",
         "view-paged-symbolic",
         &["<Alt>2"],
         &["workspace", "switch"],
+        Group::Tabs,
+    ),
+    command(
+        "workspace_third",
+        "Show Workspace 3",
+        "view-paged-symbolic",
+        &["<Alt>3"],
+        &["switch"],
+        Group::Tabs,
+    ),
+    command(
+        "workspace_fourth",
+        "Show Workspace 4",
+        "view-paged-symbolic",
+        &["<Alt>4"],
+        &["switch"],
+        Group::Tabs,
+    ),
+    command(
+        "workspace_fifth",
+        "Show Workspace 5",
+        "view-paged-symbolic",
+        &["<Alt>5"],
+        &["switch"],
         Group::Tabs,
     ),
     command(
@@ -632,6 +656,7 @@ impl Command {
     /// Whether the title or a keyword contains `query` (lower case).
     pub fn matches(&self, query: &str) -> bool {
         query.is_empty()
+            || crate::i18n::tr(self.title).to_lowercase().contains(query)
             || self.title.to_lowercase().contains(query)
             || self
                 .keywords
@@ -660,6 +685,7 @@ pub fn shortcut_of(id: &str) -> String {
 
 /// A tooltip with the command's shortcut, such as `Downloads (Ctrl+J)`.
 pub fn tooltip(text: &str, id: &str) -> String {
+    let text = crate::i18n::tr(text);
     match shortcut_of(id) {
         shortcut if shortcut.is_empty() => text.to_owned(),
         shortcut => format!("{text} ({shortcut})"),

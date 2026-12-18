@@ -20,7 +20,7 @@ dialogs and preferences. WebKitGTK owns page rendering, network transport, web
 storage and web-process isolation. WebKit's network session uses the
 platform proxy and resolver defaults unless Preferences selects no proxy or a
 manual one. Bitter Browser has no DNS setting. The browser applies cookie preferences and HTTPS-only navigation
-through WebKit. Web Inspector is the supported developer tool. Its runtime follows the package policy in the
+through WebKit. Bitter DevTools uses native GTK panels. The engine runtime follows the package policy in the
 support contract. Meson installs the binaries, desktop registration, GSettings
 schema and icons. The packages in `packaging/` and `flatpak/` own the
 distribution boundary ([architecture](architecture.md)).

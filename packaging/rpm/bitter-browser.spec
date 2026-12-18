@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.9.2
+Version:        0.9.3
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -41,7 +41,7 @@ Suggests:       libXtst
 
 %description
 Bitter Browser is a web browser built with Rust, GTK 4, libadwaita and
-WebKitGTK. It keeps tabs in a vertical sidebar organized in two workspaces,
+WebKitGTK. It keeps tabs in a vertical sidebar organized in five workspaces,
 restores sessions, and blocks ads and trackers.
 
 %prep
@@ -89,6 +89,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Fri Dec 18 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.3-1
+- Five workspaces, sidebar shortcuts, Brazilian Portuguese and in-tab JavaScript tools
+
 * Thu Dec 17 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.2-1
 - Bitter DevTools in the dock: layout map and overlay, DOM, cascade and color editing; HTTPS-only upgrades before the first request
 

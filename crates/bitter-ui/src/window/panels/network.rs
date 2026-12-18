@@ -203,11 +203,11 @@ impl Status {
 
     fn text(self) -> String {
         match self {
-            Self::Pending => "Pending".into(),
+            Self::Pending => crate::i18n::tr("Pending").into(),
             Self::Done(0) => "—".into(),
             Self::Done(code) => code.to_string(),
-            Self::Failed => "Failed".into(),
-            Self::Blocked => "Blocked".into(),
+            Self::Failed => crate::i18n::tr("Failed").into(),
+            Self::Blocked => crate::i18n::tr("Blocked").into(),
         }
     }
 
@@ -346,7 +346,7 @@ impl Row {
     fn time(&self) -> String {
         match (self.duration_ms, self.status) {
             (Some(ms), _) => duration(ms),
-            (None, Status::Pending) => "Pending".into(),
+            (None, Status::Pending) => crate::i18n::tr("Pending").into(),
             (None, _) => "—".into(),
         }
     }
@@ -437,25 +437,38 @@ struct Filter {
 /// time from the start of the first request to the end of the last.
 /// `total` is the number of requests before the filters.
 fn summary(shown: &[Row], total: usize) -> String {
-    let noun = if total == 1 { "request" } else { "requests" };
+    let noun = crate::i18n::tr(if total == 1 { "request" } else { "requests" });
     let requests = if shown.len() == total {
         format!("{} {noun}", grouped(total))
     } else {
-        format!("{} of {} {noun}", grouped(shown.len()), grouped(total))
+        format!(
+            "{} {} {} {noun}",
+            grouped(shown.len()),
+            crate::i18n::tr("of"),
+            grouped(total)
+        )
     };
     let mut parts = vec![
         requests,
         format!(
-            "{} transferred",
-            size(shown.iter().map(|row| row.transferred).sum())
+            "{} {}",
+            size(shown.iter().map(|row| row.transferred).sum()),
+            crate::i18n::tr("transferred")
         ),
-        format!("{} resources", size(shown.iter().map(|row| row.size).sum())),
+        format!(
+            "{} {}",
+            size(shown.iter().map(|row| row.size).sum()),
+            crate::i18n::tr("resources")
+        ),
     ];
     if let (Some(start), Some(end)) = (
         shown.iter().map(|row| row.started_ms).min(),
         shown.iter().filter_map(Row::end).max(),
     ) {
-        parts.push(format!("loaded in {}", duration(end.saturating_sub(start))));
+        parts.push(
+            crate::i18n::tr("loaded in {time}")
+                .replace("{time}", &duration(end.saturating_sub(start))),
+        );
     }
     parts.join(" · ")
 }
@@ -576,7 +589,7 @@ fn column(
         widget.add_controller(click);
         watch(&weak, object, fill);
     });
-    let column = gtk4::ColumnViewColumn::new(Some(title), Some(factory));
+    let column = gtk4::ColumnViewColumn::new(Some(crate::i18n::tr(title)), Some(factory));
     match title {
         "Status" => column.set_fixed_width(94),
         "Time" | "Method" => column.set_fixed_width(76),
@@ -756,7 +769,7 @@ impl Network {
                 .set_description(Some(&glib::markup_escape_text(&if text.is_empty() {
                     "No request matches these filters.".to_owned()
                 } else {
-                    format!("Nothing matches “{text}”.")
+                    crate::i18n::tr("Nothing matches “{text}”.").replace("{text}", &text)
                 })));
             "unmatched"
         } else {
@@ -795,7 +808,9 @@ impl Network {
                 .position(|(_, latency, kbps)| (*latency, *kbps) == current)
                 .map(|at| at as u32 + 1)
         };
-        let name = format!("Custom: {} ms, {} kbit/s", current.0, current.1);
+        let name = crate::i18n::tr("Custom: {delay} ms, {speed} kbit/s")
+            .replace("{delay}", &current.0.to_string())
+            .replace("{speed}", &current.1.to_string());
         match at {
             Some(at) => {
                 if list.n_items() > custom {
@@ -813,7 +828,7 @@ impl Network {
         let blocked = browser.blocked_patterns().len();
         self.unblock.set_visible(blocked > 0);
         self.unblock
-            .set_label(&format!("{} blocked", grouped(blocked)));
+            .set_label(&crate::i18n::tr("{count} blocked").replace("{count}", &grouped(blocked)));
         self.syncing.set(false);
     }
 
@@ -830,9 +845,10 @@ impl Network {
             patterns.push(url.clone());
         }
         let message = if block {
-            format!("Requests to {} are blocked", short(&url))
+            crate::i18n::tr("Requests to {url} are blocked").replace("{url}", &short(&url))
         } else {
-            format!("Requests to {} are no longer blocked", short(&url))
+            crate::i18n::tr("Requests to {url} are no longer blocked")
+                .replace("{url}", &short(&url))
         };
         self.change_conditions(&browser, message, async move |browser| {
             browser.set_blocked(patterns).await
@@ -857,7 +873,9 @@ impl Network {
             if let Some(unblock) = unblock.upgrade() {
                 let blocked = browser.blocked_patterns().len();
                 unblock.set_visible(blocked > 0);
-                unblock.set_label(&format!("{} blocked", grouped(blocked)));
+                unblock.set_label(
+                    &crate::i18n::tr("{count} blocked").replace("{count}", &grouped(blocked)),
+                );
             }
         });
     }
@@ -1117,7 +1135,7 @@ fn actions(network: &Rc<Network>, page: &gtk4::Box) {
         if let Some(text) = text {
             page.clipboard().set_text(&text);
             if let Some(browser) = network.browser.upgrade() {
-                browser.toast(&format!("Copied {what}"));
+                browser.toast(&crate::i18n::tr("Copied {what}").replace("{what}", what));
             }
         }
     }
@@ -1151,8 +1169,8 @@ fn actions(network: &Rc<Network>, page: &gtk4::Box) {
             .and_then(|url| url.host_str().map(str::to_owned))
             .unwrap_or_else(|| "requests".to_owned());
         let dialog = gtk4::FileDialog::builder()
-            .title("Save as HAR")
-            .accept_label("Save")
+            .title(crate::i18n::tr("Save as HAR"))
+            .accept_label(crate::i18n::tr("Save"))
             .modal(true)
             .initial_name(format!("{host}.har"))
             .build();
@@ -1164,8 +1182,12 @@ fn actions(network: &Rc<Network>, page: &gtk4::Box) {
                 return;
             };
             let message = match std::fs::write(&path, har) {
-                Ok(()) => format!("Saved {}", path.display()),
-                Err(error) => format!("Could not save {}: {error}", path.display()),
+                Ok(()) => {
+                    crate::i18n::tr("Saved {file}").replace("{file}", &path.display().to_string())
+                }
+                Err(error) => crate::i18n::tr("Could not save {file}: {error}")
+                    .replace("{file}", &path.display().to_string())
+                    .replace("{error}", &error.to_string()),
             };
             if let Some(browser) = browser.upgrade() {
                 browser.toast(&message);
@@ -1185,27 +1207,29 @@ pub(super) fn panel(
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let row = toolbar();
     let filter = gtk4::SearchEntry::builder()
-        .placeholder_text("Filter by address, method or status")
+        .placeholder_text(crate::i18n::tr("Filter by address, method or status"))
         .hexpand(true)
         .build();
     filter.set_widget_name("network-filter");
-    filter.update_property(&[gtk4::accessible::Property::Label("Filter requests")]);
+    filter.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Filter requests",
+    ))]);
     row.append(&filter);
-    let mut types = vec!["All types"];
-    types.extend(Kind::ALL.iter().map(|kind| kind.title()));
+    let mut types = vec![crate::i18n::tr("All types")];
+    types.extend(Kind::ALL.iter().map(|kind| crate::i18n::tr(kind.title())));
     let kinds = gtk4::DropDown::from_strings(&types);
     kinds.set_widget_name("network-type");
-    kinds.set_tooltip_text(Some("Show requests of one type"));
-    kinds.update_property(&[gtk4::accessible::Property::Label("Type")]);
+    kinds.set_tooltip_text(Some(crate::i18n::tr("Show requests of one type")));
+    kinds.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr("Type"))]);
     row.append(&kinds);
-    let mut names = vec!["All statuses"];
-    names.extend(CLASSES.iter().map(|(_, name)| *name));
+    let mut names = vec![crate::i18n::tr("All statuses")];
+    names.extend(CLASSES.iter().map(|(_, name)| crate::i18n::tr(name)));
     let statuses = gtk4::DropDown::from_strings(&names);
     statuses.set_widget_name("network-status");
-    statuses.set_tooltip_text(Some("Show requests of one status"));
-    statuses.update_property(&[gtk4::accessible::Property::Label("Status")]);
+    statuses.set_tooltip_text(Some(crate::i18n::tr("Show requests of one status")));
+    statuses.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr("Status"))]);
     row.append(&statuses);
-    let details = gtk4::CheckButton::with_label("Details");
+    let details = gtk4::CheckButton::with_label(crate::i18n::tr("Details"));
     details.set_widget_name("network-details");
     row.append(&details);
     let copy = icon_button("edit-copy-symbolic", "Copy");
@@ -1216,33 +1240,41 @@ pub(super) fn panel(
     exports.append(Some("Copy as HAR"), Some("network.copy-har"));
     let export = gtk4::MenuButton::builder()
         .icon_name("document-save-symbolic")
-        .tooltip_text("Export")
+        .tooltip_text(crate::i18n::tr("Export"))
         .menu_model(&exports)
         .build();
     export.add_css_class("flat");
     export.set_widget_name("network-export");
-    export.update_property(&[gtk4::accessible::Property::Label("Export")]);
+    export.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr("Export"))]);
     row.append(&export);
     let clear = icon_button("edit-clear-all-symbolic", "Clear");
     clear.set_widget_name("network-clear");
     row.append(&clear);
     // The network conditions of the window, shared with automation.
     row.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
-    let offline = gtk4::CheckButton::with_label("Offline");
+    let offline = gtk4::CheckButton::with_label(crate::i18n::tr("Offline"));
     offline.set_widget_name("network-offline");
-    offline.set_tooltip_text(Some("Cut every tab of this window off from the network"));
+    offline.set_tooltip_text(Some(crate::i18n::tr(
+        "Cut every tab of this window off from the network",
+    )));
     row.append(&offline);
     let mut names = vec!["No throttling"];
-    names.extend(PROFILES.iter().map(|(name, _, _)| *name));
+    names.extend(PROFILES.iter().map(|(name, _, _)| crate::i18n::tr(name)));
     let throttling = gtk4::DropDown::from_strings(&names);
     throttling.set_widget_name("network-throttling");
-    throttling.set_tooltip_text(Some("Slow the network of every tab of this window down"));
-    throttling.update_property(&[gtk4::accessible::Property::Label("Throttling")]);
+    throttling.set_tooltip_text(Some(crate::i18n::tr(
+        "Slow the network of every tab of this window down",
+    )));
+    throttling.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Throttling",
+    ))]);
     row.append(&throttling);
     let unblock = gtk4::Button::with_label("0 blocked");
     unblock.add_css_class("flat");
     unblock.set_widget_name("network-unblock");
-    unblock.set_tooltip_text(Some("Unblock every address blocked in this window"));
+    unblock.set_tooltip_text(Some(crate::i18n::tr(
+        "Unblock every address blocked in this window",
+    )));
     unblock.set_visible(false);
     row.append(&unblock);
     filter.set_size_request(165, -1);
@@ -1274,7 +1306,9 @@ pub(super) fn panel(
     list.add_css_class("devtools-list");
     list.add_css_class("data-table");
     list.set_reorderable(false);
-    list.update_property(&[gtk4::accessible::Property::Label("Requests")]);
+    list.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Requests",
+    ))]);
     let scroll = gtk4::ScrolledWindow::builder()
         .vexpand(true)
         .child(&list)
@@ -1418,11 +1452,17 @@ pub(super) fn panel(
                 }
                 label.set_text(&row.status.text());
                 shown.set_tooltip_text(match row.status {
-                    Status::Done(0) => Some("No HTTP status: the address is not an HTTP one."),
+                    Status::Done(0) => Some(crate::i18n::tr(
+                        "No HTTP status: the address is not an HTTP one.",
+                    )),
                     _ => None,
                 });
                 if let Some((status, to)) = &row.redirect {
-                    shown.set_tooltip_text(Some(&format!("Redirected ({status}) to {to}")));
+                    shown.set_tooltip_text(Some(
+                        &crate::i18n::tr("Redirected ({status}) to {to}")
+                            .replace("{status}", &status.to_string())
+                            .replace("{to}", to),
+                    ));
                 }
                 if let Some(error) = &row.error {
                     shown.set_tooltip_text(Some(error));
@@ -1504,10 +1544,12 @@ pub(super) fn panel(
             let width = a.page_size();
             for column in list.columns().iter::<gtk4::ColumnViewColumn>().flatten() {
                 let minimum = match column.title().as_deref() {
-                    Some("Initiator") => 900.,
-                    Some("Type" | "Size") => 780.,
-                    Some("Method") => 480.,
-                    Some("Waterfall") => 620.,
+                    Some(t) if t == crate::i18n::tr("Initiator") => 900.,
+                    Some(t) if [crate::i18n::tr("Type"), crate::i18n::tr("Size")].contains(&t) => {
+                        780.
+                    }
+                    Some(t) if t == crate::i18n::tr("Method") => 480.,
+                    Some(t) if t == crate::i18n::tr("Waterfall") => 620.,
                     _ => 0.,
                 };
                 column.set_visible(width >= minimum);
@@ -1602,9 +1644,9 @@ pub(super) fn panel(
         }
         let on = check.is_active();
         let message = if on {
-            "Every tab of this window is offline"
+            crate::i18n::tr("Every tab of this window is offline")
         } else {
-            "Tabs of this window reach the network again"
+            crate::i18n::tr("Tabs of this window reach the network again")
         };
         network.change_conditions(&browser, message.to_owned(), async move |browser| {
             browser.set_offline(on).await
@@ -1645,7 +1687,7 @@ pub(super) fn panel(
         };
         network.change_conditions(
             &browser,
-            "No address is blocked".to_owned(),
+            crate::i18n::tr("No address is blocked").to_owned(),
             async move |browser| browser.set_blocked(Vec::new()).await,
         );
     });
@@ -2546,12 +2588,8 @@ Promise.allSettled([fetch("/api"), fetch("/missing"), fetch("/boom"), fetch("CLO
             paths(&page)
         );
 
-        // Switching inspectors keeps both the visible rows and the live recorder.
-        let inspector = view.web.inspector().unwrap();
-        super::super::open_web_inspector(&view);
-        assert!(wait_until(WAIT, || view.dock.end_child().is_some()
-            && view.dock.end_child()
-                == inspector.web_view().map(|web| web.upcast())));
+        // Native panel switches preserve the recorder and the visible rows.
+        f.browser.command("show_console");
         f.browser.command("show_network");
         assert!(preserve(&view).is_active());
         assert!(view.recording.get());

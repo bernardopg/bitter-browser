@@ -362,11 +362,14 @@ pub enum Condition {
     NetworkIdle,
 }
 
-/// One of the two workspaces of a window.
+/// One of the five workspaces of a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Workspace {
     Main,
     Second,
+    Third,
+    Fourth,
+    Fifth,
 }
 
 impl Workspace {
@@ -374,6 +377,9 @@ impl Workspace {
         match self {
             Self::Main => "main",
             Self::Second => "second",
+            Self::Third => "third",
+            Self::Fourth => "fourth",
+            Self::Fifth => "fifth",
         }
     }
 }
@@ -1160,8 +1166,11 @@ impl Params<'_> {
             None => Ok(None),
             Some("main") => Ok(Some(Workspace::Main)),
             Some("second") => Ok(Some(Workspace::Second)),
+            Some("third") => Ok(Some(Workspace::Third)),
+            Some("fourth") => Ok(Some(Workspace::Fourth)),
+            Some("fifth") => Ok(Some(Workspace::Fifth)),
             Some(other) => Err(RpcError::invalid(format!(
-                "`workspace` must be main or second, not “{other}”."
+                "`workspace` must be main, second, third, fourth or fifth, not “{other}”."
             ))),
         }
     }
@@ -2933,13 +2942,24 @@ mod tests {
             })
         );
         assert_eq!(
-            kind(call("browser.workspace", json!({ "workspace": "third" }))),
+            kind(call("browser.workspace", json!({ "workspace": "sixth" }))),
             ErrorKind::InvalidParams
         );
-        assert_eq!(
-            (Workspace::Main.name(), Workspace::Second.name()),
-            ("main", "second")
-        );
+        for (name, workspace) in [
+            ("main", Workspace::Main),
+            ("second", Workspace::Second),
+            ("third", Workspace::Third),
+            ("fourth", Workspace::Fourth),
+            ("fifth", Workspace::Fifth),
+        ] {
+            assert_eq!(workspace.name(), name);
+            assert_eq!(
+                call("browser.workspace", json!({ "workspace": name })),
+                Ok(Call::WorkspaceShow {
+                    workspace: Some(workspace)
+                })
+            );
+        }
         assert_eq!(
             call("page.stop", json!({ "tab": "abcd" })),
             Ok(Call::Stop {

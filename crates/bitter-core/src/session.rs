@@ -19,10 +19,19 @@ pub enum WorkspaceId {
     #[default]
     Main,
     Second,
+    Third,
+    Fourth,
+    Fifth,
 }
 
 impl WorkspaceId {
-    pub const ALL: [Self; 2] = [Self::Main, Self::Second];
+    pub const ALL: [Self; 5] = [
+        Self::Main,
+        Self::Second,
+        Self::Third,
+        Self::Fourth,
+        Self::Fifth,
+    ];
 
     pub fn index(self) -> usize {
         self as usize
@@ -233,9 +242,25 @@ impl SavedWorkspace {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Session {
     pub workspace: WorkspaceId,
-    pub workspaces: [SavedWorkspace; 2],
+    #[serde(deserialize_with = "read_workspaces")]
+    pub workspaces: [SavedWorkspace; 5],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<SavedPin>,
+}
+
+// Version 1 originally saved two slots. Preserve their identities and reject
+// incomplete snapshots rather than silently discarding a workspace.
+fn read_workspaces<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<[SavedWorkspace; 5], D::Error> {
+    let mut slots = Vec::<SavedWorkspace>::deserialize(input)?;
+    if !matches!(slots.len(), 2 | 5) {
+        return Err(serde::de::Error::custom("expected two or five workspaces"));
+    }
+    slots.resize_with(5, SavedWorkspace::default);
+    slots
+        .try_into()
+        .map_err(|_| serde::de::Error::custom("invalid workspace count"))
 }
 
 impl Session {
@@ -522,10 +547,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_session_grows_without_losing_tabs_and_round_trips_the_fifth_slot() {
+        let mut value = serde_json::to_value(Session::default()).unwrap();
+        let slots = value["workspaces"].as_array_mut().unwrap();
+        slots.truncate(2);
+        slots[1]["tabs"] = serde_json::json!([{"uri":"https://example.test/","title":"saved"}]);
+        let mut session: Session = serde_json::from_value(value.clone()).unwrap();
+        assert!(session.workspaces[2..].iter().all(|w| w.tabs.is_empty()));
+        session.workspace = WorkspaceId::Fifth;
+        session.workspaces[4]
+            .tabs
+            .push(SavedTab::new(HOME_URI, "fifth"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        save(&path, session.clone()).unwrap();
+        assert_eq!(load(&path).unwrap(), session);
+        value["workspaces"].as_array_mut().unwrap().pop();
+        assert!(serde_json::from_value::<Session>(value).is_err());
+    }
+
+    #[test]
     fn workspace_ids_are_indexed() {
         assert_eq!(WorkspaceId::Main.index(), 0);
         assert_eq!(WorkspaceId::Second.index(), 1);
-        assert_eq!(WorkspaceId::ALL, [WorkspaceId::Main, WorkspaceId::Second]);
+        assert_eq!(WorkspaceId::ALL.map(WorkspaceId::index), [0, 1, 2, 3, 4]);
     }
 
     #[test]

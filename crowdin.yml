@@ -1,0 +1,7 @@
+project_id: "959511"
+api_token_env: CROWDIN_PERSONAL_TOKEN
+base_path: "."
+files:
+  - source: /locales/en-US.json
+    translation: /locales/%locale%.json
+    type: json

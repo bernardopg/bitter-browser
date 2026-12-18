@@ -1,23 +1,48 @@
 //! The About dialog. The Keyboard Shortcuts dialog is `shortcut_editor`.
 
+use gtk4::prelude::*;
 use libadwaita as adw;
 
 pub const WEBSITE: &str = "https://browser.bebitterbebetter.com.br";
 pub const ISSUES: &str = "https://github.com/bernardopg/bitter-browser/issues";
 
 pub fn about() -> adw::AboutDialog {
-    adw::AboutDialog::builder()
+    let dialog = adw::AboutDialog::builder()
         .application_name("Bitter Browser")
         .application_icon("br.com.bebitterbebetter.browser.Bitter")
         .version(env!("CARGO_PKG_VERSION"))
         .developer_name("Bitter Browser contributors")
-        .comments("A calm web browser for Linux, with tabs in a sidebar and two workspaces.")
+        .comments(crate::i18n::tr(
+            "A calm web browser for Linux, with tabs in a sidebar and five workspaces.",
+        ))
         .website(WEBSITE)
         .issue_url(ISSUES)
         .license_type(license())
         .debug_info(debug_info())
         .debug_info_filename("bitter-browser-debug.txt")
-        .build()
+        .build();
+    dialog.connect_map(|dialog| fix_link_icons(dialog.upcast_ref()));
+    dialog
+}
+
+// Some themes supply an almost transparent image for external links.
+// Use the symbolic artwork shipped with libadwaita in both color schemes.
+fn fix_link_icons(widget: &gtk4::Widget) {
+    if let Some(image) = widget.downcast_ref::<gtk4::Image>()
+        && image.icon_name().as_deref() == Some("adw-external-link-symbolic")
+    {
+        let file = gtk4::gio::File::for_uri(
+            "resource:///org/gnome/Adwaita/icons/scalable/actions/adw-external-link-symbolic.svg",
+        );
+        if file.query_exists(gtk4::gio::Cancellable::NONE) {
+            image.set_from_gicon(&gtk4::gio::FileIcon::new(&file));
+        }
+    }
+    let mut child = widget.first_child();
+    while let Some(item) = child {
+        fix_link_icons(&item);
+        child = item.next_sibling();
+    }
 }
 
 /// The versions of the browser and of the libraries it runs with, as the

@@ -1,7 +1,4 @@
-//! Bitter DevTools: the native Console, Network, Storage, Elements and
-//! Performance panels of a tab, in the tab's dock where the Web Inspector
-//! docks. The full Web Inspector remains available on F12 and from the
-//! panels' toolbar; one of the two holds the dock at a time.
+//! The per-tab Bitter DevTools dock.
 use super::console_panel::{Console, console_panel};
 use super::inspector::place;
 use super::*;
@@ -14,7 +11,13 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 mod color;
+pub(super) mod debug;
 mod dom;
+mod engine;
+mod indexed;
+mod local;
+mod profile;
+pub(super) use debug::pick_element;
 mod network;
 mod overlay;
 mod sheets;
@@ -148,7 +151,7 @@ fn render_counted(
                 }
             }
             if out.len() > 512 * 1024 {
-                out.push_str("Filter to narrow these results.");
+                out.push_str(crate::i18n::tr("Filter to narrow these results."));
                 break;
             }
         }
@@ -186,8 +189,8 @@ fn render_counted(
 pub(super) fn empty_state(icon: &str, title: &str, description: &str) -> adw::StatusPage {
     let page = adw::StatusPage::builder()
         .icon_name(icon)
-        .title(title)
-        .description(description)
+        .title(crate::i18n::tr(title))
+        .description(crate::i18n::tr(description))
         .vexpand(true)
         .build();
     page.add_css_class("compact");
@@ -197,7 +200,7 @@ pub(super) fn empty_state(icon: &str, title: &str, description: &str) -> adw::St
 /// A button of an empty state.
 pub(super) fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
-        .label(label)
+        .label(crate::i18n::tr(label))
         .halign(gtk4::Align::Center)
         .build();
     button.add_css_class("pill");
@@ -207,6 +210,7 @@ pub(super) fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button 
 
 /// A button with an icon only: its tooltip is its accessible name.
 pub(super) fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
+    let tooltip = crate::i18n::tr(tooltip);
     let button = gtk4::Button::builder()
         .icon_name(icon)
         .tooltip_text(tooltip)
@@ -243,16 +247,16 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let controls = toolbar();
     let selector = gtk4::Entry::builder()
-        .placeholder_text("CSS selector")
+        .placeholder_text(crate::i18n::tr("CSS selector"))
         .text("body")
         .hexpand(true)
         .build();
     let key = gtk4::Entry::builder()
-        .placeholder_text("CSS property")
+        .placeholder_text(crate::i18n::tr("CSS property"))
         .hexpand(true)
         .build();
     let value = gtk4::Entry::builder()
-        .placeholder_text("Value")
+        .placeholder_text(crate::i18n::tr("Value"))
         .hexpand(true)
         .build();
     if panel == "Elements" {
@@ -262,7 +266,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             (&value, "CSS value"),
         ] {
             field.set_width_chars(6);
-            field.update_property(&[gtk4::accessible::Property::Label(label)]);
+            field.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(label))]);
             controls.append(field);
         }
     }
@@ -278,16 +282,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         scroll.set_child(None::<&gtk4::Widget>);
         let switcher = gtk4::StackSwitcher::builder().stack(&properties).build();
         sidebar.append(&switcher);
-        let full = gtk4::Button::with_label("More rules in Web Inspector…");
-        full.set_widget_name("css-full-inspector");
-        full.add_css_class("flat");
+        let full = gtk4::Label::new(Some(crate::i18n::tr(
+            "Some rules are inaccessible or omitted",
+        )));
+        full.set_widget_name("css-incomplete");
+        full.set_wrap(true);
         full.set_visible(false);
-        let tab = Rc::downgrade(view);
-        full.connect_clicked(move |_| {
-            if let Some(view) = tab.upgrade() {
-                open_web_inspector(&view);
-            }
-        });
         sidebar.append(&full);
         details.append(&properties);
         details.append(&text);
@@ -440,9 +440,24 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             }
         });
     }
+    let capture = gtk4::ToggleButton::with_label(crate::i18n::tr("Record"));
     if panel == "Performance" {
+        capture.set_widget_name("performance-record");
+        let run = inspect.clone();
+        capture.connect_clicked(move |button| {
+            button.set_label(if button.is_active() {
+                crate::i18n::tr("Stop recording")
+            } else {
+                crate::i18n::tr("Record")
+            });
+            run(
+                if button.is_active() { "start" } else { "stop" },
+                Value::Null,
+            );
+        });
+        controls.append(&capture);
         let title = gtk4::Label::builder()
-            .label("Page metrics and recent activity")
+            .label(crate::i18n::tr("Page metrics and recent activity"))
             .hexpand(true)
             .xalign(0.)
             .build();
@@ -463,6 +478,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         controls.append(&button);
     }
     if panel == "Elements" {
+        debug::install_picker(view, &controls, &selector);
         controls.append(&overlay::toggle(view, &selector));
     }
     let tools = scrolling(&controls);
@@ -510,7 +526,8 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                     move || {
                         pending_read.take();
                         if epoch.get() == current
-                            && visible.upgrade().is_some_and(|p| p.is_mapped())
+                            && (panel == "Performance"
+                                || visible.upgrade().is_some_and(|p| p.is_mapped()))
                             && let Some(read) = read.upgrade()
                         {
                             read("read", Value::Null);
@@ -537,7 +554,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     }
     page.append(&content);
     let read = inspect.clone();
-    page.connect_map(move |_| read("read", Value::Null));
+    let initialized = Cell::new(false);
+    page.connect_map(move |_| {
+        if panel != "Performance" || !initialized.replace(true) {
+            read("read", Value::Null);
+        }
+    });
     let weak = text.downgrade();
     let shown = rows.downgrade();
     let styles = properties.downgrade();
@@ -545,7 +567,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let read = Rc::downgrade(&inspect);
     let handler = Cell::new(Some(view.web.connect_load_changed(move |_, event| {
         if event == webkit6::LoadEvent::Finished
-            && visible.upgrade().is_some_and(|p| p.is_mapped())
+            && (panel == "Performance" || visible.upgrade().is_some_and(|p| p.is_mapped()))
             && let Some(read) = read.upgrade()
         {
             read("read", Value::Null);
@@ -553,6 +575,8 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         if event == webkit6::LoadEvent::Started
             && let (Some(text), Some(content)) = (weak.upgrade(), shown.upgrade())
         {
+            capture.set_active(false);
+            capture.set_label(crate::i18n::tr("Record"));
             generation.set(generation.get() + 1);
             while let Some(child) = content.first_child() {
                 content.remove(&child);
@@ -562,7 +586,10 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                     styles.remove(&child);
                 }
             }
-            show(&text, "Page changed. Refresh to inspect it.");
+            show(
+                &text,
+                crate::i18n::tr("Page changed. Refresh to inspect it."),
+            );
         }
     })));
     let web = view.web.downgrade();
@@ -576,12 +603,13 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
 
 /// The panels, in the order of their tabs: the name kept in
 /// `inspector.json` and the tab's label.
-const PANELS: [(&str, &str); 5] = [
+const PANELS: [(&str, &str); 6] = [
     ("console", "Console"),
     ("network", "Network"),
     ("storage", "Storage"),
     ("elements", "Elements"),
     ("performance", "Performance"),
+    ("debug", "Debug"),
 ];
 
 /// Whether a tab shows a web page: not a page of the browser, and not
@@ -635,25 +663,6 @@ pub(super) fn close_panels(view: &TabView) {
     }
 }
 
-/// Hand off the dock without discarding the tab's recorder and widgets.
-pub(super) fn suspend_panels(view: &TabView) {
-    if view
-        .dock
-        .end_child()
-        .is_some_and(|child| docked(view, &child))
-    {
-        view.dock.set_end_child(None::<&gtk4::Widget>);
-    }
-}
-
-pub(super) fn open_web_inspector(view: &TabView) {
-    if let Some(inspector) = view.web.inspector() {
-        // WebKit checks the available page height before deciding to dock.
-        suspend_panels(view);
-        inspector.show();
-    }
-}
-
 /// Empties what a tab's open panels show and the recorder they read, the
 /// console's and the network's alike: *Clear Browsing Data* leaves no page
 /// activity on screen. A tab without open panels keeps its recorder: an
@@ -670,6 +679,12 @@ pub(super) fn clear_panel_data(view: &TabView) {
         log.network.list(true);
         log.sent.borrow_mut().clear();
     }
+    debug::clear(&panels.stack);
+    if let Some(button) = debug::named(panels.stack.upcast_ref(), "local-debugger")
+        .and_downcast::<gtk4::ToggleButton>()
+    {
+        button.set_active(false);
+    }
     for kept in &panels.keep {
         if let Ok(console) = kept.clone().downcast::<Console>() {
             console.clear();
@@ -683,25 +698,8 @@ impl Browser {
     /// last. When the panels are open already, shows `panel`. Either way
     /// the focus moves into the panel.
     pub(super) fn show_panels(self: &Rc<Self>, view: &Rc<TabView>, panel: Option<&str>) {
-        let existing = view
-            .panels
-            .borrow()
-            .as_ref()
-            .map(|p| (p.frame.clone(), p.stack.clone()));
-        if let Some((frame, stack)) = existing {
-            if frame.parent().is_none() {
-                // Unparenting the inspector can synchronously emit closed.
-                // Keep the recorder out of that explicit-close cleanup path.
-                let suspended = view.panels.take();
-                view.placing_inspector.set(true);
-                if let Some(inspector) = view.web.inspector() {
-                    inspector.close();
-                }
-                view.dock.set_end_child(Some(&frame));
-                view.panels.replace(suspended);
-                let layout = self.inspector_layout.borrow();
-                place(view, layout.side(), layout.share(layout.side()));
-            }
+        let existing = view.panels.borrow().as_ref().map(|p| p.stack.clone());
+        if let Some(stack) = existing {
             if let Some(panel) = panel {
                 stack.set_visible_child_name(panel);
             }
@@ -710,16 +708,10 @@ impl Browser {
             }
             return;
         }
-        // The panels take the dock's place from the inspector.
-        if view.dock.end_child().is_some()
-            && let Some(inspector) = view.web.inspector()
-        {
-            inspector.close();
-        }
         let log = self.start_diagnostics(view);
         Self::observe_current_page(view);
         let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
-        let preserve = gtk4::CheckButton::with_label("Preserve log");
+        let preserve = gtk4::CheckButton::with_label(crate::i18n::tr("Preserve log"));
         let mut console = None;
         for (name, title) in PANELS {
             let page = match name {
@@ -729,12 +721,19 @@ impl Browser {
                     page
                 }
                 "network" => network::panel(self, view, &log, &preserve),
-                "storage" => super::storage_panel::storage_panel(view),
+                "debug" => debug::panel(&log),
+                "storage" => {
+                    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+                    indexed::install(view, &page, &super::storage_panel::storage_panel(view));
+                    page
+                }
                 _ => inspection_panel(view, title),
             };
-            stack.add_titled(&page, Some(name), title);
+            stack.add_titled(&page, Some(name), crate::i18n::tr(title));
         }
         let console = console.expect("the console is one of the panels");
+        engine::install(view, &stack);
+        let local = local::install(view, &stack);
         let saved = self.inspector_layout.borrow().panel().to_owned();
         if stack.child_by_name(&saved).is_some() {
             stack.set_visible_child_name(&saved);
@@ -754,9 +753,12 @@ impl Browser {
 
         let bar = toolbar();
         let tabs = gtk4::StackSwitcher::builder().stack(&stack).build();
-        let chooser = gtk4::DropDown::from_strings(&PANELS.map(|(_, label)| label));
+        let chooser =
+            gtk4::DropDown::from_strings(&PANELS.map(|(_, label)| crate::i18n::tr(label)));
         chooser.set_widget_name("devtools-chooser");
-        chooser.update_property(&[gtk4::accessible::Property::Label("Developer tools panel")]);
+        chooser.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Developer tools panel",
+        ))]);
         chooser.set_visible(false);
         let sync = glib::clone!(
             #[weak]
@@ -789,7 +791,13 @@ impl Browser {
         let observed = log.clone();
         let ordinary = view.agent.get().is_none();
         let shown = Rc::downgrade(&console);
+        let debug_stack = stack.downgrade();
         let mut handlers = vec![view.web.connect_load_changed(move |_, event| {
+            if event == webkit6::LoadEvent::Started
+                && let Some(stack) = debug_stack.upgrade()
+            {
+                debug::clear(&stack);
+            }
             if event != webkit6::LoadEvent::Started || keep.upgrade().is_none_or(|p| p.is_active())
             {
                 return;
@@ -806,18 +814,12 @@ impl Browser {
             }
         })];
         let inspect = gtk4::Button::builder()
-            .label("Web Inspector")
-            .tooltip_text("Open the Web Inspector in this dock")
+            .label(crate::i18n::tr("Move dock"))
+            .tooltip_text(crate::i18n::tr("Move Inspector to the Other Side"))
+            .action_name("win.inspector_side")
             .build();
         inspect.add_css_class("flat");
-        inspect.set_widget_name("devtools-inspector");
-        inspect.update_property(&[gtk4::accessible::Property::Label("Web Inspector")]);
-        let tab = Rc::downgrade(view);
-        inspect.connect_clicked(move |_| {
-            if let Some(view) = tab.upgrade() {
-                open_web_inspector(&view);
-            }
-        });
+        inspect.set_widget_name("devtools-move");
         bar.append(&inspect);
         let close = icon_button("window-close-symbolic", "Close Bitter DevTools");
         close.set_widget_name("devtools-close");
@@ -837,7 +839,9 @@ impl Browser {
             &empty_state(
                 "action-unavailable-symbolic",
                 "Nothing to inspect",
-                "Bitter DevTools reads web pages. This tab shows a page of the browser itself.",
+                crate::i18n::tr(
+                    "Bitter DevTools reads web pages. This tab shows a page of the browser itself.",
+                ),
             ),
             Some("nothing"),
         );
@@ -869,9 +873,9 @@ impl Browser {
                 tabs.set_visible(!narrow);
                 chooser.set_visible(narrow);
                 if width < 610.0 {
-                    compact.set_icon_name("applications-engineering-symbolic");
+                    compact.set_icon_name("sidebar-show-right-symbolic");
                 } else if compact.label().is_none() {
-                    compact.set_label("Web Inspector");
+                    compact.set_label(crate::i18n::tr("Move dock"));
                 }
             });
         frame.append(&header);
@@ -882,7 +886,7 @@ impl Browser {
             frame,
             stack: stack.clone(),
             handlers,
-            keep: vec![console],
+            keep: vec![console, local],
         }));
         let side = self.inspector_layout.borrow().side();
         let share = self.inspector_layout.borrow().share(side);
@@ -900,7 +904,332 @@ pub(super) mod tests {
     use super::*;
     use crate::test_support::{Server, page, wait_until};
     use bitter_core::inspector_layout::{DEFAULT_SHARE, InspectorLayout, Side};
+    #[gtk4::test]
+    fn local_debugger_stays_on_its_tab() {
+        // The resource loader reads its environment on first use. Re-exec
+        // with the real frontend and a test driver in the inspector world.
+        const CHILD: &str = "BITTER_TEST_LOCAL_INSPECTOR";
+        if std::env::var_os(CHILD).is_none() {
+            let _guard = crate::test_support::gtk_lock();
+            let dir = tempfile::tempdir().unwrap();
+            let html=include_str!("../local_inspector.html").replace("</script>",r#"
+            let phase=0, firstBatch=0;
+            setInterval(()=>{
+                if(phase===0 && code.includes("function multiply")){
+                    line.value=3;el("point").click();phase++;
+                }else if(phase===1 && points.size){
+                    send("Runtime.evaluate",{expression:"setTimeout(calculate, 30)"});phase++;
+                }else if(phase===2 && current?.lineNumber===2){
+                    el("stepOver").click();phase++;
+                }else if(phase===3 && current?.lineNumber===3){
+                    el("pause").click();phase++;
+                }else if(phase===4 && !current){
+                    el("profile").click();phase++;
+                }else if(phase===5 && profile.count>=2 && profile.memory.size && profile.total>0 && recording){
+                    if(!firstBatch){firstBatch=profile.total;return;}
+                    if(profile.total===firstBatch)return;
+                    el("profile").click();phase++;
+                }else if(phase===6 && profile.samples.includes("hot") && profile.total>firstBatch){
+                    el("heap").click();phase++;
+                }else if(phase===7 && profile.heap.includes("Object")){
+                    send("Runtime.evaluate",{expression:"document.title='verified';setTimeout(calculate, 100)"});phase++;
+                }
+            },50);
+            </script>"#);
+            std::fs::write(dir.path().join("Main.html"), html).unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "window::panels::tests::local_debugger_stays_on_its_tab",
+                    "--nocapture",
+                ])
+                .env_remove("WEBKIT_INSPECTOR_SERVER")
+                .env_remove("WEBKIT_INSPECTOR_HTTP_SERVER")
+                .env(CHILD, "1")
+                .env(
+                    "G_RESOURCE_OVERLAYS",
+                    format!(
+                        "/org/webkit/inspector/UserInterface={}",
+                        dir.path().display()
+                    ),
+                )
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let f = Fixture::new();
+        let server = Server::start(|_| {
+            page(
+                "Ordinary",
+                &[],
+                r#"<script>
+function multiply(a,b){
+    let result=a*b;
+    return result;
+}
+function calculate(){document.title=String(multiply(6,7))}
+function hot(){let t=performance.now()+15;while(performance.now()<t)Math.random()}
+setInterval(hot,35)
+</script>"#,
+            )
+        });
+        f.load(&server.base, "Ordinary");
+        let first = f.active().view().unwrap();
+        assert!(f.browser.new_tab(WorkspaceId::Main, &server.base, false));
+        f.browser.command("next_tab");
+        let view = f.active().view().unwrap();
+        assert!(!Rc::ptr_eq(&first, &view));
+        assert!(wait_until(WAIT, || view.web.title().as_deref() == Some("Ordinary")));
+        f.browser.show_panels(&view, Some("debug"));
+        let p = panel(&view, "debug");
+        find::<gtk4::ToggleButton>(&p, Some("local-debugger"))
+            .unwrap()
+            .set_active(true);
+        assert!(
+            !webkit6::prelude::WebViewExt::settings(&first.web)
+                .unwrap()
+                .enables_developer_extras()
+        );
+        assert!(
+            wait_until(WAIT, || view.web.title().as_deref() == Some("verified")),
+            "{:?}",
+            view.web.title()
+        );
+        // The second invocation must stay suspended until the dock closes.
+        assert!(!wait_until(std::time::Duration::from_millis(500), || view
+            .web
+            .title()
+            .as_deref()
+            == Some("42")));
+        close_panels(&view);
+        assert!(wait_until(WAIT, || view.web.title().as_deref() == Some("42")));
+        assert_eq!(first.web.title().as_deref(), Some("Ordinary"));
+        assert!(
+            !webkit6::prelude::WebViewExt::settings(&view.web)
+                .unwrap()
+                .enables_developer_extras()
+        );
+    }
+    // scripts/devtools-engine-check.sh supplies the isolated engine transport.
+    #[gtk4::test]
+    #[ignore = "requires a private network namespace and a dedicated WebKit process"]
+    fn engine_breakpoints_steps_and_profiles() {
+        let addr = std::env::var("WEBKIT_INSPECTOR_HTTP_SERVER").unwrap();
+        let f = Fixture::new();
+        let server = Server::start(|_| {
+            page(
+                "Debug",
+                &[],
+                r#"<script>
+function inner(a) {
+  let value = a + 1;
+  return value;
+}
+function run() {
+  const n = inner(41);
+  document.title = String(n);
+}
+function hot() { const end=performance.now()+18; while(performance.now()<end) Math.random(); }
+setInterval(hot, 45);
+</script>"#,
+            )
+        });
+        f.load(&server.base, "Debug");
+        let view = f.active().view().unwrap();
+        f.browser.show_panels(&view, Some("debug"));
+        let book = stack(&view);
+        engine::install_for(
+            &view,
+            &book,
+            Some((view.web.uri().unwrap().to_string(), addr)),
+        );
+        let p = panel(&view, "debug");
+        let text = find::<gtk4::TextView>(&p, Some("debug-source"))
+            .unwrap()
+            .buffer();
+        let read = || text.text(&text.start_iter(), &text.end_iter(), false);
+        let click = |name| find::<gtk4::Button>(&p, Some(name)).unwrap().emit_clicked();
+        assert!(
+            wait_until(WAIT, || read().contains("inner(41)")),
+            "{}",
+            read()
+        );
+        let line = find::<gtk4::SpinButton>(&p, Some("debug-line")).unwrap();
+        line.set_value(7.);
+        click("toggle-breakpoint");
+        assert!(wait_until(WAIT, || read().contains("●")), "{}", read());
+        view.web
+            .evaluate_javascript("run()", None, None, gio::Cancellable::NONE, |_| {});
+        assert!(
+            wait_until(WAIT, || read().contains("#0   run")),
+            "{}",
+            read()
+        );
+        click("Debugger.stepInto");
+        assert!(
+            wait_until(WAIT, || read().contains("#0   inner")),
+            "{}",
+            read()
+        );
+        click("Debugger.stepOver");
+        assert!(wait_until(WAIT, || line.value_as_int() == 4), "{}", read());
+        click("Debugger.stepOut");
+        assert!(
+            wait_until(WAIT, || read().contains("#0   run")),
+            "{}",
+            read()
+        );
+        click("Debugger.resume");
+        assert!(wait_until(WAIT, || view.web.title().as_deref() == Some("42")));
+        line.set_value(7.);
+        click("toggle-breakpoint");
+        assert!(wait_until(WAIT, || !read().contains("●")));
+        book.set_visible_child_name("performance");
+        let p = panel(&view, "performance");
+        let buffer = find::<gtk4::TextView>(&p, Some("profile-output"))
+            .unwrap()
+            .buffer();
+        let result = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        let record = find::<gtk4::ToggleButton>(&p, Some("profile-record")).unwrap();
+        record.emit_clicked();
+        assert!(
+            wait_until(WAIT, || result().contains("javascript")
+                && result().contains("CPU")
+                && !result().contains("(1 samples)")),
+            "{}",
+            result()
+        );
+        if let Ok(seconds) = std::env::var("BITTER_PROFILE_TEST_SECONDS") {
+            let duration = std::time::Duration::from_secs(seconds.parse().unwrap());
+            assert!(
+                !wait_until(duration, || !record.is_active()),
+                "profiling stopped early"
+            );
+            assert!(result().contains("hot"), "{}", result());
+        }
+        record.emit_clicked();
+        assert!(
+            wait_until(WAIT, || result().contains("hot")),
+            "{}",
+            result()
+        );
+        find::<gtk4::Button>(&p, Some("heap-snapshot"))
+            .unwrap()
+            .emit_clicked();
+        assert!(
+            wait_until(WAIT, || result().contains("Object")),
+            "{}",
+            result()
+        );
+        eprintln!("Engine profile: {}", result());
+        close_panels(&view);
+    }
+    #[gtk4::test]
+    fn indexed_pages_are_bounded_and_reset_on_navigation() {
+        let f = Fixture::new();
+        let server = Server::start(|_| {
+            page(
+                "Seed",
+                &[],
+                r#"<script>
+        let r=indexedDB.open('books',1);
+        r.onupgradeneeded=()=>{let s=r.result.createObjectStore('titles');
+        for(let i=0;i<26;i++)s.put({title:'book-'+i,payload:'z'.repeat(100000)},i)};
+        r.onsuccess=()=>{r.result.close();document.title='Ready'}
+        </script>"#,
+            )
+        });
+        f.load(&server.base, "Ready");
+        let view = f.active().view().unwrap();
+        f.browser.show_panels(&view, Some("storage"));
+        let p = panel(&view, "storage");
+        let toggle = find::<gtk4::ToggleButton>(&p, Some("indexed-toggle")).unwrap();
+        toggle.set_active(true);
+        let text = find::<gtk4::TextView>(&p, Some("indexed-records"))
+            .unwrap()
+            .buffer();
+        let read = || text.text(&text.start_iter(), &text.end_iter(), false);
+        assert!(
+            wait_until(WAIT, || read().contains("book-24")),
+            "{}",
+            read()
+        );
+        assert!(read().len() < 55000 && !read().contains("book-25"));
+        find::<gtk4::Button>(&p, Some("indexed-next"))
+            .unwrap()
+            .emit_clicked();
+        assert!(wait_until(WAIT, || read().contains("book-25")
+            && !read().contains("book-24")));
+        let other = Server::start(|_| page("Empty", &[], ""));
+        f.load(&other.base, "Empty");
+        assert!(
+            wait_until(WAIT, || read().contains("No databases")),
+            "{}",
+            read()
+        );
+    }
 
+    #[gtk4::test]
+    fn native_picker_and_performance_range_share_the_dock() {
+        let f = Fixture::new();
+        let server = Server::start(|_| {
+            page(
+                "Inspect",
+                &[],
+                "<button style='position:fixed;inset:0'>Pick</button><script>performance.mark('before-capture')</script>",
+            )
+        });
+        f.load(&server.base, "Inspect");
+        let view = f.active().view().unwrap();
+        f.browser.command("inspect_element");
+        let elements = panel(&view, "elements");
+        let selector = controls(&elements)
+            .first_child()
+            .and_downcast::<gtk4::Entry>()
+            .unwrap();
+        assert!(wait_until(WAIT, || find::<gtk4::DrawingArea>(
+            view.root.upcast_ref(),
+            Some("element-picker-surface")
+        )
+        .is_some_and(|s| s.width() > 0)));
+        let surface =
+            find::<gtk4::DrawingArea>(view.root.upcast_ref(), Some("element-picker-surface"))
+                .unwrap();
+        let gesture = surface
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .flatten()
+            .find_map(|c| c.downcast::<gtk4::GestureClick>().ok())
+            .unwrap();
+        gesture.emit_by_name::<()>("released", &[&1i32, &20f64, &20f64]);
+        assert!(wait_until(WAIT, || selector.text().contains(":nth-child")));
+        assert!(surface.parent().is_none());
+        stack(&view).set_visible_child_name("performance");
+        let perf = panel(&view, "performance");
+        let record = find::<gtk4::ToggleButton>(&perf, Some("performance-record")).unwrap();
+        let text = find::<gtk4::TextView>(&perf, None).unwrap().buffer();
+        let read = || text.text(&text.start_iter(), &text.end_iter(), false);
+        assert!(wait_until(WAIT, || read().contains("before-capture")));
+        record.emit_clicked();
+        assert!(wait_until(WAIT, || read().contains("0 entries")
+            && !read().contains("before-capture")));
+        let done = Rc::new(Cell::new(false));
+        let ready = done.clone();
+        view.web.evaluate_javascript(
+            "performance.mark('during-capture'); true",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |result| ready.set(result.is_ok()),
+        );
+        assert!(wait_until(WAIT, || done.get()));
+        record.emit_clicked();
+        assert!(wait_until(WAIT, || read().contains("during-capture")));
+        assert!(!read().contains("before-capture"));
+        f.browser.command("devtools");
+        assert!(!view.recording.get());
+    }
     /// The panels' stack of a tab view.
     fn stack(view: &TabView) -> gtk4::Stack {
         view.panels.borrow().as_ref().unwrap().stack.clone()
@@ -1011,7 +1340,10 @@ pub(super) mod tests {
     #[gtk4::test]
     fn the_panel_header_and_request_split_fit_both_dock_positions() {
         let f = Fixture::new();
-        f.window.window.set_size_request(1400, 900);
+        // Give the horizontal split its 1050px without requesting a window
+        // wider than the default Weston kiosk output (1280 × 1024).
+        f.window.window.set_size_request(1200, 900);
+        f.browser.command("toggle_sidebar");
         let site = Server::start(|_| page("Layout", &[], "<p>Layout</p>"));
         f.load(&site.base, "Layout");
         let view = f.active().view().unwrap();
@@ -1023,7 +1355,7 @@ pub(super) mod tests {
             .unwrap();
         let chooser = find::<gtk4::DropDown>(frame.upcast_ref(), Some("devtools-chooser")).unwrap();
         let split = find::<gtk4::Paned>(&panel(&view, "network"), Some("network-split")).unwrap();
-        let inspect = toolbar_button(&view, "devtools-inspector");
+        let inspect = toolbar_button(&view, "devtools-move");
         let close = toolbar_button(&view, "devtools-close");
         let fits = || {
             let a = header.hadjustment();
@@ -1070,7 +1402,7 @@ pub(super) mod tests {
         f.browser.command("inspector_side");
         assert!(wait_until(WAIT, || fits()
             && !chooser.is_visible()
-            && inspect.label().as_deref() == Some("Web Inspector")));
+            && inspect.label().as_deref() == Some("Move dock")));
     }
 
     #[gtk4::test]
@@ -1166,7 +1498,7 @@ pub(super) mod tests {
             move |reply| done.set(reply.is_ok_and(|v| v.to_boolean())),
         );
         assert!(wait_until(WAIT, || checked.get()));
-        let full = find::<gtk4::Button>(&page, Some("css-full-inspector")).unwrap();
+        let full = find::<gtk4::Label>(&page, Some("css-incomplete")).unwrap();
         assert!(!full.is_visible());
         screenshot("cascade");
         view.stylesheets.clear();
@@ -1754,12 +2086,10 @@ pub(super) mod tests {
     }
 
     /// DEV-08.1: the panels open in the tab's dock with the tab and size
-    /// they had last, the Web Inspector takes their place from their
-    /// toolbar, and a restart on the same profile finds both again.
+    /// they had last and a restart on the same profile finds both again.
     #[gtk4::test]
     fn the_panels_dock_and_keep_their_tab_and_size_after_a_restart() {
         let f = Fixture::new();
-        // WebKit docks the inspector only beside a page that has room.
         f.window.window.set_size_request(1200, 900);
         let site = Server::start(|_| page("Docked", &[], "<p>docked</p>"));
         f.load(&site.base, "Docked");
@@ -1789,7 +2119,7 @@ pub(super) mod tests {
             .abs()
             < 0.02));
 
-        // The Web Inspector takes the dock from the panels, at their size.
+        // Switching panels keeps the same dock and recorder.
         let previous = stack(&view);
         let frame = view.panels.borrow().as_ref().unwrap().frame.clone();
         let preserve = find::<gtk4::CheckButton>(frame.upcast_ref(), None).unwrap();
@@ -1809,32 +2139,15 @@ pub(super) mod tests {
             false
         )
         .contains("keep-this-message")));
-        toolbar_button(&view, "devtools-inspector").emit_clicked();
+        stack(&view).set_visible_child_name("debug");
         assert!(view.recording.get());
-        let inspector = view.web.inspector().unwrap();
-        assert!(
-            wait_until(WAIT, || view.dock.end_child().is_some()
-                && view.dock.end_child()
-                    == inspector.web_view().map(|web| web.upcast())),
-            "the inspector did not dock"
-        );
-        assert!(
-            wait_until(WAIT, || placed(&view, 0.5)),
-            "share {}",
-            share(&view)
-        );
-
-        // And the panels take it back; the inspector closes.
+        stack(&view).set_visible_child_name("storage");
         f.browser.command("diagnostics");
         assert!(panels_docked(&view));
-        assert!(wait_until(WAIT, || !inspector
-            .web_view()
-            .is_some_and(|web| web.is_visible())));
         assert_eq!(stack(&view), previous);
         assert!(preserve.is_active());
         assert!(render(log, false, "keep-this-message", false).contains("keep-this-message"));
-        // WebKit's word that the inspector closed leaves the panels alone.
-        wait_until(Duration::from_millis(500), || false);
+
         assert!(panels_docked(&view));
         assert_eq!(
             stack(&view).visible_child_name().as_deref(),
@@ -1882,12 +2195,11 @@ pub(super) mod tests {
     /// DEV-08.2: Show Console, Show Network and Show Storage open the dock
     /// on their panel and move the focus into it, from the command palette
     /// and from their keys, whether the dock is closed, open on another
-    /// panel or held by the Web Inspector. Open Bitter DevTools keeps
+    /// panel. Open Bitter DevTools keeps
     /// opening the panel shown last.
     #[gtk4::test]
     fn each_panel_opens_from_the_palette_and_from_its_shortcut() {
         let f = Fixture::new();
-        // WebKit docks the inspector only beside a page that has room.
         f.window.window.set_size_request(1200, 900);
         let site = Server::start(|_| page("Panels", &[], "<p>panels</p>"));
         f.load(&site.base, "Panels");
@@ -1947,24 +2259,10 @@ pub(super) mod tests {
         );
         assert!(shows("storage"));
 
-        // The Web Inspector gives the dock back to the panel asked for,
-        // once it has docked. One still opening when the test ends and
-        // its page's process is ended crashes WebKitGTK 2.52 (BACKLOG.md,
-        // "Engine limits").
-        toolbar_button(&view, "devtools-inspector").emit_clicked();
-        assert!(view.panels.borrow().is_some());
-        let inspector = view.web.inspector().unwrap();
-        assert!(
-            wait_until(WAIT, || view.dock.end_child().is_some()
-                && view.dock.end_child()
-                    == inspector.web_view().map(|web| web.upcast())),
-            "the inspector did not dock"
-        );
+        f.browser.command("inspect_element");
+        assert!(shows("elements"));
         f.browser.command("show_network");
         assert!(shows("network"));
-        assert!(wait_until(WAIT, || !inspector
-            .web_view()
-            .is_some_and(|web| web.is_visible())));
         close_panels(&view);
 
         // From the keys, as the application's accelerators. The window

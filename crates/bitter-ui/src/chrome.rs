@@ -179,7 +179,9 @@ impl Chrome {
         sidebar.edge.set_width_request(EDGE);
         sidebar
             .edge
-            .update_property(&[gtk4::accessible::Property::Label("Show sidebar")]);
+            .update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+                "Show sidebar",
+            ))]);
         let toolbar = Panel::new(toolbar, "toolbar", gtk4::RevealerTransitionType::SlideDown);
         toolbar.revealer.set_reveal_child(true);
         toolbar.frame.set_orientation(gtk4::Orientation::Vertical);
@@ -187,7 +189,9 @@ impl Chrome {
         toolbar.edge.set_height_request(EDGE);
         toolbar
             .edge
-            .update_property(&[gtk4::accessible::Property::Label("Show toolbar")]);
+            .update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+                "Show toolbar",
+            ))]);
 
         let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         column.append(&toolbar.revealer);

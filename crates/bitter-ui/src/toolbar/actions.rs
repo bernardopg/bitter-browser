@@ -59,9 +59,13 @@ impl Actions {
             "view-refresh-symbolic"
         });
         self.loading.set(loading);
-        let label = if loading { "Stop loading" } else { "Reload" };
+        let label = if loading {
+            crate::i18n::tr("Stop loading")
+        } else {
+            "Reload"
+        };
         let tooltip = if loading {
-            "Stop loading (Escape)".to_owned()
+            crate::i18n::tr("Stop loading (Escape)").to_owned()
         } else {
             crate::commands::tooltip("Reload", "refresh")
         };

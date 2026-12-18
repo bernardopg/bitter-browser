@@ -73,7 +73,9 @@ pub fn message(site: &str, request: &Request) -> String {
         }
         Request::Automatic(_) => "access your device".to_owned(),
     };
-    format!("{site} wants to {wants}")
+    crate::i18n::tr("{site} wants to {wants}")
+        .replace("{wants}", crate::i18n::tr(&wants))
+        .replace("{site}", site)
 }
 
 pub fn icon(request: &Request) -> &'static str {
@@ -118,11 +120,11 @@ impl PermissionBar {
             .css_classes(["heading"])
             .build();
         let block = gtk4::Button::builder()
-            .label("Block")
+            .label(crate::i18n::tr("Block"))
             .css_classes(["pill"])
             .build();
         let allow = gtk4::Button::builder()
-            .label("Allow")
+            .label(crate::i18n::tr("Allow"))
             .css_classes(["pill", "suggested-action"])
             .build();
         let content = gtk4::Box::builder()
@@ -133,7 +135,9 @@ impl PermissionBar {
         content.append(&label);
         content.append(&block);
         content.append(&allow);
-        content.update_property(&[gtk4::accessible::Property::Label("Permission request")]);
+        content.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Permission request",
+        ))]);
         let revealer = gtk4::Revealer::builder()
             .transition_type(gtk4::RevealerTransitionType::SlideDown)
             .transition_duration(160)

@@ -138,15 +138,8 @@ fn check(bubblewrap: &Path) -> Result<(), String> {
 /// What a person reads when `preflight` failed: the heading and the text.
 pub fn explanation(reason: &str) -> (&'static str, String) {
     (
-        "Web pages cannot be confined on this system",
-        format!(
-            "Bitter Browser runs every page in a sandbox made with bubblewrap, \
-             and does not run pages without it. bubblewrap could not make one:\
-             \n\n{reason}\n\n\
-             This usually means that unprivileged user namespaces are turned \
-             off on this system, or that the browser runs in a container that \
-             forbids them."
-        ),
+        crate::i18n::tr("Web pages cannot be confined on this system"),
+        crate::i18n::tr("Bitter Browser runs every page in a sandbox made with bubblewrap, and does not run pages without it. bubblewrap could not make one:\n\n{reason}\n\nThis usually means that unprivileged user namespaces are turned off on this system, or that the browser runs in a container that forbids them.").replace("{reason}",reason),
     )
 }
 

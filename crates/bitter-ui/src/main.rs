@@ -12,9 +12,11 @@ mod downloads;
 mod find_bar;
 mod headless;
 mod https_only;
+mod i18n;
 mod inspect;
 mod internal_pages;
 mod keyring;
+mod local_inspector;
 mod navigation;
 mod preferences;
 mod profile_gate;
@@ -54,6 +56,12 @@ fn main() -> gtk4::glib::ExitCode {
     // it may only be changed while the process has one thread.
     // SAFETY: nothing has started a thread yet.
     let dropped = unsafe { sandbox::prepare_environment() };
+    // SAFETY: still single threaded, before WebKit initializes.
+    let _inspector_resources = unsafe { local_inspector::prepare() };
+    // SAFETY: still single-threaded, before GTK or WebKit reads LANGUAGE.
+    unsafe {
+        std::env::set_var("LANGUAGE", ["en_US:en", "pt_BR:pt"][i18n::selected()]);
+    }
     // Every window, also the ones WebKit makes (the Web Inspector's), gets
     // the application ID as its X11 class and Wayland app ID, so the
     // desktop shows them with the browser's name and icon; the desktop file

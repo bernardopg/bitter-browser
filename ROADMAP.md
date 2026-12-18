@@ -26,7 +26,7 @@ every release is experimental, and the documentation says so.
 
 | Area | State |
 | --- | --- |
-| Browsing | Profiles, tabs in two workspaces with folders and pins, split view, memory saver, layout densities and Zen Mode, private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs, a hosted Web Inspector, editable shortcuts, a New Tab page, printing. |
+| Browsing | Profiles, tabs in five workspaces with folders and pins, split view, memory saver, layout densities and Zen Mode, private tabs, session restore, address suggestions, find, zoom per site, full screen, downloads and uploads, pop-ups as tabs, a hosted Web Inspector, editable shortcuts, a New Tab page, printing. |
 | Privacy and security | Per-site permissions with expiry, ad and tracker blocking, HTTPS-only mode, tracking prevention, third-party cookie policy, a written and enforced navigation policy, clearing browsing data. No sandbox review and no independent review yet. |
 | Data | Profiles with SQLCipher-encrypted databases, keys in the system keyring or behind a password, locked XDG directories, versioned migrations. Website data kept by WebKit is separate per profile and not encrypted. |
 | Packaging | Offline Flatpak, `.deb`, `.rpm` and a portable archive for x86-64 and aarch64, a signed pacman repository, three AUR packages, signed APT and RPM repositories, signed tags, SBOMs, checksums and provenance attestations. |
@@ -46,10 +46,9 @@ supported. No production readiness or security audit is implied.
 1. **Close P0 before starting new P1 features.** Most open tasks are P0, and
    most of those are one or two verifications away from done; each one left open
    keeps a release gate unsigned.
-2. **Security evidence first.** The browser ships in five package formats
-   on two architectures and nobody has checked that WebKit's sandbox is
-   active in each of them. SEC-01 is the only P0 task that was never
-   started, and SEC-09 cannot close without it.
+2. **Security evidence first.** Keep the [sandbox matrix](docs/sandbox.md)
+   current whenever a package, runtime or permission changes. SEC-09
+   still requires independent review.
 3. **Verify the packages people install**, not only the development build:
    Flatpak, portals, upgrade and uninstall.
 4. **Accessibility and localization before the release candidate.** String
@@ -95,6 +94,8 @@ old one.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-18 | Use the native Bitter DevTools dock for every entry point. Retire the separate WebKit frontend and its handoff button in DEV-08.1. | Owner request for a consistent interface. Native Debug filters recorded messages. Breakpoints, stepping and CPU profiling remain unavailable. |
+| 2026-12-18 | Keep the Flatpak bundle test-only after SEC-01.7. | The nested sandbox depends on the portal finding the installation. Portal and update coverage remain incomplete. |
 | 2026-12-17 | Release 0.9.2 ships before M2 closes, with Bitter DevTools in the dock, DEV-11.1 to DEV-12.2 and the HTTPS-only fixes of SEC-10. M2 takes 0.9.3 and M3 0.9.4; M4 stays 0.10.0. Open DEV tasks stay open against their acceptance. | Owner decision: the merged DevTools work and the HTTPS-only fixes should reach users without waiting for the rest of M2 (SEC-01.7 and the Flatpak checks). |
 | 2026-12-17 | Add M8 (DEV-11 through DEV-20), starting DEV-11.1 early. Keep M2–M7 release gates and dates. | The owner requested the ten follow-ups from the DevTools comparison, starting with visual inspection. Engine-dependent profiling needs evidence before a feature commitment. |
 | 2026-12-17 | Prioritize DEV-08.5 and preparation of the DEV-10.1 guide ahead of keyboard and screen reader work. Keep the verification and publication gates. | The owner asked to focus this iteration on visual finish and documentation. |

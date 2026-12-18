@@ -47,11 +47,13 @@ fn paint(cr: &gtk4::cairo::Context, data: &Value, scale: f64, width: f64, height
 pub(super) fn toggle(view: &Rc<TabView>, selector: &gtk4::Entry) -> gtk4::ToggleButton {
     let button = gtk4::ToggleButton::builder()
         .icon_name("view-grid-symbolic")
-        .tooltip_text("Toggle layout overlay on the page")
+        .tooltip_text(crate::i18n::tr("Toggle layout overlay on the page"))
         .build();
     button.set_widget_name("layout-toggle");
     button.add_css_class("flat");
-    button.update_property(&[gtk4::accessible::Property::Label("Layout overlay")]);
+    button.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+        "Layout overlay",
+    ))]);
     let weak = Rc::downgrade(view);
     let layer = RefCell::new(None::<gtk4::DrawingArea>);
     let field = selector.downgrade();
