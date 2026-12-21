@@ -381,3 +381,17 @@ next. A record has these sections:
 
 Give the owner the record's path and the manual checklist when the release
 is done.
+
+## Canonical website URL on Hostinger
+
+On 2026-12-20 we fixed broken CSS and JavaScript under
+`bebitterbebetter.com.br/browser/`. The site uses root-relative assets.
+Keep the redirect in `site/.htaccess` as well as BeBitter's parent rule.
+Hostinger can give the nested document root its own rewrite context.
+
+Only GET and HEAD on the parent domain and its www alias should redirect.
+Strip the browser prefix, preserve the escaped path and query, and return
+301 to `https://browser.bebitterbebetter.com.br/`. Keep the subdomain's
+installer and download redirects intact. After a site build, compare the
+output .htaccess with the source. After deployment, check both slash forms,
+a deep link with a query, and CSS and JavaScript on the canonical host.

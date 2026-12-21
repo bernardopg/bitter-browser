@@ -1,6 +1,13 @@
 # Bitter Browser website (Apache on Hostinger).
 Options -Indexes
 RewriteEngine On
+RewriteOptions AllowNoSlash
+# Keep the original escaped path when accessed through the parent site.
+RewriteCond %{HTTP_HOST} ^(www\.)?bebitterbebetter\.com\.br(:[0-9]+)?$ [NC]
+RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+RewriteCond %{THE_REQUEST} ^[A-Z]+\s/+browser(?:/([^?\s]*))?(?:\?|\s)
+RewriteRule ^ https://browser.bebitterbebetter.com.br/%1 [R=301,L,NE]
+
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
