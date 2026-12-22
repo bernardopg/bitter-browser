@@ -325,8 +325,8 @@ that is already watching a tab shares the log. The Console's and the
 Network panel's **Clear** empty only the panel, and the client keeps
 reading every message and request.
 
-- **Console** lists each message with its level, source, time and repeat
-  count; adjacent identical messages from the same source make one row.
+- **Console** lists each message with its level, source and repeat count,
+  and its time when you hover over it; adjacent identical messages from the same source make one row.
   A long message shows its first line: press Enter or double-click the
   row for all of it. Filter by text or source, and choose the levels in
   the **All Levels** menu. Ctrl+C or the row's menu copies a message;
@@ -334,7 +334,8 @@ reading every message and request.
   JavaScript and press Enter to evaluate it: the command and its result
   appear in the panel only. Up and Down recall commands. Only execute
   code you trust.
-- **Network** lists each request with its address, method, status, type,
+- **Network** lists each request with its file name (hover over it for
+  the address), method, status, type,
   initiator, size, time and a waterfall bar. Errors and 4xx answers carry
   an icon and a color; a request with no answer says *Failed*, and one
   the browser blocked after a redirect (a content filter, a blocked
@@ -380,8 +381,9 @@ reading every message and request.
   **Computed** shows the final values, including the effects of inheritance
   and animations. A warning appears when the list is
   incomplete, for example after clearing data, for unavailable responses,
-  advanced nesting or container queries. The compact panel inspects up to
-  3,000 rules and displays up to 120 declarations. It reads up to 4 MiB
+  advanced nesting or container queries. The panel inspects up to
+  200,000 rules for at most 0.6 seconds and displays up to 600
+  declarations, the ones that win first. It reads up to 4 MiB
   of cross-origin UTF-8 CSS per snapshot, at most 2 MiB per response.
   Select a declaration to copy it into the editor. Press Enter or the
   check mark to apply an inline style.
@@ -398,7 +400,8 @@ reading every message and request.
   [layout overlay](developer-tools.md#inspect-the-layout-on-the-page)
   with grid lines, area names or flex axes.
 - **Storage** lists the site's cookies, local storage or session
-  storage; choose the area at the left of its toolbar. Cookies come from
+  storage; choose the area at the left of its toolbar, where each says how
+  many entries it holds. Cookies come from
   the browser's cookie store, so cookies that scripts cannot read
   (`HttpOnly`) are listed too, with domain, path, expiry and the
   `HttpOnly`, `Secure` and `SameSite` flags. Choose a row to put it in

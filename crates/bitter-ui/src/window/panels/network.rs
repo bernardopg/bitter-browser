@@ -591,8 +591,8 @@ fn column(
     });
     let column = gtk4::ColumnViewColumn::new(Some(crate::i18n::tr(title)), Some(factory));
     match title {
-        "Status" => column.set_fixed_width(94),
-        "Time" | "Method" => column.set_fixed_width(76),
+        "Status" => column.set_fixed_width(86),
+        "Time" | "Method" => column.set_fixed_width(66),
         _ => {}
     }
     column.set_resizable(true);
@@ -608,12 +608,8 @@ fn text_column(
     text: impl Fn(&Row) -> (String, String) + 'static,
 ) -> gtk4::ColumnViewColumn {
     let text = Rc::new(text);
-    let is_name = title == "Name";
     column(network, title, move || {
         let label = cell_label(classes, end);
-        if is_name {
-            label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
-        }
         let shown = label.clone();
         let text = text.clone();
         (
@@ -1405,9 +1401,9 @@ pub(super) fn panel(
     });
 
     // The columns.
-    let name = text_column(&network, "Name", &["monospace"], false, |row| {
+    let name = text_column(&network, "Name", &[], false, |row| {
         (
-            row.url.clone(),
+            file_name(&row.url),
             match &row.error {
                 Some(error) => format!("{}\n{error}", row.url),
                 None => row.url.clone(),
@@ -1420,14 +1416,14 @@ pub(super) fn panel(
     list.append_column(&text_column(
         &network,
         "Method",
-        &["monospace"],
+        &["caption"],
         false,
         |row| (row.method.clone(), String::new()),
     ));
     list.append_column(&column(&network, "Status", || {
         let cell = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         let icon = gtk4::Image::new();
-        icon.set_pixel_size(16);
+        icon.set_pixel_size(12);
         let label = cell_label(&["numeric"], false);
         cell.append(&icon);
         cell.append(&label);
@@ -1535,7 +1531,7 @@ pub(super) fn panel(
             }),
         )
     });
-    waterfall.set_fixed_width(150);
+    waterfall.set_fixed_width(130);
 
     scroll.hadjustment().connect_page_size_notify(glib::clone!(
         #[weak]

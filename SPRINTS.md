@@ -45,6 +45,8 @@ uninstall, targets.**
   on 2026-12-22: `a_list_the_page_colors_is_drawn_in_its_colors`.
 - [x] DEV-08.6 — Elements shows the whole document (owner request). Done on
   2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`.
+- [x] DEV-08.7 — Every panel on real sites (owner request). Done on
+  2026-12-22: a review on 16 sites and the tests its task names.
 - [ ] Release 0.9.4. M3 review.
 
 ## Planned

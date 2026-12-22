@@ -21,7 +21,7 @@ const CLIP: usize = 1 << 20;
 const CELL_CHARS: usize = 256;
 const TOOLTIP_CHARS: usize = 2048;
 
-/// The storage areas, in the order of the panel's drop-down.
+/// The storage areas, in the order of the panel's buttons.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Area {
     Cookies,
@@ -198,7 +198,7 @@ fn storage_entries(reply: &str) -> Result<Vec<Entry>, String> {
 struct StoragePanel {
     web: glib::WeakRef<webkit6::WebView>,
     page: gtk4::Box,
-    area: gtk4::DropDown,
+    areas: [gtk4::ToggleButton; AREAS.len()],
     name: gtk4::Entry,
     value: gtk4::Entry,
     expiry: gtk4::Entry,
@@ -215,9 +215,64 @@ struct StoragePanel {
 
 impl StoragePanel {
     fn area(&self) -> Area {
-        AREAS
-            .get(self.area.selected() as usize)
-            .map_or(Area::Cookies, |(area, _)| *area)
+        self.areas
+            .iter()
+            .zip(AREAS)
+            .find(|(button, _)| button.is_active())
+            .map_or(Area::Cookies, |(_, (area, _))| area)
+    }
+
+    /// Says on each area's button how much it holds, so an empty list
+    /// does not hide what the site keeps elsewhere.
+    fn count(self: &Rc<Self>) {
+        let Some(web) = self.web.upgrade() else {
+            return;
+        };
+        let uri = web.uri();
+        let weak = Rc::downgrade(self);
+        let same = move || {
+            weak.upgrade()
+                .filter(|panel| panel.web.upgrade().and_then(|web| web.uri()) == uri)
+        };
+        let label = |button: &gtk4::ToggleButton, (_, name): (Area, &str), count: u64| {
+            button.set_label(&format!("{} ({count})", crate::i18n::tr(name)));
+        };
+        let check = same.clone();
+        web.evaluate_javascript(
+            "JSON.stringify([localStorage.length, sessionStorage.length])",
+            Some(INSPECTION_WORLD),
+            None,
+            gio::Cancellable::NONE,
+            move |reply| {
+                let counts = reply
+                    .ok()
+                    .and_then(|value| serde_json::from_str::<[u64; 2]>(&value.to_str()).ok());
+                if let (Some(panel), Some([local, session])) = (check(), counts) {
+                    label(&panel.areas[1], AREAS[1], local);
+                    label(&panel.areas[2], AREAS[2], session);
+                }
+            },
+        );
+        let (Some(host), Some(manager)) = (
+            self.host(),
+            self.session().and_then(|session| session.cookie_manager()),
+        ) else {
+            return;
+        };
+        manager.all_cookies(gio::Cancellable::NONE, move |result| {
+            if let (Some(panel), Ok(cookies)) = (same(), result) {
+                let count = cookies
+                    .into_iter()
+                    .filter(|cookie| {
+                        cookie
+                            .clone()
+                            .domain()
+                            .is_some_and(|domain| covers(&domain, &host))
+                    })
+                    .count();
+                label(&panel.areas[0], AREAS[0], count as u64);
+            }
+        });
     }
 
     /// The host of the tab's page, if it shows a web page.
@@ -278,6 +333,7 @@ impl StoragePanel {
 
     /// Reads the area shown.
     fn read(self: &Rc<Self>) {
+        self.count();
         match self.area() {
             Area::Cookies => self.read_cookies(),
             area => self.run_script(area, "read"),
@@ -320,6 +376,7 @@ impl StoragePanel {
         let Some(web) = self.web.upgrade() else {
             return;
         };
+        let changed = action != "read";
         let args = json!({
             "panel": "Storage",
             "area": area.script_name(),
@@ -345,6 +402,9 @@ impl StoragePanel {
                         .map_err(|error| error.message().to_owned())
                         .and_then(|value| storage_entries(&value.to_str())),
                 );
+                if changed {
+                    panel.count();
+                }
             },
         );
     }
@@ -659,16 +719,42 @@ fn table(selection: &gtk4::SingleSelection) -> (gtk4::ColumnView, Vec<gtk4::Colu
     (view, columns)
 }
 
+/// The panel's page and the parts the IndexedDB browser shares or takes
+/// the place of.
+pub(super) struct StoragePage {
+    pub page: gtk4::Box,
+    /// The one row of controls: the areas, then the tools of the area.
+    pub bar: gtk4::Box,
+    /// The buttons of the areas, one group.
+    pub areas: gtk4::Box,
+    /// What belongs to cookies, local and session storage only.
+    pub own: Vec<gtk4::Widget>,
+}
+
 /// Builds the Storage panel of a tab.
-pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
+pub(super) fn storage_panel(view: &Rc<TabView>) -> StoragePage {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let bar = toolbar();
-    let area = gtk4::DropDown::from_strings(&AREAS.map(|(_, label)| crate::i18n::tr(label)));
-    area.set_widget_name("storage-area");
-    area.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+    let group = gtk4::Box::builder()
+        .spacing(2)
+        .accessible_role(gtk4::AccessibleRole::Group)
+        .build();
+    group.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
         "Storage area",
     ))]);
-    bar.append(&area);
+    let areas = AREAS.map(|(area, label)| {
+        let button = gtk4::ToggleButton::with_label(crate::i18n::tr(label));
+        button.add_css_class("flat");
+        button.set_widget_name(&format!("storage-area-{}", area.script_name()));
+        group.append(&button);
+        button
+    });
+    for button in &areas[1..] {
+        button.set_group(Some(&areas[0]));
+    }
+    areas[0].set_active(true);
+    bar.append(&group);
+    bar.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
     let refresh = icon_button("view-refresh-symbolic", "Refresh");
     refresh.set_widget_name("storage-refresh");
     bar.append(&refresh);
@@ -688,9 +774,7 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     expiry.set_tooltip_text(Some(crate::i18n::tr(
         "Expires in local time. Leave empty for a session cookie.",
     )));
-    let save = icon_button("document-save-symbolic", "Save");
-    save.remove_css_class("flat");
-    save.add_css_class("suggested-action");
+    let save = gtk4::Button::with_label(crate::i18n::tr("Save"));
     save.set_widget_name("storage-save");
     let remove = icon_button("user-trash-symbolic", "Remove");
     remove.set_widget_name("storage-remove");
@@ -726,13 +810,26 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
     content.add_named(&failed, Some("failed"));
     let retry = empty_action(&failed, "Try Again");
     page.append(&scrolling(&bar));
-    page.append(&scrolling(&editor));
     page.append(&content);
+    let editor = scrolling(&editor);
+    editor.add_css_class("devtools-footer");
+    page.append(&editor);
+    let parts = StoragePage {
+        page: page.clone(),
+        bar,
+        areas: group,
+        own: vec![
+            refresh.clone().upcast(),
+            clear.clone().upcast(),
+            content.clone().upcast(),
+            editor.upcast(),
+        ],
+    };
 
     let panel = Rc::new(StoragePanel {
         web: view.web.downgrade(),
         page: page.clone(),
-        area: area.clone(),
+        areas: areas.clone(),
         name: name.clone(),
         value: value.clone(),
         expiry: expiry.clone(),
@@ -789,12 +886,16 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
             }
         });
     }
-    let weak = Rc::downgrade(&panel);
-    area.connect_selected_notify(move |_| {
-        if let Some(panel) = weak.upgrade() {
-            panel.area_changed();
-        }
-    });
+    for button in &areas {
+        let weak = Rc::downgrade(&panel);
+        button.connect_toggled(move |button| {
+            if button.is_active()
+                && let Some(panel) = weak.upgrade()
+            {
+                panel.area_changed();
+            }
+        });
+    }
     panel.area_changed();
     let weak = Rc::downgrade(&panel);
     page.connect_map(move |_| {
@@ -828,7 +929,7 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> gtk4::Box {
             web.disconnect(id);
         }
     });
-    page
+    parts
 }
 
 #[cfg(test)]
@@ -864,8 +965,8 @@ mod tests {
         let stack = view.panels.borrow().as_ref().unwrap().stack.clone();
         stack.set_visible_child_name("storage");
         let page = stack.child_by_name("storage").unwrap();
-        let index = AREAS.iter().position(|(a, _)| *a == area).unwrap();
-        named::<gtk4::DropDown>(&page, "storage-area").set_selected(index as u32);
+        let button = format!("storage-area-{}", area.script_name());
+        named::<gtk4::ToggleButton>(&page, &button).set_active(true);
         page
     }
 
@@ -990,6 +1091,40 @@ mod tests {
             }
             adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
         }
+    }
+
+    /// An empty list does not hide what the other areas hold.
+    #[gtk4::test]
+    fn each_storage_area_says_how_much_it_holds() {
+        let f = Fixture::new();
+        let site = Server::start(|_| {
+            page(
+                "Counts",
+                &[],
+                "<script>localStorage.a = 1; localStorage.b = 2; sessionStorage.c = 3</script>",
+            )
+        });
+        f.load(&site.base, "Counts");
+        let panel = open(&f, Area::Cookies);
+        let label = |area: &str| {
+            named::<gtk4::ToggleButton>(&panel, &format!("storage-area-{area}"))
+                .label()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(wait_until(WAIT, || label("cookies") == "Cookies (0)"
+            && label("local") == "Local storage (2)"
+            && label("session") == "Session storage (1)"));
+        open(&f, Area::Local);
+        save(&panel, "new", "value", "");
+        assert!(wait_until(WAIT, || label("local") == "Local storage (3)"));
+        // IndexedDB takes the place of the list and of the fields.
+        let fields = named::<gtk4::Entry>(&panel, "storage-name");
+        let _ = wait_until(Duration::from_millis(200), || fields.is_mapped());
+        named::<gtk4::ToggleButton>(&panel, "indexed-toggle").set_active(true);
+        assert!(!fields.is_mapped());
+        open(&f, Area::Session);
+        assert!(wait_until(WAIT, || rows(&panel).len() == 1));
     }
 
     /// DEV-06.1: the site's cookies come from the engine's store, with
@@ -1141,7 +1276,7 @@ mod tests {
             == Some("empty")));
 
         // Session storage: the tab's own, kept over a reload.
-        named::<gtk4::DropDown>(&page, "storage-area").set_selected(2);
+        named::<gtk4::ToggleButton>(&page, "storage-area-session").set_active(true);
         assert!(wait_until(WAIT, || row(&page, "kept").is_some()));
         save(&page, "tab", "only", "");
         assert!(wait_until(WAIT, || row(&page, "tab").is_some()));

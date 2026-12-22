@@ -26,6 +26,11 @@ All notable changes to Bitter Browser are documented here. The format follows
   their attributes, text, comments and closing tags, in color and indented.
   Several branches can be open at once, and they stay open on a refresh.
   See [the guide](docs/developer-tools.md#read-the-pages-html).
+- *Bitter DevTools* is smaller and tidier in every panel: one size of text,
+  lower rows and toolbars, and fewer lines of buttons. Requests, sources
+  and performance entries are named by their file; hover over one for its
+  address. Each area of *Storage* says how many entries it holds, and the
+  fields for editing sit below the list.
 - On openSUSE Tumbleweed the one-line installer installs the `.rpm` and adds
   its signed repository, so `zypper dup` updates the browser. It replaces
   the portable copy that earlier installers put there; the profile stays.
@@ -33,6 +38,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- Letters in *Bitter DevTools* are no longer cut at the top on screens
+  drawn by the graphics card.
+- *Elements* finds the rules of an element on sites with large style
+  sheets, such as YouTube, and lists the ones that win first. It stopped
+  after 3,000 rules and could leave them out.
+- The Console applies the format marks of `console.log`, such as `%s` and
+  `%c`, instead of showing them.
 - An edit in *Elements* is no longer lost when the dock changes size before
   the page answers.
 - An empty field or a wrong selector in *Elements* is no longer listed as an

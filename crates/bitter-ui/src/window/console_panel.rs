@@ -500,17 +500,37 @@ impl Drop for Console {
     }
 }
 
+/// Where a message comes from, as a row has room for it: the file's name
+/// with the line and column of `address:line:column`.
+fn short_source(source: &str) -> String {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let mut address = source;
+    let mut numbers = 0;
+    while numbers < 2
+        && let Some((rest, number)) = address.rsplit_once(':')
+        && digits(number)
+        // A port ends the host, not the file.
+        && rest.split("://").nth(1).is_some_and(|rest| rest.contains('/'))
+    {
+        address = rest;
+        numbers += 1;
+    }
+    let name = super::panels::file_name(address);
+    let name = name.split('?').next().unwrap_or_default();
+    format!("{name}{}", &source[address.len()..])
+}
+
 /// The widgets of a row, made once and filled for each line it shows: the
-/// level's icon, the expander, the message, the repeat count, the source
-/// and the time. A click on the source opens Debug of `view`.
+/// level's icon, the expander, the message, the repeat count and the
+/// source. A click on the source opens Debug of `view`.
 fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("devtools-row");
     let icon = gtk4::Image::builder()
-        .pixel_size(16)
-        .width_request(16)
+        .pixel_size(12)
+        .width_request(12)
         .valign(gtk4::Align::Start)
-        .margin_top(2)
+        .margin_top(3)
         .build();
     let expander = gtk4::Button::builder()
         .icon_name("pan-end-symbolic")
@@ -544,7 +564,7 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let source_text = gtk4::Label::builder()
         .xalign(1.0)
         .ellipsize(gtk4::pango::EllipsizeMode::Middle)
-        .max_width_chars(36)
+        .max_width_chars(28)
         .build();
     source_text.add_css_class("caption");
     let source = gtk4::Button::builder()
@@ -554,24 +574,22 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     source.add_css_class("flat");
     source.add_css_class("devtools-source");
     let tab = view.clone();
-    let location = source_text.clone();
+    let shown = item.downgrade();
     source.connect_clicked(move |_| {
         if let Some(view) = tab.upgrade()
             && let Some(panels) = view.panels.borrow().as_ref()
         {
-            super::panels::debug::open(&panels.stack, &location.text());
+            let line = shown.upgrade().and_then(|item| item.item());
+            let source = line.map(|line| super::panel_list::row::<Line>(&line).source);
+            super::panels::debug::open(&panels.stack, &source.unwrap_or_default());
         }
     });
-    let time = gtk4::Label::builder().valign(gtk4::Align::Start).build();
-    time.add_css_class("caption");
-    time.add_css_class("numeric");
     for widget in [
         icon.upcast_ref::<gtk4::Widget>(),
         expander.upcast_ref(),
         message.upcast_ref(),
         count.upcast_ref(),
         source.upcast_ref(),
-        time.upcast_ref(),
     ] {
         row.append(widget);
     }
@@ -587,16 +605,15 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         child = widget.next_sibling();
         parts.push(widget);
     }
-    let [icon, expander, message, count, source, time] = parts.as_slice() else {
+    let [icon, expander, message, count, source] = parts.as_slice() else {
         return;
     };
-    let (Some(icon), Some(expander), Some(message), Some(count), Some(source), Some(time)) = (
+    let (Some(icon), Some(expander), Some(message), Some(count), Some(source)) = (
         icon.downcast_ref::<gtk4::Image>(),
         expander.downcast_ref::<gtk4::Button>(),
         message.downcast_ref::<gtk4::Label>(),
         count.downcast_ref::<gtk4::Label>(),
         source.downcast_ref::<gtk4::Button>(),
-        time.downcast_ref::<gtk4::Label>(),
     ) else {
         return;
     };
@@ -659,14 +676,17 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         message.set_wrap(false);
         message.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     }
-    message.set_tooltip_text(Some(&format!("{word}: {}", line.text)));
+    message.set_tooltip_text(Some(&format!(
+        "{} · {word}: {}",
+        time_of_day(line.time),
+        line.text
+    )));
     count.set_visible(line.count > 1);
     count.set_label(&thousands(line.count));
     source.set_visible(!line.source.is_empty());
-    source_text.set_label(&line.source);
+    source_text.set_label(&short_source(&line.source));
     source.set_tooltip_text(Some(&source_tip(&line.source)));
     source.update_property(&[gtk4::accessible::Property::Label(&source_tip(&line.source))]);
-    time.set_label(&time_of_day(line.time));
     let mut name = format!("{word}: {first_line}");
     if line.count > 1 {
         name.push_str(&format!(", {} times", line.count));
@@ -1194,6 +1214,57 @@ mod tests {
             text: text.into(),
             source: "https://example.test/app.js:3:7".into(),
         }
+    }
+
+    #[test]
+    fn a_source_is_short_in_its_row() {
+        for (source, short) in [
+            ("https://site.test/js/app.js?v=3:12:7", "app.js:12:7"),
+            ("https://site.test/:5964:54528", "site.test:5964:54528"),
+            ("http://127.0.0.1:8080/a.js:3:1", "a.js:3:1"),
+            ("http://127.0.0.1:8080/", "127.0.0.1:8080"),
+            ("https://site.test/app.js:9", "app.js:9"),
+            ("", ""),
+        ] {
+            assert_eq!(short_source(source), short, "{source}");
+        }
+    }
+
+    /// Sites style their messages with `%c` and place values with `%s`.
+    #[gtk4::test]
+    fn a_message_places_its_values_and_leaves_its_styles_out() {
+        let f = Fixture::new();
+        let site = Server::start(|_| {
+            page(
+                "Format",
+                &[],
+                r#"<script>
+                console.log("%cStop!%c now", "color: red; font-size: 40px", "");
+                console.log("%s has %d items, %f%% %o", "Cart", "3.9", 1.5, {a: 1}, "rest");
+                console.log("100%", 5);
+                console.log("%s and %s", "one");
+                console.log("alone %c");
+                console.log(1, "%s", 2);
+                </script>"#,
+            )
+        });
+        f.load(&site.base, "Format");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        view.web.reload();
+        assert!(wait_until(WAIT, || texts(&console).len() == 6));
+        assert_eq!(
+            texts(&console),
+            [
+                "Stop! now",
+                r#"Cart has 3 items, 1.5% {"a":1} rest"#,
+                "100% 5",
+                "one and %s",
+                "alone %c",
+                "1 %s 2",
+            ]
+        );
     }
 
     #[test]
