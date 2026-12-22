@@ -14,8 +14,8 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 | Channel | Package | Built on | Updates |
 | --- | --- | --- | --- |
 | One-line installer | picks the native package below and sets up its repository | — | with the system, as below |
-| AUR | `bitter-browser` (from source), `bitter-browser-bin` (prebuilt), `bitter-browser-git` (main) | Arch Linux | AUR helper (`yay`, `paru`) |
-| pacman repository | `bitter-browser`, signed | Arch Linux | `pacman -Syu` |
+| AUR | `bitter-browser` (from source), `bitter-browser-bin` (prebuilt), `bitter-browser-git` (main) | Arch Linux, Arch Linux ARM | AUR helper (`yay`, `paru`) |
+| pacman repository | `bitter-browser` for `x86_64` and, after 0.9.3, `aarch64`, signed | Arch Linux, Arch Linux ARM | `pacman -Syu` |
 | APT repository | `bitter-browser` for `amd64` and `arm64`, signed | Debian 13 | `apt upgrade` |
 | RPM repository | `bitter-browser` for `x86_64` and `aarch64`, signed | Fedora 44 | `dnf upgrade` |
 | `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | `apt upgrade`: the package adds the APT repository |
@@ -36,7 +36,8 @@ The native packages use the distribution's GTK 4 (4.14 or newer), libadwaita
 (1.6 or newer) and WebKitGTK 6.0 (2.44 or newer), and need glibc 2.41 or newer
 for the prebuilt binaries. The `.deb`, the `.rpm`, the Flatpak bundle and the
 portable archive are built for x86-64 and, since version 0.8.0, for 64-bit
-ARM (aarch64). The Arch Linux packages and the pacman repository are x86-64.
+ARM (aarch64). The Arch Linux packages and the pacman repository are for
+both from the release after 0.9.3.
 
 Which of these the project supports, what "supported" promises, and the
 CI job behind each row is the [support contract](support.md#matrix). This
@@ -45,6 +46,7 @@ table repeats its state and adds the channel to choose.
 | Distribution | Recommended channel | State in the support contract |
 | --- | --- | --- |
 | Arch Linux (x86-64) | pacman repository, or the AUR's `bitter-browser` or `bitter-browser-bin` | Supported |
+| Arch Linux ARM (aarch64) | the same, from the release after 0.9.3 | Supported from that release |
 | Debian 13 (trixie) | APT repository | Supported, x86-64 and aarch64 |
 | Ubuntu 26.04 LTS | APT repository | Supported, x86-64 and aarch64; the installed `.deb` also passes the whole smoke test in CI |
 | Linux Mint 23 | APT repository | Supported, x86-64 |
@@ -117,6 +119,10 @@ printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer 
   | sudo tee -a /etc/pacman.conf
 sudo pacman -Syu bitter-browser
 ```
+
+On Arch Linux ARM the repository is `[bitter-browser-aarch64]`: write that
+name in the third command. The key and the address are the same. It starts
+with the release after 0.9.3.
 
 Compare the fingerprint `pacman-key` prints with the one above before you sign
 the key.
@@ -251,7 +257,7 @@ system's own. By hand:
 | `.deb` | `sudo apt purge bitter-browser` | APT's copy of the package list, until the next `apt update`. With `apt remove`, also the package's name in `dpkg -l` (`rc`) |
 | `.rpm` | `sudo dnf remove bitter-browser` | The key, once you or DNF accepted it: `sudo rpmkeys --delete 5f0aed1c11fd703645d97efeab96d0b89dfc79e5`. DNF's cache in `/var/cache/libdnf5/`. The repository file as `bitter-browser.repo.rpmsave`, if you changed it |
 | `.rpm` on openSUSE | `sudo zypper remove bitter-browser` | The key, as above, and with a package before 0.9.4 the repository: `sudo zypper removerepo bitter-browser` |
-| pacman | `sudo pacman -R bitter-browser` | The `[bitter-browser]` section of `/etc/pacman.conf`, the key (`sudo pacman-key --delete A22AFBDCDAA14B6958228038CAEA87029C2D9818`) and `/var/lib/pacman/sync/bitter-browser.db*` |
+| pacman | `sudo pacman -R bitter-browser` | The `[bitter-browser]` section (`[bitter-browser-aarch64]` on ARM) of `/etc/pacman.conf`, the key (`sudo pacman-key --delete A22AFBDCDAA14B6958228038CAEA87029C2D9818`) and `/var/lib/pacman/sync/bitter-browser*.db*` |
 | AUR | `sudo pacman -R` with the package's name | Your AUR helper's build directory |
 | Portable archive | `./install.sh --uninstall`, with the `--prefix` of the install | Empty shared directories below the prefix, such as `share/man` |
 | Flatpak | `flatpak uninstall --user br.com.bebitterbebetter.browser.Bitter` | The GNOME runtime, which other applications may use (`flatpak uninstall --unused` removes it if none does), and the Flathub remote |
@@ -416,8 +422,23 @@ archives and Flatpak bundles, on GitHub's hosted ARM runners. They build
 on every pull request, and the packages are installed on Debian, Ubuntu,
 Fedora and openSUSE images of that architecture. Version 0.8.0 is the first
 release that carries them. The installer selects the host architecture.
-The Arch Linux packages and the pacman repository are x86-64. AppImage remains blocked by the sandbox
-requirements described below.
+AppImage remains blocked by the sandbox requirements described below.
+
+[Arch Linux ARM](https://archlinuxarm.org/) is a distribution of its own,
+with its own packages and signing key. On 2026-12-22 its repositories had
+the WebKitGTK, GTK, libadwaita and Rust versions of Arch Linux, with an
+older glibc (2.43) and GCC. It publishes no container image, and packages
+for people are not built in someone else's, so
+`packaging/arch/alarm-image.sh` makes one on the runner: `pacstrap`
+installs the distribution's packages, each checked against the key in
+`packaging/arch/archlinuxarm-builder.asc`
+([its fingerprint](https://archlinuxarm.org/about/package-signing) is
+`68B3 537F 39A3 13B3 E574  D067 7719 3F15 2BDB E6A6`). The package is then
+built there from the same recipe as on x86-64.
+
+GitHub release assets are one flat list, so the two architectures cannot
+both have a `bitter-browser.db`; the aarch64 repository is
+`[bitter-browser-aarch64]`.
 
 ### Distribution validation on 2026-12-05
 
@@ -453,7 +474,9 @@ from the *Release* workflow:
    checksums into the three AUR recipes, builds `bitter-browser` and
    `bitter-browser-bin` with `makepkg`, runs `namcap`, writes each `.SRCINFO`
    and installs both packages. On a release, `packaging/arch/make-repo.sh`
-   signs the package and builds the signed pacman repository.
+   signs the package and builds the signed pacman repository. **arch-arm**
+   does the same on an ARM runner, in the image of
+   `packaging/arch/alarm-image.sh`, and then what **verify-arch** does.
 5. **flatpak**: builds the bundle with the network off
    (`packaging/linux/build-flatpak.sh`; see
    [below](#what-a-flatpak-bundle-was-built-with)), installs it, checks the version,
@@ -543,8 +566,8 @@ root, which git ignores; `.env.example` lists the names.
 | `AUR_USERNAME` | AUR account name | AUR job |
 | `AUR_EMAIL` | AUR commit email | AUR job |
 | `AUR_SSH_PRIVATE_KEY` | Private SSH key registered on the AUR account | AUR job |
-| `PACMAN_GPG_PRIVATE_KEY` | Armored secret key of *Bitter Browser Packages* | arch job (`make-repo.sh`) |
-| `PACMAN_GPG_FINGERPRINT` | `A22AFBDCDAA14B6958228038CAEA87029C2D9818` | arch job |
+| `PACMAN_GPG_PRIVATE_KEY` | Armored secret key of *Bitter Browser Packages* | arch and arch-arm jobs (`make-repo.sh`) |
+| `PACMAN_GPG_FINGERPRINT` | `A22AFBDCDAA14B6958228038CAEA87029C2D9818` | arch and arch-arm jobs |
 | `REPOSITORY_GPG_PRIVATE_KEY` | Armored secret key of *Bitter Browser Repositories* | *Repositories* workflow |
 | `REPOSITORY_GPG_FINGERPRINT` | `5F0AED1C11FD703645D97EFEAB96D0B89DFC79E5` | *Repositories* workflow |
 | `REPOSITORY_GPG_PASSPHRASE` | Passphrase of that key | *Repositories* workflow |
@@ -591,4 +614,3 @@ AI-opened submissions, so the owner submits the app by hand following
 | COPR, openSUSE Build Service, Launchpad PPA | Not planned: the APT and RPM repositories above already update Debian, Ubuntu, Fedora and openSUSE Tumbleweed. |
 | Flatpak repository | Planned: a signed OSTree repository with a `.flatpakref`, so the Flatpak updates until the app is on Flathub. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |
-| Arch Linux on aarch64 | The AUR recipes and the pacman repository are x86-64. Debian, RPM, portable and Flatpak packages for aarch64 ship since 0.8.0. |

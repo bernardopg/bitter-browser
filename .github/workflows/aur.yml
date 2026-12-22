@@ -55,23 +55,30 @@ jobs:
           (
             cd release
             gh release download "$TAG" -p "bitter-browser-$version-sha256.txt" \
-              -p "bitter-browser-$version.tar.gz" -p "bitter-browser-$version-linux-x86_64.tar.xz"
+              -p "bitter-browser-$version.tar.gz" -p "bitter-browser-$version-linux-*.tar.xz"
             sha256sum -c --ignore-missing "bitter-browser-$version-sha256.txt"
-            for file in "bitter-browser-$version.tar.gz" "bitter-browser-$version-linux-x86_64.tar.xz"; do
+            for file in "bitter-browser-$version.tar.gz" "bitter-browser-$version-linux-"*.tar.xz; do
               gh attestation verify "$file" --repo "$GH_REPO" >/dev/null
             done
           )
           source_sum=$(sha256sum "release/bitter-browser-$version.tar.gz" | cut -d' ' -f1)
-          binary_sum=$(sha256sum "release/bitter-browser-$version-linux-x86_64.tar.xz" | cut -d' ' -f1)
           commit=$(git rev-parse --short=7 HEAD)
           mkdir -p aur/bitter-browser aur/bitter-browser-bin aur/bitter-browser-git
           sed "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=('SKIP')\$/sha256sums=('$source_sum')/" \
             packaging/arch/PKGBUILD > aur/bitter-browser/PKGBUILD
-          sed "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums_x86_64=('SKIP')\$/sha256sums_x86_64=('$binary_sum')/" \
+          sed "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=1/" \
             packaging/arch-bin/PKGBUILD > aur/bitter-browser-bin/PKGBUILD
+          # Recipes up to 0.9.3 name only the x86-64 archive.
+          for machine in x86_64 aarch64; do
+            if [ "$machine" = x86_64 ] || grep -q "^sha256sums_$machine=" aur/bitter-browser-bin/PKGBUILD; then
+              binary_sum=$(sha256sum "release/bitter-browser-$version-linux-$machine.tar.xz" | cut -d' ' -f1)
+              sed -i "s/^sha256sums_$machine=('SKIP')\$/sha256sums_$machine=('$binary_sum')/" aur/bitter-browser-bin/PKGBUILD
+              grep -q "^sha256sums_$machine=('$binary_sum')$" aur/bitter-browser-bin/PKGBUILD
+            fi
+          done
+          if grep -q SKIP aur/bitter-browser-bin/PKGBUILD; then exit 1; fi
           sed "s/^pkgver=.*/pkgver=$version.r0.g$commit/; s/^pkgrel=.*/pkgrel=1/" PKGBUILD > aur/bitter-browser-git/PKGBUILD
           grep -q "^sha256sums=('$source_sum')$" aur/bitter-browser/PKGBUILD
-          grep -q "^sha256sums_x86_64=('$binary_sum')$" aur/bitter-browser-bin/PKGBUILD
           echo "VERSION=$version" >> "$GITHUB_ENV"
       # The AUR has short maintenance windows that reject SSH pushes.
       - name: Wait for the AUR

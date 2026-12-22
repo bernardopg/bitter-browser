@@ -6,7 +6,7 @@ _pkgname=bitter-browser
 pkgver=0.9.3
 pkgrel=1
 pkgdesc='Focused, native web browser for the Linux desktop (prebuilt binary)'
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url='https://browser.bebitterbebetter.com.br/'
 license=('MPL-2.0')
 depends=('dconf' 'glib2' 'glibc' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'libgcc' 'libsoup3' 'pango' 'webkitgtk-6.0' 'gstreamer' 'gst-plugins-base-libs')
@@ -25,6 +25,8 @@ conflicts=("$_pkgname" 'bitter-browser-git')
 options=('!strip' '!debug')
 source_x86_64=("https://github.com/bernardopg/bitter-browser/releases/download/v$pkgver/$_pkgname-$pkgver-linux-x86_64.tar.xz")
 sha256sums_x86_64=('SKIP')
+source_aarch64=("https://github.com/bernardopg/bitter-browser/releases/download/v$pkgver/$_pkgname-$pkgver-linux-aarch64.tar.xz")
+sha256sums_aarch64=('SKIP')
 
 package() {
     cd "$_pkgname-$pkgver-linux-$CARCH"

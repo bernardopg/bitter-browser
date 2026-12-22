@@ -27,6 +27,11 @@ app_id=br.com.bebitterbebetter.browser.Bitter
 pacman_key=A22AFBDCDAA14B6958228038CAEA87029C2D9818
 zypper_repo=/etc/zypp/repos.d/bitter-browser.repo
 pacman_conf=/etc/pacman.conf
+# Each architecture has its own pacman repository.
+case $(uname -m) in
+    aarch64) pacman_repo=bitter-browser-aarch64 ;;
+    *) pacman_repo=bitter-browser ;;
+esac
 # The key of the RPM repository, as RPM writes it.
 rpm_key=5f0aed1c11fd703645d97efeab96d0b89dfc79e5
 method=auto
@@ -120,16 +125,16 @@ if [ "$uninstall" = 1 ]; then
             ;;
         pacman)
             as_root pacman -R --noconfirm bitter-browser
-            if grep -q '^\[bitter-browser\]$' "$pacman_conf" 2>/dev/null; then
+            if grep -q "^\[$pacman_repo\]\$" "$pacman_conf" 2>/dev/null; then
                 # Only this section: its settings up to the next one, whatever
                 # they were changed to.
-                as_root sed -i '/^\[bitter-browser\]$/,/^[[:space:]]*\[/{
-                    /^\[bitter-browser\]$/d
+                as_root sed -i "/^\[$pacman_repo\]\$/,/^[[:space:]]*\[/{
+                    /^\[$pacman_repo\]\$/d
                     /^[[:space:]]*[A-Za-z]*[[:space:]]*=/d
-                    /^[[:space:]]*$/d
-                }' "$pacman_conf"
+                    /^[[:space:]]*\$/d
+                }" "$pacman_conf"
             fi
-            as_root rm -f /var/lib/pacman/sync/bitter-browser.db /var/lib/pacman/sync/bitter-browser.db.sig
+            as_root rm -f "/var/lib/pacman/sync/$pacman_repo.db" "/var/lib/pacman/sync/$pacman_repo.db.sig"
             as_root pacman-key --delete "$pacman_key" 2>/dev/null || true
             ;;
         flatpak) run flatpak uninstall --user -y "$app_id" ;;
@@ -158,9 +163,6 @@ case $machine in
     aarch64) deb_arch=arm64 ;;
     *) die "release packages are unavailable for $machine; build from source." ;;
 esac
-if [ "$method" = pacman ] && [ "$machine" != x86_64 ]; then
-    die "the pacman release is x86_64 only; choose tarball or flatpak."
-fi
 
 need curl || die "curl is required."
 need sha256sum || die "sha256sum (coreutils) is required."
@@ -224,7 +226,9 @@ case $method in
         else die "dnf or zypper is required"; fi
         ;;
     pacman)
-        file=bitter-browser-$version-1-x86_64.pkg.tar.zst
+        file=bitter-browser-$version-1-$machine.pkg.tar.zst
+        grep -Fq "  $file" "$tmp/sums" ||
+            die "release v$version has no pacman package for $machine; choose --method tarball or flatpak."
         fetch "$file"
         fetch bitter-browser-packages.asc
         if [ "$dry_run" = 0 ]; then
@@ -240,8 +244,8 @@ case $method in
         as_root pacman-key --init
         as_root pacman-key --add "$tmp/bitter-browser-packages.asc"
         as_root pacman-key --lsign-key "$pacman_key"
-        if ! grep -q '^\[bitter-browser\]$' "$pacman_conf" 2>/dev/null; then
-            as_root sh -c "printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/$repo/releases/latest/download\n' >> $pacman_conf"
+        if ! grep -q "^\[$pacman_repo\]\$" "$pacman_conf" 2>/dev/null; then
+            as_root sh -c "printf '\n[$pacman_repo]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/$repo/releases/latest/download\n' >> $pacman_conf"
         fi
         as_root pacman -U --noconfirm "$tmp/$file"
         ;;

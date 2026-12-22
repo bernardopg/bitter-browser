@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
-| [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
 | [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
 | [UI-02](#ui-02--tabs-and-workspaces) | Tabs and workspaces | P0 | M4 | Agent | In progress |
@@ -123,28 +122,6 @@ release and installs from them on Debian, Ubuntu, Fedora and openSUSE. The
   the website with a `.flatpakref`, so the Flatpak updates before the app
   is on Flathub. *Done when* `flatpak update` takes an installed bundle to
   the next release in CI.
-
----
-
-## M3 — Installed packages
-
-### DIST-07 — Arch Linux on aarch64
-
-P0 · M3 · Depends: none · Agent
-
-**Status:** In progress. [Native ARM
-jobs](docs/distribution.md#aarch64-packaging) build Debian, RPM, portable
-and Flatpak packages on hosted ARM runners and install them on Debian,
-Ubuntu, Fedora and openSUSE on every pull request; v0.8.0 is the first
-release with them. An AppImage is not part of this task (roadmap,
-2026-12-12; reasons in [docs/distribution.md](docs/distribution.md)).
-
-- [ ] **DIST-07.1 — Arch Linux ARM.** Arch Linux ARM is a separate
-  distribution with its own repositories. Find whether its WebKitGTK 6.0
-  and toolchain build the package on a hosted ARM runner; then either add
-  `aarch64` to the AUR recipes and the pacman repository, or record why
-  not. *Done when* an aarch64 package installs in CI, or the reason is in
-  `docs/distribution.md` and the task closes as *not shipped*.
 
 ---
 

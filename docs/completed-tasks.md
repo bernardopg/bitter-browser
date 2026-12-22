@@ -334,6 +334,33 @@ bundle of the previous release headless (TEST-07.3).
   the bundle just published; its first run is the next release. The line
   under [Limits](agents.md#limits) is rewritten.
 
+### DIST-07 — Arch Linux on aarch64
+
+P0 · M3 · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-22. [Native ARM
+jobs](distribution.md#aarch64-packaging) build Debian, RPM, portable
+and Flatpak packages on hosted ARM runners and install them on Debian,
+Ubuntu, Fedora and openSUSE on every pull request; v0.8.0 is the first
+release with them. An AppImage is not part of this task (roadmap,
+2026-12-12; reasons in [docs/distribution.md](distribution.md)).
+
+- [x] **DIST-07.1 — Arch Linux ARM.** Arch Linux ARM is a separate
+  distribution with its own repositories. Find whether its WebKitGTK 6.0
+  and toolchain build the package on a hosted ARM runner; then either add
+  `aarch64` to the AUR recipes and the pacman repository, or record why
+  not. *Done when* an aarch64 package installs in CI, or the reason is in
+  `docs/distribution.md` and the task closes as *not shipped*.
+
+  *Evidence:* the job *Arch Linux ARM packages and pacman repository* of
+  *Packages* makes an image from the distribution's signed packages, builds
+  `bitter-browser` and `bitter-browser-bin` from the AUR recipes, installs
+  both, probes the sandbox of the installed browser and removes it. The
+  repository is `[bitter-browser-aarch64]`
+  ([why](distribution.md#aarch64-packaging)). The *Release* workflow
+  installs the published package and the repository in the job *Install the
+  published release on Arch Linux ARM*; its first run is the next release.
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

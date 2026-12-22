@@ -14,7 +14,7 @@ measured configuration. Product support also requires the
 
 | Configuration | Sandbox decision | Limit |
 | --- | --- | --- |
-| Debian 13 and Ubuntu 26.04 deb, Fedora 44 rpm, Tumbleweed archive on x86-64 and aarch64, Arch and Mint 23 on x86-64 | Supported | Installed under X11. Wayland uses the same launcher, verified separately on Weston. |
+| Debian 13 and Ubuntu 26.04 deb, Fedora 44 rpm, Tumbleweed archive and Arch on x86-64 and aarch64, Mint 23 on x86-64 | Supported | Installed under X11. Wayland uses the same launcher, verified separately on Weston. |
 | Development build on X11 and Wayland, Broadway for headless use, Rawhide rpm | Supported for testing | No release support. The X11 and Wayland sockets remain reachable. |
 | GNOME 51 bundle with working nested sandbox on both architectures | Fixed in the test environment and verified | Remains test-only pending portal testing and a supported update path. |
 | Flatpak portal cannot find the installation or cannot create a nested sandbox | Refused for supported use | WebKit can silently lose the inner boundary. The probe rejects this case. The application itself cannot guarantee refusal here. |
@@ -311,6 +311,7 @@ ten layers above on every web process.
 | tarball 0.9.0, Tumbleweed | aarch64 | X11 | 2.54.4 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943304397 |
 | tarball 0.9.0, Tumbleweed | x86-64 | X11 | 2.54.4 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943284262 |
 | pacman 0.9.0, Arch | x86-64 | X11 | 2.54.5 | 0.13.1 | Every layer | 2026-12-15, Packages artifact 16943234683 |
+| pacman 0.9.3, Arch Linux ARM | aarch64 | X11 | 2.54.5 | 0.13.1 | Every layer | 2026-12-22, ubuntu-24.04-arm and ubuntu-26.04-arm runners, Actions run 51154589649 |
 | Flatpak bundle (GNOME 51 runtime), Arch Linux host, Flatpak 1.18.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.13.1 | Every layer of the application sandbox and of each web process | 2026-12-16, development machine, user installation in a temporary directory |
 | Flatpak bundle, Ubuntu 26.04 runner, Flatpak 1.16.6 | x86-64 | X11 (Xvfb) | 2.54.4 | 0.11.1 | Every layer of the application sandbox and of each web process. The first run failed the application on the home directory and on `--socket=x11`, both misread by the probe ([Inside the Flatpak](#inside-the-flatpak)) | 2026-12-16, *Packages* runs 49727907131 (first) and 49734206664 |
 | Flatpak bundle, Ubuntu 24.04 runner, Flatpak 1.14.6 | aarch64 | X11 (Xvfb) | 2.54.4 | 0.9.0 | **No sandbox of its own for any web process**: WebKit's test of `flatpak-spawn --sandbox` failed (the portal looked in the test session's installation) | 2026-12-16, *Packages* run 49727907131; the job moved to Ubuntu 26.04 |
