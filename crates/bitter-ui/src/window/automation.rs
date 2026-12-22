@@ -4704,6 +4704,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
         // processes load the extension from it.
         std::mem::forget(folder);
         let f = Fixture::new();
+        let rules_file = extension.rules_path();
         f.browser.agent.net.extension.replace(Some(extension));
         let eval =
             |script: &str| ok(&f, "page.evaluate", json!({ "script": script }))["value"].clone();
@@ -4871,6 +4872,17 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 .any(|message| message["level"] == "error" && message["text"] == "an error"),
             "{messages}"
         );
+
+        // Nothing a client gave stays in the rules once the browser ends.
+        ok(
+            &f,
+            "network.headers",
+            json!({ "headers": ["Authorization: Bearer secret"] }),
+        );
+        let kept = || std::fs::read_to_string(&rules_file).unwrap();
+        assert!(kept().contains("Bearer secret"));
+        crate::automation::webext::forget_rules();
+        assert_eq!(kept(), "");
     }
 
     #[gtk4::test]
