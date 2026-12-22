@@ -33,7 +33,7 @@ fi
 
 if [ -n "$lcov" ]; then
     cargo llvm-cov clean --workspace
-    run="cargo llvm-cov --no-report --no-clean --workspace --all-targets --locked"
+    run="cargo llvm-cov --no-report --workspace --all-targets --locked"
 else
     run="cargo test --workspace --locked"
 fi
