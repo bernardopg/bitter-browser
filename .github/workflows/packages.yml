@@ -330,7 +330,7 @@ jobs:
       - name: Install Flatpak tooling
         run: |
           scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth xdotool libglib2.0-bin \
-            xdg-desktop-portal python3-gi glib-networking gsettings-desktop-schemas
+            xdg-desktop-portal python3-gi glib-networking gsettings-desktop-schemas ostree gnupg
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -349,6 +349,13 @@ jobs:
           flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
           scripts/headless-session.sh -- timeout 180s python3 scripts/profile-upgrade-check.py \
             seed --home "$RUNNER_TEMP/upgrade" --flatpak
+          echo "PREVIOUS_BUNDLE=previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak" >> "$GITHUB_ENV"
+      - name: Update the previous release from a signed repository
+        # DIST-06.3: `flatpak update` takes an installed bundle of the
+        # previous release to this one, and refuses another key. In
+        # installations of its own; the published repository is checked by
+        # the Release workflow.
+        run: packaging/linux/test-flatpak-update.sh "$PREVIOUS_BUNDLE" "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
       - name: Drive the published bundle headless over MCP
         # TEST-07.3: the bundle people have, not the one this run built. The
         # Release workflow does the same with a new release.

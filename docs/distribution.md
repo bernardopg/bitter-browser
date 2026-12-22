@@ -20,7 +20,8 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 | RPM repository | `bitter-browser` for `x86_64` and `aarch64`, signed | Fedora 44 | `dnf upgrade` |
 | `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | `apt upgrade`: the package adds the APT repository |
 | `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm`, `….aarch64.rpm` and `.src.rpm` | Fedora 44 | `dnf upgrade`: the package adds the RPM repository |
-| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | download the new release |
+| Flatpak repository | `br.com.bebitterbebetter.browser.Bitter` for `x86_64` and `aarch64`, signed, after 0.9.3 | GNOME 51 runtime | `flatpak update` |
+| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | `flatpak update`: after 0.9.3 the bundle names the Flatpak repository |
 | Portable archive | `bitter-browser-X.Y.Z-linux-x86_64.tar.xz`, `…-linux-aarch64.tar.xz` | Debian 13 | download the new release |
 | Source | `bitter-browser-X.Y.Z.tar.gz` | — | — |
 
@@ -220,13 +221,34 @@ and Slowroll were not tried; the installer uses the portable archive there.
 
 ### Flatpak
 
+From the release after 0.9.3 there is a signed repository, and `flatpak
+update` updates the browser with your other Flatpaks:
+
 ```sh
-flatpak install --user ./bitter-browser-0.9.0-x86_64.flatpak
+flatpak install --user https://browser.bebitterbebetter.com.br/packages/bitter-browser.flatpakref
 flatpak run br.com.bebitterbebetter.browser.Bitter
 ```
 
-The bundle pulls the GNOME runtime from Flathub. Bitter Browser is not on
-Flathub yet; see [Flathub](#flathub).
+The bundle of a release installs the same application and names the same
+repository, so it updates too:
+
+```sh
+flatpak install --user ./bitter-browser-X.Y.Z-x86_64.flatpak
+```
+
+**If you have the Flatpak of 0.9.3 or older**, it names no repository. Run
+the one-line installer with `--method flatpak` once. By hand, uninstall it
+and install from the address above; your profile stays. If you install a
+newer bundle over it instead, Flatpak keeps the old setting that updates
+need no signature. Turn the check on:
+
+```sh
+flatpak remote-modify --user --gpg-verify \
+  "$(flatpak info --user --show-origin br.com.bebitterbebetter.browser.Bitter)"
+```
+
+The GNOME runtime comes from Flathub. Bitter Browser is not on Flathub yet;
+see [Flathub](#flathub).
 
 ### Portable archive
 
@@ -355,15 +377,16 @@ centers treat the new ID as its successor.
 
 ## Maintainer guide
 
-### APT and RPM repositories
+### APT, RPM and Flatpak repositories
 
-The APT and RPM repositories live on the website, under
+The APT, RPM and Flatpak repositories live on the website, under
 `https://browser.bebitterbebetter.com.br/packages/`:
 
 | Path | Content |
 | --- | --- |
 | `apt/amd64/`, `apt/arm64/` | Flat APT repositories (`Suites: ./`): `InRelease`, `Release`, `Release.gpg`, `Packages` and the `.deb` in `pool/` |
 | `rpm/` | One RPM repository for `x86_64` and `aarch64`, with signed packages and a signed `repodata/repomd.xml` |
+| `flatpak/`, `bitter-browser.flatpakref` | An OSTree repository with the commit of each architecture's release bundle, and the file that installs from it |
 | `bitter-browser-repositories.asc`, `.gpg` | The public key, armored and binary |
 | `snapshots/X.Y.Z/` | The same tree for each of the last three releases, to roll back to |
 
@@ -377,14 +400,18 @@ gh workflow run repositories.yml -f tag=v0.9.0
 
 It runs `packaging/linux/publish-repositories.sh`, which:
 
-1. downloads the `.deb` and `.rpm` assets and checks their attestations;
+1. downloads the `.deb`, `.rpm` and `.flatpak` assets and checks their
+   attestations;
 2. checks that the signing key is the one in
    `packaging/linux/bitter-browser-repositories.asc`, the key the packages
    trust;
 3. builds the tree with `packaging/linux/build-update-repositories.sh`,
    which checks each package against the release checksums and signs the
-   indexes and the RPMs;
-4. checks every signature with `gpgv`;
+   indexes and the RPMs; `packaging/linux/build-flatpak-repository.sh`
+   imports the bundles, signs their commits and the summary, and writes the
+   `.flatpakref`;
+4. checks every signature, with `gpgv` and by pulling the Flatpak commits
+   with the check on;
 5. uploads the tree to `snapshots/X.Y.Z/` and to `packages/` with
    `rsync --delay-updates`, so new indexes appear only after all the files
    they name;
@@ -392,11 +419,13 @@ It runs `packaging/linux/publish-repositories.sh`, which:
 
 The workflow then installs from the repositories on Debian 13, Ubuntu 26.04,
 Fedora 44 and openSUSE Tumbleweed
-(`packaging/linux/verify-published.sh apt-repo|dnf-repo|zypper-repo`).
+(`packaging/linux/verify-published.sh apt-repo|dnf-repo|zypper-repo`), and
+from the `.flatpakref` on both architectures, where it also updates the
+bundle of the release before, once that one names the repository.
 The website deploy (`scripts/deploy-site.sh`) never touches `packages/`.
 
 To publish from a workstation, run the script on Debian or Ubuntu with
-`apt-utils`, `createrepo-c`, `rpm`, `gnupg` and `rsync`. It reads the key
+`apt-utils`, `createrepo-c`, `rpm`, `gnupg`, `flatpak`, `ostree` and `rsync`. It reads the key
 and the website settings from `.env`:
 
 ```sh
@@ -487,6 +516,9 @@ from the *Release* workflow:
    --flatpak`; see [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
    Before it installs the bundle, the job installs the one of the previous
    release and uses it; the new one must open that profile.
+   `packaging/linux/test-flatpak-update.sh` serves both from a repository
+   signed for the test: `flatpak update` must take the older bundle to the
+   newer one, and must refuse another key.
 6. **verify-linux**, **verify-rpm** and **verify-arch** start as soon as
    their own artifacts are ready. Each distribution and architecture
    installs once with `test-install.sh`. From that image,
@@ -612,5 +644,4 @@ AI-opened submissions, so the owner submits the app by hand following
 | AppImage | Blocked. WebKitGTK 6.0 starts its helper processes from a path compiled into the library and always confines them with bubblewrap. A relocatable AppImage needs a private mount namespace (host `bwrap`) to keep that sandbox, which Ubuntu 24.04+ restricts with AppArmor. Shipping it with the sandbox off is not acceptable for a browser. |
 | Flathub | Owner submission (above). |
 | COPR, openSUSE Build Service, Launchpad PPA | Not planned: the APT and RPM repositories above already update Debian, Ubuntu, Fedora and openSUSE Tumbleweed. |
-| Flatpak repository | Planned: a signed OSTree repository with a `.flatpakref`, so the Flatpak updates until the app is on Flathub. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |

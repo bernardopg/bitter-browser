@@ -1,11 +1,11 @@
 #!/bin/sh
-# Builds the signed APT and RPM repositories of a published release and
+# Builds the signed APT, RPM and Flatpak repositories of a published release and
 # uploads them to https://browser.bebitterbebetter.com.br/packages/.
 #
 # Usage: packaging/linux/publish-repositories.sh VERSION [--assets DIR] [--output DIR] [--no-upload]
 #
-# --assets DIR  use release assets already downloaded to DIR (the .deb and
-#               .rpm files and bitter-browser-VERSION-sha256.txt); without
+# --assets DIR  use release assets already downloaded to DIR (the .deb, .rpm
+#               and .flatpak files and bitter-browser-VERSION-sha256.txt); without
 #               it, the script downloads them with gh and checks their build
 #               provenance attestations.
 # --output DIR  keep the built tree in DIR (it must not exist yet).
@@ -17,7 +17,7 @@
 #   for the upload, SITE_SSH_HOST, SITE_SSH_PORT, SITE_SSH_USER,
 #   SITE_SSH_KEY_PATH, SITE_REMOTE_DIR and optionally SITE_SSH_KNOWN_HOSTS.
 # Needs GnuPG, apt-ftparchive (apt-utils), dpkg-deb, createrepo_c, rpm,
-# rpmsign and rsync: run it on Debian or Ubuntu.
+# rpmsign, flatpak, ostree and rsync: run it on Debian or Ubuntu.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -74,9 +74,9 @@ if [ -z "$assets" ]; then
     assets=$work/assets
     mkdir "$assets"
     gh release download "v$version" --repo "$repo" --dir "$assets" \
-        --pattern '*.deb' --pattern '*.x86_64.rpm' --pattern '*.aarch64.rpm' \
+        --pattern '*.deb' --pattern '*.x86_64.rpm' --pattern '*.aarch64.rpm' --pattern '*.flatpak' \
         --pattern "bitter-browser-$version-sha256.txt"
-    for package in "$assets"/*.deb "$assets"/*.rpm; do
+    for package in "$assets"/*.deb "$assets"/*.rpm "$assets"/*.flatpak; do
         gh attestation verify "$package" --repo "$repo" >/dev/null
     done
 fi
@@ -91,6 +91,15 @@ for release in "$tree"/apt/*/InRelease; do
     gpgv --keyring "$work/trusted.gpg" "${release%/*}/Release.gpg" "${release%/*}/Release"
 done
 gpgv --keyring "$work/trusted.gpg" "$tree/rpm/repodata/repomd.xml.asc" "$tree/rpm/repodata/repomd.xml"
+# OSTree's signatures are not files for gpgv: pull from the tree instead, with
+# the summary and every commit checked against the key.
+ostree init --repo="$work/client" --mode=archive-z2
+ostree remote add --repo="$work/client" --gpg-import="$work/trusted.gpg" \
+    --set=gpg-verify=true --set=gpg-verify-summary=true \
+    check "file://$(realpath "$tree")/flatpak"
+ostree refs --repo="$tree/flatpak" --list app | while read -r ref; do
+    ostree pull --repo="$work/client" check "$ref"
+done
 cmp "$tree/bitter-browser-repositories.gpg" "$here/bitter-browser-repositories.gpg"
 echo "Built and checked the repositories of $version"
 [ "$upload" = 1 ] || exit 0
@@ -120,4 +129,6 @@ for release in "$tree"/apt/*/InRelease; do
     curl -fsSL "$base/apt/$arch/InRelease" | cmp - "$release"
 done
 curl -fsSL "$base/rpm/repodata/repomd.xml" | cmp - "$tree/rpm/repodata/repomd.xml"
+curl -fsSL "$base/flatpak/summary" | cmp - "$tree/flatpak/summary"
+curl -fsSL "$base/bitter-browser.flatpakref" | cmp - "$tree/bitter-browser.flatpakref"
 echo "Published the repositories of $version at $base/"

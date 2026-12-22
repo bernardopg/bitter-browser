@@ -39,8 +39,8 @@ uninstall, targets.**
   *Packages*, and the RPM on Tumbleweed.
 - [x] DIST-07.1 — Arch Linux ARM. Done on 2026-12-22: the *Arch Linux ARM
   packages* job of *Packages*. Closes DIST-07.
-- [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
-  full).
+- [x] DIST-06.3 — Flatpak repository. Done on 2026-12-22: the *Flatpak
+  bundle* jobs of *Packages*. Closes DIST-06.
 - [ ] Release 0.9.4. M3 review.
 
 ## Planned

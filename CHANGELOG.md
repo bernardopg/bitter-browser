@@ -15,6 +15,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 - Packages for Arch Linux ARM (aarch64): the AUR recipes, and a signed
   pacman repository, `[bitter-browser-aarch64]`, that the one-line installer
   sets up.
+- The Flatpak updates with `flatpak update`, from a signed repository on the
+  website. If you have the Flatpak of 0.9.3 or older, run the installer with
+  `--method flatpak` once more, or see
+  [Flatpak](docs/distribution.md#flatpak).
 
 ### Changed
 
@@ -688,7 +692,7 @@ All notable changes to Bitter Browser are documented here. The format follows
   and checks that the release and its asset exist with `--dry-run`.
 - `packaging/linux/build-update-repositories.sh` builds signed APT and RPM
   repositories from the assets of a release
-  ([docs/distribution.md](docs/distribution.md#apt-and-rpm-repositories)).
+  ([docs/distribution.md](docs/distribution.md#apt-rpm-and-flatpak-repositories)).
   The project does not publish them yet.
 - The usage guides are published on the website, under
   `https://browser.bebitterbebetter.com.br/docs/`.

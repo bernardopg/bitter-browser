@@ -1,12 +1,12 @@
 name: Repositories
-# Publishes the signed APT and RPM repositories at
+# Publishes the signed APT, RPM and Flatpak repositories at
 # https://browser.bebitterbebetter.com.br/packages/ from a published GitHub
 # release, then installs from them on each distribution. The Release workflow
 # calls it after the release is published; run it by hand to publish (or
 # republish) an existing release:
 #   gh workflow run repositories.yml -f tag=vX.Y.Z
-# The .deb and .rpm packages add these repositories, so every installed copy
-# updates from them. See docs/distribution.md#apt-and-rpm-repositories.
+# The .deb, the .rpm and, after 0.9.3, the Flatpak bundle name these
+# repositories, so every installed copy updates from them. See docs/distribution.md#apt-rpm-and-flatpak-repositories.
 on:
   workflow_call:
     inputs:
@@ -56,8 +56,9 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Install the repository tools
         run: |
-          scripts/ci-apt-install.sh -qq --no-install-recommends apt-utils createrepo-c rpm gnupg rsync
-          shellcheck -s sh packaging/linux/publish-repositories.sh packaging/linux/build-update-repositories.sh
+          scripts/ci-apt-install.sh -qq --no-install-recommends apt-utils createrepo-c rpm gnupg rsync flatpak ostree
+          shellcheck -s sh packaging/linux/publish-repositories.sh packaging/linux/build-update-repositories.sh \
+            packaging/linux/build-flatpak-repository.sh
       - name: Publish
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -108,3 +109,48 @@ jobs:
           persist-credentials: false
       - name: Install from the repository
         run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION"
+
+  verify-flatpak:
+    name: Install and update from the Flatpak repository (${{ matrix.arch }})
+    needs: publish
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-26.04}
+          - {arch: aarch64, runner: ubuntu-26.04-arm}
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
+      APP_ID: br.com.bebitterbebetter.browser.Bitter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install from the published .flatpakref
+        run: |
+          scripts/ci-apt-install.sh flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive \
+            https://browser.bebitterbebetter.com.br/packages/bitter-browser.flatpakref
+          flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
+          if flatpak remotes --user --columns=options | grep no-gpg-verify; then exit 1; fi
+      - name: Update from the release before it
+        # The first bundle that names the repository is the one after 0.9.3.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(packaging/linux/fetch-previous-release.sh "$VERSION" previous \
+            "bitter-browser-@VERSION@-${{ matrix.arch }}.flatpak")
+          if [ "$(printf '0.9.3\n%s\n' "$previous" | sort -V | tail -n 1)" = 0.9.3 ]; then
+            echo "The bundle of $previous names no repository; nothing to update" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          flatpak uninstall --user -y --noninteractive "$APP_ID"
+          flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
+          flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $previous"
+          flatpak update --user -y --noninteractive "$APP_ID"
+          flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
