@@ -66,6 +66,7 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xm
 %{buildroot}%{_bindir}/bitter-cli --version
 
 %files
+%dir %{_datadir}/licenses/%{name}
 %license %{_datadir}/licenses/%{name}/LICENSE
 %doc README.md CHANGELOG.md
 %{_bindir}/bitter-ui

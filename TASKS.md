@@ -234,7 +234,8 @@ P0 · M3 · Depends: none · Agent
 **Status:** In progress. Offline Flatpak and Arch builds in CI, installed
 and used from release assets (#11, #12). The release workflow installs
 every native package on its distributions. Every package is upgraded from
-the previous release with a profile in use (OPS-01.1).
+the previous release with a profile in use (OPS-01.1), and removed without
+leaving anything of its own (OPS-01.2).
 
 - [x] **OPS-01.1 — Upgrade.** In clean environments, install the previous
   release, use it (a profile with history, bookmarks and a session), then
@@ -245,10 +246,19 @@ the previous release with a profile in use (OPS-01.1).
   previous release" and "Open the profile of the previous release" of the
   *Flatpak bundle* jobs, all with `scripts/profile-upgrade-check.py`. The
   profile key is in a file there, not in a keyring.
-- [ ] **OPS-01.2 — Uninstall.** Remove each package and list what stays:
+- [x] **OPS-01.2 — Uninstall.** Remove each package and list what stays:
   files of the package, the repository file and key, the profile. *Done
   when* nothing of the package stays, and `docs/distribution.md` says what
   stays on purpose and how to remove it.
+  *Evidence:* the *Verify* jobs of *Packages* run
+  `packaging/linux/test-uninstall.sh` for the `.deb`, `.rpm`, pacman and
+  portable packages, and the *Flatpak bundle* jobs
+  `test-uninstall-flatpak.sh`; both run `scripts/install.sh --uninstall`
+  and then look for anything with the package's name. What stays on purpose
+  is in [Uninstall](docs/distribution.md#uninstall). Version 0.9.3 failed
+  the check (2026-12-22): a license directory, the RPM key and pacman's
+  database stayed, and other repositories could be lost from
+  `/etc/pacman.conf`.
 - [ ] **OPS-01.3 — Provenance.** Record the Flatpak runtime and SDK
   commits a release was built with, and check the build needs no network
   after the sources are fetched. *Done when* the release record template

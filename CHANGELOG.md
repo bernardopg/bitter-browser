@@ -16,6 +16,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   reach every request, as they say. The web processes could not load
   the browser's extension there, so the engine's own requests went out
   unchanged.
+- `install.sh --uninstall` on Arch Linux no longer deletes other
+  repositories from `/etc/pacman.conf`. If the address in our section had
+  been changed, it removed everything after it.
+- Uninstalling leaves less behind: `install.sh --uninstall` also removes the
+  RPM repository's key, pacman's copy of the repository and the package's
+  entry in dpkg, and no empty license directory stays. The guide has a new
+  section, [Uninstall](docs/distribution.md#uninstall).
 
 ## [0.9.3] - 2026-12-18
 
