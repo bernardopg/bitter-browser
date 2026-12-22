@@ -31,12 +31,18 @@ upgrade keeps a person's data.
 
 - [x] TEST-07.1 — Smoke scenarios against the installed Flatpak. Done on
   2026-12-22: `daily-smoke.py --flatpak` in the *Flatpak bundle* jobs.
-- [ ] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
-  owner's decision of 2026-12-22).
-- [ ] SEC-07.1 — Private tabs and clearing on the Flatpak.
-- [ ] TEST-07.2 — A portal backend in the test session.
-- [ ] UI-03.1 — Downloads and uploads through the portal.
-- [ ] NET-01.1 — Proxy on the Flatpak.
+- [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
+  owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
+  steps of *Packages*.
+- [x] SEC-07.1 — Private tabs and clearing on the Flatpak. Done on
+  2026-12-22: `data_on_disk` in the *Flatpak bundle* jobs.
+- [x] TEST-07.2 — A portal backend in the test session. Done on
+  2026-12-22: `portal_file_chooser` in the *Flatpak bundle* jobs.
+- [x] UI-03.1 — Downloads and uploads through the portal. Done on
+  2026-12-22: `portal_downloads` and `portal_file_chooser` in the *Flatpak
+  bundle* jobs.
+- [x] NET-01.1 — Proxy on the Flatpak. Done on 2026-12-22: `proxy_modes`
+  in the *Flatpak bundle* jobs.
 
 ## Planned
 

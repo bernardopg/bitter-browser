@@ -28,6 +28,11 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
+- Downloads saved through the Flatpak's file chooser, after the desktop
+  session ends: the download list keeps the path the document portal gave
+  (`/run/user/UID/doc/…`). If the grant does not last, the list says
+  "Deleted" for a file that is where the person put it, and cannot open it.
+  Not checked yet; from the review of UI-03.1 (2026-12-22).
 
 ## Distribution
 
@@ -47,6 +52,12 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   manifest can drop `--talk-name=org.freedesktop.secrets`, which reaches
   every item of an unlocked keyring. Found in SEC-01.4 on 2026-12-16; it
   changes where existing Flatpak profiles keep their key.
+- The `.deb` does not depend on `ca-certificates`. Installed without
+  recommended packages on a minimal Debian 13, no certificate authority is
+  there and the update repository fails with "certificate verify failed"
+  (found on 2026-12-22; it works once the package is installed). Websites
+  probably fail there the same way. An installation with recommended
+  packages was not checked.
 - The Flatpak in a locale its runtime lacks: `flatpak-spawn` reads its
   arguments as ASCII, refuses the `PS1` that Flatpak sets (it holds a
   character outside ASCII and WebKit passes the environment on), and no
@@ -146,6 +157,11 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   (`WTF::RunLoop::TimerBase::~TimerBase`) and with the same shape of stack
   in 1 of 2 runs of a quarter of the suite on 2026-12-22 (2.54.5). The
   object and the test that creates it are not known.
+- `headless::tests::a_real_xvfb_takes_its_lock_file_and_removes_it_when_it_stops`
+  failed once in *Tests on Wayland* on 2026-12-22 (run 51095231422): the
+  lock file still named the stopped server. Not reproduced in 777 starts on
+  the development machine, 259 of them on one busy processor core. Such a
+  file keeps a display number from being used by the browser again.
 - On the Broadway display, `emulate` can leave the page 32 pixels high: in
   the Flatpak on 2026-12-22, asking for 800x600 gave 782x32, while 600x400
   gave 558x400. The window has no exact size there, but such a page is

@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,6 +40,11 @@ def solid_png(size, rgb):
 # The application ID: the desktop file, the icon and the window class.
 APP_ID = "br.com.bebitterbebetter.browser.Bitter"
 FAVICON = solid_png(16, (232, 84, 42))
+# A file name with directories, a new line, an escape character and DEL, and
+# the name the file gets: WebKit replaces the separators before the browser
+# sees the name, and the browser the rest.
+HOSTILE_NAME = "../../escaped/..\\..\\bad\nname\x1b[31m\x7f:end.txt"
+HOSTILE_NAME_SAVED = "escaped_.._.._bad_name_[31m__end.txt"
 DOWNLOAD_BODY = b"Bitter Browser download fixture\n" * 64
 UPLOAD_PAGE = """<style>input{position:absolute;top:20px;left:20px;width:300px;height:60px}</style>
 <input type="file" id="file">
@@ -83,6 +89,29 @@ FORM_PAGE = """<style>body{margin:10px;font:16px sans-serif}</style>
 <label>Team <input name="team" required></label>
 <button type="submit">Submit</button>
 </form>"""
+
+
+# Leaves its own name in every place where a page can keep data.
+STORING_PAGE = """<p>Stores its name</p><script>
+const name = location.pathname.slice(1);
+document.head.insertAdjacentHTML("beforeend", `<link rel="icon" href="/${name}/icon.png">`);
+document.body.insertAdjacentHTML("beforeend", `<img src="/${name}/picture.png">`);
+const database = () => new Promise((done, failed) => {
+  const request = indexedDB.open(name);
+  request.onupgradeneeded = () => request.result.createObjectStore("names").put(name, name);
+  request.onsuccess = () => { request.result.close(); done(); };
+  request.onerror = () => failed(request.error);
+});
+window.onload = async () => {
+  const stored = [];
+  const keep = async (kind, run) => { try { await run(); stored.push(kind); } catch (error) {} };
+  await keep("cookie", () => { document.cookie = `name=${name}; max-age=864000; path=/`; });
+  await keep("local-storage", () => localStorage.setItem("name", name));
+  await keep("indexed-db", database);
+  await keep("cache-storage", async () => (await caches.open(name)).put(`/${name}/cached`, new Response(name)));
+  fetch("/event?" + encodeURIComponent(`${name}=${stored.join(",")}`));
+};
+</script>"""
 
 
 PROBE_PAGE = """<style>body{margin:0;font:16px sans-serif}button{position:absolute;top:120px;left:10px}</style>
@@ -314,12 +343,25 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(FAVICON)
             return
-        if self.path in ("/download", "/archive.zip"):
+        if self.path.startswith("/stored-") and self.path.endswith(".png"):
+            # A picture the disk cache may keep.
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(FAVICON)))
+            self.send_header("Cache-Control", "max-age=864000")
+            self.end_headers()
+            self.wfile.write(FAVICON)
+            return
+        if self.path in ("/download", "/archive.zip", "/hostile-name"):
             body = DOWNLOAD_BODY
             self.send_response(200)
             if self.path == "/download":
                 self.send_header("Content-Type", "text/plain")
                 self.send_header("Content-Disposition", 'attachment; filename="../../report:final.txt"')
+            elif self.path == "/hostile-name":
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Disposition",
+                                 "attachment; filename*=UTF-8''" + urllib.parse.quote(HOSTILE_NAME, safe=""))
             else:
                 self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(body)))
@@ -355,6 +397,8 @@ class Fixture(BaseHTTPRequestHandler):
             body = BLOCKING_PAGE
         elif self.path.startswith("/boundary?"):
             body = BOUNDARY_PAGE
+        elif self.path.startswith("/stored-"):
+            body = STORING_PAGE
         elif self.path == "/framed":
             # The same server by another name is another site to the engine.
             port = self.headers.get("Host", "").rsplit(":", 1)[-1]
@@ -494,7 +538,7 @@ class Browser:
     def start(self):
         start = time.monotonic()
         with self.log.open("ab") as log:
-            self.process = subprocess.Popen([*self.prefix, self.binary], env=self.env,
+            self.process = subprocess.Popen([*self.prefix, *self.program], env=self.env,
                                             stdout=log, stderr=log)
 
         if WAYLAND:
@@ -511,11 +555,14 @@ class Browser:
         def window_id():
             status = self.process.poll()
             assert status is None, f"Browser exited {status}\n{self.log.read_text()}"
-            pid = self.pid()
-            if pid is None:
+            # The Flatpak's window names no process of the host. The
+            # session's display has no window of another program.
+            pid = None if FLATPAK else self.pid()
+            if pid is None and not FLATPAK:
                 return None
             search = subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Bitter Browser$"],
+                ["xdotool", "search", "--onlyvisible", *(["--pid", str(pid)] if pid else []),
+                 "--name", "^Bitter Browser$"],
                 text=True, capture_output=True,
             )
             return search.stdout.splitlines()[0] if search.returncode == 0 else None
@@ -814,7 +861,7 @@ def private_browsing(binary, directory, base, screenshots):
         assert Fixture.count("/private-visit") == loads, "The private page was restored"
         # Nothing of the profile is readable on disk: the plain files of
         # earlier versions are gone and the databases are encrypted.
-        databases = directory / "config" / "bitter-browser" / "profiles" / "default"
+        databases = browser.base / "config" / "bitter-browser" / "profiles" / "default"
         assert not (browser.profile / "history.sqlite").exists()
         assert not browser.session.exists()
         for name in ("vault.db", "history.db", "bookmarks.db"):
@@ -827,6 +874,314 @@ def private_browsing(binary, directory, base, screenshots):
         browser.stop()
     return {"private_visit_not_in_history": True, "private_tab_not_saved_or_restored": True,
             "private_bookmark_kept": True}
+
+
+def files_of(browser):
+    """Every file and link the browser left below its config, data and cache
+    directories (in the Flatpak, all of ~/.var/app/APP_ID)."""
+    roots = [browser.base] if FLATPAK else [browser.base / name for name in ("config", "data", "cache")]
+    return {str(path.relative_to(browser.base)): path for root in roots for path in root.rglob("*")
+            if path.is_symlink() or not path.is_dir()}
+
+
+def naming(files, text):
+    """The files that hold `text`, as one byte or two bytes a character."""
+    found = []
+    for name, path in files.items():
+        content = path.read_bytes() if path.is_file() else b""
+        if text in name or text.encode() in content or text.encode("utf-16-le") in content:
+            found.append(name)
+    return sorted(found)
+
+
+def data_on_disk(binary, directory, base, screenshots):
+    """What a page visited openly, a page of a private tab and clearing
+    everything leave in the browser's directories. Files are read after the
+    browser ended, so nothing waits to be written."""
+    browser = Browser(binary, directory, screenshots)
+    # Names a file can only have from these visits.
+    ordinary, private = "stored-by-ordinary-page", "stored-by-private-page"
+
+    def visit(name):
+        since = Fixture.event_mark()
+        browser.enter(f"{base}/{name}")
+        stored = eventually(lambda: Fixture.event(name, since), f"{name} did not store anything")
+        eventually(lambda: Fixture.count(f"/{name}/picture.png"), "The picture was not loaded")
+        # The icon and the cache are written a moment after the page loaded.
+        time.sleep(2)
+        return stored.split(",")
+
+    try:
+        browser.start()
+        kinds = visit(ordinary)
+        browser.stop()
+        before = files_of(browser)
+        kept = naming(before, ordinary)
+        # Without this the two checks below would prove nothing.
+        assert kept, "The ordinary page left nothing on disk"
+
+        browser.start()
+        browser.key("ctrl+shift+n")
+        time.sleep(0.8)
+        assert visit(private) == kinds, "The private page could not store what the ordinary one did"
+        browser.stop()
+        after = files_of(browser)
+        leaked = naming(after, private)
+        assert not leaked, f"A private tab left its page in {leaked}"
+        print(json.dumps({"files": sorted(before), "new_after_a_private_tab": sorted(set(after) - set(before)),
+                          "named_by_the_ordinary_page": kept}), flush=True)
+
+        browser.start()
+        time.sleep(1)
+        browser.key("ctrl+shift+Delete")
+        time.sleep(0.8)
+        width, height = browser.size()
+        # The range, from "Last 24 hours" to "All time", its last entry.
+        browser.click(width // 2, height // 2 - 62)
+        time.sleep(0.5)
+        browser.key("End", "Return")
+        time.sleep(0.5)
+        browser.click(width // 2 - 173, height // 2 + 77)
+        browser.frame("clear-everything")
+        browser.click(width // 2 + 98, height // 2 + 137)
+        eventually(lambda: "Browsing data cleared" in browser.log.read_text(), "Clearing did not finish")
+        browser.stop()
+        cleared = files_of(browser)
+        site = urllib.parse.urlsplit(base).hostname
+        left = {"page": naming(cleared, ordinary), "site": naming(cleared, site)}
+        print(json.dumps({"after_clearing_everything": sorted(cleared), "still_naming": left}), flush=True)
+        # Known, and the subject of SEC-07.2: the icon database and the file
+        # that names the site of a storage directory. Nothing else may stay.
+        known = ("cache/bitter-ui/icondatabase/", "data/bitter-ui/storage/")
+        unknown = [name for names in left.values() for name in names
+                   if not name.startswith(known[0]) and not (name.startswith(known[1]) and name.endswith("/origin"))]
+        assert not unknown, f"Clearing everything left the page or its site in {unknown}"
+        assert not browser.document("history"), browser.document("history")
+    finally:
+        browser.stop()
+    return {"stored_by_a_page": kinds, "private_tab_leaves_nothing_on_disk": True,
+            "clearing_leaves_only_what_is_known": True}
+
+
+class Portal:
+    """The person at the desktop's file chooser: scripts/portal-backend.py
+    asks, and `answer` replies. Prepares `browser` to use it."""
+
+    def __init__(self, browser):
+        self.directory = Path(os.environ["XDG_RUNTIME_DIR"]) / "portal-test"
+        assert self.directory.is_dir(), "Use scripts/headless-session.sh --portals"
+        del browser.env["GDK_DEBUG"]
+        if not FLATPAK:
+            return
+        # The portal names a document by its path in the runtime directory
+        # of the desktop. That is /run/user/UID/doc on both sides of the
+        # sandbox, except here: the session's runtime directory is a private
+        # one, whose path the sandbox does not have. Without this the browser
+        # gets a path that is not there and the page an empty file. The call
+        # also starts the document portal, before Flatpak looks at the path.
+        found = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Documents",
+             "--object-path", "/org/freedesktop/portal/documents",
+             "--method", "org.freedesktop.portal.Documents.GetMountPoint"],
+            capture_output=True, text=True, timeout=20, check=True).stdout
+        documents = self.directory.parent / "doc"
+        assert str(documents) in found, f"The document portal is not the session's own: {found}"
+        browser.program.insert(browser.program.index("run") + 1, f"--filesystem={documents}")
+
+    def requests(self):
+        try:
+            return [json.loads(line) for line in (self.directory / "requests").read_text().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def answer(self, action, value):
+        """Do `action`, which opens a chooser, and answer it. Returns what
+        the chooser was asked."""
+        before = len(self.requests())
+        action()
+        eventually(lambda: len(self.requests()) > before, "The browser asked the portal for nothing")
+        (self.directory / "answer.new").write_text(json.dumps(value))
+        (self.directory / "answer.new").rename(self.directory / "answer.json")
+        eventually(lambda: not (self.directory / "answer.json").exists(), "The chooser did not take the answer")
+        request = self.requests()[-1]
+        assert not FLATPAK or request["app_id"] == FLATPAK, request
+        return request
+
+
+def unreadable_in_the_sandbox(browser, path):
+    """The Flatpak cannot read `path` unless the person hands it over."""
+    if FLATPAK:
+        read = subprocess.run([*flatpak_run("cat"), str(path)], env=browser.env, capture_output=True, timeout=20)
+        assert read.returncode != 0, f"The sandbox can read {path} without the portal"
+
+
+def portal_file_chooser(binary, directory, base, screenshots):
+    """A page gets a file the browser cannot see, because the person chose
+    it: the chooser is the desktop's, behind xdg-desktop-portal, and the
+    document portal shares that file alone."""
+    browser = Browser(binary, directory, screenshots)
+    portal = Portal(browser)
+    chosen = directory / "home" / "Documents" / "not shared.txt"
+    chosen.parent.mkdir()
+    chosen.write_text("Chosen through the portal")
+    unreadable_in_the_sandbox(browser, chosen)
+
+    def click_the_field():
+        browser.click(226 + 80, 59 + 50)
+
+    try:
+        browser.start()
+        since = Fixture.event_mark()
+        browser.enter(f"{base}/upload")
+        eventually(lambda: Fixture.event("upload-page", since), "The upload page did not load")
+        time.sleep(0.5)
+        uploads = len(Fixture.uploads)
+        request = portal.answer(click_the_field, {"cancel": True})
+        assert request["method"] == "OpenFile" and not request["multiple"], request
+        time.sleep(1)
+        assert len(Fixture.uploads) == uploads, f"A cancelled chooser gave the page {Fixture.uploads[uploads:]}"
+        portal.answer(click_the_field, {"files": [str(chosen)]})
+        size = chosen.stat().st_size
+        eventually(lambda: f"{chosen.name}|{size}|{size}" in Fixture.uploads[uploads:],
+                   f"The page did not receive the chosen file: {Fixture.uploads[uploads:]}")
+    finally:
+        browser.stop()
+    return {"file_chosen_through_the_portal": True, "cancelled_portal_chooser": True}
+
+
+def portal_downloads(binary, directory, base, screenshots):
+    """Downloads to the download directory, with a hostile file name, and to
+    a place the person chooses in the desktop's file chooser (UI-03.1)."""
+    browser = Browser(binary, directory, screenshots)
+    portal = Portal(browser)
+
+    def saved(place, *names):
+        """`place` holds these downloads, whole, and nothing else."""
+        def check():
+            return (sorted(path.name for path in place.iterdir()) == sorted(names)
+                    and all((place / name).read_bytes() == DOWNLOAD_BODY for name in names))
+        try:
+            eventually(check, f"{place.name} did not become {names}")
+        except AssertionError as error:
+            raise AssertionError(f"{error}; found {sorted(place.iterdir())}") from None
+
+    asked = len(portal.requests())
+    try:
+        browser.start()
+        browser.enter(f"{base}/download")
+        saved(browser.downloads, "report_final.txt")
+        browser.enter(f"{base}/hostile-name")
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+        assert len(portal.requests()) == asked, "A download to the download directory asked for a place"
+    finally:
+        browser.stop()
+    # The person asked for nothing outside the download directory.
+    assert not (directory / "escaped").exists() and not (directory / "home" / "escaped").exists()
+
+    settings = browser.base / "config" / "bitter-browser" / "config.toml"
+    text = settings.read_text() if settings.exists() else "version = 1\n"
+    assert "[downloads]" not in text, text
+    settings.write_text(text + "\n[downloads]\nask_location = true\n")
+    place = directory / "home" / "Documents"
+    place.mkdir()
+    replaced = place / "kept before.txt"
+    replaced.write_text("What the person had")
+    unreadable_in_the_sandbox(browser, replaced)
+    try:
+        browser.start()
+        request = portal.answer(lambda: browser.enter(f"{base}/hostile-name"), {"cancel": True})
+        assert request["method"] == "SaveFile" and request["current_name"] == HOSTILE_NAME_SAVED, request
+        time.sleep(1)
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+        assert [path.name for path in place.iterdir()] == [replaced.name], "A cancelled download saved a file"
+        portal.answer(lambda: browser.enter(f"{base}/download"), {"files": [str(place / "chosen name.txt")]})
+        eventually(lambda: (place / "chosen name.txt").exists(), "The chosen place got no file")
+        # The chooser asked before it gave a file that exists.
+        portal.answer(lambda: browser.enter(f"{base}/download"), {"files": [str(replaced)]})
+        saved(place, "chosen name.txt", replaced.name)
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+    finally:
+        browser.stop()
+    return {"saved_to_the_download_directory": True, "hostile_name_saved_safely": True,
+            "saved_to_a_place_chosen_through_the_portal": True, "cancelled_portal_download": True}
+
+
+def proxy_modes(binary, directory, base, screenshots):
+    """The manual proxy carries ordinary and private tabs, its exceptions go
+    past it, and "No proxy" leaves the address in the settings unused
+    (NET-01.1)."""
+    asked = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # A proxy gets the whole address, a site only the path.
+            asked.append(self.path)
+            body = b"<title>Via proxy</title><h1>Via proxy</h1>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_port}"
+
+    @contextmanager
+    def browsing(name, mode, *exceptions):
+        """A browser with a profile of its own: the profile takes the plain
+        settings over once, before its first start."""
+        browser = Browser(binary, directory / name, screenshots)
+        settings = browser.base / "config" / "bitter-browser" / "config.toml"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(f'version = 1\n\n[network]\nproxy = "{mode}"\nproxy_url = "{address}"\n'
+                            f"proxy_ignore = {json.dumps(exceptions)}\n")
+        try:
+            browser.start()
+            time.sleep(1.0)
+            yield browser
+        finally:
+            browser.stop()
+
+    def private_tab(browser):
+        browser.key("ctrl+shift+n")
+        time.sleep(0.8)
+
+    def proxied(browser, uri):
+        browser.enter(uri)
+        eventually(lambda: uri in asked, f"The proxy was not asked for {uri}: {asked}")
+
+    def direct(browser, path):
+        """The site gets the request and the proxy does not."""
+        browser.enter(base + path)
+        eventually(lambda: Fixture.count(path) or base + path in asked, f"{path} was not asked for")
+        assert base + path not in asked, f"{path} went to the proxy"
+
+    try:
+        with browsing("manual", "manual") as browser:
+            # These hosts exist nowhere, so only a proxy can answer.
+            proxied(browser, "http://ordinary.example.test/page")
+            # Loopback is no exception unless the person lists it.
+            proxied(browser, f"{base}/through-the-proxy")
+            private_tab(browser)
+            proxied(browser, "http://private.example.test/page")
+        assert Fixture.count("/through-the-proxy") == 0, "The site was reached past the proxy"
+        with browsing("exceptions", "manual", "127.0.0.1") as browser:
+            direct(browser, "/past-the-proxy")
+            proxied(browser, "http://listed-nowhere.example.test/page")
+            private_tab(browser)
+            direct(browser, "/private-past-the-proxy")
+        with browsing("none", "direct") as browser:
+            direct(browser, "/no-proxy")
+            private_tab(browser)
+            direct(browser, "/private-no-proxy")
+    finally:
+        server.shutdown()
+        server.server_close()
+    return {"manual_proxy": True, "proxy_exceptions": True, "no_proxy": True, "private_tabs_follow": True}
 
 
 def sidebar_organization(binary, directory, base, screenshots):
@@ -2387,10 +2742,11 @@ def x11_only(step, reason, run):
     return skipped_on_wayland(step, reason) if WAYLAND else run()
 
 
-def installed_flatpak():
+def installed_flatpak(screenshots):
     """The scenarios that run against the installed Flatpak."""
-    if not shutil.which("flatpak"):
-        raise SystemExit("flatpak is required")
+    for program in ("flatpak", "xdotool", "gapplication"):
+        if not shutil.which(program):
+            raise SystemExit(f"{program} is required")
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use scripts/headless-session.sh"
     fixture = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     threading.Thread(target=fixture.serve_forever, daemon=True).start()
@@ -2400,6 +2756,11 @@ def installed_flatpak():
         try:
             print(json.dumps({"engine": engine_versions(Browser(None, directory / "versions", None))}), flush=True)
             print(json.dumps(agent_automation(None, directory / "agent", base, flatpak_run("bitter-cli"))), flush=True)
+            print(json.dumps(private_browsing(None, directory / "private", base, screenshots)), flush=True)
+            print(json.dumps(data_on_disk(None, directory / "disk", base, screenshots)), flush=True)
+            print(json.dumps(portal_file_chooser(None, directory / "portal", base, screenshots)), flush=True)
+            print(json.dumps(portal_downloads(None, directory / "saved", base, screenshots)), flush=True)
+            print(json.dumps(proxy_modes(None, directory / "proxy", base, screenshots)), flush=True)
         except Exception:
             print("HTTP requests:", dict(Fixture.paths), flush=True)
             for log in directory.glob("*/browser.log"):
@@ -2414,8 +2775,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=lambda value: str(Path(value).resolve()))
     parser.add_argument("--flatpak", metavar="APP_ID", nargs="?", const=APP_ID,
-                        help="drive the installed Flatpak instead of BINARY, with the scenario "
-                        f"that needs no window (default {APP_ID})")
+                        help="drive the installed Flatpak instead of BINARY, with the scenarios "
+                        f"that hold there (default {APP_ID})")
     parser.add_argument("--launcher", type=Path, help="also test handoff through an installed bitter-cli")
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--benchmark-samples", type=int, default=0)
@@ -2425,7 +2786,9 @@ def main():
     if args.flatpak:
         global FLATPAK
         FLATPAK = args.flatpak
-        return installed_flatpak()
+        if args.screenshots:
+            args.screenshots.mkdir(parents=True, exist_ok=True)
+        return installed_flatpak(args.screenshots)
     launcher = args.launcher.resolve() if args.launcher else None
     if launcher and (not launcher.is_file() or not os.access(launcher, os.X_OK)):
         parser.error("--launcher must be an executable file")

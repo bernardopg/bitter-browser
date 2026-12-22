@@ -258,7 +258,8 @@ jobs:
           persist-credentials: false
       - name: Install Flatpak tooling
         run: |
-          scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth
+          scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth xdotool libglib2.0-bin \
+            xdg-desktop-portal python3-gi
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -270,19 +271,36 @@ jobs:
             "flatpak/$APP_ID.json"
           flatpak build-bundle repo "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak" "$APP_ID" \
             --runtime-repo="$FLATHUB"
+      - name: Use the previous release
+        # OPS-01.1: a profile of the previous release, which the bundle of
+        # this run opens below.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(packaging/linux/fetch-previous-release.sh "$VERSION" previous \
+            "bitter-browser-@VERSION@-${{ matrix.arch }}.flatpak")
+          flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
+          scripts/headless-session.sh -- timeout 180s python3 scripts/profile-upgrade-check.py \
+            seed --home "$RUNNER_TEMP/upgrade" --flatpak
       - name: Install and start the bundle
         run: |
-          flatpak install --user -y --noninteractive "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
+          flatpak install --user -y --noninteractive --or-update "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
+      - name: Open the profile of the previous release
+        run: |
+          scripts/headless-session.sh -- timeout 180s python3 scripts/profile-upgrade-check.py \
+            verify --home "$RUNNER_TEMP/upgrade" --flatpak
       - name: Drive the installed bundle over MCP on loopback
         run: |
           scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
       - name: Drive the installed bundle from outside its sandbox
         # TEST-07.1: the automation scenario of the smoke test. The harness
         # is a program on the host, and bitter-cli and the MCP server run in
-        # another instance of the application.
+        # another instance of the application. --portals: a file chooser
+        # that the test answers (TEST-07.2).
         run: |
-          scripts/headless-session.sh -- timeout 180s python3 scripts/daily-smoke.py --flatpak
+          scripts/headless-session.sh --portals --screen 1440x1000x24 -- \
+            timeout 240s python3 scripts/daily-smoke.py --flatpak
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ matrix.arch }}
@@ -403,6 +421,56 @@ jobs:
     env: *package-env
     steps: *verify-package
 
+  upgrade:
+    # OPS-01.1: the previous release is installed and used, upgraded to the
+    # package of this run, and must then open the same profile. The Flatpak
+    # does the same in its own job.
+    name: Upgrade the ${{ matrix.format }} on ${{ matrix.image }}
+    needs: [source, linux, rpm, arch]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'debian:trixie', format: deb, artifact: linux-x86_64, file: 'bitter-browser_@VERSION@-1_amd64.deb'}
+          - {image: 'fedora:44', format: rpm, artifact: rpm-x86_64, file: 'bitter-browser-@VERSION@-1.fc44.x86_64.rpm'}
+          - {image: 'archlinux:latest', format: pacman, artifact: arch, file: 'bitter-browser-@VERSION@-1-x86_64.pkg.tar.zst'}
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      FORMAT: ${{ matrix.format }}
+      IMAGE: ${{ matrix.image }}
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: pkgs
+      - name: Fetch the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(packaging/linux/fetch-previous-release.sh "$VERSION" previous "$FILE" 'bitter-browser-@VERSION@.tar.gz')
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
+          if [ "$FORMAT" = pacman ]; then
+            mkdir previous/pkg
+            mv previous/*.pkg.tar.zst previous/pkg/
+          fi
+      - name: Upgrade and open the profile
+        run: |
+          # As in the sandbox probe above: let bubblewrap make its
+          # namespaces on this disposable runner.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          packaging/linux/upgrade-in-container.sh "$IMAGE" "$FORMAT" "$PREVIOUS" previous "$VERSION" pkgs
+
   smoke:
     name: Smoke test the installed .deb (Ubuntu 26.04)
     needs: [source, linux]
@@ -449,7 +517,7 @@ jobs:
   result:
     name: Packages result
     if: always()
-    needs: [changes, source, linux, rpm, arch, flatpak, verify-linux, verify-rpm, verify-arch, smoke]
+    needs: [changes, source, linux, rpm, arch, flatpak, verify-linux, verify-rpm, verify-arch, upgrade, smoke]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

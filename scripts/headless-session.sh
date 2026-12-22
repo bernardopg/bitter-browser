@@ -2,7 +2,7 @@
 # Run a command in a throwaway headless desktop session: Xvfb for the display,
 # dbus-run-session for the session bus, and a private XDG_RUNTIME_DIR.
 #
-#   scripts/headless-session.sh [--screen WxHxD] [--wayland | --broadway] [--] command [args...]
+#   scripts/headless-session.sh [--screen WxHxD] [--wayland | --broadway] [--portals] [--] command [args...]
 #
 # Each session starts an Xvfb of its own on a free display number (:99 and
 # up), with a fresh MIT-MAGIC-COOKIE in the private runtime directory, and
@@ -26,6 +26,11 @@
 # daemon's web side gets a Unix socket in the private runtime directory, so
 # it opens no TCP port. BITTER_BROADWAYD names another daemon executable.
 #
+# --portals replaces every desktop portal backend with
+# scripts/portal-backend.py, a file chooser that a test answers. It needs
+# xdg-desktop-portal and Python's GObject bindings. The other portals that
+# need a backend (printing, notifications) do not work in that session.
+#
 # The two protections below hold in every mode.
 #
 # Why the private runtime directory matters: dbus-run-session starts a new
@@ -41,10 +46,11 @@
 # either problem.
 set -eu
 
-usage="usage: $0 [--screen WxHxD] [--wayland | --broadway] [--] command [args...]"
+usage="usage: $0 [--screen WxHxD] [--wayland | --broadway] [--portals] [--] command [args...]"
 screen=""
 wayland=""
 broadway=""
+portals=""
 while [ $# -gt 0 ]; do
     case $1 in
         --screen)
@@ -58,6 +64,10 @@ while [ $# -gt 0 ]; do
             ;;
         --broadway)
             broadway=1
+            shift
+            ;;
+        --portals)
+            portals=1
             shift
             ;;
         --)
@@ -98,6 +108,22 @@ export XDG_CONFIG_HOME="$runtime/config"
 export XDG_DATA_HOME="$runtime/data"
 mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal" "$XDG_DATA_HOME"
 printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+if [ -n "$portals" ]; then
+    # The portal reads its backends and its preferences from this
+    # directory alone, and the
+    # session bus finds how to start ours below XDG_DATA_HOME. Both are in
+    # the private runtime directory, so no other session sees them.
+    backend=org.freedesktop.impl.portal.desktop.bittertest
+    here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+    export XDG_DESKTOP_PORTAL_DIR="$runtime/portals"
+    mkdir -m 700 "$XDG_DESKTOP_PORTAL_DIR" "$runtime/portal-test"
+    mkdir -p "$XDG_DATA_HOME/dbus-1/services"
+    printf '[portal]\nDBusName=%s\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=bittertest\n' "$backend" \
+        > "$XDG_DESKTOP_PORTAL_DIR/bittertest.portal"
+    printf '[D-BUS Service]\nName=%s\nExec=/usr/bin/python3 "%s/portal-backend.py"\n' "$backend" "$here" \
+        > "$XDG_DATA_HOME/dbus-1/services/$backend.service"
+    printf '[preferred]\ndefault=bittertest\n' > "$XDG_DESKTOP_PORTAL_DIR/portals.conf"
+fi
 
 # Keep profile keys out of any keyring. A desktop's keyring daemon is
 # activatable on the new bus too, and it would open the developer's real

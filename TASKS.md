@@ -36,7 +36,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
-| [UI-03](#ui-03--downloads-and-uploads) | Downloads and uploads | P0 | M3 | Agent | In progress |
 | [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
 | [OPS-01](#ops-01--reproducible-packaging) | Reproducible packaging | P0 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
@@ -138,9 +137,10 @@ same thing: a check on the Flatpak.
 **Status:** In progress. The *Packages* workflow builds the bundle offline,
 installs it and drives it on x86-64 and aarch64, from inside its sandbox
 (`scripts/mcp-debug-check.py` through `scripts/flatpak-mcp-launcher.sh`,
-over stdio) and from outside it (TEST-07.1). Both runs are headless, on
-the Broadway display. Open for TEST-07.3: the published bundle instead of
-the one the job built, and the line under Limits.
+over stdio, headless on the Broadway display) and from outside it
+(TEST-07.1), with real windows and a file chooser that the test answers
+(TEST-07.2). Open for TEST-07.3: the published bundle instead of the one
+the job built, and the line under Limits.
 
 - [x] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
   drive the browser inside the Flatpak: the automation socket reached from
@@ -155,11 +155,18 @@ the one the job built, and the line under Limits.
   through the part of the runtime directory that Flatpak shares. The first
   runs found two bugs: the browser refused every client outside its PID
   namespace (#206), and web processes could not load the network extension.
-- [ ] **TEST-07.2 — Portals in the test session.** The file chooser goes
+- [x] **TEST-07.2 — Portals in the test session.** The file chooser goes
   through `xdg-desktop-portal`; give the headless session a portal backend
   that a test can answer, without touching the desktop's own portals (see
   the rules of `scripts/headless-session.sh`). *Done when* a test picks a
   file through the portal and the desktop is intact after the run.
+  *Evidence:* `scripts/headless-session.sh --portals` gives the session a
+  file chooser that a test answers (`scripts/portal-backend.py`), and the
+  scenario `portal_file_chooser` of `scripts/daily-smoke.py --flatpak`, in
+  the *Flatpak bundle* jobs, cancels one chooser and then picks a file the
+  sandbox cannot read; the page reads all of it. On a desktop with its own
+  portals running (Arch, 2026-12-22), after the runs no portal unit had
+  failed and `/run/user/UID/doc` was still mounted.
 - [ ] **TEST-07.3 — Headless Flatpak.** Run the published bundle with
   `--automation --headless` and the MCP server against it. *Done when* the
   run is in CI and the line under [Limits](docs/agents.md#limits) is
@@ -179,29 +186,21 @@ record; browser tests and the smoke test cover isolation, restart and the
 cookie jars. Private windows are not part of the product (roadmap,
 2026-12-12).
 
-- [ ] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
+- [x] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
   scenarios on the installed Flatpak, and list every path under
   `~/.var/app/` the browser writes, before and after a private tab and
   after clearing everything. *Done when* the scenarios pass in CI and
-  [docs/profile.md](docs/profile.md) names the Flatpak paths.
+  [docs/profile.md](docs/profile.md) names the Flatpak paths. *Evidence:*
+  the scenarios `private_browsing` and `data_on_disk` of
+  `scripts/daily-smoke.py --flatpak`, in the *Flatpak bundle* jobs on both
+  architectures; the paths are under
+  [In the Flatpak](docs/profile.md#in-the-flatpak).
 - [ ] **SEC-07.2 — What clearing leaves.** After *Clear everything*, list
   what is still on disk in a native profile (engine caches, service worker
   storage, HSTS, favicon database, media keys) and clear or document each.
-  *Done when* a browser test checks the list.
-
-### UI-03 — Downloads and uploads
-
-P0 · M3 · Depends: TEST-07.2 · Agent
-
-**Status:** In progress. Destination choice, unique names, overwrite
-protection, progress, cancel, failure reporting, a persistent list and
-uploads (#10, #14).
-
-- [ ] **UI-03.1 — Portal paths.** On the Flatpak: a download to a
-  directory chosen through the portal, an upload of a file chosen through
-  it, a download to the default directory, and a file name with path
-  separators and control characters. *Done when* each passes in CI and the
-  threat model row for downloads no longer says "verify".
+  *Done when* a browser test checks the list. Known from SEC-07.1
+  (2026-12-22): the icon database keeps page addresses, and the `origin`
+  file of a site's storage directory keeps the site's address.
 
 ### NET-01 — Network ownership
 
@@ -214,12 +213,19 @@ credentials; private tabs follow it. A browser test routes ordinary and
 private tabs through a loopback proxy and checks the exception list and
 "No proxy".
 
-- [ ] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
+- [x] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
   on the installed Flatpak. *Done when* the scenario passes in CI.
+  *Evidence:* `proxy_modes` in `scripts/daily-smoke.py --flatpak`, in the
+  *Flatpak bundle* jobs: a manual proxy carries ordinary and private tabs,
+  loopback included, a listed host goes past it, and "No proxy" leaves the
+  stored address unused.
 - [ ] **NET-01.2 — System proxy.** Where the system setting comes from on
   each desktop (GSettings, the portal, the environment) and which of them
   the browser follows, native and Flatpak. *Done when* a test covers the
   sources a test can set and `docs/daily-browsing.md` names the rest.
+  Seen on 2026-12-22: in the Flatpak, "System settings" did not follow
+  `http_proxy`, although the variable reaches the sandbox, while the guide
+  says that the mode follows the environment.
 
 ### OPS-01 — Reproducible packaging
 
@@ -227,12 +233,18 @@ P0 · M3 · Depends: none · Agent
 
 **Status:** In progress. Offline Flatpak and Arch builds in CI, installed
 and used from release assets (#11, #12). The release workflow installs
-every native package on its distributions.
+every native package on its distributions. Every package is upgraded from
+the previous release with a profile in use (OPS-01.1).
 
-- [ ] **OPS-01.1 — Upgrade.** In clean environments, install the previous
+- [x] **OPS-01.1 — Upgrade.** In clean environments, install the previous
   release, use it (a profile with history, bookmarks and a session), then
   upgrade to the candidate: Flatpak, pacman, `.deb`, `.rpm`. *Done when*
-  the profile opens with its data after each upgrade, in CI.
+  the profile opens with its data after each upgrade, in CI. *Evidence:*
+  the jobs *Upgrade the deb / rpm / pacman* (Debian 13, Fedora 44, Arch;
+  `packaging/linux/upgrade-in-container.sh`) and the steps "Use the
+  previous release" and "Open the profile of the previous release" of the
+  *Flatpak bundle* jobs, all with `scripts/profile-upgrade-check.py`. The
+  profile key is in a file there, not in a keyring.
 - [ ] **OPS-01.2 — Uninstall.** Remove each package and list what stays:
   files of the package, the repository file and key, the profile. *Done
   when* nothing of the package stays, and `docs/distribution.md` says what

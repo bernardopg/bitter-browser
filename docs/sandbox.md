@@ -240,7 +240,9 @@ These need no permission of the manifest:
 
 - **The file chooser** (asking where to save, uploads, importing): GTK
   uses the file chooser portal, and the document portal gives the browser
-  the chosen file only.
+  the chosen file only. `portal_file_chooser` in `scripts/daily-smoke.py`
+  checks it on the installed bundle: a page gets a file that the sandbox
+  cannot read before it is chosen.
 - **Printing** through the print portal, **notifications** through the
   notification portal, and **opening a downloaded file or its folder**
   through the portal that opens files.
