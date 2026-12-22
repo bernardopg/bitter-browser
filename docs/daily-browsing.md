@@ -595,7 +595,8 @@ Preferences → Advanced → **Network** chooses how the browser reaches the
 internet:
 
 - **System settings** (the default) follows your desktop's proxy settings
-  and environment.
+  or the environment. [Which one](#what-system-settings-follows) depends on
+  the desktop and the package.
 - **No proxy** connects directly, whatever the system says.
 - **Manual** uses the address you enter, such as
   `http://proxy.example:8080` or `socks5://127.0.0.1:1080`, except for the
@@ -607,6 +608,37 @@ previous setting stays in effect. An address with a user name or password is
 refused, because the configuration file is plain text. The address is kept
 when you switch to another mode. Private tabs use the same proxy. Filter
 list downloads follow the system settings.
+
+### What "System settings" follows
+
+The browser asks GLib, the library under GTK, which looks in these places
+(measured on 2026-12-22 with glib-networking 2.90.1 and libproxy 0.5.12):
+
+| Where the browser runs | What it follows |
+| --- | --- |
+| GNOME, Budgie | The desktop's proxy settings only, with an automatic configuration (PAC) address too. `http_proxy` and the like are **not** used |
+| KDE Plasma | `http_proxy`, `https_proxy` and `no_proxy`, then Plasma's proxy settings |
+| Cinnamon, MATE, Pantheon | The same variables, then the desktop's proxy settings |
+| Hyprland, Sway, Xfce, LXQt, COSMIC | The variables only |
+| The Flatpak, on any desktop | What the desktop portal answers. It looks in the places above, with the variables of your login session |
+
+- The variables must be set where the browser starts. A variable that a
+  shell sets does not reach a browser started from the menu.
+- **In the Flatpak**, a variable given to the application alone, with
+  `flatpak run --env` or in the terminal you start it from, has no effect.
+  Set it for the login session, or use **Manual**.
+- `all_proxy` is not used. Set `http_proxy` and `https_proxy`.
+- Hosts in `no_proxy`, or in the desktop's own list of exceptions, are
+  reached directly.
+- On GNOME a change of the settings applies at once. A change of a variable
+  needs a new start of the browser, and for the Flatpak a new login.
+
+The smoke test (`system_proxy` in `scripts/daily-smoke.py`) checks the
+variables, the GNOME settings and the Plasma settings on the native browser,
+and the portal on the Flatpak. The desktops in the other rows, the PAC
+address and `all_proxy` were checked by hand with GLib's resolver, with the
+desktop's name set, not in a session of that desktop. On openSUSE, libproxy
+also reads `/etc/sysconfig/proxy`; that was not tried.
 
 ## Command line and default browser
 
