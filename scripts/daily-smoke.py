@@ -39,6 +39,11 @@ def solid_png(size, rgb):
 # The application ID: the desktop file, the icon and the window class.
 APP_ID = "br.com.bebitterbebetter.browser.Bitter"
 FAVICON = solid_png(16, (232, 84, 42))
+# A file name with directories, a new line, an escape character and DEL, and
+# the name the file gets: WebKit replaces the separators before the browser
+# sees the name, and the browser the rest.
+HOSTILE_NAME = "../../escaped/..\\..\\bad\nname\x1b[31m\x7f:end.txt"
+HOSTILE_NAME_SAVED = "escaped_.._.._bad_name_[31m__end.txt"
 DOWNLOAD_BODY = b"Bitter Browser download fixture\n" * 64
 UPLOAD_PAGE = """<style>input{position:absolute;top:20px;left:20px;width:300px;height:60px}</style>
 <input type="file" id="file">
@@ -346,12 +351,16 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(FAVICON)
             return
-        if self.path in ("/download", "/archive.zip"):
+        if self.path in ("/download", "/archive.zip", "/hostile-name"):
             body = DOWNLOAD_BODY
             self.send_response(200)
             if self.path == "/download":
                 self.send_header("Content-Type", "text/plain")
                 self.send_header("Content-Disposition", 'attachment; filename="../../report:final.txt"')
+            elif self.path == "/hostile-name":
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Disposition",
+                                 "attachment; filename*=UTF-8''" + urllib.parse.quote(HOSTILE_NAME, safe=""))
             else:
                 self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(body)))
@@ -953,16 +962,16 @@ def data_on_disk(binary, directory, base, screenshots):
             "clearing_leaves_only_what_is_known": True}
 
 
-def portal_file_chooser(binary, directory, base, screenshots):
-    """A page gets a file the browser cannot see, because the person chose
-    it: the chooser is the desktop's, behind xdg-desktop-portal, and the
-    document portal shares that file alone. scripts/portal-backend.py
-    answers as the person."""
-    portal = Path(os.environ["XDG_RUNTIME_DIR"]) / "portal-test"
-    assert portal.is_dir(), "Use scripts/headless-session.sh --portals"
-    browser = Browser(binary, directory, screenshots)
-    del browser.env["GDK_DEBUG"]
-    if FLATPAK:
+class Portal:
+    """The person at the desktop's file chooser: scripts/portal-backend.py
+    asks, and `answer` replies. Prepares `browser` to use it."""
+
+    def __init__(self, browser):
+        self.directory = Path(os.environ["XDG_RUNTIME_DIR"]) / "portal-test"
+        assert self.directory.is_dir(), "Use scripts/headless-session.sh --portals"
+        del browser.env["GDK_DEBUG"]
+        if not FLATPAK:
+            return
         # The portal names a document by its path in the runtime directory
         # of the desktop. That is /run/user/UID/doc on both sides of the
         # sandbox, except here: the session's runtime directory is a private
@@ -974,31 +983,50 @@ def portal_file_chooser(binary, directory, base, screenshots):
              "--object-path", "/org/freedesktop/portal/documents",
              "--method", "org.freedesktop.portal.Documents.GetMountPoint"],
             capture_output=True, text=True, timeout=20, check=True).stdout
-        documents = portal.parent / "doc"
+        documents = self.directory.parent / "doc"
         assert str(documents) in found, f"The document portal is not the session's own: {found}"
         browser.program.insert(browser.program.index("run") + 1, f"--filesystem={documents}")
-    chosen = directory / "home" / "Documents" / "not shared.txt"
-    chosen.parent.mkdir()
-    chosen.write_text("Chosen through the portal")
-    if FLATPAK:
-        read = subprocess.run([*flatpak_run("cat"), str(chosen)], env=browser.env, capture_output=True, timeout=20)
-        assert read.returncode != 0, "The sandbox can read the file without the portal"
 
-    def requests():
+    def requests(self):
         try:
-            return [json.loads(line) for line in (portal / "requests").read_text().splitlines()]
+            return [json.loads(line) for line in (self.directory / "requests").read_text().splitlines()]
         except FileNotFoundError:
             return []
 
-    def answer(value):
-        """Click the page's file field and answer the chooser that opens."""
-        before = len(requests())
+    def answer(self, action, value):
+        """Do `action`, which opens a chooser, and answer it. Returns what
+        the chooser was asked."""
+        before = len(self.requests())
+        action()
+        eventually(lambda: len(self.requests()) > before, "The browser asked the portal for nothing")
+        (self.directory / "answer.new").write_text(json.dumps(value))
+        (self.directory / "answer.new").rename(self.directory / "answer.json")
+        eventually(lambda: not (self.directory / "answer.json").exists(), "The chooser did not take the answer")
+        request = self.requests()[-1]
+        assert not FLATPAK or request["app_id"] == FLATPAK, request
+        return request
+
+
+def unreadable_in_the_sandbox(browser, path):
+    """The Flatpak cannot read `path` unless the person hands it over."""
+    if FLATPAK:
+        read = subprocess.run([*flatpak_run("cat"), str(path)], env=browser.env, capture_output=True, timeout=20)
+        assert read.returncode != 0, f"The sandbox can read {path} without the portal"
+
+
+def portal_file_chooser(binary, directory, base, screenshots):
+    """A page gets a file the browser cannot see, because the person chose
+    it: the chooser is the desktop's, behind xdg-desktop-portal, and the
+    document portal shares that file alone."""
+    browser = Browser(binary, directory, screenshots)
+    portal = Portal(browser)
+    chosen = directory / "home" / "Documents" / "not shared.txt"
+    chosen.parent.mkdir()
+    chosen.write_text("Chosen through the portal")
+    unreadable_in_the_sandbox(browser, chosen)
+
+    def click_the_field():
         browser.click(226 + 80, 59 + 50)
-        eventually(lambda: len(requests()) > before, "The page's file field asked the portal for nothing")
-        (portal / "answer.new").write_text(json.dumps(value))
-        (portal / "answer.new").rename(portal / "answer.json")
-        eventually(lambda: not (portal / "answer.json").exists(), "The chooser did not take the answer")
-        return requests()[-1]
 
     try:
         browser.start()
@@ -1007,18 +1035,74 @@ def portal_file_chooser(binary, directory, base, screenshots):
         eventually(lambda: Fixture.event("upload-page", since), "The upload page did not load")
         time.sleep(0.5)
         uploads = len(Fixture.uploads)
-        request = answer({"cancel": True})
+        request = portal.answer(click_the_field, {"cancel": True})
         assert request["method"] == "OpenFile" and not request["multiple"], request
-        assert not FLATPAK or request["app_id"] == FLATPAK, request
         time.sleep(1)
         assert len(Fixture.uploads) == uploads, f"A cancelled chooser gave the page {Fixture.uploads[uploads:]}"
-        answer({"files": [str(chosen)]})
+        portal.answer(click_the_field, {"files": [str(chosen)]})
         size = chosen.stat().st_size
         eventually(lambda: f"{chosen.name}|{size}|{size}" in Fixture.uploads[uploads:],
                    f"The page did not receive the chosen file: {Fixture.uploads[uploads:]}")
     finally:
         browser.stop()
     return {"file_chosen_through_the_portal": True, "cancelled_portal_chooser": True}
+
+
+def portal_downloads(binary, directory, base, screenshots):
+    """Downloads to the download directory, with a hostile file name, and to
+    a place the person chooses in the desktop's file chooser (UI-03.1)."""
+    browser = Browser(binary, directory, screenshots)
+    portal = Portal(browser)
+
+    def saved(place, *names):
+        """`place` holds these downloads, whole, and nothing else."""
+        def check():
+            return (sorted(path.name for path in place.iterdir()) == sorted(names)
+                    and all((place / name).read_bytes() == DOWNLOAD_BODY for name in names))
+        try:
+            eventually(check, f"{place.name} did not become {names}")
+        except AssertionError as error:
+            raise AssertionError(f"{error}; found {sorted(place.iterdir())}") from None
+
+    asked = len(portal.requests())
+    try:
+        browser.start()
+        browser.enter(f"{base}/download")
+        saved(browser.downloads, "report_final.txt")
+        browser.enter(f"{base}/hostile-name")
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+        assert len(portal.requests()) == asked, "A download to the download directory asked for a place"
+    finally:
+        browser.stop()
+    # The person asked for nothing outside the download directory.
+    assert not (directory / "escaped").exists() and not (directory / "home" / "escaped").exists()
+
+    settings = browser.base / "config" / "bitter-browser" / "config.toml"
+    text = settings.read_text() if settings.exists() else "version = 1\n"
+    assert "[downloads]" not in text, text
+    settings.write_text(text + "\n[downloads]\nask_location = true\n")
+    place = directory / "home" / "Documents"
+    place.mkdir()
+    replaced = place / "kept before.txt"
+    replaced.write_text("What the person had")
+    unreadable_in_the_sandbox(browser, replaced)
+    try:
+        browser.start()
+        request = portal.answer(lambda: browser.enter(f"{base}/hostile-name"), {"cancel": True})
+        assert request["method"] == "SaveFile" and request["current_name"] == HOSTILE_NAME_SAVED, request
+        time.sleep(1)
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+        assert [path.name for path in place.iterdir()] == [replaced.name], "A cancelled download saved a file"
+        portal.answer(lambda: browser.enter(f"{base}/download"), {"files": [str(place / "chosen name.txt")]})
+        eventually(lambda: (place / "chosen name.txt").exists(), "The chosen place got no file")
+        # The chooser asked before it gave a file that exists.
+        portal.answer(lambda: browser.enter(f"{base}/download"), {"files": [str(replaced)]})
+        saved(place, "chosen name.txt", replaced.name)
+        saved(browser.downloads, "report_final.txt", HOSTILE_NAME_SAVED)
+    finally:
+        browser.stop()
+    return {"saved_to_the_download_directory": True, "hostile_name_saved_safely": True,
+            "saved_to_a_place_chosen_through_the_portal": True, "cancelled_portal_download": True}
 
 
 def sidebar_organization(binary, directory, base, screenshots):
@@ -2596,6 +2680,7 @@ def installed_flatpak(screenshots):
             print(json.dumps(private_browsing(None, directory / "private", base, screenshots)), flush=True)
             print(json.dumps(data_on_disk(None, directory / "disk", base, screenshots)), flush=True)
             print(json.dumps(portal_file_chooser(None, directory / "portal", base, screenshots)), flush=True)
+            print(json.dumps(portal_downloads(None, directory / "saved", base, screenshots)), flush=True)
         except Exception:
             print("HTTP requests:", dict(Fixture.paths), flush=True)
             for log in directory.glob("*/browser.log"):

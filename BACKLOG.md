@@ -28,6 +28,11 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended "not in version 1".
 - A DNS setting (DNS over HTTPS). The browser has none; WebKit uses the
   system resolver.
+- Downloads saved through the Flatpak's file chooser, after the desktop
+  session ends: the download list keeps the path the document portal gave
+  (`/run/user/UID/doc/…`). If the grant does not last, the list says
+  "Deleted" for a file that is where the person put it, and cannot open it.
+  Not checked yet; from the review of UI-03.1 (2026-12-22).
 
 ## Distribution
 

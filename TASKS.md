@@ -36,7 +36,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
-| [UI-03](#ui-03--downloads-and-uploads) | Downloads and uploads | P0 | M3 | Agent | In progress |
 | [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
 | [OPS-01](#ops-01--reproducible-packaging) | Reproducible packaging | P0 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
@@ -202,20 +201,6 @@ cookie jars. Private windows are not part of the product (roadmap,
   *Done when* a browser test checks the list. Known from SEC-07.1
   (2026-12-22): the icon database keeps page addresses, and the `origin`
   file of a site's storage directory keeps the site's address.
-
-### UI-03 — Downloads and uploads
-
-P0 · M3 · Depends: TEST-07.2 · Agent
-
-**Status:** In progress. Destination choice, unique names, overwrite
-protection, progress, cancel, failure reporting, a persistent list and
-uploads (#10, #14).
-
-- [ ] **UI-03.1 — Portal paths.** On the Flatpak: a download to a
-  directory chosen through the portal, an upload of a file chosen through
-  it, a download to the default directory, and a file name with path
-  separators and control characters. *Done when* each passes in CI and the
-  threat model row for downloads no longer says "verify".
 
 ### NET-01 — Network ownership
 
