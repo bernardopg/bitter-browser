@@ -133,22 +133,28 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
 P0 · M3 · Depends: SEC-01.4 · Agent
 
 **Why.** SEC-07, UI-03, NET-01 and the automation follow-up all miss the
-same thing: a check on the Flatpak. Today the *Packages* workflow builds
-the bundle offline, installs it and starts it; nothing drives it.
+same thing: a check on the Flatpak.
 
-**Status:** In progress. For TEST-07.3, pull request #151 adds
-`scripts/flatpak-mcp-launcher.sh` and records a local run of the installed
-Flatpak's MCP server over stdio
-([docs/assets/benchmark/2026-12-15/debug-retest.json](docs/assets/benchmark/2026-12-15/debug-retest.json));
-it does not run in CI yet, so the box stays open.
+**Status:** In progress. The *Packages* workflow builds the bundle offline,
+installs it and drives it on x86-64 and aarch64, from inside its sandbox
+(`scripts/mcp-debug-check.py` through `scripts/flatpak-mcp-launcher.sh`,
+over stdio) and from outside it (TEST-07.1). Both runs are headless, on
+the Broadway display. Open for TEST-07.3: the published bundle instead of
+the one the job built, and the line under Limits.
 
-- [ ] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
+- [x] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
   drive the browser inside the Flatpak: the automation socket reached from
   inside the sandbox (`flatpak run --command=`), or from outside through a
   shared directory. This also answers the open automation limit "reaching
   a browser inside Flatpak from a program outside it". *Done when* one
   scenario of `scripts/daily-smoke.py` passes against the installed bundle
-  in CI on both architectures.
+  in CI on both architectures. *Evidence:* the step "Drive the installed
+  bundle from outside its sandbox" of the *Flatpak bundle* jobs (x86-64
+  and aarch64) runs the scenario `agent_automation` with
+  `scripts/daily-smoke.py --flatpak`. It reaches the browser from outside
+  through the part of the runtime directory that Flatpak shares. The first
+  runs found two bugs: the browser refused every client outside its PID
+  namespace (#206), and web processes could not load the network extension.
 - [ ] **TEST-07.2 — Portals in the test session.** The file chooser goes
   through `xdg-desktop-portal`; give the headless session a portal backend
   that a test can answer, without touching the desktop's own portals (see

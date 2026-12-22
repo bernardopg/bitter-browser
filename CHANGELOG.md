@@ -7,6 +7,16 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `bitter-cli agent` and the MCP server reach a browser that runs in the
+  Flatpak from outside its sandbox and from another `flatpak run`. The
+  browser refused every such client as another user.
+- In the Flatpak, the automation calls `mock`, `redirect` and `headers`
+  reach every request, as they say. The web processes could not load
+  the browser's extension there, so the engine's own requests went out
+  unchanged.
+
 ## [0.9.3] - 2026-12-18
 
 ### Added

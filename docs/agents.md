@@ -1149,6 +1149,23 @@ library could not start its encoder in that sandbox. The run used a build
 of this repository inside the runtime's sandbox, not the published
 package, whose own sandbox may let that encoder start.
 
+A program outside the sandbox reaches the browser too, because Flatpak
+shares that directory with the host. Start the browser and use the
+launcher of the package, or any client that speaks
+[the control protocol](#the-control-protocol) to the socket there:
+
+```sh
+app=br.com.bebitterbebetter.browser.Bitter
+flatpak run $app --automation --headless &
+flatpak run --command=bitter-cli $app agent goto https://example.org
+```
+
+Each `flatpak run` is a sandbox of its own, so files the launcher writes
+have to be in a directory the application may use, such as
+`~/.var/app/$app/data`. When a program runs `agent start` this way, send
+the output to a file, not to a pipe: Flatpak keeps it open until the
+browser ends, so a program that reads to the end of the pipe waits as long.
+
 ### In a container
 
 Headless mode was run on 2026-12-07 in a Docker container of
@@ -1297,8 +1314,9 @@ answered in order; several clients may be connected.
   therefore carries a small extension (`automation/webext.c`), compiled
   with the browser and embedded in its executable, so no package installs
   another file. A browser started with `--automation` writes it to its
-  private control directory and has the engine load it; other browsers
-  never do. The extension reads its rules from a file beside it, so a rule
+  private control directory (inside Flatpak to the application's cache
+  directory: Flatpak shares nothing below `/run` with a web process) and
+  has the engine load it; other browsers never do. The extension reads its rules from a file beside it, so a rule
   holds from the next request on. If it cannot be installed, `mock` and
   `headers` fall back to a script in the page and reach `fetch` and
   `XMLHttpRequest` only; `mock` says which of the two is in effect
@@ -1416,11 +1434,14 @@ answered in order; several clients may be connected.
   and by `bitter-cli`; other programs that connect to the socket
   themselves need the same, or a shorter directory.
 - Headless mode without Xvfb has no real input and no exact window size.
+- In the Flatpak, headless mode always uses the Broadway display, so the
+  limit above holds there. Versions up to 0.9.3 refuse clients outside the
+  browser's sandbox, and there `mock`, `redirect` and `headers` miss the
+  engine's own requests.
 - On 15 December 2026 the published x86-64 Flatpak ran headless. The
   [corrected local bundle](agent-benchmark.md#client-compatibility) passed
-  the external Codex test over stdio. The launcher and browser run inside
-  the same sandbox. Direct access to its Unix socket from outside the
-  sandbox and aarch64 were not tested locally.
+  the external Codex test over stdio, with the launcher and the browser
+  inside the same sandbox.
 
 ## Verification
 
@@ -1436,4 +1457,6 @@ answered in order; several clients may be connected.
 - `scripts/daily-smoke.py`: starts `bitter-ui --automation --headless`,
   speaks the protocol from Python, then uses `bitter-cli agent` and its MCP
   server against the same browser, and checks that quitting removes the
-  socket and the token.
+  socket and the token. With `--flatpak` it does the same with the
+  installed Flatpak, from outside its sandbox; the *Packages* workflow runs
+  that on x86-64 and aarch64.

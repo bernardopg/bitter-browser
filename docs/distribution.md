@@ -383,10 +383,11 @@ from the *Release* workflow:
    and installs both packages. On a release, `packaging/arch/make-repo.sh`
    signs the package and builds the signed pacman repository.
 5. **flatpak**: builds the bundle offline, installs it, checks the version,
-   drives it over MCP, and checks the application sandbox, the sandbox of
-   each web process and the installed permissions against the manifest
-   with `scripts/sandbox-probe.py --flatpak`; see
-   [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
+   drives it over MCP from inside its sandbox and with
+   `scripts/daily-smoke.py --flatpak` from outside it, and checks the
+   application sandbox, the sandbox of each web process and the installed
+   permissions against the manifest with `scripts/sandbox-probe.py
+   --flatpak`; see [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
 6. **verify-linux**, **verify-rpm** and **verify-arch** start as soon as
    their own artifacts are ready. Each distribution and architecture
    installs once with `test-install.sh`. From that image,

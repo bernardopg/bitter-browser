@@ -656,6 +656,7 @@ impl Session {
     /// the profile was temporary, the window, and removes that profile.
     pub fn end_automation(&self) {
         self.control.take();
+        crate::automation::webext::forget_rules();
         let temporary = self
             .automation
             .borrow()
@@ -893,11 +894,19 @@ impl Session {
         // Before the first page: the engine loads the extension into the
         // web processes it starts from here on.
         let extension = self.automation.borrow().as_ref().and_then(|automation| {
-            crate::automation::webext::WebExtension::install(&automation.directory.join("webext"))
-                .map_err(|reason| {
-                    tracing::warn!("Network rules will reach page scripts only: {reason}");
-                })
-                .ok()
+            let flatpak_cache = Path::new("/.flatpak-info")
+                .exists()
+                .then(glib::user_cache_dir);
+            crate::automation::webext::WebExtension::install(
+                &crate::automation::webext::directory_for(
+                    &automation.directory,
+                    flatpak_cache.as_deref(),
+                ),
+            )
+            .map_err(|reason| {
+                tracing::warn!("Network rules will reach page scripts only: {reason}");
+            })
+            .ok()
         });
         // A profile of the automation starts without the tabs of its last
         // run: their pages would load before the first call, and no
