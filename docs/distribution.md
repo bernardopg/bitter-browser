@@ -26,7 +26,9 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 
 Every release asset has a SHA-256 checksum in `bitter-browser-X.Y.Z-sha256.txt`
 and a GitHub build provenance attestation. The release also carries an SPDX
-SBOM, the release `PKGBUILD`, `install.sh` and the pacman signing key.
+SBOM, the release `PKGBUILD`, `install.sh` and the pacman signing key. From
+the release after 0.9.3, a `.flatpak-build.txt` file beside each Flatpak
+bundle names [what it was built with](#what-a-flatpak-bundle-was-built-with).
 
 ## Supported systems
 
@@ -421,7 +423,9 @@ from the *Release* workflow:
    `bitter-browser-bin` with `makepkg`, runs `namcap`, writes each `.SRCINFO`
    and installs both packages. On a release, `packaging/arch/make-repo.sh`
    signs the package and builds the signed pacman repository.
-5. **flatpak**: builds the bundle offline, installs it, checks the version,
+5. **flatpak**: builds the bundle with the network off
+   (`packaging/linux/build-flatpak.sh`; see
+   [below](#what-a-flatpak-bundle-was-built-with)), installs it, checks the version,
    drives it over MCP from inside its sandbox and with
    `scripts/daily-smoke.py --flatpak` from outside it, and checks the
    application sandbox, the sandbox of each web process and the installed
@@ -472,6 +476,30 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" debian:trixie sh -c '
   . /root/.cargo/env && sh packaging/linux/build-stage.sh /out/stage &&
   sh packaging/debian/build-deb.sh 0.9.0 /out/stage /out'
 ```
+
+### What a Flatpak bundle was built with
+
+`packaging/linux/build-flatpak.sh` fetches the sources of the manifest
+first. It then builds in a network namespace that has no network, so a
+source that the manifest does not name stops the build. Beside the bundle
+it writes `bitter-browser-X.Y.Z-ARCH.flatpak-build.txt`: the bundle's
+checksum and the Flathub commits of the GNOME runtime, the GNOME SDK and
+the SDK's Rust extension, which holds the compiler. The *Release* workflow
+publishes and attests the file with the other assets.
+
+The bundle itself also names the runtime and SDK commits, in 0.9.3 too, but
+not the one of the Rust extension:
+
+```sh
+flatpak run --command=grep br.com.bebitterbebetter.browser.Bitter -- '-commit"' /app/manifest.json
+```
+
+The runtime a person runs with comes from Flathub and moves on with its
+updates; the commit in the file is the one the build used.
+
+Only the Flatpak is built this way. The Arch recipes fetch the crates in
+`prepare()` and then tell Cargo to stay offline. The `.deb`, `.rpm` and
+portable builds download the crates of `Cargo.lock` while they build.
 
 ### Secrets
 

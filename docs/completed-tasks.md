@@ -157,6 +157,56 @@ sandboxes and does not establish portal support.
   in the sandbox guide included by the website builder. The support and
   threat model guides link to that decision.
 
+## M3 — Installed packages
+
+### OPS-01 — Reproducible packaging
+
+P0 · M3 · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-22. Every native package is built in CI,
+installed from the release assets (#11, #12), upgraded from the previous
+release with a profile in use (OPS-01.1, #209) and removed without leaving
+anything of its own (OPS-01.2, #214). The Flatpak is built with the network
+off, and each release says what it was built with (OPS-01.3). The `.deb`,
+`.rpm` and portable builds still download their crates while they build
+([BACKLOG.md](../BACKLOG.md#distribution)).
+
+- [x] **OPS-01.1 — Upgrade.** In clean environments, install the previous
+  release, use it (a profile with history, bookmarks and a session), then
+  upgrade to the candidate: Flatpak, pacman, `.deb`, `.rpm`. *Done when*
+  the profile opens with its data after each upgrade, in CI. *Evidence:*
+  the jobs *Upgrade the deb / rpm / pacman* (Debian 13, Fedora 44, Arch;
+  `packaging/linux/upgrade-in-container.sh`) and the steps "Use the
+  previous release" and "Open the profile of the previous release" of the
+  *Flatpak bundle* jobs, all with `scripts/profile-upgrade-check.py`. The
+  profile key is in a file there, not in a keyring.
+- [x] **OPS-01.2 — Uninstall.** Remove each package and list what stays:
+  files of the package, the repository file and key, the profile. *Done
+  when* nothing of the package stays, and `docs/distribution.md` says what
+  stays on purpose and how to remove it.
+  *Evidence:* the *Verify* jobs of *Packages* run
+  `packaging/linux/test-uninstall.sh` for the `.deb`, `.rpm`, pacman and
+  portable packages, and the *Flatpak bundle* jobs
+  `test-uninstall-flatpak.sh`; both run `scripts/install.sh --uninstall`
+  and then look for anything with the package's name. What stays on purpose
+  is in [Uninstall](distribution.md#uninstall). Version 0.9.3 failed
+  the check (2026-12-22): a license directory, the RPM key and pacman's
+  database stayed, and other repositories could be lost from
+  `/etc/pacman.conf`.
+- [x] **OPS-01.3 — Provenance.** Record the Flatpak runtime and SDK
+  commits a release was built with, and check the build needs no network
+  after the sources are fetched. *Done when* the release record template
+  has the lines and a CI job builds with the network off.
+  *Evidence:* `packaging/linux/build-flatpak.sh`, which the *Flatpak
+  bundle* jobs run on x86-64 and aarch64: it fetches the sources, builds in
+  a network namespace without a network, and writes the commits of the GNOME
+  runtime, the GNOME SDK and the Rust extension to a `.flatpak-build.txt`
+  file that the release publishes and attests. With no source fetched the
+  build fails, and with a network the script refuses to build (checked on
+  2026-12-22). The record template is *Release check records* in
+  [AGENTS.md](../AGENTS.md#release-check-records); the record of 0.9.3 has
+  the lines, read from its published bundles.
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

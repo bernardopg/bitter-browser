@@ -27,7 +27,8 @@ uninstall, targets.**
 
 - [x] OPS-01.2 — Uninstall. Done on 2026-12-22: the *Verify* and *Flatpak
   bundle* jobs of *Packages*.
-- [ ] OPS-01.3 — Provenance and a build with the network off.
+- [x] OPS-01.3 — Provenance and a build with the network off. Done on
+  2026-12-22: the *Flatpak bundle* jobs of *Packages*. Closes OPS-01.
 - [ ] SEC-07.2 — What clearing leaves.
 - [ ] NET-01.2 — System proxy.
 - [ ] TEST-07.3 — Headless Flatpak.

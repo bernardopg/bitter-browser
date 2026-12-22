@@ -37,7 +37,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
 | [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
-| [OPS-01](#ops-01--reproducible-packaging) | Reproducible packaging | P0 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
 | [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
@@ -226,43 +225,6 @@ private tabs through a loopback proxy and checks the exception list and
   Seen on 2026-12-22: in the Flatpak, "System settings" did not follow
   `http_proxy`, although the variable reaches the sandbox, while the guide
   says that the mode follows the environment.
-
-### OPS-01 — Reproducible packaging
-
-P0 · M3 · Depends: none · Agent
-
-**Status:** In progress. Offline Flatpak and Arch builds in CI, installed
-and used from release assets (#11, #12). The release workflow installs
-every native package on its distributions. Every package is upgraded from
-the previous release with a profile in use (OPS-01.1), and removed without
-leaving anything of its own (OPS-01.2).
-
-- [x] **OPS-01.1 — Upgrade.** In clean environments, install the previous
-  release, use it (a profile with history, bookmarks and a session), then
-  upgrade to the candidate: Flatpak, pacman, `.deb`, `.rpm`. *Done when*
-  the profile opens with its data after each upgrade, in CI. *Evidence:*
-  the jobs *Upgrade the deb / rpm / pacman* (Debian 13, Fedora 44, Arch;
-  `packaging/linux/upgrade-in-container.sh`) and the steps "Use the
-  previous release" and "Open the profile of the previous release" of the
-  *Flatpak bundle* jobs, all with `scripts/profile-upgrade-check.py`. The
-  profile key is in a file there, not in a keyring.
-- [x] **OPS-01.2 — Uninstall.** Remove each package and list what stays:
-  files of the package, the repository file and key, the profile. *Done
-  when* nothing of the package stays, and `docs/distribution.md` says what
-  stays on purpose and how to remove it.
-  *Evidence:* the *Verify* jobs of *Packages* run
-  `packaging/linux/test-uninstall.sh` for the `.deb`, `.rpm`, pacman and
-  portable packages, and the *Flatpak bundle* jobs
-  `test-uninstall-flatpak.sh`; both run `scripts/install.sh --uninstall`
-  and then look for anything with the package's name. What stays on purpose
-  is in [Uninstall](docs/distribution.md#uninstall). Version 0.9.3 failed
-  the check (2026-12-22): a license directory, the RPM key and pacman's
-  database stayed, and other repositories could be lost from
-  `/etc/pacman.conf`.
-- [ ] **OPS-01.3 — Provenance.** Record the Flatpak runtime and SDK
-  commits a release was built with, and check the build needs no network
-  after the sources are fetched. *Done when* the release record template
-  has the lines and a CI job builds with the network off.
 
 ### DIST-07 — Arch Linux on aarch64
 

@@ -381,10 +381,13 @@ next. A record has these sections:
    assets (`gh release download vX.Y.Z` into an empty directory),
    `sha256sum -c` and `gh attestation verify`.
 3. **Asset checksums:** the contents of `bitter-browser-X.Y.Z-sha256.txt`.
-4. **Problems found during the release:** each bug, flaky check or process
+4. **Flatpak build:** the commits of the GNOME runtime, the GNOME SDK and
+   the Rust extension each bundle was built with: the contents of the two
+   `bitter-browser-X.Y.Z-ARCH.flatpak-build.txt` assets.
+5. **Problems found during the release:** each bug, flaky check or process
    gap, with its state (fixed in which pull request, or open and where it is
    tracked). Save the open ones to Headroom memory as well.
-5. **Manual test checklist:** what the owner tests on the final package,
+6. **Manual test checklist:** what the owner tests on the final package,
    grouped by install, each new feature, each fix and general regression.
    The owner marks items `[x]` with the date and environment (Flatpak or
    Arch, Wayland or X11).

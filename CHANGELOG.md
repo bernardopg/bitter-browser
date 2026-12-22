@@ -7,6 +7,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Each release publishes what its Flatpak bundles were built with: the
+  commits of the GNOME runtime, the GNOME SDK and the Rust extension, in a
+  `.flatpak-build.txt` file beside each bundle.
+
 ### Fixed
 
 - `bitter-cli agent` and the MCP server reach a browser that runs in the

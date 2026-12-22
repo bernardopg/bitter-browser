@@ -83,7 +83,7 @@ jobs:
           cp artifacts/source/*.tar.gz dist/
           cp artifacts/linux-*/*.deb artifacts/linux-*/*.tar.xz dist/
           cp artifacts/rpm-x86_64/*.rpm artifacts/rpm-aarch64/*.aarch64.rpm dist/
-          cp artifacts/flatpak-*/*.flatpak dist/
+          cp artifacts/flatpak-*/*.flatpak artifacts/flatpak-*/*.flatpak-build.txt dist/
           # Native Arch package and the signed pacman repository (flat assets).
           cp artifacts/arch/repo/* dist/
           cp artifacts/arch/pkg/bitter-browser-bin-*.pkg.tar.zst dist/
