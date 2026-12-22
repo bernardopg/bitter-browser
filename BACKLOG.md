@@ -40,6 +40,13 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   own WebKitGTK 6.0.
 - COPR, openSUSE Build Service, Launchpad PPA: not planned while the
   project's own APT and RPM repositories update Debian, Ubuntu and Fedora.
+- openSUSE in CI depends on `cdn.opensuse.org`: `zypper refresh` failed on
+  one file of the Tumbleweed repository in three runs in a row on
+  2026-12-22 (time-outs, then a 403), and in several runs since 2026-12-16,
+  while the same file came at once from another network. Since then the
+  openSUSE jobs do not block pull requests (`continue-on-error` in
+  `packages.yml`); they still block a release. Give the checks a second
+  server to fall back to, then make them block again.
 - AppImage: blocked, not planned. WebKitGTK confines its helpers with
   bubblewrap at a compiled-in path; a relocatable AppImage would need a
   private mount namespace, which Ubuntu 24.04 and later restrict, and the
