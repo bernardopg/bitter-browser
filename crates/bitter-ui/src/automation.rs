@@ -272,12 +272,41 @@ impl Drop for Server {
 
 /// Whether the process at the other end runs as this user.
 fn same_user(connection: &gio::SocketConnection) -> bool {
-    let peer = connection
-        .socket()
-        .credentials()
-        .ok()
-        .and_then(|credentials| credentials.unix_user().ok());
-    allowed_peer(peer, gio::Credentials::new().unix_user().ok())
+    allowed_peer(
+        peer_user(&connection.socket()),
+        gio::Credentials::new().unix_user().ok(),
+    )
+}
+
+/// The user of the process at the other end, as the kernel recorded it
+/// when that process connected.
+///
+/// `gio::Socket::credentials` is not used: GLib refuses credentials whose
+/// process number is 0, and that is what the kernel reports for a process
+/// outside this one's PID namespace. Inside Flatpak every client that
+/// another program or another instance of the application starts is one.
+/// The user is known all the same, translated to this user namespace.
+fn peer_user(socket: &gio::Socket) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let size = libc::socklen_t::try_from(size_of::<libc::ucred>()).ok()?;
+    let mut length = size;
+    // SAFETY: the socket is open while it is borrowed, and the kernel
+    // writes at most `length` bytes, the size of `peer`.
+    let outcome = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &raw mut length,
+        )
+    };
+    (outcome == 0 && length == size).then_some(peer.uid)
 }
 
 /// Whether a peer with this user id may connect to a browser of `own`.
@@ -1151,6 +1180,51 @@ mod tests {
         assert!(!allowed_peer(None, Some(1000)));
         assert!(!allowed_peer(Some(1000), None));
         assert!(!allowed_peer(None, None));
+    }
+
+    /// The control directory of the server that the test below runs in a
+    /// PID namespace of its own.
+    const NAMESPACED: &str = "BITTER_TEST_NAMESPACED_CONTROL";
+
+    /// Inside Flatpak the browser has a PID namespace of its own. The
+    /// kernel cannot name a client outside it there (a program on the
+    /// host, or `bitter-cli` in another instance of the application) and
+    /// reports process 0, which GLib takes for broken credentials: every
+    /// such client was refused as another user until 0.9.3. The test runs
+    /// itself again as the server, in such a namespace, and is the client.
+    #[gtk4::test]
+    fn a_client_outside_the_browsers_pid_namespace_may_connect() {
+        let _guard = gtk_lock();
+        if let Some(directory) = std::env::var_os(NAMESPACED) {
+            let directory = PathBuf::from(directory);
+            let server = echo(&directory);
+            assert!(wait_until(WAIT, || directory.join("done").exists()));
+            drop(server);
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("control");
+        let mut server = std::process::Command::new("bwrap")
+            .args(["--unshare-user", "--unshare-pid", "--die-with-parent"])
+            .args(["--dev-bind", "/", "/", "--proc", "/proc", "--"])
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "automation::tests::a_client_outside_the_browsers_pid_namespace_may_connect",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(NAMESPACED, &directory)
+            .spawn()
+            .expect("bubblewrap, which WebKitGTK needs too");
+        assert!(wait_until(WAIT, || {
+            paths::connect_socket(&directory.join(SOCKET_NAME)).is_ok()
+        }));
+        let answer = Client::connect(&directory, "outside")
+            .and_then(|mut client| client.call("tabs.list", json!({})));
+        std::fs::write(directory.join("done"), "").unwrap();
+        assert!(server.wait().unwrap().success());
+        assert_eq!(answer, Ok(json!({ "call": "TabsList" })));
     }
 
     #[gtk4::test]
