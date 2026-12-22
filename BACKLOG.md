@@ -52,6 +52,11 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   manifest can drop `--talk-name=org.freedesktop.secrets`, which reaches
   every item of an unlocked keyring. Found in SEC-01.4 on 2026-12-16; it
   changes where existing Flatpak profiles keep their key.
+- The `.deb`, `.rpm` and portable builds download the crates of `Cargo.lock`
+  while they build, so only the Flatpak is built with the network off
+  (OPS-01.3, 2026-12-22). `cargo fetch --locked` before the build and
+  `CARGO_NET_OFFLINE` after it would match the Arch recipes; a build in
+  `mock` or COPR also needs the crates in the source package.
 - The `.deb` does not depend on `ca-certificates`. Installed without
   recommended packages on a minimal Debian 13, no certificate authority is
   there and the update repository fails with "certificate verify failed"

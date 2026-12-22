@@ -263,14 +263,10 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
-      - name: Build the bundle offline
-        run: |
-          python3 scripts/check-flatpak-sources.py
-          mkdir out
-          flatpak-builder --user --disable-rofiles-fuse --force-clean --repo=repo build \
-            "flatpak/$APP_ID.json"
-          flatpak build-bundle repo "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak" "$APP_ID" \
-            --runtime-repo="$FLATHUB"
+      - name: Build the bundle with the network off
+        # OPS-01.3: also records the commits of the runtime, the SDK and its
+        # Rust extension beside the bundle.
+        run: packaging/linux/build-flatpak.sh "$VERSION" out
       - name: Use the previous release
         # OPS-01.1: a profile of the previous release, which the bundle of
         # this run opens below.

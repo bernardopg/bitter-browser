@@ -46,7 +46,8 @@ check the supported architectures and replace the top-level digest at its
 YAML anchor in `release.yml`. The PR packaging matrix continues to test
 the current distribution tags.
 
-The Flatpak manifest builds without network access. `flatpak/cargo-sources.json`
+The Flatpak manifest builds without network access, and CI builds it with
+the network off (`packaging/linux/build-flatpak.sh`). `flatpak/cargo-sources.json`
 vendors every crate in `Cargo.lock`; after changing dependencies, run
 `scripts/update-flatpak-sources.sh` and commit the result. The CI job
 *Flatpak sources* reports when the file is out of date. Build and install
@@ -112,7 +113,8 @@ signature check. A job that still fails on a mirror is rerun with
 4. The workflow already verifies the assets; spot-check one download with
    `sha256sum -c` and `gh attestation verify`, and the AUR pages.
 5. Write the release check record in `release-checks/vX.Y.Z.md` (ignored by
-   git) with the checks, checksums, problems found and the manual test
+   git) with the checks, checksums, Flatpak runtime and SDK commits,
+   problems found and the manual test
    checklist; see [AGENTS.md](../AGENTS.md#release-check-records).
 
 Tags matching `v*` are protected by a repository ruleset: they cannot be
