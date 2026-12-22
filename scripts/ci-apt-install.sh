@@ -29,8 +29,9 @@ echo force-unsafe-io | sudo tee /etc/dpkg/dpkg.cfg.d/ci-unsafe-io >/dev/null
 cache=${BITTER_APT_CACHE:-}
 if [ -n "$cache" ] && [ -e "$cache/complete" ]; then
     # apt checked the signatures when it downloaded them. The key of the
-    # cache names the runner's image, so nothing else is missing.
-    if sudo apt-get install -y -q --no-download "$cache"/*.deb; then
+    # cache names the runner's image, so nothing else is missing and nothing
+    # is fetched. (--no-download refuses local files too.)
+    if sudo apt-get install -y -q "$cache"/*.deb; then
         exit 0
     fi
     echo "The kept packages do not fit this runner; using the mirror" >&2
@@ -38,12 +39,12 @@ if [ -n "$cache" ] && [ -e "$cache/complete" ]; then
 fi
 retry sudo apt-get update -q
 if [ -n "$cache" ]; then
-    mkdir -p "$cache"
+    mkdir -p "$cache/partial"
     retry sudo apt-get install -y -q --download-only -o "Dir::Cache::archives=$cache" "$@"
     sudo rm -rf "$cache/partial" "$cache/lock"
     sudo chown -R "$(id -u):$(id -g)" "$cache"
     touch "$cache/complete"
-    sudo apt-get install -y -q --no-download "$cache"/*.deb
+    sudo apt-get install -y -q "$cache"/*.deb
 else
     retry sudo apt-get install -y -q "$@"
 fi
