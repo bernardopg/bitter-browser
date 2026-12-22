@@ -10,7 +10,7 @@
 //! CSS cannot ask whether a page set a background, so `selects.js` looks at
 //! the computed style and marks the list with `data-bitter-select` for the
 //! user style sheet `selects.css`. It does not reach lists in shadow trees.
-//! Padding is read once, when a list is marked.
+//! Padding is read once, when a list is marked, up to 64 pixels.
 
 use webkit6::{
     UserContentInjectedFrames, UserContentManager, UserScript, UserScriptInjectionTime,
@@ -20,9 +20,23 @@ use webkit6::{
 /// A script world of its own: the page cannot reach the script.
 const WORLD: &str = "bitter-selects";
 
+/// `selects.css` after a rule for each padding a mark can carry. CSS reads a
+/// length from an attribute with `attr()`, but WebKitGTK 2.52 does not.
+fn style_sheet() -> String {
+    let mut sheet = String::new();
+    for size in 0..=64 {
+        for (mark, side) in [("select", "end"), ("start", "start")] {
+            sheet.push_str(&format!(
+                "select[data-bitter-{mark}=\"{size}\"]{{--bitter-{side}:{size}px}}\n"
+            ));
+        }
+    }
+    sheet + include_str!("selects.css")
+}
+
 pub fn install(content: &UserContentManager) {
     content.add_style_sheet(&UserStyleSheet::new(
-        include_str!("selects.css"),
+        &style_sheet(),
         UserContentInjectedFrames::AllFrames,
         UserStyleLevel::User,
         &[],

@@ -53,7 +53,11 @@ else
     unshare --map-current-user --net "$@"
 fi
 
+# An installed bundle updates from the repository it names, and trusts only
+# this key for it (DIST-06.3).
 flatpak build-bundle "$work/repo" "$bundle" "$app_id" \
+    --repo-url=https://browser.bebitterbebetter.com.br/packages/flatpak/ \
+    --gpg-keys="$root/packaging/linux/bitter-browser-repositories.gpg" \
     --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
 # flatpak-builder writes the commits of the runtime and the SDK into the
