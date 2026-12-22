@@ -22,6 +22,7 @@ mod network;
 mod overlay;
 mod sheets;
 mod snapshot;
+mod tree;
 
 fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let text = gtk4::TextView::builder()
@@ -238,7 +239,28 @@ pub(super) fn scrolling(row: &gtk4::Box) -> gtk4::ScrolledWindow {
         .build()
 }
 
-pub(super) const INSPECT: &str = include_str!("inspect.js");
+const INSPECT: &str = include_str!("inspect.js");
+
+/// The call of `inspect.js` with its arguments, then `helpers` (each after
+/// a comma). It returns what went wrong instead of throwing: the engine
+/// reports an exception that leaves a script as an error of the page, and
+/// the Debug panel then blamed the page for an empty field in this one.
+pub(super) fn inspection(args: &Value, helpers: &str) -> String {
+    format!(
+        "JSON.stringify((() => {{ try {{ return ({INSPECT})({args}{helpers}); }} \
+         catch (error) {{ return {{error: String(error?.message ?? error)}}; }} }})())"
+    )
+}
+
+/// The answer to an [`inspection`], or its error.
+pub(super) fn answer(reply: &str) -> Result<Value, String> {
+    let reply: Value = serde_json::from_str(reply).map_err(|error| error.to_string())?;
+    match reply.get("error").and_then(Value::as_str) {
+        Some(error) => Err(error.to_owned()),
+        None => Ok(reply),
+    }
+}
+
 /// An isolated world kept alive while the native editor holds undo records.
 pub(super) const INSPECTION_WORLD: &str = "bitter-inspection";
 type Inspect = Rc<dyn Fn(&str, Value)>;
@@ -316,7 +338,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .wide_handle(true)
         .vexpand(true)
         .build();
+    let document = tree::Tree::new(&rows);
+    let drawn = document.clone();
     let generation = Rc::new(Cell::new(0u64));
+    // Held by each inspection that has not been answered yet.
+    let running = Rc::new(());
+    let runs = Rc::downgrade(&running);
     let web = view.web.downgrade();
     let output = text.downgrade();
     let target = rows.downgrade();
@@ -335,6 +362,9 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let full = full.as_ref().and_then(|button| button.upgrade());
         let mut args = json!({"panel":panel,"action":action,"tree":true,"selector":selector.text().as_str(),"key":key.text().as_str(),"value":value.text().as_str()});
 
+        if action == "branch" {
+            args["selector"] = edit["selector"].clone();
+        }
         args["edit"] = edit;
         let removing = action == "remove";
         let current = epoch.get() + 1;
@@ -342,8 +372,13 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let latest = epoch.clone();
         let uri = web.uri();
         let tab = tab.clone();
+        let document = drawn.clone();
+        let running = running.clone();
         glib::spawn_future_local(async move {
+            let _running = running;
+            let branch = args["action"] == "branch";
             if panel == "Elements"
+                && !branch
                 && let Some(view) = tab.upgrade()
             {
                 let css = glib::future_with_timeout(
@@ -362,34 +397,50 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             {
                 return;
             }
-            let helper = if panel == "Elements" {
-                include_str!("panels/cascade.js")
+            let helpers = if panel == "Elements" {
+                concat!(
+                    ",(",
+                    include_str!("panels/cascade.js"),
+                    "),",
+                    include_str!("panels/tree.js")
+                )
             } else {
-                "undefined"
+                ""
             };
-            let script = format!("JSON.stringify(({INSPECT})({args},({helper})))");
+            let script = inspection(&args, helpers);
             let reply = web
                 .evaluate_javascript_future(&script, Some(INSPECTION_WORLD), None)
                 .await;
             if latest.get() != current || web.uri() != uri {
                 return;
             }
-            if (args["action"] == "dom" || args["action"] == "toggle")
+            let reply = reply
+                .map_err(|e| e.message().to_owned())
+                .and_then(|r| answer(&r.to_str()));
+            // A refused edit or selector leaves what is on screen.
+            if panel == "Elements"
+                && args["action"] != "read"
                 && let Err(error) = &reply
             {
-                show(&text, &error.to_string());
+                show(&text, error);
                 return;
             }
-            while let Some(child) = rows.first_child() {
-                rows.remove(&child);
+            if branch {
+                if let Ok(data) = reply {
+                    document.show(&data["lines"]);
+                }
+                return;
+            }
+            if panel != "Elements" || reply.is_err() {
+                document.show(&Value::Null);
+                while let Some(child) = rows.first_child() {
+                    rows.remove(&child);
+                }
             }
             if let Some(full) = &full {
                 full.set_visible(false);
             }
-            match reply
-                .map_err(|e| e.to_string())
-                .and_then(|r| serde_json::from_str::<Value>(&r.to_str()).map_err(|e| e.to_string()))
-            {
+            match reply {
                 Ok(data) if panel == "Elements" => {
                     if let Some(path) = data["selectedPath"].as_str() {
                         selector.set_text(path);
@@ -406,9 +457,9 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                         full.set_visible(data["partial"] == true);
                     }
                     if let Some(styles) = styles {
+                        document.show(&data["lines"]);
                         snapshot::elements(
                             &data,
-                            &rows,
                             &text,
                             &selector,
                             snapshot::Editor {
@@ -482,6 +533,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         controls.append(&overlay::toggle(view, &selector));
     }
     let tools = scrolling(&controls);
+    let sized = Cell::new(false);
     tools.hadjustment().connect_page_size_notify(glib::clone!(
         #[weak]
         content,
@@ -491,9 +543,16 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             } else {
                 gtk4::Orientation::Horizontal
             };
-            if content.orientation() != orientation {
+            let first = panel == "Elements" && a.page_size() > 1. && !sized.replace(true);
+            if first || content.orientation() != orientation {
                 content.set_orientation(orientation);
-                content.set_position(-1);
+                // Lines of HTML need more room than the rules beside them.
+                let wide = panel == "Elements" && orientation == gtk4::Orientation::Horizontal;
+                content.set_position(if wide {
+                    (a.page_size() * 0.58) as i32
+                } else {
+                    -1
+                });
             }
         }
     ));
@@ -506,6 +565,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             let visible = page.downgrade();
             let read = Rc::downgrade(&inspect);
             let epoch = generation.clone();
+            let runs = runs.clone();
             let initial = Cell::new(true);
             adjustment.connect_page_size_notify(move |_| {
                 if initial.replace(false) {
@@ -514,16 +574,22 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 if let Some(id) = pending.take() {
                     id.remove();
                 }
-                let (pending_read, visible, read, epoch) = (
+                let (pending_read, visible, read, epoch, runs) = (
                     pending.clone(),
                     visible.clone(),
                     read.clone(),
                     epoch.clone(),
+                    runs.clone(),
                 );
                 let current = epoch.get();
-                pending.set(Some(glib::timeout_add_local_once(
+                pending.set(Some(glib::timeout_add_local(
                     std::time::Duration::from_millis(180),
                     move || {
+                        // A read replaces the inspection before it. An edit
+                        // that the page has not answered would be lost.
+                        if runs.strong_count() > 1 {
+                            return glib::ControlFlow::Continue;
+                        }
                         pending_read.take();
                         if epoch.get() == current
                             && (panel == "Performance"
@@ -532,6 +598,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                         {
                             read("read", Value::Null);
                         }
+                        glib::ControlFlow::Break
                     },
                 )));
             });
@@ -549,6 +616,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             }
         });
         group.add_action(&toggle);
+        document.install(&group, &inspect, [&selector, &key, &value]);
         color::install(view, &page, &selector, &key, &value, &group);
         page.insert_action_group("elements", Some(&group));
     }
@@ -578,6 +646,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             capture.set_active(false);
             capture.set_label(crate::i18n::tr("Record"));
             generation.set(generation.get() + 1);
+            document.show(&Value::Null);
             while let Some(child) = content.first_child() {
                 content.remove(&child);
             }
@@ -1682,6 +1751,205 @@ setInterval(hot, 45);
         edit("undo", ":nth-child(2)", "First");
     }
 
+    /// The rows of the document, one per line, indented by their depth.
+    fn outline(page: &gtk4::Widget) -> String {
+        let rows = find::<gtk4::Box>(page, Some("dom-tree")).unwrap();
+        let mut text = String::new();
+        let mut child = rows.first_child();
+        while let Some(row) = child {
+            let content = row.first_child().unwrap();
+            let arrow = content.first_child().and_downcast::<gtk4::Image>().unwrap();
+            let label = arrow.next_sibling().and_downcast::<gtk4::Label>().unwrap();
+            let arrow = match arrow.icon_name().as_deref() {
+                Some("pan-down-symbolic") => "v",
+                Some("pan-end-symbolic") => ">",
+                _ => " ",
+            };
+            let depth = content.margin_start() as usize / 14;
+            writeln!(text, "{}{arrow} {}", "  ".repeat(depth), label.text()).unwrap();
+            child = row.next_sibling();
+        }
+        text
+    }
+
+    /// Runs what a press on a row's arrow runs.
+    fn toggle(page: &gtk4::Widget, selector: &str, op: &str, all: bool) {
+        find::<gtk4::Box>(page, Some("dom-tree"))
+            .unwrap()
+            .activate_action(
+                "elements.branch",
+                Some(&(selector.to_owned(), op.to_owned(), all).to_variant()),
+            )
+            .unwrap();
+    }
+
+    /// The panel once listed `html`, `head` and `body` only, and blamed the
+    /// page for an empty field of its own (reported on 2026-12-22).
+    #[gtk4::test]
+    fn elements_shows_the_whole_document_and_keeps_its_branches() {
+        let f = Fixture::new();
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            crate::style::load();
+        }
+        f.window.window.set_size_request(1200, 950);
+        let site = Server::start(|_| {
+            crate::test_support::response(
+                "text/html; charset=utf-8",
+                &[],
+                r#"<!DOCTYPE html>
+<html lang="pt-BR" class="dark" style="--accent: #e50914">
+<head><title>Outline</title><style>
+  body { color: red }
+    p { margin: 0 }
+</style></head>
+<body>
+  <!-- filters & <b>markup</b> -->
+  <div id="root" class="app wide"><main><h1>Filmes &amp; séries</h1><img src="a.png" alt=""><p>One <b>two</b>
+     three</p><form><input name="children"><input name="attributes"></form></main></div>
+  <ul id="long"></ul>
+  <script>const list = document.getElementById("long");
+    for (let i = 0; i < 250; i++) list.append(Object.assign(document.createElement("li"), {textContent: "item " + i}));</script>
+</body></html>"#,
+            )
+        });
+        f.load(&site.base, "Outline");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let shows = |expected: &str| {
+            assert!(
+                wait_until(WAIT, || outline(&page).contains(expected)),
+                "no {expected:?} in\n{}",
+                outline(&page)
+            );
+        };
+        shows(
+            r#"  <!doctype html>
+v <html lang="pt-BR" class="dark" style="--accent: #e50914">
+  > <head>…</head>
+  v <body>
+      <!-- filters & <b>markup</b> -->
+    v <div id="root" class="app wide">
+      v <main>
+          <h1>Filmes & séries</h1>
+          <img src="a.png" alt>
+        v <p>
+            One
+            <b>two</b>
+            three
+          </p>
+        v <form>
+            <input name="children">
+            <input name="attributes">
+          </form>
+        </main>
+      </div>
+    > <ul id="long">…</ul>
+    > <script>…</script>
+    </body>
+  </html>
+"#,
+        );
+        screenshot("elements-outline");
+        review(&view, "elements-outline");
+        // The colors are the theme's, also of the theme chosen meanwhile.
+        let style = adw::StyleManager::default();
+        let original = style.color_scheme();
+        let rows = find::<gtk4::Box>(&page, Some("dom-tree")).unwrap();
+        let painted = || {
+            let button = find::<gtk4::Button>(rows.upcast_ref(), Some("dom-selected"))?;
+            let label = find::<gtk4::Label>(button.upcast_ref(), None)?;
+            let attributes = label.attributes()?.attributes();
+            let color = attributes
+                .iter()
+                .find_map(|a| a.downcast_ref::<gtk4::pango::AttrColor>())?
+                .color();
+            Some(color.red())
+        };
+        let mut reds = Vec::new();
+        for scheme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
+            style.set_color_scheme(scheme);
+            let last = reds.last().copied();
+            assert!(
+                wait_until(WAIT, || painted().is_some() && painted() != last),
+                "the tags kept the colors of the other theme"
+            );
+            let _ = wait_until(Duration::from_millis(200), || false);
+            reds.push(painted().unwrap());
+        }
+        assert!(
+            reds[0] < reds[1],
+            "darker names on the light theme: {reds:?}"
+        );
+        style.set_color_scheme(original);
+
+        // Text of a style sheet keeps its lines and its own indentation.
+        toggle(&page, ":root>:nth-child(1)", "open", true);
+        shows("v <style>\n        body { color: red }\n  p { margin: 0 }\n      </style>");
+        // A closed branch and an open one stay so when the panel reads the
+        // page again, also after the page moved the element.
+        toggle(&page, ":root>:nth-child(2)>:nth-child(1)", "close", false);
+        shows(r#"    > <div id="root" class="app wide">…</div>"#);
+        let refresh = |view: &TabView| {
+            view.web.evaluate_javascript(
+                "document.body.append(document.getElementById('root')); root.title = 'moved'",
+                None,
+                None,
+                gio::Cancellable::NONE,
+                |_| {},
+            );
+            let entry = controls(&page).first_child().and_downcast::<gtk4::Entry>();
+            entry.unwrap().emit_activate();
+        };
+        refresh(&view);
+        shows("    > <div id=\"root\" class=\"app wide\" title=\"moved\">…</div>\n    </body>");
+        shows("  v <head>");
+
+        // A long list comes in parts, and a selection opens its way there.
+        toggle(&page, ":root>:nth-child(2)>:nth-child(1)", "open", false);
+        shows("<li>item 199</li>");
+        assert!(!outline(&page).contains("item 200"));
+        shows(&crate::i18n::tr("Show more of the {count} nodes left").replace("{count}", "50"));
+        let selector = controls(&page)
+            .first_child()
+            .and_downcast::<gtk4::Entry>()
+            .unwrap();
+        selector.set_text("#long > :nth-child(230)");
+        selector.emit_activate();
+        shows("<li>item 229</li>");
+        let selected = find::<gtk4::Button>(&page, Some("dom-selected")).unwrap();
+        let rows = find::<gtk4::Box>(&page, Some("dom-tree")).unwrap();
+        let viewport = rows
+            .ancestor(gtk4::Viewport::static_type())
+            .and_downcast::<gtk4::Viewport>()
+            .unwrap();
+        assert!(
+            wait_until(WAIT, || selected.compute_bounds(&viewport).is_some_and(
+                |at| at.y() >= 0.0 && at.y() < viewport.height() as f32
+            )),
+            "the selected row is not on screen"
+        );
+
+        // A mistake in a field is said in the panel, not as a page error.
+        let key = selector.next_sibling().and_downcast::<gtk4::Entry>();
+        key.unwrap().emit_activate();
+        let text = find::<gtk4::TextView>(&page, None).unwrap().buffer();
+        let read = || text.text(&text.start_iter(), &text.end_iter(), false);
+        assert!(
+            wait_until(WAIT, || read() == "Enter a CSS property"),
+            "{}",
+            read()
+        );
+        assert!(
+            outline(&page).contains("item 229"),
+            "the document went away"
+        );
+        let (log, _) = view.diagnostics.get().unwrap();
+        let console = format!("{:?}", log.console.list(false).0);
+        assert!(!console.contains("Enter a CSS property"), "{console}");
+    }
+
     #[gtk4::test]
     fn overlay_follows_layout_without_touching_the_document() {
         let f = Fixture::new();
@@ -2022,7 +2290,9 @@ setInterval(hot, 45);
                 assert_eq!(layout.widget_name(), "css-box-model");
                 let left = find::<gtk4::Entry>(&layout, Some("box-padding-left")).unwrap();
                 let right = find::<gtk4::Entry>(&layout, Some("box-padding-right")).unwrap();
-                assert!(wait_until(WAIT, || left.width() > 0 && left.width() == right.width()));
+                // An odd width leaves one pixel more on one side.
+                assert!(wait_until(WAIT, || left.width() > 0
+                    && left.width().abs_diff(right.width()) <= 1));
                 let l = left.compute_bounds(&layout).unwrap();
                 let r = right.compute_bounds(&layout).unwrap();
                 assert!((l.x() + r.x() + r.width() - layout.width() as f32).abs() <= 1.);

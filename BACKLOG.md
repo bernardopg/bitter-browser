@@ -108,6 +108,8 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
 - Highlight an element in the page from the native panels, and an element
   picker of the browser's own that opens the Web Inspector on the chosen
   element.
+- *Elements* does not show the inside of frames, shadow trees and
+  `<template>` elements, and follows a page's own changes only on *Refresh*.
 - A *Sources* list of the page's scripts and styles, read only, with a
   search across them.
 - Console messages of service workers and other workers, if the engine

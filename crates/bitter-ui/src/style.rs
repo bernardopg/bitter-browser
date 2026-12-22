@@ -846,11 +846,10 @@ window.automated {
 .density-compact .devtools entry.box-number { min-height: 18px; }
 .density-ultra-compact .devtools entry.box-number { min-height: 16px; }
 .devtools .snapshot-row.timeline-selected { background: alpha(@accent_bg_color, 0.15); }
-.devtools .dom-current {
-  background: alpha(@accent_bg_color, 0.16);
-  color: @accent_color;
-  font-weight: bold;
-}
+.devtools .dom-line { border-radius: 0; padding: 0 6px 0 2px; min-height: 20px; font-weight: normal; }
+.density-ultra-compact .devtools .dom-line { min-height: 17px; }
+.devtools .dom-arrow { margin-top: 3px; }
+.devtools .dom-current { background: alpha(@accent_bg_color, 0.16); }
 .devtools-toolbar entry:focus-within {
   outline-color: @accent_color;
 }

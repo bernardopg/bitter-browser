@@ -1,12 +1,17 @@
 // Shared by the GTK panels and the isolated debugger. Arguments are JSON data.
 // `limit` caps the storage entries read and `clip` the length of a value;
 // `list` reads every entry after a change, not only the key changed.
-({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = [], edit}, editor) => {
+({panel, selector = "body", key = "", value = "", action = "read", area = "local", limit = 100, clip = 4096, list = false, tree = false, external = [], edit}, editor, outline) => {
   if (panel === "Elements") {
     const undoing = tree && action === 'dom' && edit.op === 'undo';
     const nodes = document.querySelectorAll(undoing ? 'body' : selector);
     let node = nodes[0];
     if (!node) throw new Error("No element matches this selector");
+    if (tree && action === "branch") {
+      // Opening a branch leaves the selection and its styles alone.
+      outline.change(node, edit);
+      return {lines: outline.lines()};
+    }
     if (tree && action === 'toggle') {
       editor(node).toggle(edit);
     } else if (tree && action === 'dom') {
@@ -72,9 +77,6 @@
     const styles = getComputedStyle(node);
     const box = node.getBoundingClientRect();
     const properties = [key, "display","position","color","background-color","font","width","height","padding","border","margin"];
-    // The native inspector requests one expanded branch at a time. A
-    // structural selector also works for missing or duplicate IDs.
-    const branch = [];
     let layout, rules, partial, inherited;
     if (tree) {
       const cascade = editor?.(node);
@@ -278,29 +280,10 @@
       // results, which have no winning declaration on the selected node.
       properties.push(...markers.keys());
       properties.push("box-sizing", "gap", "grid-template-columns", "grid-template-rows", "line-height", "opacity", "overflow", "z-index");
-      const chain = [];
-      for (let el = node; el; el = el.parentElement) {
-        if (chain.length >= 512) throw new Error("Element nesting exceeds 512 levels");
-        chain.unshift(el);
-      }
-      let path = ":root";
-      const describe = (el, depth, selector) => ({
-        depth, selector, current: el === node, count: el.childElementCount,
-        label: el.localName + (el.id ? "#" + el.id.slice(0, 80) : "") +
-          Array.from(el.classList).slice(0, 3).map(c => "." + c.slice(0, 40)).join("") +
-          (!el.childElementCount && el.firstChild?.nodeType === Node.TEXT_NODE && !/^(script|style)$/i.test(el.localName)
-            ? "  " + el.firstChild.data.slice(0,80).trim() : "")
-      });
-      for (const [i, el] of chain.entries()) {
-        if (i) path += ">:nth-child(" + (Array.prototype.indexOf.call(el.parentElement.children,el)+1) + ")";
-        if (i >= chain.length - 12) branch.push(describe(el, i, path));
-      }
-      for (let i = 0; i < Math.min(100, node.children.length); i++)
-        branch.push(describe(node.children[i], chain.length, path + ">:nth-child(" + (i+1) + ")"));
     }
     return {
-      inherited, selectedPath: tree && action === 'dom' ? branch.find(el => el.current)?.selector : undefined,
-      rules, partial, layout, branch: tree ? branch : undefined, matches: action === 'dom' ? 1 : nodes.length, element: node.tagName, id: node.id,
+      inherited, selectedPath: tree && action === 'dom' ? outline.path(node) : undefined,
+      rules, partial, layout, lines: tree ? outline.lines(node) : undefined, matches: action === 'dom' ? 1 : nodes.length, element: node.tagName, id: node.id,
       attributes: Object.fromEntries(Array.from(node.attributes).slice(0,100).map(a=>[a.name,a.value.slice(0,1024)])),
       box: {x:box.x, y:box.y, width:box.width, height:box.height},
       computed: Object.fromEntries([...new Set(properties.filter(Boolean))].slice(0, 180)

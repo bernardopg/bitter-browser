@@ -22,6 +22,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Changed
 
+- The *Elements* panel shows the whole HTML of the page: doctype, tags with
+  their attributes, text, comments and closing tags, in color and indented.
+  Several branches can be open at once, and they stay open on a refresh.
+  See [the guide](docs/developer-tools.md#read-the-pages-html).
 - On openSUSE Tumbleweed the one-line installer installs the `.rpm` and adds
   its signed repository, so `zypper dup` updates the browser. It replaces
   the portable copy that earlier installers put there; the profile stays.
@@ -29,6 +33,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- An edit in *Elements* is no longer lost when the dock changes size before
+  the page answers.
+- An empty field or a wrong selector in *Elements* is no longer listed as an
+  error of the page in the Console and Debug.
 - Drop-down lists that a site colors look as the site means them, such as
   white text on a dark page. The engine painted its own light box over the
   site's background, so white text could not be read. Lists without a

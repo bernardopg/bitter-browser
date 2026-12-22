@@ -43,7 +43,8 @@ uninstall, targets.**
   bundle* jobs of *Packages*. Closes DIST-06.
 - [x] UI-07.4 — Drop-down lists in the site's colors (owner request). Done
   on 2026-12-22: `a_list_the_page_colors_is_drawn_in_its_colors`.
-- [ ] DEV-08.6 — Elements shows the whole document (owner request).
+- [x] DEV-08.6 — Elements shows the whole document (owner request). Done on
+  2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`.
 - [ ] Release 0.9.4. M3 review.
 
 ## Planned
