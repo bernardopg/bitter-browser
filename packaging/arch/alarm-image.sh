@@ -36,7 +36,9 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 mkdir -m 700 "$work/gnupg"
-mkdir "$work/root" "$work/cache"
+mkdir "$work/cache"
+# systemd-tmpfiles refuses to work below a root that a person owns.
+sudo install -d -m 755 -o root -g root "$work/root"
 gpg --homedir "$work/gnupg" --batch --import "$here/archlinuxarm-builder.asc"
 echo "$key:6:" | gpg --homedir "$work/gnupg" --batch --import-ownertrust
 sudo chown -R root: "$work/gnupg"

@@ -208,14 +208,14 @@ jobs:
           name: source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux-x86_64
+          pattern: linux-*
           path: linux
+          merge-multiple: true
       - name: Build, check and install the packages
         run: |
           tar -xzf "bitter-browser-$VERSION.tar.gz"
           sh "bitter-browser-$VERSION/packaging/arch/build-arch.sh" "$VERSION" \
-            "bitter-browser-$VERSION.tar.gz" \
-            "linux/bitter-browser-$VERSION-linux-x86_64.tar.xz" out
+            "bitter-browser-$VERSION.tar.gz" linux out
       - name: Sign the pacman repository
         if: inputs.sign
         env:
@@ -228,6 +228,77 @@ jobs:
           path: out/
           compression-level: 0
           include-hidden-files: true
+          if-no-files-found: error
+
+  arch-arm:
+    # DIST-07.1: Arch Linux ARM is a distribution of its own and publishes no
+    # container image, so the job makes one from its signed packages. The
+    # recipes are the ones of the job above; only the packages are kept.
+    name: Arch Linux ARM packages and pacman repository
+    needs: [source, linux]
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          path: linux
+          merge-multiple: true
+      - name: Make the Arch Linux ARM image
+        run: |
+          tar -xzf "bitter-browser-$VERSION.tar.gz"
+          "bitter-browser-$VERSION/packaging/arch/alarm-image.sh" archlinuxarm:local
+      - name: Build, check and install the packages
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work archlinuxarm:local \
+            sh "bitter-browser-$VERSION/packaging/arch/build-arch.sh" "$VERSION" \
+            "bitter-browser-$VERSION.tar.gz" linux out
+      - name: Install, probe the sandbox and uninstall
+        run: |
+          # As in the sandbox probe of the other packages, below.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sh "bitter-browser-$VERSION/packaging/linux/probe-in-container.sh" \
+            archlinuxarm:local pacman "$VERSION" "$PWD/out" "$PWD/sandbox-probe.json"
+      - name: Publish the report
+        if: always()
+        run: |
+          if [ -s sandbox-probe.json ]; then
+            python3 "bitter-browser-$VERSION/scripts/sandbox-probe.py" --summarize sandbox-probe.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The sandbox probe wrote no report for pacman on Arch Linux ARM." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sandbox-probe-pacman-aarch64
+          path: sandbox-probe.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Sign the pacman repository
+        if: inputs.sign
+        env:
+          PACMAN_GPG_PRIVATE_KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
+          PACMAN_GPG_FINGERPRINT: ${{ secrets.PACMAN_GPG_FINGERPRINT }}
+        run: |
+          docker run --rm -e PACMAN_GPG_PRIVATE_KEY -e PACMAN_GPG_FINGERPRINT \
+            -v "$PWD:/work" -w /work archlinuxarm:local \
+            sh "bitter-browser-$VERSION/packaging/arch/make-repo.sh" out/pkg out/repo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-aarch64
+          path: |
+            out/pkg/
+            out/repo/
+          compression-level: 0
           if-no-files-found: error
 
   flatpak:
@@ -547,7 +618,7 @@ jobs:
   result:
     name: Packages result
     if: always()
-    needs: [changes, source, linux, rpm, arch, flatpak, verify-linux, verify-rpm, zypper-update, verify-arch, upgrade, smoke]
+    needs: [changes, source, linux, rpm, arch, arch-arm, flatpak, verify-linux, verify-rpm, zypper-update, verify-arch, upgrade, smoke]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

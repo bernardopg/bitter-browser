@@ -88,6 +88,9 @@ jobs:
           # Native Arch package and the signed pacman repository (flat assets).
           cp artifacts/arch/repo/* dist/
           cp artifacts/arch/pkg/bitter-browser-bin-*.pkg.tar.zst dist/
+          # The same for Arch Linux ARM, whose repository has its own name.
+          cp artifacts/arch-aarch64/repo/* dist/
+          cp artifacts/arch-aarch64/pkg/bitter-browser-bin-*.pkg.tar.zst dist/
           # The recipe that builds this release from the source archive, as before.
           cp artifacts/arch/aur/bitter-browser/PKGBUILD dist/PKGBUILD
           cp scripts/install.sh dist/install.sh
@@ -206,6 +209,29 @@ jobs:
       - name: Install with the published installer or repository
         run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION" "$PREVIOUS"
 
+  verify-arch-arm:
+    name: Install the published release on Arch Linux ARM (aarch64)
+    # DIST-07.1: in a job of its own, because the image is made here.
+    needs: [check, publish]
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the Arch Linux ARM image
+        run: packaging/arch/alarm-image.sh archlinuxarm:local
+      - name: Install with the published installer, then with the repository
+        run: |
+          for method in pacman pacman-repo; do
+            docker run --rm -v "$PWD:/src:ro" archlinuxarm:local \
+              sh /src/packaging/linux/verify-published.sh "$method" "$VERSION"
+          done
+
   flatpak:
     name: Run the published Flatpak (${{ matrix.arch }})
     # TEST-07.3: the bundle as people download it, headless and with windows.
@@ -250,7 +276,7 @@ jobs:
 
   aur:
     name: AUR
-    needs: [check, verify]
+    needs: [check, verify, verify-arch-arm]
     permissions:
       contents: read
     uses: ./.github/workflows/aur.yml
