@@ -20,6 +20,10 @@ base=https://github.com/$repo/releases/download/v$version
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=packaging/linux/retry.sh
 . "$here/retry.sh"
+case $(uname -m) in
+    aarch64) pacman_repo=bitter-browser-aarch64 ;;
+    *) pacman_repo=bitter-browser ;;
+esac
 
 # The documented setup for openSUSE.
 add_zypper_repository() {
@@ -91,7 +95,7 @@ if [ "$method" = pacman-repo ]; then
     test "$fingerprint" = "$(gpg --show-keys --with-colons "$here/../arch/bitter-browser-packages.asc" | awk -F: '/^fpr/ {print $10; exit}')"
     pacman-key --add /tmp/key.asc
     pacman-key --lsign-key "$fingerprint"
-    printf '\n[bitter-browser]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/%s/releases/latest/download\n' "$repo" >> /etc/pacman.conf
+    printf '\n[%s]\nSigLevel = PackageRequired DatabaseRequired\nServer = https://github.com/%s/releases/latest/download\n' "$pacman_repo" "$repo" >> /etc/pacman.conf
     pacman -Syu --noconfirm bitter-browser
     bin=/usr/bin
 elif [ "$method" = apt-repo ]; then
@@ -146,7 +150,7 @@ case $method in
         ;;
     pacman)
         pacman -Sy
-        pacman -Sl bitter-browser | grep -F "bitter-browser $version-1"
+        pacman -Sl "$pacman_repo" | grep -F "bitter-browser $version-1"
         ;;
 esac
 
@@ -156,6 +160,6 @@ case $method in
     test ! -e "$bin/bitter-ui"
     test ! -e /etc/apt/sources.list.d/bitter-browser.sources
     test ! -e /etc/zypp/repos.d/bitter-browser.repo
-    ! grep -q '^\[bitter-browser\]$' /etc/pacman.conf 2>/dev/null
+    ! grep -q '^\[bitter-browser' /etc/pacman.conf 2>/dev/null
     ;;
 esac

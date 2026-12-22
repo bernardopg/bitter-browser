@@ -14,6 +14,10 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 machine=$(uname -m)
 prefix=/usr
+case $machine in
+    aarch64) pacman_repo=bitter-browser-aarch64 ;;
+    *) pacman_repo=bitter-browser ;;
+esac
 owned=$(mktemp)
 found=$(mktemp)
 fail() { echo "$*" >&2; exit 1; }
@@ -37,9 +41,9 @@ case $format in
         # A mirror instead of our address, and a repository of the person's
         # own after it, which has to stay.
         cp /etc/pacman.conf /tmp/pacman.conf.expected
-        printf '\n[bitter-browser]\nSigLevel = PackageRequired\nServer = https://mirror.example/packages\n' >> /etc/pacman.conf
+        printf '\n[%s]\nSigLevel = PackageRequired\nServer = https://mirror.example/packages\n' "$pacman_repo" >> /etc/pacman.conf
         printf '\n[own]\nServer = https://own.example/packages\n' | tee -a /etc/pacman.conf >> /tmp/pacman.conf.expected
-        touch /var/lib/pacman/sync/bitter-browser.db
+        touch "/var/lib/pacman/sync/$pacman_repo.db"
         ;;
     tarball)
         prefix=/usr/local

@@ -56,7 +56,7 @@ case $format in
         ;;
     pacman)
         pacman -Syu --noconfirm
-        pacman -U --noconfirm "$pkgs/pkg/bitter-browser-$version-1-x86_64.pkg.tar.zst"
+        pacman -U --noconfirm "$pkgs/pkg/bitter-browser-$version-1-$machine.pkg.tar.zst"
         ;;
     tarball)
         zypper_install libwebkitgtk-6_0-4 libadwaita-1-0 tar xz findutils glib2-tools
