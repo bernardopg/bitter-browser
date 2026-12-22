@@ -410,6 +410,10 @@ jobs:
     needs: [source, linux]
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 30
+    # openSUSE's mirrors stop pull requests for hours at times (BACKLOG.md,
+    # Distribution): there its jobs run and report, but do not block. In a
+    # release they do.
+    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.image == 'opensuse/tumbleweed' }}
     permissions:
       contents: read
     strategy:
@@ -468,6 +472,8 @@ jobs:
     needs: [source, rpm]
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 30
+    # As in verify-linux.
+    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.image == 'opensuse/tumbleweed' }}
     permissions:
       contents: read
     strategy:
@@ -489,6 +495,8 @@ jobs:
     needs: source
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    # As in verify-linux.
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
     steps:
