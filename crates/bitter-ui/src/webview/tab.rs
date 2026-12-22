@@ -235,6 +235,7 @@ impl Tab {
 impl TabView {
     pub fn new(engine: Engine, settings: &webkit6::Settings, retry: impl Fn() + 'static) -> Self {
         let content = UserContentManager::new();
+        super::selects::install(&content);
         let builder = WebView::builder()
             .settings(settings)
             .user_content_manager(&content)
