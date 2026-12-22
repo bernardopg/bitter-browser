@@ -35,6 +35,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ] && ! unshare --map-current-user --net true 2
         exec setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all -- "$@"
     ' sh "$(id -u)" "$(id -g)" env -i HOME="$HOME" PATH="$PATH" \
         CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+        ${CARGO_INCREMENTAL:+CARGO_INCREMENTAL="$CARGO_INCREMENTAL"} \
         GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11 "$@"
 fi
 exec unshare --map-current-user --net --keep-caps sh -ec '

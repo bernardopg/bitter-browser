@@ -1,0 +1,22 @@
+name: Native packages
+description: >-
+  Installs the Ubuntu packages that building and testing the browser needs.
+  The packages come from a cache once a run has downloaded them: the mirror
+  took from 5 seconds to 9 minutes for the same 200 MB (2026-12-22).
+# One list for every job, so they share one cache. Only for checks: a job
+# whose result is published installs from the archive.
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      run: echo "key=apt-$ImageOS-$ImageVersion-$(uname -m)-$(sha256sum .github/actions/native-packages/action.yml scripts/ci-apt-install.sh | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/bitter-apt
+        key: ${{ steps.image.outputs.key }}
+    - shell: bash
+      run: |
+        BITTER_APT_CACHE="$HOME/.cache/bitter-apt" scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good \
+          dbus xvfb xauth xdotool weston libgtk-4-bin openssl iproute2 util-linux

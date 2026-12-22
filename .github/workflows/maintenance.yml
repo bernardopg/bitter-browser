@@ -8,18 +8,20 @@ name: Branch cleanup and main verification
 # `workflow_run` and `workflow_dispatch` are the exceptions to that rule.
 # GitHub merges a pull request right after its last required check passes,
 # so when a check workflow of a pull request completes, `after-merge` waits
-# for the merge, starts CI, CodeQL and the website deploy on the merge
-# commit and deletes the head branch. The hourly run is the safety net: it
-# deletes the head branch of every merged pull request and starts the same
-# workflows for a main commit that has not been checked yet.
+# for the merge, deletes the head branch and starts what the merge needs: the
+# website deploy when its files changed, and CI when the caches that pull
+# requests read became stale. The checks are not repeated: the pull request
+# was up to date with main, so they ran on the same files, and every night
+# they run on main. The scheduled run is the safety net: it deletes the head
+# branch of every merged pull request and deploys a website that was missed.
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
   # Required for GITHUB_TOKEN merges. Only same-repository PR metadata
   # enters after-merge. Never check out the head or consume its artifacts.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI, CodeQL, Dependency review, Packages]
+    workflows: [CI, CodeQL, Packages]
     types: [completed]
 permissions: {}
 concurrency:
@@ -29,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   after-merge:
-    name: Start main workflows after an auto-merge
+    name: Clean up and publish after an auto-merge
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
@@ -44,7 +46,7 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - name: Wait for the merge, then check the merge commit
+      - name: Wait for the merge, then start what it needs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -74,13 +76,21 @@ jobs:
             echo "Pull request #$PR is $state into $base: nothing to start"
             exit 0
           fi
-          for workflow in ci.yml codeql.yml site.yml; do
-            runs=$(gh run list --workflow "$workflow" --commit "$sha" --json databaseId --jq length)
-            if [ "$runs" = 0 ]; then
-              gh workflow run "$workflow" --ref "$DEFAULT_BRANCH"
-              echo "Started $workflow for $sha (#$PR)"
-            fi
-          done
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
+          start() {
+            runs=$(gh run list --workflow "$1" --commit "$sha" --json databaseId --jq length)
+            [ "$runs" = 0 ] || return 0
+            gh workflow run "$1" --ref "$DEFAULT_BRANCH"
+            echo "Started $1 for $sha (#$PR)"
+          }
+          # The same files as in site.yml.
+          if grep -Eq '^(site|branding|docs)/|^CHANGELOG\.md$|^scripts/(build-site|build-site-docs|deploy-site)\.|^\.github/workflows/site\.yml$' <<< "$files"; then
+            start site.yml
+          fi
+          # New dependencies or packages: main fills the caches again.
+          if grep -Eq '(^|/)Cargo\.(lock|toml)$|^\.github/(workflows/ci\.yml$|actions/)|^scripts/ci-apt-install\.sh$' <<< "$files"; then
+            start ci.yml
+          fi
           [ "$branch" != "$DEFAULT_BRANCH" ] || exit 0
           ref=$(jq -rn --arg branch "$branch" '$branch | @uri')
           # The head branch, once its tip is on the default branch and no
@@ -137,8 +147,8 @@ jobs:
             esac
           done
 
-  verify-main:
-    name: Check the newest main commit
+  website:
+    name: Deploy a website that was missed
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -146,18 +156,17 @@ jobs:
       actions: write
       contents: read
     steps:
-      - name: Start CI, CodeQL and the website deploy when main has not been checked
+      - name: Start the deploy when its files changed after the last one
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           DEFAULT_BRANCH=$(gh api "repos/$GH_REPO" --jq .default_branch)
-          sha=$(gh api "repos/$GH_REPO/commits/$DEFAULT_BRANCH" --jq .sha)
-          # Auto-merges use GITHUB_TOKEN, which starts no push workflows.
-          for workflow in ci.yml codeql.yml site.yml; do
-            runs=$(gh run list --workflow "$workflow" --commit "$sha" --json databaseId --jq length)
-            if [ "$runs" = 0 ]; then
-              gh workflow run "$workflow" --ref "$DEFAULT_BRANCH"
-              echo "Started $workflow for $sha"
-            fi
-          done
+          deployed=$(gh run list --workflow site.yml --branch "$DEFAULT_BRANCH" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ -n "$deployed" ]; then
+            files=$(gh api "repos/$GH_REPO/compare/$deployed...$DEFAULT_BRANCH" --jq '.files[].filename')
+            # The same files as above and in site.yml.
+            grep -Eq '^(site|branding|docs)/|^CHANGELOG\.md$|^scripts/(build-site|build-site-docs|deploy-site)\.|^\.github/workflows/site\.yml$' <<< "$files" || exit 0
+          fi
+          gh workflow run site.yml --ref "$DEFAULT_BRANCH"
+          echo "Started the website deploy (last one: ${deployed:-none})"

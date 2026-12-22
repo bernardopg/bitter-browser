@@ -51,6 +51,7 @@ jobs:
     name: Packages
     needs: check
     permissions:
+      actions: read
       contents: read
     uses: ./.github/workflows/packages.yml
     with:
