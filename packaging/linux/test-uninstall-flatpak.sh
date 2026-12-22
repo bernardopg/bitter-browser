@@ -6,7 +6,10 @@
 set -eu
 app_id=br.com.bebitterbebetter.browser.Bitter
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-installation=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}
+# The headless session has an XDG_DATA_HOME of its own, where Flatpak would
+# look for the user's installation and find none.
+export FLATPAK_USER_DIR="${FLATPAK_USER_DIR:-$HOME/.local/share/flatpak}"
+installation=$FLATPAK_USER_DIR
 data=$HOME/.var/app/$app_id
 fail() { echo "$*" >&2; exit 1; }
 
