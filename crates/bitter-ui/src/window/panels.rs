@@ -221,6 +221,38 @@ pub(super) fn icon_button(icon: &str, tooltip: &str) -> gtk4::Button {
     button
 }
 
+/// How a request is named in a list, as other browsers do: the last part
+/// of its path with its query, or its host. The tooltip has the rest.
+pub(super) fn file_name(address: &str) -> String {
+    /// The most characters of a name; a cell shows fewer.
+    const LONGEST: usize = 200;
+    let cut = |text: &str| text.chars().take(LONGEST).collect::<String>();
+    if let Some(data) = address.strip_prefix("data:") {
+        let kind = data.split([',', ';']).next().unwrap_or_default();
+        return format!("data:{},…", cut(kind));
+    }
+    if let Some(object) = address.strip_prefix("blob:") {
+        return format!("blob:{}", file_name(object));
+    }
+    let Ok(url) = url::Url::parse(address) else {
+        return cut(address);
+    };
+    let last = url
+        .path_segments()
+        .and_then(|mut parts| parts.rfind(|part| !part.is_empty()));
+    let mut name = match (last, url.host_str(), url.port()) {
+        (Some(last), ..) => last.to_owned(),
+        (None, Some(host), Some(port)) => format!("{host}:{port}"),
+        (None, Some(host), None) => host.to_owned(),
+        _ => address.to_owned(),
+    };
+    if let Some(query) = url.query().filter(|query| !query.is_empty()) {
+        name.push('?');
+        name.push_str(query);
+    }
+    cut(&name)
+}
+
 /// A row of a panel's controls.
 pub(super) fn toolbar() -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 3);
@@ -282,15 +314,18 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .hexpand(true)
         .build();
     if panel == "Elements" {
-        for (field, label) in [
-            (&selector, "CSS selector"),
-            (&key, "CSS property"),
-            (&value, "CSS value"),
+        for (field, name, label) in [
+            (&selector, "css-selector-field", "CSS selector"),
+            (&key, "css-property", "CSS property"),
+            (&value, "css-value", "CSS value"),
         ] {
             field.set_width_chars(6);
+            field.set_widget_name(name);
             field.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(label))]);
-            controls.append(field);
         }
+        debug::install_picker(view, &controls, &selector);
+        controls.append(&overlay::toggle(view, &selector));
+        controls.append(&selector);
     }
     let (scroll, text) = output();
     let properties = gtk4::Stack::builder()
@@ -299,17 +334,37 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         .build();
     properties.set_widget_name("css-pages");
     let sidebar = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    // The inline style of the selected element, above its rules.
+    let editing = toolbar();
+    if panel == "Elements" {
+        editing.append(&key);
+        editing.append(&value);
+    }
     let details = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let full = if panel == "Elements" {
         scroll.set_child(None::<&gtk4::Widget>);
         let switcher = gtk4::StackSwitcher::builder().stack(&properties).build();
         sidebar.append(&switcher);
+        // Layout has its own fields, on the box.
+        let fields = scrolling(&editing);
+        properties.connect_visible_child_name_notify(glib::clone!(
+            #[weak]
+            fields,
+            move |pages| {
+                fields.set_visible(pages.visible_child_name().as_deref() != Some("layout"));
+            }
+        ));
+        sidebar.append(&fields);
         let full = gtk4::Label::new(Some(crate::i18n::tr(
             "Some rules are inaccessible or omitted",
         )));
         full.set_widget_name("css-incomplete");
         full.set_wrap(true);
+        full.set_xalign(0.);
         full.set_visible(false);
+        for class in ["dim-label", "devtools-note"] {
+            full.add_css_class(class);
+        }
         sidebar.append(&full);
         details.append(&properties);
         details.append(&text);
@@ -507,13 +562,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             );
         });
         controls.append(&capture);
-        let title = gtk4::Label::builder()
-            .label(crate::i18n::tr("Page metrics and recent activity"))
-            .hexpand(true)
-            .xalign(0.)
-            .build();
-        title.add_css_class("heading");
-        controls.append(&title);
+        controls.set_widget_name("performance-tools");
     }
     for (label, action) in [("Refresh", "read"), ("Set", "set"), ("Remove", "remove")] {
         if panel == "Performance" && action != "read" {
@@ -526,11 +575,12 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         };
         let run = inspect.clone();
         button.connect_clicked(move |_| run(action, Value::Null));
-        controls.append(&button);
-    }
-    if panel == "Elements" {
-        debug::install_picker(view, &controls, &selector);
-        controls.append(&overlay::toggle(view, &selector));
+        button.set_widget_name(&format!("css-{action}"));
+        if action == "read" {
+            controls.append(&button);
+        } else {
+            editing.append(&button);
+        }
     }
     let tools = scrolling(&controls);
     let sized = Cell::new(false);
@@ -543,13 +593,14 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             } else {
                 gtk4::Orientation::Horizontal
             };
-            let first = panel == "Elements" && a.page_size() > 1. && !sized.replace(true);
+            let first = a.page_size() > 1. && !sized.replace(true);
             if first || content.orientation() != orientation {
                 content.set_orientation(orientation);
                 // Lines of HTML need more room than the rules beside them.
-                let wide = panel == "Elements" && orientation == gtk4::Orientation::Horizontal;
-                content.set_position(if wide {
-                    (a.page_size() * 0.58) as i32
+                let wide = orientation == gtk4::Orientation::Horizontal;
+                let share = if panel == "Elements" { 0.58 } else { 0.66 };
+                content.set_position(if wide && a.page_size() > 1. {
+                    (a.page_size() * share) as i32
                 } else {
                     -1
                 });
@@ -781,6 +832,7 @@ impl Browser {
         Self::observe_current_page(view);
         let stack = gtk4::Stack::builder().vexpand(true).hexpand(true).build();
         let preserve = gtk4::CheckButton::with_label(crate::i18n::tr("Preserve log"));
+        preserve.set_widget_name("devtools-preserve");
         let mut console = None;
         for (name, title) in PANELS {
             let page = match name {
@@ -792,9 +844,9 @@ impl Browser {
                 "network" => network::panel(self, view, &log, &preserve),
                 "debug" => debug::panel(&log),
                 "storage" => {
-                    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-                    indexed::install(view, &page, &super::storage_panel::storage_panel(view));
-                    page
+                    let storage = super::storage_panel::storage_panel(view);
+                    indexed::install(view, &storage);
+                    storage.page
                 }
                 _ => inspection_panel(view, title),
             };
@@ -856,6 +908,18 @@ impl Browser {
         bar.append(&chooser);
         bar.append(&gtk4::Box::builder().hexpand(true).build());
         bar.append(&preserve);
+        // Only these two keep a log.
+        let logs = |stack: &gtk4::Stack| {
+            stack
+                .visible_child_name()
+                .is_some_and(|name| name == "console" || name == "network")
+        };
+        preserve.set_visible(logs(&stack));
+        stack.connect_visible_child_name_notify(glib::clone!(
+            #[weak]
+            preserve,
+            move |stack| preserve.set_visible(logs(stack))
+        ));
         let keep = preserve.downgrade();
         let observed = log.clone();
         let ordinary = view.agent.get().is_none();
@@ -883,11 +947,14 @@ impl Browser {
             }
         })];
         let inspect = gtk4::Button::builder()
-            .label(crate::i18n::tr("Move dock"))
+            .icon_name("sidebar-show-right-symbolic")
             .tooltip_text(crate::i18n::tr("Move Inspector to the Other Side"))
             .action_name("win.inspector_side")
             .build();
         inspect.add_css_class("flat");
+        inspect.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
+            "Move Inspector to the Other Side",
+        ))]);
         inspect.set_widget_name("devtools-move");
         bar.append(&inspect);
         let close = icon_button("window-close-symbolic", "Close Bitter DevTools");
@@ -933,19 +1000,21 @@ impl Browser {
         frame.add_css_class("devtools");
         frame.update_property(&[gtk4::accessible::Property::Label("Bitter DevTools")]);
         let header = scrolling(&bar);
-        let compact = inspect.clone();
+        // The tabs show while they fit beside the buttons, in the words of
+        // the language; a hidden widget measures nothing, so what they
+        // need is kept.
+        let needed = Cell::new(0);
+        let beside = preserve.clone();
         header
             .hadjustment()
             .connect_page_size_notify(move |adjustment| {
-                let width = adjustment.page_size();
-                let narrow = width < 800.0;
+                let length =
+                    |widget: &gtk4::Widget| widget.measure(gtk4::Orientation::Horizontal, -1).1;
+                needed.set(needed.get().max(length(tabs.upcast_ref())));
+                let buttons = length(beside.upcast_ref()) + 72;
+                let narrow = adjustment.page_size() < f64::from(needed.get() + buttons);
                 tabs.set_visible(!narrow);
                 chooser.set_visible(narrow);
-                if width < 610.0 {
-                    compact.set_icon_name("sidebar-show-right-symbolic");
-                } else if compact.label().is_none() {
-                    compact.set_label(crate::i18n::tr("Move dock"));
-                }
             });
         frame.append(&header);
         frame.append(&body);
@@ -1253,10 +1322,7 @@ setInterval(hot, 45);
         let view = f.active().view().unwrap();
         f.browser.command("inspect_element");
         let elements = panel(&view, "elements");
-        let selector = controls(&elements)
-            .first_child()
-            .and_downcast::<gtk4::Entry>()
-            .unwrap();
+        let selector = css_field(&elements, "css-selector-field");
         assert!(wait_until(WAIT, || find::<gtk4::DrawingArea>(
             view.root.upcast_ref(),
             Some("element-picker-surface")
@@ -1278,7 +1344,10 @@ setInterval(hot, 45);
         let perf = panel(&view, "performance");
         let record = find::<gtk4::ToggleButton>(&perf, Some("performance-record")).unwrap();
         let text = find::<gtk4::TextView>(&perf, None).unwrap().buffer();
-        let read = || text.text(&text.start_iter(), &text.end_iter(), false);
+        let read = || {
+            let report = text.text(&text.start_iter(), &text.end_iter(), false);
+            format!("{report}\n{}", timeline(&perf).join("\n"))
+        };
         assert!(wait_until(WAIT, || read().contains("before-capture")));
         record.emit_clicked();
         assert!(wait_until(WAIT, || read().contains("0 entries")
@@ -1324,6 +1393,40 @@ setInterval(hot, 45);
             child = current.next_sibling();
         }
         None
+    }
+
+    /// A text field of the Elements panel.
+    fn css_field(page: &gtk4::Widget, name: &str) -> gtk4::Entry {
+        find(page, Some(name)).unwrap()
+    }
+
+    /// The declarations the Rules list shows, as their tooltips say them.
+    fn declarations(page: &gtk4::Widget) -> Vec<String> {
+        let rules = find::<gtk4::Stack>(page, Some("css-pages"))
+            .and_then(|book| book.child_by_name("rules"));
+        let mut child = rules.and_then(|rules| rules.first_child());
+        let mut all = Vec::new();
+        while let Some(row) = child {
+            if let Some(edit) = find::<gtk4::Button>(&row, Some("css-rule")) {
+                all.push(edit.tooltip_text().unwrap().to_string());
+            }
+            child = row.next_sibling();
+        }
+        all
+    }
+
+    /// The entries of the Performance panel, as their tooltips say them.
+    fn timeline(page: &gtk4::Widget) -> Vec<String> {
+        let mut child =
+            find::<gtk4::Box>(page, Some("performance-timeline")).and_then(|b| b.first_child());
+        let mut all = Vec::new();
+        while let Some(row) = child {
+            if row.widget_name() == "timeline-entry" {
+                all.push(row.tooltip_text().unwrap().to_string());
+            }
+            child = row.next_sibling();
+        }
+        all
     }
 
     /// The toolbar of a panel's page.
@@ -1426,6 +1529,8 @@ setInterval(hot, 45);
         let split = find::<gtk4::Paned>(&panel(&view, "network"), Some("network-split")).unwrap();
         let inspect = toolbar_button(&view, "devtools-move");
         let close = toolbar_button(&view, "devtools-close");
+        let preserve = find::<gtk4::CheckButton>(frame.upcast_ref(), Some("devtools-preserve"));
+        let preserve = preserve.unwrap();
         let fits = || {
             let a = header.hadjustment();
             a.page_size() > 0.
@@ -1442,7 +1547,6 @@ setInterval(hot, 45);
         view.dock.set_position(view.dock.width() - 460);
         assert!(wait_until(WAIT, || fits()
             && chooser.is_mapped()
-            && inspect.icon_name().is_some()
             && split.orientation() == gtk4::Orientation::Vertical));
         chooser.set_selected(2);
         assert_eq!(
@@ -1471,7 +1575,74 @@ setInterval(hot, 45);
         f.browser.command("inspector_side");
         assert!(wait_until(WAIT, || fits()
             && !chooser.is_visible()
-            && inspect.label().as_deref() == Some("Move dock")));
+            && preserve.is_visible()));
+        // Half a common screen has room for the tabs too.
+        f.browser.command("inspector_side");
+        view.dock.set_position(view.dock.width() - 660);
+        assert!(wait_until(WAIT, || fits() && !chooser.is_visible()));
+        // A log is kept by the Console and the Network only.
+        stack(&view).set_visible_child_name("elements");
+        assert!(!preserve.is_visible());
+    }
+
+    #[test]
+    fn a_request_is_named_by_its_file_or_its_host() {
+        for (address, name) in [
+            (
+                "https://site.test/assets/app-4f.js?v=2#top",
+                "app-4f.js?v=2",
+            ),
+            ("https://site.test/blog/", "blog"),
+            ("https://site.test/", "site.test"),
+            ("http://127.0.0.1:8080/?q=a", "127.0.0.1:8080?q=a"),
+            ("data:image/svg+xml;base64,PHN2Zz4=", "data:image/svg+xml,…"),
+            ("blob:https://site.test/5e21-a4", "blob:5e21-a4"),
+            ("about:srcdoc", "about:srcdoc"),
+            ("not an address", "not an address"),
+        ] {
+            assert_eq!(file_name(address), name, "{address}");
+        }
+        let long = format!("https://site.test/{}", "é".repeat(900));
+        assert_eq!(file_name(&long).chars().count(), 200);
+    }
+
+    /// The rules that count are often the last of a large site: YouTube
+    /// has 26,000, and reading stopped after 3,000.
+    #[gtk4::test]
+    fn the_last_rule_of_a_large_stylesheet_is_listed_first() {
+        let f = Fixture::new();
+        let site = Server::start(|_| {
+            let mut css = String::from("body { color: green }");
+            for number in 0..12_000 {
+                css.push_str(&format!(".unused-{number} {{ margin: 1px }}"));
+            }
+            css.push_str(r".dark\:text { color: red } body { color: blue; opacity: 0.9 }");
+            page(
+                "Large",
+                &[],
+                &format!("<style>{css}</style><body class='dark:text'>Large</body>"),
+            )
+        });
+        f.load(&site.base, "Large");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        assert!(wait_until(WAIT, || declarations(&page).len() == 4));
+        let found = declarations(&page);
+        for (declaration, expected) in found.iter().zip([
+            "Active among matched author rules · color: red",
+            "Overridden · color: blue",
+            "Active among matched author rules · opacity: 0.9",
+            "Overridden · color: green",
+        ]) {
+            assert!(declaration.starts_with(expected), "{found:?}");
+        }
+        assert!(
+            !find::<gtk4::Label>(&page, Some("css-incomplete"))
+                .unwrap()
+                .is_visible()
+        );
     }
 
     #[gtk4::test]
@@ -1524,26 +1695,18 @@ setInterval(hot, 45);
             heading().unwrap().tooltip_text().as_deref(),
             Some(url.as_str())
         );
-        let book = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
-        let rules = book.child_by_name("rules").unwrap();
-        let mut child = rules.first_child();
-        let mut states = Vec::new();
-        while let Some(row) = child {
-            if let Some(edit) = find::<gtk4::Button>(&row, Some("css-rule")) {
-                states.push(edit.tooltip_text().unwrap().to_string());
-            }
-            child = row.next_sibling();
-        }
+        let states = declarations(&page);
         assert_eq!(states.len(), 8, "{states:?}");
         for (i, state) in [
-            "Overridden",
-            "Overridden",
-            "Active",
-            "Partly",
-            "Active",
-            "Overridden",
-            "Active",
-            "Active",
+            // The inline style, then the last rule of the source.
+            "Overridden · color: red",
+            "Active among matched author rules · letter-spacing",
+            "Active among matched author rules · padding-left",
+            "Overridden · opacity: 0.8",
+            "Partly overridden · padding",
+            "Active among matched author rules · opacity: 0.4",
+            "Active among matched author rules · color: blue",
+            "Overridden · color: green",
         ]
         .iter()
         .enumerate()
@@ -1571,7 +1734,7 @@ setInterval(hot, 45);
         assert!(!full.is_visible());
         screenshot("cascade");
         view.stylesheets.clear();
-        let selector = find::<gtk4::Entry>(&controls(&page), None).unwrap();
+        let selector = css_field(&page, "css-selector-field");
         selector.emit_activate();
         assert!(wait_until(WAIT, || full.is_visible() && heading().is_none()));
         assert_eq!(external.requests_for("/theme.css").len(), 1);
@@ -1601,14 +1764,7 @@ setInterval(hot, 45);
         let page = panel(&view, "elements");
         let rule = || find::<gtk4::Button>(&page, Some("css-rule"));
         assert!(wait_until(WAIT, || rule().is_some()));
-        let field = controls(&page)
-            .first_child()
-            .unwrap()
-            .next_sibling()
-            .unwrap()
-            .next_sibling()
-            .and_downcast::<gtk4::Entry>()
-            .unwrap();
+        let field = css_field(&page, "css-value");
         let editor = find::<gtk4::ScrolledWindow>(&page, Some("color-editor")).unwrap();
         let button = |name: &str| {
             find::<gtk4::Button>(&page, Some(name))
@@ -1643,10 +1799,9 @@ setInterval(hot, 45);
             .set_value(200.);
         screenshot("color-editor");
         button("color-apply");
-        let output = find::<gtk4::TextView>(&page, None).unwrap().buffer();
-        assert!(wait_until(WAIT, || output
-            .text(&output.start_iter(), &output.end_iter(), false)
-            .contains("34, 200, 136")));
+        assert!(wait_until(WAIT, || declarations(&page)
+            .iter()
+            .any(|d| d.contains("34, 200, 136"))));
     }
 
     #[gtk4::test]
@@ -1701,10 +1856,7 @@ setInterval(hot, 45);
         f.browser.command("diagnostics");
         stack(&view).set_visible_child_name("elements");
         let page = panel(&view, "elements");
-        let selector = controls(&page)
-            .first_child()
-            .and_downcast::<gtk4::Entry>()
-            .unwrap();
+        let selector = css_field(&page, "css-selector-field");
         let text = find::<gtk4::Entry>(&page, Some("dom-text")).unwrap();
         find::<gtk4::ToggleButton>(&page, Some("dom-toggle"))
             .unwrap()
@@ -1853,6 +2005,22 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
         );
         screenshot("elements-outline");
         review(&view, "elements-outline");
+        // Layout shows the whole height of a tall page and has no second
+        // set of fields.
+        let pages = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
+        pages.set_visible_child_name("layout");
+        let height = find::<gtk4::Entry>(pages.upcast_ref(), Some("box-height")).unwrap();
+        assert!(height.text().len() > "1000px".len(), "{}", height.text());
+        assert!(height.width_chars() as usize >= height.text().len());
+        let decimals = height
+            .text()
+            .split_once('.')
+            .map_or(0, |(_, rest)| rest.len());
+        assert!(decimals <= "2px".len(), "{}", height.text());
+        let value = css_field(&page, "css-value");
+        assert!(wait_until(WAIT, || height.is_mapped() && !value.is_mapped()));
+        pages.set_visible_child_name("rules");
+        assert!(wait_until(WAIT, || value.is_mapped()));
         // The colors are the theme's, also of the theme chosen meanwhile.
         let style = adw::StyleManager::default();
         let original = style.color_scheme();
@@ -1899,8 +2067,7 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
                 gio::Cancellable::NONE,
                 |_| {},
             );
-            let entry = controls(&page).first_child().and_downcast::<gtk4::Entry>();
-            entry.unwrap().emit_activate();
+            css_field(&page, "css-selector-field").emit_activate();
         };
         refresh(&view);
         shows("    > <div id=\"root\" class=\"app wide\" title=\"moved\">…</div>\n    </body>");
@@ -1911,10 +2078,7 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
         shows("<li>item 199</li>");
         assert!(!outline(&page).contains("item 200"));
         shows(&crate::i18n::tr("Show more of the {count} nodes left").replace("{count}", "50"));
-        let selector = controls(&page)
-            .first_child()
-            .and_downcast::<gtk4::Entry>()
-            .unwrap();
+        let selector = css_field(&page, "css-selector-field");
         selector.set_text("#long > :nth-child(230)");
         selector.emit_activate();
         shows("<li>item 229</li>");
@@ -1932,8 +2096,7 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
         );
 
         // A mistake in a field is said in the panel, not as a page error.
-        let key = selector.next_sibling().and_downcast::<gtk4::Entry>();
-        key.unwrap().emit_activate();
+        css_field(&page, "css-property").emit_activate();
         let text = find::<gtk4::TextView>(&page, None).unwrap().buffer();
         let read = || text.text(&text.start_iter(), &text.end_iter(), false);
         assert!(
@@ -2092,10 +2255,7 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
         assert!(point(0.8, 0.5).contains("#3 b   ·   200.0 × 40.0"));
         assert!(point(105. / 310., 0.5).starts_with("Grid"));
         screenshot("grid-map");
-        let selector = controls(&page)
-            .first_child()
-            .and_downcast::<gtk4::Entry>()
-            .unwrap();
+        let selector = css_field(&page, "css-selector-field");
         selector.set_text("section");
         selector.emit_activate();
         assert!(wait_until(WAIT, || map().is_some() && summary().starts_with("Flexbox")));
@@ -2260,7 +2420,8 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
             let text = find::<gtk4::TextView>(&page, None).unwrap();
             let read = || {
                 let b = text.buffer();
-                b.text(&b.start_iter(), &b.end_iter(), false).to_string()
+                let report = b.text(&b.start_iter(), &b.end_iter(), false);
+                format!("{report}\n{}", timeline(&page).join("\n"))
             };
             assert!(wait_until(WAIT, || read().contains(expected)), "{}", read());
             if label == "elements" {
@@ -2271,18 +2432,16 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
                     .downcast::<gtk4::Button>()
                     .unwrap();
                 child.emit_clicked();
-                assert!(wait_until(WAIT, || read().contains("BUTTON")
-                    && read().contains("id = go")));
-                let row = controls(&page);
-                let key = row.first_child().unwrap().next_sibling().unwrap();
-                let value = key.next_sibling().unwrap();
+                assert!(wait_until(WAIT, || read().contains("BUTTON")));
+                let key = css_field(&page, "css-property");
+                let value = css_field(&page, "css-value");
                 let pages = find::<gtk4::Stack>(&page, Some("css-pages")).unwrap();
                 let rules = pages.child_by_name("rules").unwrap();
                 assert!(find::<gtk4::DrawingArea>(&rules, Some("css-swatch")).is_some());
                 find::<gtk4::Button>(&rules, Some("css-rule"))
                     .unwrap()
                     .emit_clicked();
-                assert_eq!(key.downcast_ref::<gtk4::Entry>().unwrap().text(), "color");
+                assert_eq!(key.text(), "color");
                 screenshot("rules");
                 review(&view, "rules");
                 pages.set_visible_child_name("layout");
@@ -2300,31 +2459,24 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
                 review(&view, "layout");
                 left.set_text("12");
                 left.emit_activate();
-                assert!(wait_until(WAIT, || read().contains("padding-left: 12px")));
+                let written = |text: &str| declarations(&page).iter().any(|d| d.contains(text));
+                assert!(wait_until(WAIT, || written("padding-left: 12px")));
                 pages.set_visible_child_name("computed");
                 let color = find::<gtk4::Button>(&page, Some("css-color")).unwrap();
                 color.emit_clicked();
-                assert_eq!(key.downcast::<gtk4::Entry>().unwrap().text(), "color");
-                value
-                    .clone()
-                    .downcast::<gtk4::Entry>()
-                    .unwrap()
-                    .set_text("red");
-                let set = value.next_sibling().unwrap().next_sibling().unwrap();
-                set.clone()
-                    .downcast::<gtk4::Button>()
+                assert_eq!(key.text(), "color");
+                value.set_text("red");
+                find::<gtk4::Button>(&page, Some("css-set"))
                     .unwrap()
                     .emit_clicked();
                 let marker = "color: red";
-                assert!(wait_until(WAIT, || read().contains(marker)), "{}", read());
+                assert!(wait_until(WAIT, || written(marker)), "{}", read());
                 screenshot(label);
-                set.next_sibling()
-                    .unwrap()
-                    .downcast::<gtk4::Button>()
+                find::<gtk4::Button>(&page, Some("css-remove"))
                     .unwrap()
                     .emit_clicked();
-                assert!(wait_until(WAIT, || !read().contains(marker)));
-                assert_eq!(value.downcast_ref::<gtk4::Entry>().unwrap().text(), "");
+                assert!(wait_until(WAIT, || !written(marker)));
+                assert_eq!(value.text(), "");
             } else {
                 let event = find::<gtk4::Button>(&page, Some("timeline-entry")).unwrap();
                 event.emit_clicked();

@@ -31,10 +31,11 @@ node => {
       state.rows.set(entry.token,{style,name:entry.name,value:entry.value,priority:entry.important?'important':''});
     }
   }
-  // Split only at top-level commas; escaped identifiers, complex nth
-  // expressions and pseudo-elements are deliberately left unscored.
+  // Split only at top-level commas; complex nth expressions are
+  // deliberately left unscored. A choice of a pseudo-element never
+  // matches the element itself.
   function score(input, match, depth=0) {
-    if (depth>12 || /\\|::|&/.test(input)) return null;
+    if (depth>12 || /&/.test(input) || (!match && /::/.test(input))) return null;
     const choices=[];
     let a=0,b=0,c=0,start=0;
     for (let i=0;i<=input.length;) {
@@ -49,7 +50,9 @@ node => {
         if (!attr) return null;
         b++;i+=attr[0].length;continue;
       }
-      const token=input.slice(i).match(/^([#.:]?)([\w-]+)/);
+      const part=input.slice(i).match(/^::[\w-]+(\([^()]*\))?/);
+      if (part) { i+=part[0].length;continue; }
+      const token=input.slice(i).match(/^([#.:]?)((?:[\w-]|[^\0-\x7f]|\\[0-9a-f]{1,6}\s?|\\.)+)/i);
       if (!token) return null;
       i+=token[0].length;
       if (token[1]===':') {

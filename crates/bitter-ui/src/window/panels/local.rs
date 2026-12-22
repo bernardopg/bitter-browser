@@ -105,31 +105,37 @@ pub(super) fn install(view: &Rc<TabView>, stack: &gtk4::Stack) -> Rc<dyn std::an
             toggle.set_active(true);
         }
     });
-    let mut original = Vec::new();
-    let mut child = debug.first_child();
+    // The buttons stay beside the panel's own tools, which the source
+    // tools take the place of.
+    let mut original: Vec<gtk4::Widget> = debug::named(debug.upcast_ref(), "debug-messages")
+        .into_iter()
+        .collect();
+    let mut child = debug.first_child().and_then(|bar| bar.next_sibling());
     while let Some(widget) = child {
         child = widget.next_sibling();
-        if !widget.is::<gtk4::Button>() {
-            original.push(widget);
-        }
+        original.push(widget);
     }
 
-    // Share the existing project row, keeping both entry points visible.
-    for (page, button) in [
-        (&debug, switch.upcast_ref::<gtk4::Widget>()),
-        (&perf, start.upcast_ref()),
+    for (page, tools, button) in [
+        (&debug, "debug-tools", switch.upcast_ref::<gtk4::Widget>()),
+        (&perf, "performance-tools", start.upcast_ref()),
     ] {
-        let row = toolbar();
-        if let Some(old) = page.last_child().and_downcast::<gtk4::Button>() {
-            page.remove(&old);
-            row.append(button);
-            row.append(&old);
-        } else {
-            row.append(button);
+        let row = debug::named(page.upcast_ref(), tools)
+            .and_downcast::<gtk4::Box>()
+            .expect("the panel has a toolbar");
+        button.set_halign(gtk4::Align::End);
+        button.set_hexpand(true);
+        // Before the button that opens a local project.
+        let project = row.last_child();
+        if let Some(project) = &project {
+            project.set_hexpand(false);
         }
-        page.append(&scrolling(&row));
+        row.insert_child_after(
+            button,
+            project.and_then(|project| project.prev_sibling()).as_ref(),
+        );
     }
-    debug.insert_child_after(&host, None::<&gtk4::Widget>);
+    debug.insert_child_after(&host, debug.first_child().as_ref());
     let web = view.web.downgrade();
     let weak = Rc::downgrade(&state);
     switch.connect_toggled(move |button| {

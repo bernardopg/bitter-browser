@@ -114,6 +114,10 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
   search across them.
 - Console messages of service workers and other workers, if the engine
   reports them.
+- Console: `console.table`, `console.group` and `console.assert` are not
+  recorded, and a message has no styles from `%c` (2026-12-22).
+- *Rules* reads no rule inside `@container` and `@scope`; it says that some
+  rules are missing (2026-12-22).
 - Network: blocking rules kept per site. Editing and resending moved to DEV-14.
 - Frame and CPU profiling feasibility moved to DEV-17.2.
 - Remote inspection of a page in another profile or a headless session.
@@ -216,6 +220,11 @@ engine's minor version changes.
   list it; a block after a redirect fails with `WebKitPolicyError` and is
   listed as *Blocked*. Requests to a restricted port are not reported
   either (2.54.5, 2026-12-16).
+- GTK's GPU renderers cut the top row of pixels off the letters at some
+  fractional font sizes (Inter and Adwaita Sans at 13.4 to 13.7 px,
+  Adwaita Mono at 12.1 to 12.2 and 15.9 to 16.3 px); cairo does not. The
+  developer tools use whole pixels. Not reported to GTK yet (GTK 4.24.2,
+  2026-12-22).
 - A `<select>` with a background keeps the engine's light box behind the
   page's text color. `webview/selects.rs` draws such lists from the page's
   style instead; it does not reach lists in shadow trees (2.54.5,
@@ -254,6 +263,11 @@ engine's minor version changes.
   profile in place for the lifetime of the test process
   (`test_support::web_profile_dir`). This also protects pending bubblewrap
   mounts of `mediakeys/v1` after a window closes (2026-12-16).
+- A removed profile's data folder can come back right after the removal,
+  probably written by that same network process; what is set aside covers
+  the cache only. Seen once on 2026-12-22 on a loaded machine
+  (`profiles_are_separate_and_can_be_created_switched_renamed_and_removed`),
+  not in five runs after it.
 - WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
   process when a Web Inspector is still opening (shown, not yet docked
   or in its window) as its page's web process is ended and the page is

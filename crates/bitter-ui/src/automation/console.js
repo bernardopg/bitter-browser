@@ -52,6 +52,36 @@
       return String(value);
     }
   };
+  // The text of a message: the page's first string can place the other
+  // values (`%s`, `%d`, `%i`, `%f`, `%o`, `%O`, `%j`) and style the text
+  // after `%c`, as the Console standard says. Styles are left out.
+  const format = (values) => {
+    if (typeof values[0] !== "string" || values.length < 2) {
+      return values.map(show).join(" ");
+    }
+    const rest = values.slice(1);
+    const text = values[0].replace(/%([%csdifoOj])/g, (whole, kind) => {
+      if (kind === "%") {
+        return "%";
+      }
+      if (!rest.length) {
+        return whole;
+      }
+      const value = rest.shift();
+      switch (kind) {
+        case "c":
+          return "";
+        case "d":
+        case "i":
+          return typeof value === "symbol" ? "NaN" : String(parseInt(value, 10));
+        case "f":
+          return typeof value === "symbol" ? "NaN" : String(parseFloat(value));
+        default:
+          return show(value);
+      }
+    });
+    return [text, ...rest.map(show)].join(" ");
+  };
   // Where the caller of a console method is: the frame after this script's
   // own, as "address:line:column".
   const caller = () => {
@@ -66,7 +96,7 @@
       return;
     }
     try {
-      const text = values.map(show).join(" ").slice(0, 4000);
+      const text = format(values).slice(0, 4000);
       handler.postMessage(JSON.stringify({ level, text, source: source ?? caller() }));
     } catch {
       // The console must keep working when the report cannot be sent.

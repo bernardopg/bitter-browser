@@ -35,6 +35,10 @@ pub(super) fn clear(stack: &gtk4::Stack) {
 pub(super) fn panel(log: &Rc<AgentLog>) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let bar = toolbar();
+    bar.set_widget_name("debug-tools");
+    // What the source tools take the place of.
+    let messages = gtk4::Box::builder().spacing(3).hexpand(true).build();
+    messages.set_widget_name("debug-messages");
     let filter = gtk4::Entry::builder()
         .hexpand(true)
         .placeholder_text(tr("Filter by source or message"))
@@ -42,9 +46,10 @@ pub(super) fn panel(log: &Rc<AgentLog>) -> gtk4::Box {
     filter.set_widget_name("debug-filter");
     let refresh = icon_button("view-refresh-symbolic", "Refresh");
     let errors = gtk4::CheckButton::with_label(tr("Errors only"));
-    bar.append(&filter);
-    bar.append(&errors);
-    bar.append(&refresh);
+    messages.append(&filter);
+    messages.append(&errors);
+    messages.append(&refresh);
+    bar.append(&messages);
     page.append(&bar);
     let (scroll, text) = output();
     text.set_widget_name("debug-output");

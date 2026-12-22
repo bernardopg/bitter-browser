@@ -136,7 +136,11 @@
         const index = parent.insertRule(text, parent.cssRules.length);
         return parent.cssRules[index];
       };
-      let remaining = 3000, budget = 120;
+      // Large sites have tens of thousands of rules (YouTube: 26,000), and
+      // the ones that win are often the last. Time is what counts.
+      let remaining = 200000, budget = 600, layered = false;
+      const until = performance.now() + 600;
+      const spent = () => --remaining < 0 || !budget || (remaining % 256 === 0 && performance.now() > until);
       const collect = (selector, style, parent, href) => {
         const declarations = [], byName = new Map();
         let target;
@@ -188,6 +192,7 @@
           if (declarations.length > count+budget) { declarations.length=count+budget; partial=true; }
           budget -= declarations.length-count;
         }
+        if (parent && parent !== mirror) layered = true;
         if (declarations.length) rules.push({selector: selector.slice(0, 512), href, declarations, specificity:cascade?.specificity(selector)});
       };
       collect("element.style", node.style, null, "");
@@ -204,7 +209,7 @@
       const visit = (list, depth, parent, href, outer = "") => {
         if (depth > 12) { partial = true; return; }
         for (const rule of list) {
-          if (--remaining < 0 || !budget) { partial = true; break; }
+          if (spent()) { partial = true; remaining = 0; break; }
           if (rule instanceof CSSStyleRule) {
             const selector = nested(outer, rule.selectorText);
             if (!selector) { partial = true; continue; }
@@ -252,7 +257,7 @@
       const original = [...document.adoptedStyleSheets];
       for (const sources of [document.styleSheets, original]) {
         for (const source of sources) {
-          if (--remaining < 0 || !budget) { partial = true; break; }
+          if (spent()) { partial = true; remaining = 0; break; }
           sheet(source, 0, mirror);
         }
       }
@@ -275,6 +280,17 @@
           document.adoptedStyleSheets = original;
         }
       }
+      // The rule that wins comes first, as in other browsers: the inline
+      // style, then higher specificity, then later in the source. With
+      // cascade layers, only the source order is known here.
+      const rank = rule => rule.selector === "element.style" ? [Infinity]
+        : layered || !rule.specificity ? [0] : rule.specificity.split("–").map(Number);
+      const higher = (a, b) => {
+        const [x, y] = [rank(a), rank(b)];
+        const at = x.findIndex((n, i) => n !== (y[i] ?? 0));
+        return at < 0 ? 0 : (y[at] ?? 0) - x[at];
+      };
+      rules = rules.reverse().sort(higher);
       inherited = cascade?.parentValues(markers);
       // Include final values even for inherited properties and animation
       // results, which have no winning declaration on the selected node.

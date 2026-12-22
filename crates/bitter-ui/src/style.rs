@@ -310,7 +310,7 @@ window.automated {
 
 .tab-folder .tab-folder-name {
   font-weight: 600;
-  font-size: 0.92em;
+  font-size: 0.9em;
 }
 
 .tab-folder .folder-options > button {
@@ -647,7 +647,7 @@ window.automated {
   margin: 0 0 2px 0;
   min-height: 26px;
   border-radius: 7px;
-  font-size: 0.92em;
+  font-size: 0.9em;
 }
 
 .density-ultra-compact .sidebar .sidebar-creation {
@@ -700,35 +700,57 @@ window.automated {
 
 /* Bitter DevTools in the tab's dock: toolbars on the window background,
    panels on the view background, toolbar heights per density
-   (branding/README.md, "Row heights per density"). */
+   (branding/README.md, "Row heights per density"). One size of text for
+   everything, a little smaller than the interface's, in whole pixels:
+   GTK's GPU renderers cut the top row of pixels off the letters at some
+   fractional sizes. */
 .devtools {
   background-color: @view_bg_color;
+  font-size: round(0.82em, 1px);
+  --monospace-font-size: 1em;
+}
+.devtools .caption, .devtools .numeric, .devtools .heading,
+.devtools columnview > header > button { font-size: 1em; }
+.devtools button, .devtools columnview > header > button { font-weight: normal; }
+.devtools .heading { font-weight: 600; }
+.devtools statuspage.compact .title { font-size: 1.25em; }
+.devtools statuspage.compact .icon { -gtk-icon-size: 48px; }
+.devtools checkbutton { min-height: 20px; padding: 0 3px; border-spacing: 4px; }
+.devtools checkbutton > check {
+  min-height: 12px;
+  min-width: 12px;
+  padding: 1px;
+  -gtk-icon-size: 12px;
+  border-radius: 4px;
 }
 
 .devtools-toolbar {
   background-color: @window_bg_color;
   border-bottom: 1px solid alpha(currentColor, 0.09);
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 4px;
-}
-.devtools-toolbar, .devtools stacksidebar, .devtools stackswitcher {
-  font-size: 0.92em;
 }
 .devtools-toolbar button, .devtools stackswitcher > button,
 .devtools-toolbar entry, .devtools-toolbar searchentry {
-  min-height: 24px;
-  min-width: 16px;
-  padding: 1px 6px;
-  margin: 1px 0;
+  min-height: 22px;
+  min-width: 14px;
+  padding: 0 6px;
+  margin: 2px 0;
+  border-radius: 5px;
 }
+.devtools-toolbar dropdown > button { padding: 0 4px 0 6px; }
+.devtools-toolbar entry > image, .devtools-toolbar searchentry > image { -gtk-icon-size: 14px; }
 .devtools-toolbar button.image-button {
-  padding: 1px 5px;
+  padding: 0 4px;
   -gtk-icon-size: 14px;
 }
 .devtools stackswitcher > button {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  min-height: 24px;
+  margin: 0;
+  padding: 1px 8px;
 }
 .devtools stackswitcher > button:hover { background: alpha(@view_fg_color, 0.06); }
 .devtools stackswitcher > button:checked {
@@ -736,17 +758,18 @@ window.automated {
   color: @accent_color;
   box-shadow: inset 0 -2px @accent_color;
 }
-.density-compact .devtools-toolbar { min-height: 30px; }
-.density-ultra-compact .devtools-toolbar { min-height: 28px; }
+.density-compact .devtools-toolbar { min-height: 26px; }
+.density-ultra-compact .devtools-toolbar { min-height: 24px; }
 .density-ultra-compact .devtools-toolbar button,
 .density-ultra-compact .devtools-toolbar entry,
 .density-ultra-compact .devtools-toolbar searchentry {
-  min-height: 22px;
+  min-height: 20px;
+  margin: 1px 0;
 }
 .devtools .css-selector {
   color: @accent_color;
-  font-weight: bold;
-  padding: 3px 8px;
+  font-family: var(--monospace-font-family);
+  padding: 2px 8px;
 }
 .devtools .css-name { color: @accent_color; }
 .devtools .css-overridden label { text-decoration-line: line-through; opacity: 0.68; }
@@ -761,7 +784,7 @@ window.automated {
 .devtools .box-content { background: mix(@view_bg_color, #258eea, 0.35); padding: 3px; }
 .devtools entry.box-number {
   min-width: 0; min-height: 20px; padding: 0; border: none;
-  font-size: 0.9em; font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums;
   background: transparent; color: @view_fg_color;
 }
 .devtools entry.box-number:hover, .devtools entry.box-number:focus-within { background: @view_bg_color; }
@@ -772,9 +795,12 @@ window.automated {
    selected row's text in the plain text color (branding/README.md,
    "Colors of levels and statuses"). */
 .devtools-list > listview > row {
-  min-height: 32px;
-  padding: 2px 6px;
+  min-height: 22px;
+  padding: 0 6px;
 }
+.devtools-list.data-table > listview > row > cell { padding: 1px 6px; }
+.devtools-list > header > button { min-height: 22px; padding: 0 6px; }
+scrolledwindow.devtools-list > listview { padding: 2px 0; }
 
 /* The network columns already pad their cells. Extra row padding
    makes their combined width exceed the allocation on a narrow dock. */
@@ -783,15 +809,11 @@ window.automated {
   padding-right: 0;
 }
 .density-compact .devtools-list > listview > row {
-  min-height: 28px;
+  min-height: 20px;
 }
 
 .density-ultra-compact .devtools-list > listview > row {
-  min-height: 24px;
-}
-
-.density-ultra-compact .devtools-list .monospace {
-  font-size: calc(var(--monospace-font-size) * 0.92);
+  min-height: 18px;
 }
 
 .devtools-list > listview > row:selected label.devtools-message {
@@ -837,19 +859,25 @@ window.automated {
   border-color: @accent_color;
 }
 .devtools .snapshot-row {
-  padding: 1px 7px;
-  min-height: 22px;
+  padding: 0 7px;
+  min-height: 20px;
   border-radius: 4px;
 }
-.density-compact .devtools .snapshot-row { min-height: 20px; }
-.density-ultra-compact .devtools .snapshot-row { min-height: 18px; padding: 0 5px; }
+.density-compact .devtools .snapshot-row { min-height: 18px; }
+.density-ultra-compact .devtools .snapshot-row { min-height: 16px; padding: 0 5px; }
 .density-compact .devtools entry.box-number { min-height: 18px; }
 .density-ultra-compact .devtools entry.box-number { min-height: 16px; }
 .devtools .snapshot-row.timeline-selected { background: alpha(@accent_bg_color, 0.15); }
-.devtools .dom-line { border-radius: 0; padding: 0 6px 0 2px; min-height: 20px; font-weight: normal; }
-.density-ultra-compact .devtools .dom-line { min-height: 17px; }
-.devtools .dom-arrow { margin-top: 3px; }
+.devtools .dom-line { border-radius: 0; padding: 0 6px 0 2px; min-height: 18px; }
+.density-compact .devtools .dom-line { min-height: 17px; }
+.density-ultra-compact .devtools .dom-line { min-height: 16px; }
+.devtools .dom-arrow { margin-top: 1px; }
 .devtools .dom-current { background: alpha(@accent_bg_color, 0.16); }
+.devtools .devtools-note { padding: 3px 8px; border-top: 1px solid alpha(currentColor, 0.09); }
+.devtools .devtools-footer .devtools-toolbar {
+  border-bottom: none;
+  border-top: 1px solid alpha(currentColor, 0.09);
+}
 .devtools-toolbar entry:focus-within {
   outline-color: @accent_color;
 }
@@ -877,6 +905,33 @@ pub fn load() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtk4::prelude::*;
+
+    /// GTK's GPU renderers cut the top row of pixels off the letters at
+    /// some fractional sizes (13.5 px of Adwaita Sans, 12.1 px of Adwaita
+    /// Mono), which the software renderer of these tests does not show.
+    #[gtk4::test]
+    fn text_of_the_developer_tools_has_a_whole_number_of_pixels() {
+        let _guard = crate::test_support::gtk_lock();
+        load();
+        let window = gtk4::Window::new();
+        let panel = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        panel.add_css_class("devtools");
+        window.set_child(Some(&panel));
+        for class in ["", "monospace", "caption", "numeric", "heading"] {
+            let label = gtk4::Label::new(Some("Áb"));
+            label.add_css_class(class);
+            panel.append(&label);
+            let font = label.pango_context().font_description().unwrap();
+            assert!(font.is_size_absolute(), "{class}: {font}");
+            let size = f64::from(font.size()) / f64::from(gtk4::pango::SCALE);
+            assert_eq!(size.fract(), 0.0, "{class}: {size}");
+            assert!((10.0..=14.0).contains(&size), "{class}: {size}");
+        }
+        window.destroy();
+        // 11 pt times 0.92 is 13.49 px.
+        assert!(!APP_CSS.contains("0.92em"));
+    }
 
     #[gtk4::test]
     fn application_css_parses_without_errors() {
