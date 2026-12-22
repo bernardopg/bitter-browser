@@ -33,6 +33,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- An edit in *Elements* is no longer lost when the dock changes size before
+  the page answers.
 - An empty field or a wrong selector in *Elements* is no longer listed as an
   error of the page in the Console and Debug.
 - Drop-down lists that a site colors look as the site means them, such as

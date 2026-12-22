@@ -341,6 +341,9 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
     let document = tree::Tree::new(&rows);
     let drawn = document.clone();
     let generation = Rc::new(Cell::new(0u64));
+    // Held by each inspection that has not been answered yet.
+    let running = Rc::new(());
+    let runs = Rc::downgrade(&running);
     let web = view.web.downgrade();
     let output = text.downgrade();
     let target = rows.downgrade();
@@ -370,7 +373,9 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         let uri = web.uri();
         let tab = tab.clone();
         let document = drawn.clone();
+        let running = running.clone();
         glib::spawn_future_local(async move {
+            let _running = running;
             let branch = args["action"] == "branch";
             if panel == "Elements"
                 && !branch
@@ -560,6 +565,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
             let visible = page.downgrade();
             let read = Rc::downgrade(&inspect);
             let epoch = generation.clone();
+            let runs = runs.clone();
             let initial = Cell::new(true);
             adjustment.connect_page_size_notify(move |_| {
                 if initial.replace(false) {
@@ -568,16 +574,22 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 if let Some(id) = pending.take() {
                     id.remove();
                 }
-                let (pending_read, visible, read, epoch) = (
+                let (pending_read, visible, read, epoch, runs) = (
                     pending.clone(),
                     visible.clone(),
                     read.clone(),
                     epoch.clone(),
+                    runs.clone(),
                 );
                 let current = epoch.get();
-                pending.set(Some(glib::timeout_add_local_once(
+                pending.set(Some(glib::timeout_add_local(
                     std::time::Duration::from_millis(180),
                     move || {
+                        // A read replaces the inspection before it. An edit
+                        // that the page has not answered would be lost.
+                        if runs.strong_count() > 1 {
+                            return glib::ControlFlow::Continue;
+                        }
                         pending_read.take();
                         if epoch.get() == current
                             && (panel == "Performance"
@@ -586,6 +598,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                         {
                             read("read", Value::Null);
                         }
+                        glib::ControlFlow::Break
                     },
                 )));
             });
@@ -2273,18 +2286,13 @@ v <html lang="pt-BR" class="dark" style="--accent: #e50914">
                 screenshot("rules");
                 review(&view, "rules");
                 pages.set_visible_child_name("layout");
-                // A read that a resize of the dock asked for can still
-                // replace these widgets, so each look finds them again.
-                let sides = || {
-                    let layout = pages.child_by_name("layout")?;
-                    let side = |name| find::<gtk4::Entry>(&layout, Some(name));
-                    let (left, right) = (side("box-padding-left")?, side("box-padding-right")?);
-                    (left.width() > 0 && left.width() == right.width())
-                        .then_some((layout, left, right))
-                };
-                assert!(wait_until(WAIT, || sides().is_some()));
-                let (layout, left, right) = sides().unwrap();
+                let layout = pages.child_by_name("layout").unwrap();
                 assert_eq!(layout.widget_name(), "css-box-model");
+                let left = find::<gtk4::Entry>(&layout, Some("box-padding-left")).unwrap();
+                let right = find::<gtk4::Entry>(&layout, Some("box-padding-right")).unwrap();
+                // An odd width leaves one pixel more on one side.
+                assert!(wait_until(WAIT, || left.width() > 0
+                    && left.width().abs_diff(right.width()) <= 1));
                 let l = left.compute_bounds(&layout).unwrap();
                 let r = right.compute_bounds(&layout).unwrap();
                 assert!((l.x() + r.x() + r.width() - layout.width() as f32).abs() <= 1.);
