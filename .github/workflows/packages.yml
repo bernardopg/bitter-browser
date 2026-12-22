@@ -317,6 +317,8 @@ jobs:
         run: |
           scripts/headless-session.sh -- python3 scripts/sandbox-probe.py --flatpak \
             --label "$LABEL" --json sandbox-probe-flatpak.json
+      - name: Uninstall the bundle
+        run: scripts/headless-session.sh -- packaging/linux/test-uninstall-flatpak.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

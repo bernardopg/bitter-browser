@@ -211,6 +211,45 @@ sha256sum -c --ignore-missing bitter-browser-0.9.0-sha256.txt
 gh attestation verify bitter-browser_0.9.0-1_amd64.deb --repo bernardopg/bitter-browser
 ```
 
+## Uninstall
+
+`sh install.sh --uninstall` removes what the installer put in, with the
+repository and its key; add `--method` for another channel than your
+system's own. By hand:
+
+| Installed as | Command | Stays until you remove it |
+| --- | --- | --- |
+| `.deb` | `sudo apt purge bitter-browser` | APT's copy of the package list, until the next `apt update`. With `apt remove`, also the package's name in `dpkg -l` (`rc`) |
+| `.rpm` | `sudo dnf remove bitter-browser` | The key, once you or DNF accepted it: `sudo rpmkeys --delete 5f0aed1c11fd703645d97efeab96d0b89dfc79e5`. DNF's cache in `/var/cache/libdnf5/`. The repository file as `bitter-browser.repo.rpmsave`, if you changed it |
+| pacman | `sudo pacman -R bitter-browser` | The `[bitter-browser]` section of `/etc/pacman.conf`, the key (`sudo pacman-key --delete A22AFBDCDAA14B6958228038CAEA87029C2D9818`) and `/var/lib/pacman/sync/bitter-browser.db*` |
+| AUR | `sudo pacman -R` with the package's name | Your AUR helper's build directory |
+| Portable archive | `./install.sh --uninstall`, with the `--prefix` of the install | Empty shared directories below the prefix, such as `share/man` |
+| Flatpak | `flatpak uninstall --user br.com.bebitterbebetter.browser.Bitter` | The GNOME runtime, which other applications may use (`flatpak uninstall --unused` removes it if none does), and the Flathub remote |
+
+Uninstalling never touches your data: profiles, website data, caches,
+downloads, the keys in the system keyring, and your choice of default
+browser in `~/.config/mimeapps.list`, which the desktop ignores when the
+browser is gone. A new install finds the profiles again.
+
+To delete the profiles too, close the browser first. **This cannot be
+undone**: history, bookmarks and settings are gone, also from backups of
+these directories once the keys are deleted. [Export](backup.md) what you
+want to keep.
+
+```sh
+# Native packages and the portable archive
+rm -r ~/.config/bitter-browser ~/.local/share/bitter-browser ~/.local/share/bitter-ui \
+  ~/.cache/bitter-browser ~/.cache/bitter-ui
+# Flatpak
+flatpak uninstall --user --delete-data br.com.bebitterbebetter.browser.Bitter
+# The keys of every profile of every install, in the system keyring
+secret-tool clear application br.com.bebitterbebetter.browser.Bitter
+```
+
+[Profiles and local data](profile.md) lists what each directory holds. The
+*Packages* workflow checks each removal on every build
+(`packaging/linux/test-uninstall.sh` and `test-uninstall-flatpak.sh`).
+
 ## Desktop integration
 
 Every native package installs the same files (`meson.build`):
@@ -395,7 +434,8 @@ from the *Release* workflow:
    installs once with `test-install.sh`. From that image,
    `packaging/linux/probe-in-container.sh` checks the web process sandbox
    as an unprivileged user, then runs `test-uninstall.sh` in a separate,
-   normally confined container. See [Sandbox and page boundaries](sandbox.md).
+   normally confined container: `scripts/install.sh --uninstall`, after which
+   nothing of the package, the repository or its key may stay. See [Sandbox and page boundaries](sandbox.md).
 7. **upgrade**: installs the previous release on Debian 13, Fedora 44 and
    Arch, uses it (two pages, a bookmark, a cookie, open tabs), upgrades to
    the package of the run and checks that it opens the same profile

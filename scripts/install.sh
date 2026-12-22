@@ -24,6 +24,8 @@ app_id=br.com.bebitterbebetter.browser.Bitter
 # The key that signs the pacman repository (packaging/arch/bitter-browser-packages.asc).
 pacman_key=A22AFBDCDAA14B6958228038CAEA87029C2D9818
 pacman_conf=/etc/pacman.conf
+# The key of the RPM repository, as RPM writes it.
+rpm_key=5f0aed1c11fd703645d97efeab96d0b89dfc79e5
 method=auto
 version=
 uninstall=0
@@ -88,16 +90,34 @@ portable_installer=$portable_prefix/share/bitter-browser/install.sh
 
 if [ "$uninstall" = 1 ]; then
     case $method in
-        deb) as_root apt-get remove -y bitter-browser ;;
+        # The package has no configuration to keep; `remove` would leave its
+        # name in dpkg's list.
+        deb) as_root apt-get purge -y bitter-browser ;;
         rpm)
             if need dnf; then as_root dnf remove -y bitter-browser
             elif need zypper; then as_root zypper --non-interactive remove bitter-browser
-            else die "dnf or zypper is required"; fi ;;
+            else die "dnf or zypper is required"; fi
+            # Trusted at install, and by DNF at the first update. RPM names a
+            # key by the end of its fingerprint, or by all of it since RPM 6.
+            rpm -qa 'gpg-pubkey*' --qf '%{name}-%{version}-%{release} %{version}\n' |
+                while read -r key id; do
+                    case $rpm_key in
+                        *"$id") as_root rpmkeys --delete "$id" 2>/dev/null || as_root rpm -e "$key" ;;
+                    esac
+                done
+            ;;
         pacman)
             as_root pacman -R --noconfirm bitter-browser
             if grep -q '^\[bitter-browser\]$' "$pacman_conf" 2>/dev/null; then
-                as_root sed -i '/^\[bitter-browser\]$/,/^Server = .*bitter-browser.*$/d' "$pacman_conf"
+                # Only this section: its settings up to the next one, whatever
+                # they were changed to.
+                as_root sed -i '/^\[bitter-browser\]$/,/^[[:space:]]*\[/{
+                    /^\[bitter-browser\]$/d
+                    /^[[:space:]]*[A-Za-z]*[[:space:]]*=/d
+                    /^[[:space:]]*$/d
+                }' "$pacman_conf"
             fi
+            as_root rm -f /var/lib/pacman/sync/bitter-browser.db /var/lib/pacman/sync/bitter-browser.db.sig
             as_root pacman-key --delete "$pacman_key" 2>/dev/null || true
             ;;
         flatpak) run flatpak uninstall --user -y "$app_id" ;;
@@ -114,6 +134,9 @@ if [ "$uninstall" = 1 ]; then
                 die "no portable install found in $portable_prefix"
             fi ;;
     esac
+    say ""
+    say "Bitter Browser is removed. Your profile and downloads stay; to remove the"
+    say "profile too, see https://browser.bebitterbebetter.com.br/docs/distribution/#uninstall"
     exit 0
 fi
 

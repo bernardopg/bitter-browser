@@ -43,7 +43,7 @@ if [ "$uninstall" = 1 ]; then
     [ -f "$manifest" ] || { echo "No Bitter Browser install found in $prefix" >&2; exit 1; }
     while IFS= read -r file; do rm -f "$prefix/$file"; done < "$manifest"
     rm -f "$manifest"
-    rmdir "$prefix/share/bitter-browser" 2>/dev/null || true
+    rmdir "$prefix/share/bitter-browser" "$prefix/share/licenses/bitter-browser" 2>/dev/null || true
     refresh
     echo "Removed Bitter Browser from $prefix"
     exit 0

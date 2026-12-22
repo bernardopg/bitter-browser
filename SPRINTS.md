@@ -22,33 +22,11 @@ them. The outcomes they serve are in [MILESTONES.md](MILESTONES.md).
 
 ## Current sprint
 
-**Sprint 3 — 2026-12-28 to 2027-01-03, started early on 2026-12-22 — M3:
-drive the Flatpak, keep the profile on upgrade.**
+**Sprint 4 — 2027-01-04 to 2027-01-10, started early on 2026-12-22 — M3:
+uninstall, targets.**
 
-Goal: know, from checks on the installed package, that the Flatpak browses,
-keeps private data private and moves files through the portal, and that an
-upgrade keeps a person's data.
-
-- [x] TEST-07.1 — Smoke scenarios against the installed Flatpak. Done on
-  2026-12-22: `daily-smoke.py --flatpak` in the *Flatpak bundle* jobs.
-- [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
-  owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
-  steps of *Packages*.
-- [x] SEC-07.1 — Private tabs and clearing on the Flatpak. Done on
-  2026-12-22: `data_on_disk` in the *Flatpak bundle* jobs.
-- [x] TEST-07.2 — A portal backend in the test session. Done on
-  2026-12-22: `portal_file_chooser` in the *Flatpak bundle* jobs.
-- [x] UI-03.1 — Downloads and uploads through the portal. Done on
-  2026-12-22: `portal_downloads` and `portal_file_chooser` in the *Flatpak
-  bundle* jobs.
-- [x] NET-01.1 — Proxy on the Flatpak. Done on 2026-12-22: `proxy_modes`
-  in the *Flatpak bundle* jobs.
-
-## Planned
-
-**Sprint 4 — 2027-01-04 to 2027-01-10 — M3: uninstall, targets.**
-
-- [ ] OPS-01.2 — Uninstall.
+- [x] OPS-01.2 — Uninstall. Done on 2026-12-22: the *Verify* and *Flatpak
+  bundle* jobs of *Packages*.
 - [ ] OPS-01.3 — Provenance and a build with the network off.
 - [ ] SEC-07.2 — What clearing leaves.
 - [ ] NET-01.2 — System proxy.
@@ -58,6 +36,8 @@ upgrade keeps a person's data.
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
   full).
 - [ ] Release 0.9.4. M3 review.
+
+## Planned
 
 **Sprint 5 — 2027-01-11 to 2027-01-17 — M4: Wayland and the localization
 design.**
@@ -253,6 +233,7 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| 3 | 2026-12-22 | Every line, on the day the sprint started: TEST-07.1, OPS-01.1, SEC-07.1, TEST-07.2, UI-03.1 and NET-01.1 (#205 to #213). UI-03 is closed. Sprint 4 starts early. | — |
 | 2 | 2026-12-22 | Every line, all ahead of its sprint: SEC-01.4, SEC-01.5, SEC-01.7, SEC-04, SEC-10.1, DOC-01 and release 0.9.3. Sprint 3 starts early. | OPS-01.1 moves from Sprint 4 to Sprint 3, and SEC-07.1 goes before TEST-07.2, by the owner's decision ([decision log](ROADMAP.md#decision-log)). |
 | 1 | 2026-12-18 | Pull request #202 merged UI-02.2, UI-06.1, SEC-01.7, breakpoints, stepping, profiling and IndexedDB in Bitter DevTools, and release 0.9.3. DIST-06.1 closed with the release workflow. M2 is closed. | UI-02.2, UI-06.1 and the DevTools debugger added to this sprint by the owner. SEC-01.7 and release 0.9.3 finished ahead of Sprint 2. One pull request held all of it, by the owner's decision. |
 | 1 | 2026-12-17 | Pull requests #192 to #200 merged Bitter DevTools in the dock, DEV-08.5, DEV-10.1's guide and DEV-11.1 to DEV-12.2. | Release 0.9.2 added to this sprint by the owner; M2 moves to 0.9.3 and M3 to 0.9.4. |
