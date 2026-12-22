@@ -932,7 +932,9 @@ def data_on_disk(binary, directory, base, screenshots):
                           "named_by_the_ordinary_page": kept}), flush=True)
 
         browser.start()
-        time.sleep(1)
+        # The engine writes the list of what the restored page loaded about 5
+        # seconds after the load, also when the cache was cleared before that.
+        time.sleep(7)
         browser.key("ctrl+shift+Delete")
         time.sleep(0.8)
         width, height = browser.size()
@@ -945,22 +947,26 @@ def data_on_disk(binary, directory, base, screenshots):
         browser.frame("clear-everything")
         browser.click(width // 2 + 98, height // 2 + 137)
         eventually(lambda: "Browsing data cleared" in browser.log.read_text(), "Clearing did not finish")
+        # The page was open while its data was cleared. Leave it: the next
+        # start would restore the tab, and the page would store again.
+        browser.enter("bitter://newtab")
+        time.sleep(1)
+        browser.stop()
+        # The next start removes the storage directories that only name
+        # their site (docs/profile.md#what-clearing-leaves).
+        browser.start()
+        time.sleep(1)
         browser.stop()
         cleared = files_of(browser)
         site = urllib.parse.urlsplit(base).hostname
         left = {"page": naming(cleared, ordinary), "site": naming(cleared, site)}
         print(json.dumps({"after_clearing_everything": sorted(cleared), "still_naming": left}), flush=True)
-        # Known, and the subject of SEC-07.2: the icon database and the file
-        # that names the site of a storage directory. Nothing else may stay.
-        known = ("cache/bitter-ui/icondatabase/", "data/bitter-ui/storage/")
-        unknown = [name for names in left.values() for name in names
-                   if not name.startswith(known[0]) and not (name.startswith(known[1]) and name.endswith("/origin"))]
-        assert not unknown, f"Clearing everything left the page or its site in {unknown}"
+        assert not any(left.values()), f"Clearing everything left the page or its site in {left}"
         assert not browser.document("history"), browser.document("history")
     finally:
         browser.stop()
     return {"stored_by_a_page": kinds, "private_tab_leaves_nothing_on_disk": True,
-            "clearing_leaves_only_what_is_known": True}
+            "clearing_leaves_nothing_on_disk": True}
 
 
 class Portal:

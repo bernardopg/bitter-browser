@@ -534,9 +534,12 @@ third-party cookies, which WebKit also does by default.
 
 **Clear browsing data** removes history, cookies and site data, cached
 files and the download list, for the last hour, day, week, four weeks or all
-time. The download list is always cleared completely. WebKitGTK cannot pick
+time. The download list, the cached files and the site icons are always
+cleared completely. WebKitGTK cannot pick
 cookies by age, so for a time range the browser removes the cookies of the
-sites you visited in that range; "All time" removes every cookie. To remove
+sites you visited in that range; "All time" removes every cookie. What stays
+on disk afterwards is in
+[Profiles and local data](profile.md#what-clearing-leaves). To remove
 one page from history, open History (Ctrl+H) and press × on its row.
 
 Spell checking follows your system languages and needs the matching

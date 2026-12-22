@@ -30,7 +30,7 @@ pub(super) struct Fixture {
     /// The profile's encrypted documents, as the window uses them.
     pub(super) vault: bitter_core::vault::Vault,
     pub(super) key: bitter_core::vault::Key,
-    dir: std::path::PathBuf,
+    pub(super) dir: std::path::PathBuf,
     _guard: MutexGuard<'static, ()>,
 }
 

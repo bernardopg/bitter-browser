@@ -207,6 +207,45 @@ off, and each release says what it was built with (OPS-01.3). The `.deb`,
   [AGENTS.md](../AGENTS.md#release-check-records); the record of 0.9.3 has
   the lines, read from its published bundles.
 
+### SEC-07 — Private tabs and data clearing
+
+P0 · M3 · Depends: TEST-07.1 · Agent
+
+**Status:** Done; closed on 2026-12-22. Clearing history, cookies and site data, cache
+and downloads by time range, with a smoke test for history and cookies
+(#15). WebKitGTK cannot select cookies by age, so ranged clears remove the
+cookies of sites visited in the range. Private tabs use a separate
+ephemeral engine session discarded with the last private tab, and keep no
+history, session entry, zoom level, permission answer or saved download
+record; browser tests and the smoke test cover isolation, restart and the
+cookie jars. Private windows are not part of the product (roadmap,
+2026-12-12).
+
+- [x] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
+  scenarios on the installed Flatpak, and list every path under
+  `~/.var/app/` the browser writes, before and after a private tab and
+  after clearing everything. *Done when* the scenarios pass in CI and
+  [docs/profile.md](profile.md) names the Flatpak paths. *Evidence:*
+  the scenarios `private_browsing` and `data_on_disk` of
+  `scripts/daily-smoke.py --flatpak`, in the *Flatpak bundle* jobs on both
+  architectures; the paths are under
+  [In the Flatpak](profile.md#in-the-flatpak).
+- [x] **SEC-07.2 — What clearing leaves.** After *Clear everything*, list
+  what is still on disk in a native profile (engine caches, service worker
+  storage, HSTS, favicon database, media keys) and clear or document each.
+  *Done when* a browser test checks the list. Known from SEC-07.1
+  (2026-12-22): the icon database keeps page addresses, and the `origin`
+  file of a site's storage directory keeps the site's address.
+  *Evidence:* `window/clearing_tests.rs`: `clearing_leaves_no_site_on_disk`
+  visits two HTTPS sites that store in ten places, clears for all time and
+  for the last hour, and finds no file that names them and no file outside
+  [What clearing leaves](profile.md#what-clearing-leaves). It failed with
+  each of the five fixes undone (2026-12-22): icons, HSTS, the disk cache
+  for a range, tracking prevention for a range, and the storage directory
+  of an open site. `data_on_disk` checks the same on the Flatpak without
+  exceptions. Media keys: WebKitGTK writes only a salt, as encrypted media
+  is not available.
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

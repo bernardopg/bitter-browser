@@ -277,6 +277,11 @@ impl BitterWindow {
         let network = if profile.web_data_in_memory {
             webkit6::NetworkSession::new_ephemeral()
         } else {
+            for error in bitter_core::paths::remove_storage_without_data(std::path::Path::new(
+                &profile.web_data_dir,
+            )) {
+                tracing::warn!("Could not remove an empty site storage: {error}");
+            }
             webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir))
         };
         if let Some(data) = network.website_data_manager() {
@@ -3089,6 +3094,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod browser_tests;
+#[cfg(test)]
+mod clearing_tests;
 #[cfg(test)]
 mod content_blocking_tests;
 #[cfg(test)]

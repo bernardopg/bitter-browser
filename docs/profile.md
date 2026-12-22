@@ -51,17 +51,50 @@ browser stores is outside it except downloads:
 `scripts/daily-smoke.py --flatpak` checks this on every build of the
 bundle (scenario `data_on_disk`). A page that writes a cookie, local
 storage, IndexedDB and cache storage leaves its name in several of these
-files. The same page in a private tab leaves it in none. After *Clear
-Browsing Data* for all time with every box ticked, two places still name
-what was visited (found on 2026-12-22):
+files. The same page in a private tab leaves it in none, and neither does
+the first page after [clearing](#what-clearing-leaves).
 
-- `cache/bitter-ui/icondatabase/WebpageIcons.db`, the site icons, keeps the
-  addresses of pages;
-- `data/bitter-ui/storage/…/origin` keeps the address of a site that stored
-  data, without the data.
+### What clearing leaves
 
-SEC-07.2 clears or explains them. The scenario fails if anything else
-stays.
+*Clear Browsing Data* with every box ticked removes the history, the closed
+tabs of the window, the finished downloads of the list, and what the engine
+keeps for sites: cookies, local and session storage, IndexedDB, cache
+storage, service workers, tracking prevention records, the salts of device
+identifiers, the list of sites that asked for HTTPS only (HSTS), the site
+icons and the disk cache. A site that is open in a tab can store data again,
+also when the next start restores the tab.
+
+For a time range, four of these are not limited to the range, because the
+engine cannot tell the age of an entry: the icons and the disk cache are
+removed completely, as is the download list, and the cookies are those of
+the sites visited in the range. Icons come back with the next visit.
+
+Two traces go a moment later. The engine's databases keep deleted rows in
+their journal until the browser closes. For a site that is open while its
+data is cleared, the engine keeps a file with the site's address
+(`storage/…/origin`), which the browser removes at its next start.
+
+Then these files are left below `$XDG_DATA_HOME/bitter-ui/` and
+`$XDG_CACHE_HOME/bitter-ui/` (or the `web/` directories of another
+profile), and none of them names a site:
+
+| Left | What it is |
+| --- | --- |
+| `cookies.sqlite`, `HSTS/hsts-storage.sqlite`, `itp/observations.db`, `icondatabase/WebpageIcons.db` | Databases without entries |
+| `resourcemonitorthrottler/ResourceMonitorPersistence.db` | A table of the engine for frames that use too much data. No entry was seen in it |
+| `salt` in `storage/`, `CacheStorage/`, `mediakeys/v1/` and `WebKitCache/…/` | Random numbers that the engine mixes into its file names |
+| `content-filters/` | The compiled filter lists |
+| `profile.lock` | The lock of the profile |
+
+The browser's own encrypted databases keep what clearing does not offer to
+remove: bookmarks, open tabs, folders and pins, zoom levels, site
+permissions and blocking exceptions. Permissions and exceptions are removed
+in Preferences.
+
+The browser test `clearing_leaves_no_site_on_disk` checks this list for
+"All time" and for the last hour, and `data_on_disk` checks the Flatpak. A
+page's disk cache entry that is written after clearing, which the engine
+does up to about 5 seconds after a page loaded, stays until the next time.
 
 ### Permissions and locks
 
