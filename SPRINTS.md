@@ -30,8 +30,9 @@ keeps private data private and moves files through the portal, and that an
 upgrade keeps a person's data.
 
 - [ ] TEST-07.1 — Smoke scenarios against the installed Flatpak.
-- [ ] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
-  owner's decision of 2026-12-22).
+- [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
+  owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
+  steps of *Packages*.
 - [ ] SEC-07.1 — Private tabs and clearing on the Flatpak.
 - [ ] TEST-07.2 — A portal backend in the test session.
 - [ ] UI-03.1 — Downloads and uploads through the portal.

@@ -387,13 +387,27 @@ from the *Release* workflow:
    each web process and the installed permissions against the manifest
    with `scripts/sandbox-probe.py --flatpak`; see
    [Sandbox and page boundaries](sandbox.md#inside-the-flatpak).
+   Before it installs the bundle, the job installs the one of the previous
+   release and uses it; the new one must open that profile.
 6. **verify-linux**, **verify-rpm** and **verify-arch** start as soon as
    their own artifacts are ready. Each distribution and architecture
    installs once with `test-install.sh`. From that image,
    `packaging/linux/probe-in-container.sh` checks the web process sandbox
    as an unprivileged user, then runs `test-uninstall.sh` in a separate,
    normally confined container. See [Sandbox and page boundaries](sandbox.md).
-7. **smoke**: installs the `.deb` on Ubuntu 26.04 and drives the installed
+7. **upgrade**: installs the previous release on Debian 13, Fedora 44 and
+   Arch, uses it (two pages, a bookmark, a cookie, open tabs), upgrades to
+   the package of the run and checks that it opens the same profile
+   (`packaging/linux/upgrade-in-container.sh`). The previous release is the
+   newest one with a lower version. Try it with two directories of
+   published packages; the old one also needs that release's source
+   archive, and an Arch package goes in a `pkg` directory:
+
+   ```sh
+   packaging/linux/upgrade-in-container.sh debian:trixie deb 0.9.2 old 0.9.3 new
+   ```
+
+8. **smoke**: installs the `.deb` on Ubuntu 26.04 and drives the installed
    browser with `scripts/daily-smoke.py`, then runs the sandbox probe on
    the runner itself, where Ubuntu's own limits on user namespaces apply.
 
