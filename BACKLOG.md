@@ -51,7 +51,8 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   recommended packages on a minimal Debian 13, no certificate authority is
   there and the update repository fails with "certificate verify failed"
   (found on 2026-12-22; it works once the package is installed). Websites
-  probably fail there the same way. A desktop always has the package.
+  probably fail there the same way. An installation with recommended
+  packages was not checked.
 - The Flatpak in a locale its runtime lacks: `flatpak-spawn` reads its
   arguments as ASCII, refuses the `PS1` that Flatpak sets (it holds a
   character outside ASCII and WebKit passes the environment on), and no
@@ -145,8 +146,35 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   GIO signal handler of WebKitGTK 2.54.4. The tests pass all the same. A
   reduced case and a report upstream are missing.
 
-Scheduled, so no longer here: a headless run of the published Flatpak and
-reaching a browser inside Flatpak from outside (TEST-07).
+- The test binary aborts at exit now and then, after `test result: ok`:
+  `exit()` releases a static object of WebKitGTK, which ends with
+  `SIGABRT`. Seen in 2 of 10 filtered runs on 2026-12-16
+  (`WTF::RunLoop::TimerBase::~TimerBase`) and with the same shape of stack
+  in 1 of 2 runs of a quarter of the suite on 2026-12-22 (2.54.5). The
+  object and the test that creates it are not known.
+- `headless::tests::a_real_xvfb_takes_its_lock_file_and_removes_it_when_it_stops`
+  failed once in *Tests on Wayland* on 2026-12-22 (run 51095231422): the
+  lock file still named the stopped server. Not reproduced in 777 starts on
+  the development machine, 259 of them on one busy processor core. Such a
+  file keeps a display number from being used by the browser again.
+- On the Broadway display, `emulate` can leave the page 32 pixels high: in
+  the Flatpak on 2026-12-22, asking for 800x600 gave 782x32, while 600x400
+  gave 558x400. The window has no exact size there, but such a page is
+  useless.
+- In the Flatpak, a second `bitter-cli agent start --headless` fails while
+  a browser started the same way runs: "The display daemon gtk4-broadwayd
+  did not start". Reproduced on 2026-12-22. The directory of the display is
+  named after the browser's process ID (`bitter-browser-broadway-<pid>` in
+  `crates/bitter-ui/src/headless.rs`). Flatpak shares the runtime directory
+  between the application's instances, while each has process IDs of its
+  own, so both browsers are number 3. The failed start also removes the
+  directory of the first. Temporary profiles are named the same way
+  (`automation/temporary/<pid>`), so they probably collide too; that part
+  was read from the code only. Both need a name that is unique across
+  instances.
+
+Scheduled, so no longer here: a headless run of the published Flatpak
+(TEST-07.3).
 
 ## Engine limits
 

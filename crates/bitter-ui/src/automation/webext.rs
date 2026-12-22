@@ -60,6 +60,25 @@ fn with_base(body: &str, original: &str) -> String {
     }
 }
 
+/// Where the extension goes for a browser with this control directory:
+/// beside its socket, or inside Flatpak (`flatpak_cache`, the
+/// application's cache directory) below that directory.
+///
+/// The control directory is in the runtime directory. Flatpak's portal,
+/// which makes the sandbox of each web process there, shares nothing below
+/// `/run` with it and says nothing about it: the engine would find no
+/// extension, and rules would silently miss every request. The path of the
+/// control directory keeps the extensions of several sessions apart.
+pub fn directory_for(control: &Path, flatpak_cache: Option<&Path>) -> PathBuf {
+    match flatpak_cache {
+        Some(cache) => cache
+            .join("bitter-browser")
+            .join("webext")
+            .join(control.strip_prefix("/").unwrap_or(control)),
+        None => control.join("webext"),
+    }
+}
+
 thread_local! {
     /// The installed extension: one per process, like the web context.
     static INSTALLED: RefCell<Option<Rc<WebExtension>>> = const { RefCell::new(None) };
@@ -98,6 +117,17 @@ pub fn rules_text(
         ));
     }
     text
+}
+
+/// Empties the rules of the installed extension when the browser ends.
+/// They can hold what a client gave for its own use, such as an
+/// `Authorization` header, and inside Flatpak their file is on the disk.
+pub fn forget_rules() {
+    if let Some(installed) = INSTALLED.with(|installed| installed.borrow().clone())
+        && let Err(reason) = installed.set_rules(&[], &[], &[])
+    {
+        tracing::warn!("{reason}");
+    }
 }
 
 impl WebExtension {
@@ -196,7 +226,7 @@ impl WebExtension {
         .map_err(|error| failed("The extension could not be written", error))
     }
 
-    fn rules_path(&self) -> PathBuf {
+    pub(crate) fn rules_path(&self) -> PathBuf {
         self.directory.join(RULES_NAME)
     }
 
@@ -209,7 +239,18 @@ impl WebExtension {
         // Written beside and moved over: the web process never reads half
         // a file.
         let fresh = self.directory.join(format!("{RULES_NAME}.new"));
-        std::fs::write(&fresh, rules_text(headers, mocks, redirects))
+        let _ = std::fs::remove_file(&fresh);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&fresh)
+            .and_then(|mut file| {
+                std::io::Write::write_all(
+                    &mut file,
+                    rules_text(headers, mocks, redirects).as_bytes(),
+                )
+            })
             .and_then(|()| std::fs::rename(&fresh, self.rules_path()))
             .map_err(|error| format!("The rules of the extension could not be written: {error}"))
     }
@@ -291,6 +332,23 @@ mod tests {
         assert_eq!(
             with_base("<base href=/x><p>", "https://a.example/"),
             "<base href=/x><p>"
+        );
+    }
+
+    #[test]
+    fn inside_flatpak_the_extension_is_where_web_processes_can_see_it() {
+        let control = Path::new("/run/user/1000/app/br.com.example/bitter-browser");
+        assert_eq!(directory_for(control, None), control.join("webext"));
+        let cache = Path::new("/home/a/.var/app/br.com.example/cache");
+        let main = directory_for(control, Some(cache));
+        assert_eq!(
+            main,
+            cache.join("bitter-browser/webext/run/user/1000/app/br.com.example/bitter-browser")
+        );
+        // Each session has an extension, and so rules, of its own.
+        assert_ne!(
+            directory_for(&control.join("sessions/side"), Some(cache)),
+            main
         );
     }
 

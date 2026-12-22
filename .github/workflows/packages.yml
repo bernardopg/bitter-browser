@@ -292,6 +292,12 @@ jobs:
       - name: Drive the installed bundle over MCP on loopback
         run: |
           scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
+      - name: Drive the installed bundle from outside its sandbox
+        # TEST-07.1: the automation scenario of the smoke test. The harness
+        # is a program on the host, and bitter-cli and the MCP server run in
+        # another instance of the application.
+        run: |
+          scripts/headless-session.sh -- timeout 180s python3 scripts/daily-smoke.py --flatpak
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ matrix.arch }}

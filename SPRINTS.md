@@ -29,7 +29,8 @@ Goal: know, from checks on the installed package, that the Flatpak browses,
 keeps private data private and moves files through the portal, and that an
 upgrade keeps a person's data.
 
-- [ ] TEST-07.1 — Smoke scenarios against the installed Flatpak.
+- [x] TEST-07.1 — Smoke scenarios against the installed Flatpak. Done on
+  2026-12-22: `daily-smoke.py --flatpak` in the *Flatpak bundle* jobs.
 - [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
   owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
   steps of *Packages*.
