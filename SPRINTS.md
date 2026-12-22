@@ -22,71 +22,25 @@ them. The outcomes they serve are in [MILESTONES.md](MILESTONES.md).
 
 ## Current sprint
 
-**Sprint 1 — 2026-12-14 to 2026-12-20 — M2: the sandbox, observed.**
+**Sprint 3 — 2026-12-28 to 2027-01-03, started early on 2026-12-22 — M3:
+drive the Flatpak, keep the profile on upgrade.**
 
-Goal: know, with a script that proves it, which sandbox layers confine the
-browser on the development machine and in every native package.
-
-- [x] SEC-01.1 — Spike and `scripts/sandbox-probe.py` on the development
-  build. Done on 2026-12-12 (branch `sec/sec-01-sandbox`).
-- [x] SEC-01.2 — Hostile local page: browser test and smoke scenario.
-  Done on 2026-12-12 (same branch).
-- [x] SEC-01.3 — The probe in the *Packages* workflow for every native
-  package. Done on 2026-12-15 in pull request #151: all eleven *sandbox*
-  jobs passed (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022).
-- [x] SEC-01.6 — What the browser does when the sandbox cannot start.
-  Done on 2026-12-12 (same branch), with the two fixes the probe led to:
-  the variables that loosen the sandbox are dropped, and web processes no
-  longer get the whole cache directory.
-- [x] DOC-01.1 — One support matrix. Done on 2026-12-16 (branch
-  `doc/doc-01-contracts`): `docs/support.md` revision 2, the roadmap and
-  `docs/distribution.md` agree.
-- [x] Release 0.9.1 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.1) on 2026-12-16 (#152).
-- [x] Release 0.9.2 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.2) on 2026-12-17 (#201).
-- [x] DIST-06.1 — Verify the upgrade from 0.9.0 in the release workflow. Done on 2026-12-18: the [0.9.3 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536) upgraded 0.9.0 with `apt` on Debian 13 and Ubuntu 26.04 and with `dnf` on Fedora 44.
-- [x] UI-02.2 — Sidebar, profile photo and in-window command palette (owner request, 2026-12-18).
-- [x] UI-06.1 — Start the language selector and catalog integration (owner request, 2026-12-18). Done on 2026-12-18 in pull request #202: `scripts/check-installed-locale.py` on the installed `.deb` in CI.
-
-## Planned
-
-**Sprint 2 — 2026-12-21 to 2026-12-27 — M2: Flatpak, displays, transport.**
-
-- [x] SEC-01.4 — The probe on the installed Flatpak; permissions with
-  reasons. Done on 2026-12-16; evidence in `TASKS.md`.
-- [x] SEC-01.5 — X11, Wayland and Broadway. Done on 2026-12-15
-  (branch `sec/sec-01-5-displays`): every layer on each, in CI.
-- [x] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
-- [x] SEC-04.1 — Trusted test authority. Done on 2026-12-16 (branch
-  `sec/sec-04-tls-and-mixed-content`): `scripts/test-authority.sh` and the
-  smoke scenario `trusted_authority`.
-- [x] SEC-04.2 — Invalid certificates. Done on 2026-12-16 (same branch):
-  `window::tls_tests`, the reason on the blocking page.
-- [x] SEC-04.3 — Mixed content. Done on 2026-12-16 (same branch):
-  `window::tls_tests::mixed_content_on_a_secure_page`.
-- [x] SEC-04.4 — Downgrades. Done on 2026-12-16 (same branch):
-  `window::tls_tests::a_secure_page_that_redirects_to_plain_http`.
-- [x] SEC-10.1 — HTTPS-only mode before the first request (added on
-  2026-12-16, see the decision log of the roadmap). Done on 2026-12-16
-  (branch `sec/https-only-first-request`): `window::https_only_tests`.
-- [x] DOC-01.2 — Threat model up to date. Done early, on 2026-12-16
-  (branch `doc/doc-01-contracts`).
-- [x] DOC-01.3 — Architecture. Done early, on 2026-12-16 (branch
-  `doc/doc-01-contracts`).
-- [x] DOC-01.4 — Drafts marked. Done early, on 2026-12-16 (branch
-  `doc/doc-01-contracts`).
-- [x] Release 0.9.3 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.3) on 2026-12-18 (#202), ahead of its sprint. M2 review: every exit criterion has its evidence; see [MILESTONES.md](MILESTONES.md#m2--security-boundaries).
-
-**Sprint 3 — 2026-12-28 to 2027-01-03 — M3: drive the Flatpak.**
+Goal: know, from checks on the installed package, that the Flatpak browses,
+keeps private data private and moves files through the portal, and that an
+upgrade keeps a person's data.
 
 - [ ] TEST-07.1 — Smoke scenarios against the installed Flatpak.
-- [ ] TEST-07.2 — A portal backend in the test session.
+- [ ] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
+  owner's decision of 2026-12-22).
 - [ ] SEC-07.1 — Private tabs and clearing on the Flatpak.
+- [ ] TEST-07.2 — A portal backend in the test session.
 - [ ] UI-03.1 — Downloads and uploads through the portal.
 - [ ] NET-01.1 — Proxy on the Flatpak.
 
-**Sprint 4 — 2027-01-04 to 2027-01-10 — M3: upgrade, uninstall, targets.**
+## Planned
 
-- [ ] OPS-01.1 — Upgrade from the previous release.
+**Sprint 4 — 2027-01-04 to 2027-01-10 — M3: uninstall, targets.**
+
 - [ ] OPS-01.2 — Uninstall.
 - [ ] OPS-01.3 — Provenance and a build with the network off.
 - [ ] SEC-07.2 — What clearing leaves.
@@ -220,12 +174,67 @@ candidate.**
 - [ ] DEV-15, DEV-16.2, DEV-17 and DEV-18 — Changes, cache, workers, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 
+## Finished
+
+**Sprint 1 — 2026-12-14 to 2026-12-20 — M2: the sandbox, observed.**
+
+Goal: know, with a script that proves it, which sandbox layers confine the
+browser on the development machine and in every native package.
+
+- [x] SEC-01.1 — Spike and `scripts/sandbox-probe.py` on the development
+  build. Done on 2026-12-12 (branch `sec/sec-01-sandbox`).
+- [x] SEC-01.2 — Hostile local page: browser test and smoke scenario.
+  Done on 2026-12-12 (same branch).
+- [x] SEC-01.3 — The probe in the *Packages* workflow for every native
+  package. Done on 2026-12-15 in pull request #151: all eleven *sandbox*
+  jobs passed (https://github.com/bernardopg/bitter-browser/actions/runs/49677012022).
+- [x] SEC-01.6 — What the browser does when the sandbox cannot start.
+  Done on 2026-12-12 (same branch), with the two fixes the probe led to:
+  the variables that loosen the sandbox are dropped, and web processes no
+  longer get the whole cache directory.
+- [x] DOC-01.1 — One support matrix. Done on 2026-12-16 (branch
+  `doc/doc-01-contracts`): `docs/support.md` revision 2, the roadmap and
+  `docs/distribution.md` agree.
+- [x] Release 0.9.1 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.1) on 2026-12-16 (#152).
+- [x] Release 0.9.2 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.2) on 2026-12-17 (#201).
+- [x] DIST-06.1 — Verify the upgrade from 0.9.0 in the release workflow. Done on 2026-12-18: the [0.9.3 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536) upgraded 0.9.0 with `apt` on Debian 13 and Ubuntu 26.04 and with `dnf` on Fedora 44.
+- [x] UI-02.2 — Sidebar, profile photo and in-window command palette (owner request, 2026-12-18).
+- [x] UI-06.1 — Start the language selector and catalog integration (owner request, 2026-12-18). Done on 2026-12-18 in pull request #202: `scripts/check-installed-locale.py` on the installed `.deb` in CI.
+
+**Sprint 2 — 2026-12-21 to 2026-12-27 — M2: Flatpak, displays, transport.**
+
+- [x] SEC-01.4 — The probe on the installed Flatpak; permissions with
+  reasons. Done on 2026-12-16; evidence in `TASKS.md`.
+- [x] SEC-01.5 — X11, Wayland and Broadway. Done on 2026-12-15
+  (branch `sec/sec-01-5-displays`): every layer on each, in CI.
+- [x] SEC-01.7 — `docs/sandbox.md`, support contract and threat model.
+- [x] SEC-04.1 — Trusted test authority. Done on 2026-12-16 (branch
+  `sec/sec-04-tls-and-mixed-content`): `scripts/test-authority.sh` and the
+  smoke scenario `trusted_authority`.
+- [x] SEC-04.2 — Invalid certificates. Done on 2026-12-16 (same branch):
+  `window::tls_tests`, the reason on the blocking page.
+- [x] SEC-04.3 — Mixed content. Done on 2026-12-16 (same branch):
+  `window::tls_tests::mixed_content_on_a_secure_page`.
+- [x] SEC-04.4 — Downgrades. Done on 2026-12-16 (same branch):
+  `window::tls_tests::a_secure_page_that_redirects_to_plain_http`.
+- [x] SEC-10.1 — HTTPS-only mode before the first request (added on
+  2026-12-16, see the decision log of the roadmap). Done on 2026-12-16
+  (branch `sec/https-only-first-request`): `window::https_only_tests`.
+- [x] DOC-01.2 — Threat model up to date. Done early, on 2026-12-16
+  (branch `doc/doc-01-contracts`).
+- [x] DOC-01.3 — Architecture. Done early, on 2026-12-16 (branch
+  `doc/doc-01-contracts`).
+- [x] DOC-01.4 — Drafts marked. Done early, on 2026-12-16 (branch
+  `doc/doc-01-contracts`).
+- [x] Release 0.9.3 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.3) on 2026-12-18 (#202), ahead of its sprint. M2 review: every exit criterion has its evidence; see [MILESTONES.md](MILESTONES.md#m2--security-boundaries).
+
 ## Sprint review
 
 At the end of a sprint, in one pull request:
 
 1. Move unfinished lines to the next sprint.
-2. Promote the next sprint to *Current sprint*.
+2. Move the sprint to *Finished* and promote the next one to *Current
+   sprint*.
 3. Add a line to the log.
 4. At the end of a milestone: check every exit criterion in
    `MILESTONES.md`, set its state, and follow the release procedure of
@@ -237,6 +246,7 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| 2 | 2026-12-22 | Every line, all ahead of its sprint: SEC-01.4, SEC-01.5, SEC-01.7, SEC-04, SEC-10.1, DOC-01 and release 0.9.3. Sprint 3 starts early. | OPS-01.1 moves from Sprint 4 to Sprint 3, and SEC-07.1 goes before TEST-07.2, by the owner's decision ([decision log](ROADMAP.md#decision-log)). |
 | 1 | 2026-12-18 | Pull request #202 merged UI-02.2, UI-06.1, SEC-01.7, breakpoints, stepping, profiling and IndexedDB in Bitter DevTools, and release 0.9.3. DIST-06.1 closed with the release workflow. M2 is closed. | UI-02.2, UI-06.1 and the DevTools debugger added to this sprint by the owner. SEC-01.7 and release 0.9.3 finished ahead of Sprint 2. One pull request held all of it, by the owner's decision. |
 | 1 | 2026-12-17 | Pull requests #192 to #200 merged Bitter DevTools in the dock, DEV-08.5, DEV-10.1's guide and DEV-11.1 to DEV-12.2. | Release 0.9.2 added to this sprint by the owner; M2 moves to 0.9.3 and M3 to 0.9.4. |
 | — | 2026-12-16 | DEV-03.3 of Sprint 10, ahead of its sprint: the design specification of the panels in the brand book; DEV-03 is closed (branch `dev/dev-03-3-design-spec`). | — |
