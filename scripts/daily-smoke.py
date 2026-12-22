@@ -953,6 +953,74 @@ def data_on_disk(binary, directory, base, screenshots):
             "clearing_leaves_only_what_is_known": True}
 
 
+def portal_file_chooser(binary, directory, base, screenshots):
+    """A page gets a file the browser cannot see, because the person chose
+    it: the chooser is the desktop's, behind xdg-desktop-portal, and the
+    document portal shares that file alone. scripts/portal-backend.py
+    answers as the person."""
+    portal = Path(os.environ["XDG_RUNTIME_DIR"]) / "portal-test"
+    assert portal.is_dir(), "Use scripts/headless-session.sh --portals"
+    browser = Browser(binary, directory, screenshots)
+    del browser.env["GDK_DEBUG"]
+    if FLATPAK:
+        # The portal names a document by its path in the runtime directory
+        # of the desktop. That is /run/user/UID/doc on both sides of the
+        # sandbox, except here: the session's runtime directory is a private
+        # one, whose path the sandbox does not have. Without this the browser
+        # gets a path that is not there and the page an empty file. The call
+        # also starts the document portal, before Flatpak looks at the path.
+        found = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Documents",
+             "--object-path", "/org/freedesktop/portal/documents",
+             "--method", "org.freedesktop.portal.Documents.GetMountPoint"],
+            capture_output=True, text=True, timeout=20, check=True).stdout
+        documents = portal.parent / "doc"
+        assert str(documents) in found, f"The document portal is not the session's own: {found}"
+        browser.program.insert(browser.program.index("run") + 1, f"--filesystem={documents}")
+    chosen = directory / "home" / "Documents" / "not shared.txt"
+    chosen.parent.mkdir()
+    chosen.write_text("Chosen through the portal")
+    if FLATPAK:
+        read = subprocess.run([*flatpak_run("cat"), str(chosen)], env=browser.env, capture_output=True, timeout=20)
+        assert read.returncode != 0, "The sandbox can read the file without the portal"
+
+    def requests():
+        try:
+            return [json.loads(line) for line in (portal / "requests").read_text().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def answer(value):
+        """Click the page's file field and answer the chooser that opens."""
+        before = len(requests())
+        browser.click(226 + 80, 59 + 50)
+        eventually(lambda: len(requests()) > before, "The page's file field asked the portal for nothing")
+        (portal / "answer.new").write_text(json.dumps(value))
+        (portal / "answer.new").rename(portal / "answer.json")
+        eventually(lambda: not (portal / "answer.json").exists(), "The chooser did not take the answer")
+        return requests()[-1]
+
+    try:
+        browser.start()
+        since = Fixture.event_mark()
+        browser.enter(f"{base}/upload")
+        eventually(lambda: Fixture.event("upload-page", since), "The upload page did not load")
+        time.sleep(0.5)
+        uploads = len(Fixture.uploads)
+        request = answer({"cancel": True})
+        assert request["method"] == "OpenFile" and not request["multiple"], request
+        assert not FLATPAK or request["app_id"] == FLATPAK, request
+        time.sleep(1)
+        assert len(Fixture.uploads) == uploads, f"A cancelled chooser gave the page {Fixture.uploads[uploads:]}"
+        answer({"files": [str(chosen)]})
+        size = chosen.stat().st_size
+        eventually(lambda: f"{chosen.name}|{size}|{size}" in Fixture.uploads[uploads:],
+                   f"The page did not receive the chosen file: {Fixture.uploads[uploads:]}")
+    finally:
+        browser.stop()
+    return {"file_chosen_through_the_portal": True, "cancelled_portal_chooser": True}
+
+
 def sidebar_organization(binary, directory, base, screenshots):
     """A pin and a folder made in the real browser come back after a restart."""
     browser = Browser(binary, directory, screenshots)
@@ -2527,6 +2595,7 @@ def installed_flatpak(screenshots):
             print(json.dumps(agent_automation(None, directory / "agent", base, flatpak_run("bitter-cli"))), flush=True)
             print(json.dumps(private_browsing(None, directory / "private", base, screenshots)), flush=True)
             print(json.dumps(data_on_disk(None, directory / "disk", base, screenshots)), flush=True)
+            print(json.dumps(portal_file_chooser(None, directory / "portal", base, screenshots)), flush=True)
         except Exception:
             print("HTTP requests:", dict(Fixture.paths), flush=True)
             for log in directory.glob("*/browser.log"):

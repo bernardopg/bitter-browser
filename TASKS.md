@@ -138,9 +138,10 @@ same thing: a check on the Flatpak.
 **Status:** In progress. The *Packages* workflow builds the bundle offline,
 installs it and drives it on x86-64 and aarch64, from inside its sandbox
 (`scripts/mcp-debug-check.py` through `scripts/flatpak-mcp-launcher.sh`,
-over stdio) and from outside it (TEST-07.1). Both runs are headless, on
-the Broadway display. Open for TEST-07.3: the published bundle instead of
-the one the job built, and the line under Limits.
+over stdio, headless on the Broadway display) and from outside it
+(TEST-07.1), with real windows and a file chooser that the test answers
+(TEST-07.2). Open for TEST-07.3: the published bundle instead of the one
+the job built, and the line under Limits.
 
 - [x] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
   drive the browser inside the Flatpak: the automation socket reached from
@@ -155,11 +156,18 @@ the one the job built, and the line under Limits.
   through the part of the runtime directory that Flatpak shares. The first
   runs found two bugs: the browser refused every client outside its PID
   namespace (#206), and web processes could not load the network extension.
-- [ ] **TEST-07.2 — Portals in the test session.** The file chooser goes
+- [x] **TEST-07.2 — Portals in the test session.** The file chooser goes
   through `xdg-desktop-portal`; give the headless session a portal backend
   that a test can answer, without touching the desktop's own portals (see
   the rules of `scripts/headless-session.sh`). *Done when* a test picks a
   file through the portal and the desktop is intact after the run.
+  *Evidence:* `scripts/headless-session.sh --portals` gives the session a
+  file chooser that a test answers (`scripts/portal-backend.py`), and the
+  scenario `portal_file_chooser` of `scripts/daily-smoke.py --flatpak`, in
+  the *Flatpak bundle* jobs, cancels one chooser and then picks a file the
+  sandbox cannot read; the page reads all of it. On a desktop with its own
+  portals running (Arch, 2026-12-22), after the runs no portal unit had
+  failed and `/run/user/UID/doc` was still mounted.
 - [ ] **TEST-07.3 — Headless Flatpak.** Run the published bundle with
   `--automation --headless` and the MCP server against it. *Done when* the
   run is in CI and the line under [Limits](docs/agents.md#limits) is

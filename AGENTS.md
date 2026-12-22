@@ -145,7 +145,17 @@ real input, then their count. With `--broadway` it runs
 GTK's Broadway daemon (`gtk4-broadwayd`; `BITTER_BROADWAYD` names another)
 instead, with its sockets in the private runtime directory and no TCP
 port, and sets `GDK_BACKEND=broadway`; the sandbox probe runs there in
-CI. The protections are:
+CI. With `--portals` the session's `xdg-desktop-portal` gets a file chooser
+that the test answers (`scripts/portal-backend.py`): the backend writes
+each request to `$XDG_RUNTIME_DIR/portal-test/requests` and takes the
+answer from `answer.json` beside it. The portals and their configuration
+are the session's own, below the private runtime directory; the desktop's
+are not touched. A Flatpak in that session needs
+`--filesystem=$XDG_RUNTIME_DIR/doc`, because the portal names a chosen file
+by its path in the runtime directory, and the private one does not exist
+inside the sandbox. Without it a page gets an empty file, which looks like
+a browser bug and is not one (`portal_file_chooser` in
+`scripts/daily-smoke.py`). The protections are:
 
 - **A private, temporary `XDG_RUNTIME_DIR`** (mode 0700, removed at exit).
   `dbus-run-session` creates a new bus, but the services that bus activates

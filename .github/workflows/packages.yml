@@ -258,7 +258,8 @@ jobs:
           persist-credentials: false
       - name: Install Flatpak tooling
         run: |
-          scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth xdotool libglib2.0-bin
+          scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth xdotool libglib2.0-bin \
+            xdg-desktop-portal python3-gi
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
@@ -295,9 +296,10 @@ jobs:
       - name: Drive the installed bundle from outside its sandbox
         # TEST-07.1: the automation scenario of the smoke test. The harness
         # is a program on the host, and bitter-cli and the MCP server run in
-        # another instance of the application.
+        # another instance of the application. --portals: a file chooser
+        # that the test answers (TEST-07.2).
         run: |
-          scripts/headless-session.sh --screen 1440x1000x24 -- \
+          scripts/headless-session.sh --portals --screen 1440x1000x24 -- \
             timeout 240s python3 scripts/daily-smoke.py --flatpak
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -36,7 +36,8 @@ upgrade keeps a person's data.
   steps of *Packages*.
 - [x] SEC-07.1 — Private tabs and clearing on the Flatpak. Done on
   2026-12-22: `data_on_disk` in the *Flatpak bundle* jobs.
-- [ ] TEST-07.2 — A portal backend in the test session.
+- [x] TEST-07.2 — A portal backend in the test session. Done on
+  2026-12-22: `portal_file_chooser` in the *Flatpak bundle* jobs.
 - [ ] UI-03.1 — Downloads and uploads through the portal.
 - [ ] NET-01.1 — Proxy on the Flatpak.
 
