@@ -12,6 +12,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 - Each release publishes what its Flatpak bundles were built with: the
   commits of the GNOME runtime, the GNOME SDK and the Rust extension, in a
   `.flatpak-build.txt` file beside each bundle.
+- Packages for Arch Linux ARM (aarch64): the AUR recipes, and a signed
+  pacman repository, `[bitter-browser-aarch64]`, that the one-line installer
+  sets up.
 
 ### Changed
 

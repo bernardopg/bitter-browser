@@ -37,7 +37,8 @@ uninstall, targets.**
   in the *Flatpak bundle* jobs of *Packages*. Closes TEST-07.
 - [x] DIST-06.2 — openSUSE. Done on 2026-12-22: the *zypper-update* job of
   *Packages*, and the RPM on Tumbleweed.
-- [ ] DIST-07.1 — Arch Linux ARM.
+- [x] DIST-07.1 — Arch Linux ARM. Done on 2026-12-22: the *Arch Linux ARM
+  packages* job of *Packages*. Closes DIST-07.
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
   full).
 - [ ] Release 0.9.4. M3 review.

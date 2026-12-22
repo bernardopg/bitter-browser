@@ -56,6 +56,7 @@ workflow named in the row; the sandbox results with their versions are in
 | Channel | Distribution | Architecture | Checked by |
 | --- | --- | --- | --- |
 | pacman package: the signed pacman repository and the AUR packages `bitter-browser` and `bitter-browser-bin` | Arch Linux | x86-64 | *Packages*: `arch` (builds the AUR recipes and the package from them), `install` and `sandbox` on `archlinux:latest`. *Release*: `verify` installs the published package and the repository |
+| The same pacman packages, from the release after 0.9.3; the repository is `[bitter-browser-aarch64]` | Arch Linux ARM | aarch64 | *Packages*: `arch-arm` builds the packages from the same recipes, installs them and probes the sandbox. *Release*: `verify-arch-arm` installs the published package and the repository |
 | `.deb` and the signed APT repository | Debian 13 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `debian:trixie`, both architectures. *Release* and *Repositories*: `verify` on both |
 | `.deb` and the signed APT repository | Ubuntu 26.04 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `ubuntu:26.04`, both architectures; `smoke` runs the whole smoke test and the sandbox probe on the installed `.deb` on the Ubuntu 26.04 runner itself, with its own kernel (x86-64). *Release* and *Repositories*: `verify` (x86-64) |
 | `.deb` and the signed APT repository | Linux Mint 23 | x86-64 | *Packages*: `install` and `sandbox` on the `linuxmintd/mint23-amd64` image |
@@ -90,9 +91,9 @@ runs web processes without a sandbox of their own; see
   with the state of its row above.
 - **The AUR package `bitter-browser-git`**, which builds the latest commit
   of `main` on the person's machine.
-- **Not built at all:** Arch Linux on aarch64 (DIST-07.1), AppImage (the
-  reasons are in [Distribution](distribution.md#not-shipped-yet)), 32-bit
-  systems, Windows, macOS and mobile systems.
+- **Not built at all:** AppImage (the reasons are in
+  [Distribution](distribution.md#not-shipped-yet)), 32-bit systems, Windows,
+  macOS and mobile systems.
 
 ## Displays
 
