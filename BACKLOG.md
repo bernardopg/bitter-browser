@@ -183,9 +183,6 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   was read from the code only. Both need a name that is unique across
   instances.
 
-Scheduled, so no longer here: a headless run of the published Flatpak
-(TEST-07.3).
-
 ## Engine limits
 
 What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
