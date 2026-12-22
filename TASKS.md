@@ -179,15 +179,21 @@ record; browser tests and the smoke test cover isolation, restart and the
 cookie jars. Private windows are not part of the product (roadmap,
 2026-12-12).
 
-- [ ] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
+- [x] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
   scenarios on the installed Flatpak, and list every path under
   `~/.var/app/` the browser writes, before and after a private tab and
   after clearing everything. *Done when* the scenarios pass in CI and
-  [docs/profile.md](docs/profile.md) names the Flatpak paths.
+  [docs/profile.md](docs/profile.md) names the Flatpak paths. *Evidence:*
+  the scenarios `private_browsing` and `data_on_disk` of
+  `scripts/daily-smoke.py --flatpak`, in the *Flatpak bundle* jobs on both
+  architectures; the paths are under
+  [In the Flatpak](docs/profile.md#in-the-flatpak).
 - [ ] **SEC-07.2 — What clearing leaves.** After *Clear everything*, list
   what is still on disk in a native profile (engine caches, service worker
   storage, HSTS, favicon database, media keys) and clear or document each.
-  *Done when* a browser test checks the list.
+  *Done when* a browser test checks the list. Known from SEC-07.1
+  (2026-12-22): the icon database keeps page addresses, and the `origin`
+  file of a site's storage directory keeps the site's address.
 
 ### UI-03 — Downloads and uploads
 

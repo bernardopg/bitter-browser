@@ -34,6 +34,37 @@ such as `p-3fa81c02d9e4`.
 | GSettings `br.com.bebitterbebetter.browser.Bitter` | Window size and maximized state | No |
 | XDG download directory | Downloaded files | No |
 
+### In the Flatpak
+
+There the XDG directories are below
+`~/.var/app/br.com.bebitterbebetter.browser.Bitter/`, and nothing the
+browser stores is outside it except downloads:
+
+| Location below that directory | Contents |
+| --- | --- |
+| `config/bitter-browser/` | `$XDG_CONFIG_HOME/bitter-browser/` of the table above: the list of profiles and the encrypted databases |
+| `config/glib-2.0/settings/keyfile` | The GSettings values (window size), which are in dconf elsewhere |
+| `data/bitter-ui/`, `data/bitter-browser/` | `$XDG_DATA_HOME/…`: cookies, website storage, tracking prevention, other profiles and filter lists |
+| `cache/bitter-ui/`, `cache/bitter-browser/` | `$XDG_CACHE_HOME/…`: disk cache, cache storage, HSTS, site icons and compiled content filters |
+| `cache/gtk-4.0/`, `cache/mesa_shader_cache/`, `cache/fontconfig/`, `.ld.so/` | Caches of GTK, the graphics driver, fonts and Flatpak's library loader. No browsing data |
+
+`scripts/daily-smoke.py --flatpak` checks this on every build of the
+bundle (scenario `data_on_disk`). A page that writes a cookie, local
+storage, IndexedDB and cache storage leaves its name in several of these
+files. The same page in a private tab leaves it in none. After *Clear
+Browsing Data* for all time with every box ticked, two places still name
+what was visited (found on 2026-12-22):
+
+- `cache/bitter-ui/icondatabase/WebpageIcons.db`, the site icons, keeps the
+  addresses of pages;
+- `data/bitter-ui/storage/…/origin` keeps the address of a site that stored
+  data, without the data.
+
+SEC-07.2 clears or explains them. The scenario fails if anything else
+stays.
+
+### Permissions and locks
+
 Every directory is restricted to its owner (`0700`) and locked while the
 browser runs. A second launch on the same D-Bus session activates the
 existing window; a separate session on the same directories gets a

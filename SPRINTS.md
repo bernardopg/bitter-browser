@@ -34,7 +34,8 @@ upgrade keeps a person's data.
 - [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
   owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
   steps of *Packages*.
-- [ ] SEC-07.1 — Private tabs and clearing on the Flatpak.
+- [x] SEC-07.1 — Private tabs and clearing on the Flatpak. Done on
+  2026-12-22: `data_on_disk` in the *Flatpak bundle* jobs.
 - [ ] TEST-07.2 — A portal backend in the test session.
 - [ ] UI-03.1 — Downloads and uploads through the portal.
 - [ ] NET-01.1 — Proxy on the Flatpak.
