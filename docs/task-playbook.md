@@ -92,7 +92,7 @@ Before every push, from `AGENTS.md`:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked
 cargo audit
-scripts/headless-session.sh -- cargo test --workspace --locked
+scripts/run-tests.sh
 ```
 
 And, by kind of change:

@@ -13,7 +13,7 @@ It is the policy for TEST-04.
 
   ```sh
   export GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo
-  scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+  scripts/run-tests.sh --coverage lcov.info
   scripts/devtools-engine-check.sh --coverage lcov.info
   python3 scripts/check-coverage.py lcov.info
   ```

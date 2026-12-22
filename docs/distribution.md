@@ -447,9 +447,9 @@ exists, and `%postun` removes the copy.
 ### aarch64 packaging
 
 The pipeline has native ARM jobs for Debian packages, Fedora RPMs, portable
-archives and Flatpak bundles, on GitHub's hosted ARM runners. They build
-on every pull request, and the packages are installed on Debian, Ubuntu,
-Fedora and openSUSE images of that architecture. Version 0.8.0 is the first
+archives and Flatpak bundles, on GitHub's hosted ARM runners. The
+packages are installed on Debian, Ubuntu, Fedora and openSUSE images of
+that architecture. Version 0.8.0 is the first
 release that carries them. The installer selects the host architecture.
 AppImage remains blocked by the sandbox requirements described below.
 
@@ -486,10 +486,12 @@ both have a `bitter-browser.db`; the aarch64 repository is
 
 ### Pipeline
 
-The *Packages* workflow runs on every pull request (its first job skips the
-build when only documentation, the website or the brand book changed; the
-final *Packages result* job is a required check for `main`) and
-from the *Release* workflow:
+The *Packages* workflow runs every night, from the *Release* workflow and on
+pull requests. A pull request that changes how packages are made runs every
+job below; one that changes only code builds and drives the x86-64 Flatpak;
+one that changes only documentation, the website or the brand book builds
+nothing ([what runs when](ci-release.md#what-runs-when)). The final
+*Packages result* job is a required check for `main`. The jobs:
 
 1. **source**: validates the desktop file, the metainfo and every packaging
    script (`shellcheck`), and makes the source archive with `git archive`.

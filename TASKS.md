@@ -220,6 +220,13 @@ logs.
   logged at each level, where, for how long, and that nothing leaves the
   machine. *Done when* the "(draft)" is gone and the website publishes it.
 
+- [ ] **SEC-08.3 — A removed profile stays removed.** The data folder of a
+  removed profile came back once right after the removal (2026-12-22), and
+  it can hold the site data the person removed. Find what writes it, and
+  remove it also when it comes back. *Done when* a test writes into the
+  folder after the removal, as the network process does, and the folder is
+  gone afterwards.
+
 ### SEC-09 — Security verification and response
 
 P0 · M5 · Depends: SEC-01, SEC-04, SEC-08 · Both
@@ -431,6 +438,12 @@ showed a logged error. Keyboard, screen reader and density audits remain.
   `a_message_places_its_values_and_leaves_its_styles_out`,
   `each_storage_area_says_how_much_it_holds` and
   `the_panel_header_and_request_split_fit_both_dock_positions`.
+- [ ] **DEV-08.8 — What the review of the panels left.** The Console records
+  `console.table`, `console.group`, `console.groupCollapsed`,
+  `console.groupEnd` and `console.assert`, and shows the styles of `%c`.
+  *Rules* reads the rules inside `@container` and `@scope`. *Done when*
+  browser tests of loopback pages show each of them in its panel, and the
+  guide describes them.
 
 ### DEV-04 — Console panel
 

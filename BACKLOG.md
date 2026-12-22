@@ -45,7 +45,8 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   2026-12-22 (time-outs, then a 403), and in several runs since 2026-12-16,
   while the same file came at once from another network. Since then the
   openSUSE jobs do not block pull requests (`continue-on-error` in
-  `packages.yml`); they still block a release. Give the checks a second
+  `packages.yml`); they still block a release. They passed in the runs of
+  pull request #224 on the same day. Give the checks a second
   server to fall back to, then make them block again.
 - AppImage: blocked, not planned. WebKitGTK confines its helpers with
   bubblewrap at a compiled-in path; a relocatable AppImage would need a
@@ -114,10 +115,6 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
   search across them.
 - Console messages of service workers and other workers, if the engine
   reports them.
-- Console: `console.table`, `console.group` and `console.assert` are not
-  recorded, and a message has no styles from `%c` (2026-12-22).
-- *Rules* reads no rule inside `@container` and `@scope`; it says that some
-  rules are missing (2026-12-22).
 - Network: blocking rules kept per site. Editing and resending moved to DEV-14.
 - Frame and CPU profiling feasibility moved to DEV-17.2.
 - Remote inspection of a page in another profile or a headless session.
@@ -267,7 +264,7 @@ engine's minor version changes.
   probably written by that same network process; what is set aside covers
   the cache only. Seen once on 2026-12-22 on a loaded machine
   (`profiles_are_separate_and_can_be_created_switched_renamed_and_removed`),
-  not in five runs after it.
+  not in five runs after it. SEC-08.3 deals with it.
 - WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
   process when a Web Inspector is still opening (shown, not yet docked
   or in its window) as its page's web process is ended and the page is
