@@ -60,7 +60,8 @@ workflow named in the row; the sandbox results with their versions are in
 | `.deb` and the signed APT repository | Ubuntu 26.04 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `ubuntu:26.04`, both architectures; `smoke` runs the whole smoke test and the sandbox probe on the installed `.deb` on the Ubuntu 26.04 runner itself, with its own kernel (x86-64). *Release* and *Repositories*: `verify` (x86-64) |
 | `.deb` and the signed APT repository | Linux Mint 23 | x86-64 | *Packages*: `install` and `sandbox` on the `linuxmintd/mint23-amd64` image |
 | `.rpm` and the signed RPM repository | Fedora 44 | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `fedora:44`, both architectures. *Release* and *Repositories*: `verify` on both |
-| Portable archive | openSUSE Tumbleweed | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `opensuse/tumbleweed`, both architectures. *Release*: `verify` on both. It has no repository: a new release is installed by hand (an openSUSE repository is DIST-06.2) |
+| `.rpm` and the signed RPM repository | openSUSE Tumbleweed | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `opensuse/tumbleweed`, both architectures, and an update from the published repository (x86-64). *Release* and *Repositories*: `verify` on both |
+| Portable archive | openSUSE Tumbleweed | x86-64, aarch64 | *Packages*: `install` and `sandbox` on `opensuse/tumbleweed`, both architectures. *Release*: `verify` on both. It has no repository: a new release is installed by hand |
 
 ### Built and tested, not supported
 

@@ -106,6 +106,7 @@ the browser updates with the rest of the system. Or choose a channel:
 | Arch Linux (pacman) | the installer above, or [add the signed repository](docs/distribution.md#arch-linux-pacman-repository) by hand |
 | Debian 13, Ubuntu 26.04, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
 | Fedora 44 | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
+| openSUSE Tumbleweed | [the same RPM repository](docs/distribution.md#opensuse-tumbleweed), with `zypper` |
 | Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.3-x86_64.flatpak` |
 | Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.3-linux-x86_64.tar.xz`, then `./install.sh` |
 

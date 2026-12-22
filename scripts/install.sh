@@ -10,8 +10,10 @@
 #   --uninstall        remove what this method installed
 #   --dry-run          resolve release metadata and print the install commands
 #
-# auto picks the native package for Debian/Ubuntu (.deb), Fedora (.rpm) and
-# Arch Linux (pacman), and the portable archive in ~/.local elsewhere.
+# auto picks the native package for Debian/Ubuntu (.deb), Fedora and openSUSE
+# Tumbleweed (.rpm) and Arch Linux (pacman), and the portable archive in
+# ~/.local elsewhere. On Tumbleweed it replaces the portable archive that
+# earlier versions of this script installed.
 # The native packages then update with the system: the .deb and the .rpm add
 # the signed Bitter Browser repository, and on Arch Linux this script adds
 # the signed pacman repository and trusts its key.
@@ -23,6 +25,7 @@ repo=bernardopg/bitter-browser
 app_id=br.com.bebitterbebetter.browser.Bitter
 # The key that signs the pacman repository (packaging/arch/bitter-browser-packages.asc).
 pacman_key=A22AFBDCDAA14B6958228038CAEA87029C2D9818
+zypper_repo=/etc/zypp/repos.d/bitter-browser.repo
 pacman_conf=/etc/pacman.conf
 # The key of the RPM repository, as RPM writes it.
 rpm_key=5f0aed1c11fd703645d97efeab96d0b89dfc79e5
@@ -70,23 +73,30 @@ distro_family() {
     case " $ids " in
         *" arch "*|*" archlinux "*) echo arch ;;
         *" fedora "*|*" rhel "*) echo fedora ;;
+        *" opensuse-tumbleweed "*) echo tumbleweed ;;
         *" debian "*|*" ubuntu "*) echo debian ;;
         *) echo other ;;
     esac
 }
 
+if [ "$(id -u)" = 0 ]; then portable_prefix=/usr/local; else portable_prefix=$HOME/.local; fi
+portable_installer=$portable_prefix/share/bitter-browser/install.sh
+
 if [ "$method" = auto ]; then
     case $(distro_family) in
         arch) method=pacman ;;
         fedora) method=rpm ;;
+        tumbleweed)
+            method=rpm
+            # Up to 0.9.3 this script installed the portable archive here.
+            if [ "$uninstall" = 1 ] && [ -x "$portable_installer" ] && ! rpm -q bitter-browser >/dev/null 2>&1; then
+                method=tarball
+            fi ;;
         debian) method=deb ;;
         *) method=tarball ;;
     esac
 fi
 case $method in deb|rpm|pacman|tarball|flatpak) ;; *) die "unknown method $method" ;; esac
-
-if [ "$(id -u)" = 0 ]; then portable_prefix=/usr/local; else portable_prefix=$HOME/.local; fi
-portable_installer=$portable_prefix/share/bitter-browser/install.sh
 
 if [ "$uninstall" = 1 ]; then
     case $method in
@@ -95,7 +105,9 @@ if [ "$uninstall" = 1 ]; then
         deb) as_root apt-get purge -y bitter-browser ;;
         rpm)
             if need dnf; then as_root dnf remove -y bitter-browser
-            elif need zypper; then as_root zypper --non-interactive remove bitter-browser
+            elif need zypper; then
+                as_root zypper --non-interactive remove bitter-browser
+                as_root rm -f "$zypper_repo"
             else die "dnf or zypper is required"; fi
             # Trusted at install, and by DNF at the first update. RPM names a
             # key by the end of its fingerprint, or by all of it since RPM 6.
@@ -196,7 +208,18 @@ case $method in
             as_root dnf install -y "$tmp/$file"
             # Trust the repository key now, so the first update asks nothing.
             as_root rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
-        elif need zypper; then as_root zypper --non-interactive install --allow-unsigned-rpm "$tmp/$file"
+        elif need zypper; then
+            as_root zypper --non-interactive install --allow-unsigned-rpm "$tmp/$file"
+            as_root rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
+            # The package adds the repository from 0.9.4 on.
+            [ -e "$zypper_repo" ] ||
+                as_root sh -c "{ cat /etc/yum.repos.d/bitter-browser.repo; echo autorefresh=1; } > $zypper_repo"
+            if [ -x "$portable_installer" ]; then
+                say "Removing the portable copy in $portable_prefix, which the package replaces."
+                run "$portable_installer" --prefix "$portable_prefix" --uninstall
+                run rm -f "$portable_installer"
+                run rmdir "$portable_prefix/share/bitter-browser" 2>/dev/null || true
+            fi
         elif [ "$dry_run" = 1 ]; then as_root dnf install -y "$tmp/$file"
         else die "dnf or zypper is required"; fi
         ;;
@@ -248,7 +271,9 @@ say ""
 say "Bitter Browser $version is installed."
 case $method in
     deb) say "Updates come with the system: sudo apt update && sudo apt upgrade." ;;
-    rpm) if need dnf; then say "Updates come with the system: sudo dnf upgrade."; fi ;;
+    rpm)
+        if need dnf; then say "Updates come with the system: sudo dnf upgrade."
+        else say "Updates come with the system: sudo zypper dup."; fi ;;
     pacman) say "Updates come with the system: sudo pacman -Syu." ;;
     flatpak) say "Run this script again to update; the bundle does not update itself." ;;
     tarball) say "Run this script again to update." ;;

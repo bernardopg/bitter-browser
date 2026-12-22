@@ -182,10 +182,13 @@ jobs:
           - {distro: 'debian:trixie', image: *debian, method: deb, arch: aarch64}
           - {distro: 'fedora:44', image: *fedora, method: rpm, arch: aarch64}
           - {distro: 'opensuse/tumbleweed', image: *tumbleweed, method: tarball, arch: aarch64}
-          # A machine with the previous release updates through apt or dnf.
+          - {distro: 'opensuse/tumbleweed', image: *tumbleweed, method: rpm, arch: x86_64}
+          - {distro: 'opensuse/tumbleweed', image: *tumbleweed, method: rpm, arch: aarch64}
+          # A machine with the previous release updates through apt, dnf or zypper.
           - {distro: 'debian:trixie', image: *debian, method: apt-update, arch: x86_64}
           - {distro: 'ubuntu:26.04', image: *ubuntu, method: apt-update, arch: x86_64}
           - {distro: 'fedora:44', image: *fedora, method: dnf-update, arch: x86_64}
+          - {distro: 'opensuse/tumbleweed', image: *tumbleweed, method: zypper-update, arch: x86_64}
           # Exercise the first signed repositories as well as the previous release.
           - {distro: 'debian:trixie from 0.9.0', image: *debian, method: apt-update, arch: x86_64, baseline: '0.9.0'}
           - {distro: 'ubuntu:26.04 from 0.9.0', image: *ubuntu, method: apt-update, arch: x86_64, baseline: '0.9.0'}

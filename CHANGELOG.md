@@ -13,6 +13,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   commits of the GNOME runtime, the GNOME SDK and the Rust extension, in a
   `.flatpak-build.txt` file beside each bundle.
 
+### Changed
+
+- On openSUSE Tumbleweed the one-line installer installs the `.rpm` and adds
+  its signed repository, so `zypper dup` updates the browser. It replaces
+  the portable copy that earlier installers put there; the profile stays.
+  The package needs a font, without which GTK crashes at start.
+
 ### Fixed
 
 - `bitter-cli agent` and the MCP server reach a browser that runs in the

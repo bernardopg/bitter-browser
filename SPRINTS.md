@@ -35,7 +35,8 @@ uninstall, targets.**
   smoke test, native and on the Flatpak. Closes NET-01.
 - [x] TEST-07.3 — Headless Flatpak. Done on 2026-12-22: the published bundle
   in the *Flatpak bundle* jobs of *Packages*. Closes TEST-07.
-- [ ] DIST-06.2 — openSUSE.
+- [x] DIST-06.2 — openSUSE. Done on 2026-12-22: the *zypper-update* job of
+  *Packages*, and the RPM on Tumbleweed.
 - [ ] DIST-07.1 — Arch Linux ARM.
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
   full).

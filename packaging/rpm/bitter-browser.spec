@@ -31,6 +31,9 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 BuildRequires:  binutils
 Requires:       hicolor-icon-theme
+# GTK crashes at start without a font. It brings one on Fedora, not on
+# openSUSE, where zypper then installs adwaita-fonts.
+Requires:       font(:lang=en)
 Recommends:     gstreamer1-plugins-good
 Recommends:     gstreamer1-plugins-bad-free
 Recommends:     xdg-desktop-portal
@@ -64,6 +67,17 @@ install -Dpm644 packaging/linux/bitter-browser-repositories.asc \
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
 %{buildroot}%{_bindir}/bitter-cli --version
+
+# openSUSE's zypper reads its repositories from a directory of its own, which
+# no package of Fedora has. autorefresh: without it zypper keeps the first
+# index it read and finds no update.
+%post
+if [ "$1" = 1 ] && [ -d %{_sysconfdir}/zypp/repos.d ] && [ ! -e %{_sysconfdir}/zypp/repos.d/bitter-browser.repo ]; then
+    { cat %{_sysconfdir}/yum.repos.d/bitter-browser.repo; echo autorefresh=1; } > %{_sysconfdir}/zypp/repos.d/bitter-browser.repo
+fi
+
+%postun
+if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 
 %files
 %dir %{_datadir}/licenses/%{name}
