@@ -108,6 +108,8 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
 - Highlight an element in the page from the native panels, and an element
   picker of the browser's own that opens the Web Inspector on the chosen
   element.
+- *Elements* does not show the inside of frames, shadow trees and
+  `<template>` elements, and follows a page's own changes only on *Refresh*.
 - A *Sources* list of the page's scripts and styles, read only, with a
   search across them.
 - Console messages of service workers and other workers, if the engine
@@ -176,6 +178,12 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   process runs, as an import does for a person. Not reproduced in 313 runs
   on the development machine, 190 of them with two sessions on one core. If
   it is not the test, an import can leave an open bookmarks page blank.
+- The smoke test failed 9 of 15 times on the development machine on
+  2026-12-22 at `archive.zip`, the third download that `run_flow` starts
+  from the address bar: the file never arrives. It fails with and without
+  the change under test and has not failed in CI. The address is typed
+  right after the second download ends, so look first at whether the end of
+  a download resets an address bar that a person is typing in.
 - `headless::tests::a_real_xvfb_takes_its_lock_file_and_removes_it_when_it_stops`
   failed once in *Tests on Wayland* on 2026-12-22 (run 51095231422): the
   lock file still named the stopped server. Not reproduced in 777 starts on
@@ -208,6 +216,10 @@ engine's minor version changes.
   list it; a block after a redirect fails with `WebKitPolicyError` and is
   listed as *Blocked*. Requests to a restricted port are not reported
   either (2.54.5, 2026-12-16).
+- A `<select>` with a background keeps the engine's light box behind the
+  page's text color. `webview/selects.rs` draws such lists from the page's
+  style instead; it does not reach lists in shadow trees (2.54.5,
+  2026-12-22).
 - A service worker's own requests are not reported. A request of the
   page that the worker answers is listed as an ordinary request, with the
   worker's answer and nothing that says the worker gave it; the worker's

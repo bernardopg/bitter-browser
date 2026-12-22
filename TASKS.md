@@ -315,6 +315,12 @@ scenarios. The smoke test exercises form submission and a 303 redirect.
 - [ ] **UI-07.3 — Real-site run (owner).** The manual column of the
   matrix, with test accounts, once per candidate. *Done when* every row
   has a dated result.
+- [x] **UI-07.4 — Drop-down lists in the site's colors.** The engine paints
+  its own light box over the background a page gives a `<select>`, so white
+  text on a dark site cannot be read. *Done when* a list the page colors
+  shows the page's background and text with an arrow, and a list without a
+  background of its own does not change. Done on 2026-12-22:
+  `a_list_the_page_colors_is_drawn_in_its_colors`.
 
 ### EXT-01 — Extensions and credentials decision
 
@@ -364,7 +370,7 @@ mode includes the isolated test in the workspace report.
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** In progress. DEV-08.1 and DEV-08.2 have browser tests.
+**Status:** In progress. DEV-08.1, DEV-08.2 and DEV-08.6 have browser tests.
 On 2026-12-18 the native dock replaced the WebKit frontend on F12,
 Ctrl+Shift+I, the page context menu and the element picker shortcut.
 On Hyprland with a temporary profile, Ctrl+Shift+C selected a button,
@@ -399,6 +405,16 @@ showed a logged error. Keyboard, screen reader and density audits remain.
   headless session (1440×1000). Compare Console, Network, Storage, Rules,
   Layout and Performance at each density. Check the active panel, column
   alignment, box colors and selected event. Owner review pending.
+- [x] **DEV-08.6 — Elements shows the whole document.** The panel lists a few
+  element names around the selected one. Show the page's HTML as other
+  browsers do: the doctype, opening tags with their attributes, text,
+  comments and closing tags, colored and indented, with several branches
+  open at once that stay open when the panel refreshes. An empty field in
+  the panel must not be reported as an error of the page. *Done when* a
+  browser test opens and closes branches of a loopback page and reads the
+  rows, and a screenshot is reviewed. Done on
+  2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`;
+  the screenshots in both themes and the three densities were reviewed.
 
 ### DEV-04 — Console panel
 

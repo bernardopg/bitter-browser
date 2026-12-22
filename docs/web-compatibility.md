@@ -8,6 +8,7 @@ loopback fixtures in [daily-smoke.py](../scripts/daily-smoke.py).
 | Scenario | Automated evidence | Native release check |
 | --- | --- | --- |
 | Forms and redirects | Required field, form-encoded POST with spaces and an ampersand, then a 303 confirmation page recorded in history | Submit a form on a public test/preview service with synthetic values |
+| Drop-down lists | A list the page colors shows the page's background and text; an unstyled list keeps the system look (`a_list_the_page_colors_is_drawn_in_its_colors`) | Open the filters of a dark site and pick an option |
 | Authentication pop-ups | A related tab retains `window.opener`, exchanges a message and closes itself | Open a sign-in or consent pop-up with a dedicated test account and complete the return flow |
 | Uploads and downloads | Upload a local disposable file, save to a chosen destination and verify the recorded download | Repeat with the Flatpak portal and open the downloaded fixture |
 | Notifications | Permission prompt, persistence after reload and page observation of the granted state | Grant, deny and revoke on a test origin, then confirm the site sees the changes |

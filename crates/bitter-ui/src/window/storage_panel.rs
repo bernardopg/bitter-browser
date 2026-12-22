@@ -6,10 +6,11 @@
 //! data* removes, for the tab's site only.
 use super::hooks::{SITE_DATA, covers};
 use super::panels::{
-    INSPECT, INSPECTION_WORLD, empty_action, empty_state, icon_button, scrolling, toolbar,
+    INSPECTION_WORLD, answer, empty_action, empty_state, icon_button, inspection, scrolling,
+    toolbar,
 };
 use super::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use webkit6::soup;
 
 /// The most entries of one storage area the panel reads, and the longest
@@ -178,7 +179,7 @@ fn cookie_entry(mut cookie: soup::Cookie, host: &str) -> Option<Entry> {
 
 /// The entries in `inspect.js`'s answer for local or session storage.
 fn storage_entries(reply: &str) -> Result<Vec<Entry>, String> {
-    let reply: Value = serde_json::from_str(reply).map_err(|error| error.to_string())?;
+    let reply = answer(reply)?;
     Ok(reply["entries"]
         .as_array()
         .into_iter()
@@ -329,7 +330,7 @@ impl StoragePanel {
             "clip": CLIP,
             "list": true,
         });
-        let script = format!("JSON.stringify(({INSPECT})({args}))");
+        let script = inspection(&args, "");
         web.evaluate_javascript(
             &script,
             Some(INSPECTION_WORLD),

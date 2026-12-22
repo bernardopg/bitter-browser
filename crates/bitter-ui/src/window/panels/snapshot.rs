@@ -352,7 +352,6 @@ fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
 
 pub(super) fn elements(
     data: &Value,
-    rows: &gtk4::Box,
     text: &gtk4::TextView,
     selector: &gtk4::Entry,
     editor: Editor<'_>,
@@ -502,62 +501,6 @@ pub(super) fn elements(
         book.set_visible_child_name(&previous);
     }
     show(text, &description);
-    let branch = data["branch"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let base = branch
-        .first()
-        .map_or(0, |node| node["depth"].as_u64().unwrap_or(0));
-    for node in branch {
-        let name = string(&node["label"]);
-        let count = node["count"].as_u64().unwrap_or(0);
-        let current = node["current"] == true;
-        let glyph = if current {
-            "▾"
-        } else if count > 0 {
-            "▸"
-        } else {
-            "·"
-        };
-        let button = row(name);
-        button.set_widget_name(if current { "dom-selected" } else { "dom-node" });
-        let badge = if current && string(&data["layout"]["display"]).contains("grid") {
-            "  [grid]"
-        } else if current && string(&data["layout"]["display"]).contains("flex") {
-            "  [flex]"
-        } else {
-            ""
-        };
-        let title = label(&format!("{glyph}  {name}{badge}"), "monospace");
-        let indent = node["depth"].as_u64().unwrap_or(0).saturating_sub(base);
-        title.set_margin_start((indent * 12) as i32);
-        button.set_child(Some(&title));
-        if current {
-            button.add_css_class("dom-current");
-        } else {
-            let path = string(&node["selector"]).to_owned();
-            let selector = selector.clone();
-            let key = key.clone();
-            let value = value.clone();
-            button.connect_clicked(move |_| {
-                key.set_text("");
-                value.set_text("");
-                selector.set_text(&path);
-                selector.emit_activate();
-            });
-        }
-        rows.append(&button);
-    }
-    if branch
-        .iter()
-        .any(|n| n["current"] == true && n["count"].as_u64().unwrap_or(0) > 100)
-    {
-        rows.append(&label(
-            crate::i18n::tr("First 100 children · use a selector for more"),
-            "caption",
-        ));
-    }
 }
 
 fn number(value: &Value) -> f64 {

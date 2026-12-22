@@ -367,9 +367,10 @@ reading every message and request.
   `agent throttle` and `agent block` set; **N blocked** unblocks them
   all. Known credential headers are masked in *Details* and HAR. URLs,
   bodies and console messages can still contain secrets.
-- **Elements** opens at the page body. Choose a child or an ancestor
-  to explore the tree, or enter a CSS selector and press Enter to see
-  its first match. The tree shows up to 100 children at a time.
+- **Elements** shows the page's HTML, with the body selected. Click an
+  arrow to open an element (with Alt, everything in it) and a line to
+  select it, or enter a CSS selector and press Enter to see its first
+  match.
   **Rules** lists matching author rules and inline styles. Cross-origin
   CSS comes from the current tab's loaded responses, without another
   request. Hover over a file name for its address. WebKit resolves the
