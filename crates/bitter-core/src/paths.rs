@@ -282,6 +282,54 @@ impl Profile {
     }
 }
 
+/// Removes the directories in which WebKit keeps a site's address but no
+/// data of it: `storage/<site>/<site>/` with nothing in it but a file
+/// `origin`. Clearing the data of a site that was used since the browser
+/// started leaves one (WebKitGTK 2.54.5, 2026-12-22), and so names the
+/// site. Run it before the engine opens `web_data`: it makes the file
+/// again only when it opens the site's storage. What could not be removed
+/// is returned.
+pub fn remove_storage_without_data(web_data: &Path) -> Vec<ProfileError> {
+    let mut failed = Vec::new();
+    let directories = |parent: &Path| {
+        fs::read_dir(parent)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>()
+    };
+    for site in directories(&web_data.join("storage")) {
+        for frame in directories(&site) {
+            if holds_no_data(&frame, true).unwrap_or(false) {
+                failed.extend(remove_directory(&frame).err());
+            }
+        }
+        // Only when it is empty now.
+        let _ = fs::remove_dir(&site);
+    }
+    failed
+}
+
+/// Whether there is no file below `directory`, but one `origin` directly in
+/// it when `top`. Anything that cannot be read counts as data.
+fn holds_no_data(directory: &Path, top: bool) -> io::Result<bool> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let known = if kind.is_dir() {
+            holds_no_data(&entry.path(), false)?
+        } else {
+            top && kind.is_file() && entry.file_name() == "origin"
+        };
+        if !known {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The directory, in the browser's cache directory, where the caches of
 /// removed profiles wait until the browser that removed them has ended.
 /// Each is named `<process id>.<profile id>`, with a number after another
@@ -828,5 +876,45 @@ mod tests {
         assert!(!data.join("bitter-browser/profiles/p-work").exists());
         assert!(cache.join("bitter-browser/profiles/p-listed/web").is_dir());
         assert!(data.join("bitter-browser/profiles/p-listed/web").is_dir());
+    }
+
+    #[test]
+    fn storage_that_only_names_its_site_is_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let storage = root.path().join("storage");
+        let write = |path: &str| {
+            let path = storage.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        };
+        write("salt");
+        write("cleared/cleared/origin");
+        fs::create_dir_all(storage.join("cleared/cleared/LocalStorage")).unwrap();
+        write("used/used/origin");
+        write("used/used/LocalStorage/localstorage.sqlite3");
+        // A frame of another site in it, without data.
+        write("used/frame/origin");
+        // A name of the engine's that is not known here.
+        write("other/other/origin");
+        write("other/other/persisted");
+        write("nested/nested/IndexedDB/origin");
+        std::os::unix::fs::symlink(root.path(), storage.join("link")).unwrap();
+
+        assert!(remove_storage_without_data(root.path()).is_empty());
+        assert!(!storage.join("cleared").exists());
+        assert!(!storage.join("used/frame").exists());
+        for kept in [
+            "salt",
+            "used/used/origin",
+            "used/used/LocalStorage/localstorage.sqlite3",
+            "other/other/origin",
+            "nested/nested/IndexedDB/origin",
+            "link",
+        ] {
+            assert!(storage.join(kept).exists(), "{kept}");
+        }
+        // Nothing to do, and no storage at all.
+        assert!(remove_storage_without_data(root.path()).is_empty());
+        assert!(remove_storage_without_data(&root.path().join("missing")).is_empty());
     }
 }

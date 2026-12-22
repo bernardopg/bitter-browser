@@ -35,7 +35,6 @@ Status: one of the five words below, then what exists and what is missing.
 | --- | --- | --- | --- | --- | --- |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
-| [SEC-07](#sec-07--private-tabs-and-data-clearing) | Private tabs and data clearing | P0 | M3 | Agent | In progress |
 | [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
@@ -170,36 +169,6 @@ the job built, and the line under Limits.
   `--automation --headless` and the MCP server against it. *Done when* the
   run is in CI and the line under [Limits](docs/agents.md#limits) is
   removed or rewritten.
-
-### SEC-07 — Private tabs and data clearing
-
-P0 · M3 · Depends: TEST-07.1 · Agent
-
-**Status:** In progress. Clearing history, cookies and site data, cache
-and downloads by time range, with a smoke test for history and cookies
-(#15). WebKitGTK cannot select cookies by age, so ranged clears remove the
-cookies of sites visited in the range. Private tabs use a separate
-ephemeral engine session discarded with the last private tab, and keep no
-history, session entry, zoom level, permission answer or saved download
-record; browser tests and the smoke test cover isolation, restart and the
-cookie jars. Private windows are not part of the product (roadmap,
-2026-12-12).
-
-- [x] **SEC-07.1 — On the Flatpak.** Run the private tab and the clearing
-  scenarios on the installed Flatpak, and list every path under
-  `~/.var/app/` the browser writes, before and after a private tab and
-  after clearing everything. *Done when* the scenarios pass in CI and
-  [docs/profile.md](docs/profile.md) names the Flatpak paths. *Evidence:*
-  the scenarios `private_browsing` and `data_on_disk` of
-  `scripts/daily-smoke.py --flatpak`, in the *Flatpak bundle* jobs on both
-  architectures; the paths are under
-  [In the Flatpak](docs/profile.md#in-the-flatpak).
-- [ ] **SEC-07.2 — What clearing leaves.** After *Clear everything*, list
-  what is still on disk in a native profile (engine caches, service worker
-  storage, HSTS, favicon database, media keys) and clear or document each.
-  *Done when* a browser test checks the list. Known from SEC-07.1
-  (2026-12-22): the icon database keeps page addresses, and the `origin`
-  file of a site's storage directory keeps the site's address.
 
 ### NET-01 — Network ownership
 

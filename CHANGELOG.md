@@ -25,6 +25,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 - `install.sh --uninstall` on Arch Linux no longer deletes other
   repositories from `/etc/pacman.conf`. If the address in our section had
   been changed, it removed everything after it.
+- *Clear Browsing Data* removes cached files for every time range. For any
+  range but "All time", the cache stayed on disk.
+- *Clear Browsing Data* leaves no addresses behind. The site icons, the list
+  of sites that asked for HTTPS only and the storage directory of an open
+  site kept the names of visited sites, and tracking prevention noted the
+  sites again after a time range was cleared. The icons in the sidebar
+  and on the New Tab page come back with the next visit.
 - Uninstalling leaves less behind: `install.sh --uninstall` also removes the
   RPM repository's key, pacman's copy of the repository and the package's
   entry in dpkg, and no empty license directory stays. The guide has a new

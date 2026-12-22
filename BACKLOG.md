@@ -209,6 +209,16 @@ engine's minor version changes.
 - No count of the bytes a response took on the wire: the Network panel's
   "transferred" is the length the server announced, and headers are not
   counted (2.54.5, 2026-12-16).
+- The disk cache cannot be cleared for a time range. The engine reads the
+  time of a cached file from an extended attribute (`user.birthtime`) that
+  its files do not have, takes them as older than any range and keeps them;
+  with the attribute set by hand they are removed (2.54.5, 2026-12-22). The
+  browser clears the whole cache instead. Not reported to WebKit yet.
+- The icon database can only be emptied, not cleared by page or time
+  (2.54.5, 2026-12-22).
+- The list of what a page loaded is written to the disk cache about 5
+  seconds after the load, also when the cache was cleared in between
+  (2.54.5, 2026-12-22).
 - A persistent network session's disk cache is watched after the session
   ends, by a monitor that is never disconnected
   (`NetworkCache::dumpFileChanged`, 2.52.6 and 2.54.5). One network

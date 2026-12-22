@@ -56,6 +56,17 @@ impl Browser {
                 tracing::warn!("Could not clear history: {failure}");
                 error.get_or_insert(failure.to_string());
             }
+            // The icon database keeps the address of every page with an
+            // icon. WebKit can only empty it, so a range removes them all;
+            // an icon comes back with the next visit.
+            self.favicons.borrow_mut().clear();
+            if let Some(icons) = self
+                .network
+                .website_data_manager()
+                .and_then(|data| data.favicon_database())
+            {
+                icons.clear();
+            }
             // Closed tabs and the New Tab page would show cleared pages.
             self.closed.borrow_mut().clear();
             self.refresh_new_tab_pages();
@@ -70,44 +81,56 @@ impl Browser {
                 super::panels::clear_panel_data(&view);
             }
         }
-        let mut types = WebsiteDataTypes::empty();
-        if request.site_data {
-            types |= SITE_DATA;
-            if cookie_hosts.is_none() {
-                types |= WebsiteDataTypes::COOKIES;
-            }
-        }
-        if request.cache {
-            types |= WebsiteDataTypes::DISK_CACHE | WebsiteDataTypes::MEMORY_CACHE;
-        }
         let Some(manager) = self.network.website_data_manager() else {
             done(Err(crate::i18n::tr("Website data is unavailable").into()));
             return;
         };
-        let timespan = request.since.map_or(0, |since| {
+        let everything = glib::TimeSpan(0);
+        let range = glib::TimeSpan(request.since.map_or(0, |since| {
             (glib::real_time() / 1_000_000 - since).max(1) * 1_000_000
-        });
-        let cookies_then = {
+        }));
+        let mut first = Vec::new();
+        let mut last = Vec::new();
+        if request.cache {
+            // Always all of it: WebKit reads the age of a cached file from
+            // an attribute it does not write on Linux, so for a range it
+            // kept every file (WebKitGTK 2.54.5, 2026-12-22).
+            first.push((
+                WebsiteDataTypes::DISK_CACHE | WebsiteDataTypes::MEMORY_CACHE,
+                everything,
+            ));
+        }
+        if request.site_data {
+            // The sites that asked for HTTPS only (HSTS) are a list of
+            // sites visited.
+            let types = SITE_DATA | WebsiteDataTypes::HSTS_CACHE;
+            if cookie_hosts.is_none() {
+                first.push((types | WebsiteDataTypes::COOKIES, everything));
+            } else {
+                // Tracking prevention, when it is cleared, notes the sites
+                // that still have cookies: it goes after the cookies.
+                first.push((types.difference(WebsiteDataTypes::ITP), range));
+                last.push((WebsiteDataTypes::ITP, range));
+            }
+        }
+        let then = {
             let manager = manager.clone();
-            move |error: Option<String>| match cookie_hosts {
-                Some(hosts) => remove_cookies(&manager, hosts, error, done),
-                None => done(error.map_or(Ok(()), Err)),
+            move |error| {
+                let hosts = cookie_hosts.unwrap_or_default();
+                let after = manager.clone();
+                remove_cookies(
+                    &manager,
+                    hosts,
+                    error,
+                    Box::new(move |result| clear_in_turn(&after, last, result.err(), done)),
+                );
             }
         };
-        if types.is_empty() {
-            cookies_then(error);
-            return;
-        }
-        // WebKit calls back on this thread; the guard only satisfies `Send`.
-        let next = glib::thread_guard::ThreadGuard::new((cookies_then, error));
-        manager.clear(
-            types,
-            glib::TimeSpan(timespan),
-            gio::Cancellable::NONE,
-            move |result| {
-                let (next, error) = next.into_inner();
-                next(error.or_else(|| result.err().map(|failure| failure.to_string())));
-            },
+        clear_in_turn(
+            &manager,
+            first,
+            error,
+            Box::new(move |result| then(result.err())),
         );
     }
 
@@ -326,6 +349,29 @@ fn visited_hosts(urls: &[String]) -> Vec<String> {
 pub(super) fn covers(domain: &str, host: &str) -> bool {
     let domain = domain.trim_start_matches('.').to_ascii_lowercase();
     !domain.is_empty() && (host == domain || host.ends_with(&format!(".{domain}")))
+}
+
+/// Clears each set of types for its time span, one after the other, also
+/// after one failed. `done` gets the first error.
+fn clear_in_turn(
+    manager: &webkit6::WebsiteDataManager,
+    mut steps: Vec<(WebsiteDataTypes, glib::TimeSpan)>,
+    error: Option<String>,
+    done: Box<dyn FnOnce(Result<(), String>)>,
+) {
+    if steps.is_empty() {
+        done(error.map_or(Ok(()), Err));
+        return;
+    }
+    let (types, span) = steps.remove(0);
+    let next = manager.clone();
+    // WebKit calls back on this thread; the guard only satisfies `Send`.
+    let rest = glib::thread_guard::ThreadGuard::new((next, steps, error, done));
+    manager.clear(types, span, gio::Cancellable::NONE, move |result| {
+        let (manager, steps, error, done) = rest.into_inner();
+        let error = error.or_else(|| result.err().map(|failure| failure.to_string()));
+        clear_in_turn(&manager, steps, error, done);
+    });
 }
 
 fn remove_cookies(

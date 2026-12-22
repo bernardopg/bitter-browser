@@ -29,7 +29,8 @@ uninstall, targets.**
   bundle* jobs of *Packages*.
 - [x] OPS-01.3 — Provenance and a build with the network off. Done on
   2026-12-22: the *Flatpak bundle* jobs of *Packages*. Closes OPS-01.
-- [ ] SEC-07.2 — What clearing leaves.
+- [x] SEC-07.2 — What clearing leaves. Done on 2026-12-22:
+  `clearing_leaves_no_site_on_disk` and `data_on_disk`. Closes SEC-07.
 - [ ] NET-01.2 — System proxy.
 - [ ] TEST-07.3 — Headless Flatpak.
 - [ ] DIST-06.2 — openSUSE.
