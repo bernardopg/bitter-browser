@@ -107,8 +107,8 @@ the browser updates with the rest of the system. Or choose a channel:
 | Debian 13, Ubuntu 26.04, Linux Mint 23 | [the signed APT repository](docs/distribution.md#debian-ubuntu-and-linux-mint), or the `.deb` |
 | Fedora 44 | [the signed RPM repository](docs/distribution.md#fedora), or the `.rpm` |
 | openSUSE Tumbleweed | [the same RPM repository](docs/distribution.md#opensuse-tumbleweed), with `zypper` |
-| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.3-x86_64.flatpak` |
-| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.3-linux-x86_64.tar.xz`, then `./install.sh` |
+| Any distribution with Flatpak | `flatpak install --user ./bitter-browser-0.9.4-x86_64.flatpak` |
+| Other x86-64 Linux (glibc 2.41+) | `bitter-browser-0.9.4-linux-x86_64.tar.xz`, then `./install.sh` |
 
 The `.deb`, the `.rpm`, the Flatpak bundle and the portable archive are also
 built for 64-bit ARM (`aarch64`); the installer picks the one for your
@@ -118,8 +118,8 @@ Packages are on every [release](https://github.com/bernardopg/bitter-browser/rel
 with a checksum file, an SPDX SBOM and GitHub build provenance attestations:
 
 ```sh
-sha256sum -c --ignore-missing bitter-browser-0.9.3-sha256.txt
-gh attestation verify bitter-browser-0.9.3-x86_64.flatpak --repo bernardopg/bitter-browser
+sha256sum -c --ignore-missing bitter-browser-0.9.4-sha256.txt
+gh attestation verify bitter-browser-0.9.4-x86_64.flatpak --repo bernardopg/bitter-browser
 ```
 
 To make Bitter Browser your default browser, open **Preferences > General >
