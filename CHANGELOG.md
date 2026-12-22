@@ -25,6 +25,10 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- Drop-down lists that a site colors look as the site means them, such as
+  white text on a dark page. The engine painted its own light box over the
+  site's background, so white text could not be read. Lists without a
+  background of their own keep the system look.
 - `bitter-cli agent` and the MCP server reach a browser that runs in the
   Flatpak from outside its sandbox and from another `flatpak run`. The
   browser refused every such client as another user.

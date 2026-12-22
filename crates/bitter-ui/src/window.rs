@@ -3103,6 +3103,8 @@ mod https_only_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]
+mod select_tests;
+#[cfg(test)]
 mod tls_tests;
 #[cfg(test)]
 mod zoom_tests;

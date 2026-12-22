@@ -1,0 +1,23 @@
+/* The look of a drop-down list that the page colors (see selects.rs). */
+select[data-bitter-select] {
+  appearance: none !important;
+  padding-inline-start: calc(attr(data-bitter-start px, 0px) + 4px) !important;
+  padding-inline-end: calc(attr(data-bitter-select px, 0px) + 20px) !important;
+}
+/* An arrow in the color of the text. */
+select[data-bitter-select]:not([data-bitter-image]) {
+  background-image:
+    linear-gradient(to bottom left, currentColor 50%, transparent 50%),
+    linear-gradient(to bottom right, currentColor 50%, transparent 50%) !important;
+  background-size: 4px 5px !important;
+  background-repeat: no-repeat !important;
+  background-origin: border-box !important;
+  background-position:
+    right calc(attr(data-bitter-select px, 0px) + 9px) center,
+    right calc(attr(data-bitter-select px, 0px) + 5px) center !important;
+}
+select[data-bitter-select]:not([data-bitter-image]):dir(rtl) {
+  background-position:
+    left calc(attr(data-bitter-select px, 0px) + 5px) center,
+    left calc(attr(data-bitter-select px, 0px) + 9px) center !important;
+}

@@ -39,6 +39,9 @@ uninstall, targets.**
   *Packages*, and the RPM on Tumbleweed.
 - [x] DIST-07.1 — Arch Linux ARM. Done on 2026-12-22: the *Arch Linux ARM
   packages* job of *Packages*. Closes DIST-07.
+- [x] UI-07.4 — Drop-down lists in the site's colors (owner request). Done
+  on 2026-12-22: `a_list_the_page_colors_is_drawn_in_its_colors`.
+- [ ] DEV-08.6 — Elements shows the whole document (owner request).
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is
   full).
 - [ ] Release 0.9.4. M3 review.
