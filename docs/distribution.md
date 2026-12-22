@@ -49,7 +49,7 @@ table repeats its state and adds the channel to choose.
 | Ubuntu 26.04 LTS | APT repository | Supported, x86-64 and aarch64; the installed `.deb` also passes the whole smoke test in CI |
 | Linux Mint 23 | APT repository | Supported, x86-64 |
 | Fedora 44 | RPM repository | Supported, x86-64 and aarch64 |
-| openSUSE Tumbleweed | portable archive | Supported, x86-64 and aarch64; updates by hand |
+| openSUSE Tumbleweed | RPM repository | Supported, x86-64 and aarch64 |
 | Fedora Rawhide | RPM repository | Built and tested, not supported |
 | Any distribution with Flatpak | Flatpak | Built and tested, outside release support under the [sandbox decision](sandbox.md#decision-by-configuration); its sandbox is checked in CI (SEC-01.4) |
 | Ubuntu 24.04, Linux Mint 22, Debian 12 | Flatpak | Their libadwaita and glibc are too old for the native packages; the Flatpak row applies |
@@ -64,8 +64,8 @@ curl -fsSL https://browser.bebitterbebetter.com.br/install.sh | sh
 ```
 
 The installer is `scripts/install.sh`; read it before you pipe it to `sh`. It
-detects Debian/Ubuntu, Fedora and Arch and installs the native package; on
-other systems it installs the portable archive into `~/.local`. It downloads
+detects Debian/Ubuntu, Fedora, openSUSE Tumbleweed and Arch and installs the
+native package; on other systems it installs the portable archive into `~/.local`. It downloads
 from the GitHub release and checks each file against the release checksum
 file before it installs anything.
 
@@ -74,6 +74,9 @@ After that, the browser updates with the rest of the system:
 - **Debian and Ubuntu**: the `.deb` adds the [APT repository](#debian-ubuntu-and-linux-mint).
 - **Fedora**: the `.rpm` adds the [RPM repository](#fedora), and the
   installer trusts its key, so the first update asks nothing.
+- **openSUSE Tumbleweed**: the same `.rpm` and [repository](#opensuse-tumbleweed),
+  for `zypper`. The installer removes the portable copy that it installed in
+  the same place up to 0.9.3; the profile stays.
 - **Arch Linux**: the installer checks the fingerprint of the
   [pacman signing key](#arch-linux-pacman-repository), trusts it, and adds
   the repository to `/etc/pacman.conf`.
@@ -185,6 +188,30 @@ the GitHub release are not, and have a different checksum.
 `rpmbuild` or in COPR (enable network access for the build: Cargo downloads
 the crates pinned in `Cargo.lock`).
 
+### openSUSE Tumbleweed
+
+The RPM repository of [Fedora](#fedora) also serves Tumbleweed, for `x86_64`
+and `aarch64`. The one-line installer sets it up. By hand:
+
+```sh
+sudo rpm --import https://browser.bebitterbebetter.com.br/packages/bitter-browser-repositories.asc
+sudo zypper addrepo --refresh --gpgcheck-strict \
+  https://browser.bebitterbebetter.com.br/packages/rpm/ bitter-browser
+sudo zypper install bitter-browser
+```
+
+`zypper dup` then updates the browser with the rest of the system. From
+0.9.4 on, a package that you install by hand gives `zypper` the repository
+(`/etc/zypp/repos.d/bitter-browser.repo`) and its key, which `zypper` asks to
+trust at the first update.
+
+It is the package built on Fedora 44, not a second build. It asks for
+libraries and not for packages, so Tumbleweed's own satisfy it, and CI
+installs it there and probes the sandbox on every change. Tumbleweed changes
+every day: if a library it needs changes its version, `zypper` refuses the
+update instead of breaking the browser, and that CI job fails. openSUSE Leap
+and Slowroll were not tried; the installer uses the portable archive there.
+
 ### Flatpak
 
 ```sh
@@ -223,6 +250,7 @@ system's own. By hand:
 | --- | --- | --- |
 | `.deb` | `sudo apt purge bitter-browser` | APT's copy of the package list, until the next `apt update`. With `apt remove`, also the package's name in `dpkg -l` (`rc`) |
 | `.rpm` | `sudo dnf remove bitter-browser` | The key, once you or DNF accepted it: `sudo rpmkeys --delete 5f0aed1c11fd703645d97efeab96d0b89dfc79e5`. DNF's cache in `/var/cache/libdnf5/`. The repository file as `bitter-browser.repo.rpmsave`, if you changed it |
+| `.rpm` on openSUSE | `sudo zypper remove bitter-browser` | The key, as above, and with a package before 0.9.4 the repository: `sudo zypper removerepo bitter-browser` |
 | pacman | `sudo pacman -R bitter-browser` | The `[bitter-browser]` section of `/etc/pacman.conf`, the key (`sudo pacman-key --delete A22AFBDCDAA14B6958228038CAEA87029C2D9818`) and `/var/lib/pacman/sync/bitter-browser.db*` |
 | AUR | `sudo pacman -R` with the package's name | Your AUR helper's build directory |
 | Portable archive | `./install.sh --uninstall`, with the `--prefix` of the install | Empty shared directories below the prefix, such as `share/man` |
@@ -356,8 +384,9 @@ It runs `packaging/linux/publish-repositories.sh`, which:
    they name;
 6. compares what the website serves with what it built.
 
-The workflow then installs from the repositories on Debian 13, Ubuntu 26.04
-and Fedora 44 (`packaging/linux/verify-published.sh apt-repo|dnf-repo`).
+The workflow then installs from the repositories on Debian 13, Ubuntu 26.04,
+Fedora 44 and openSUSE Tumbleweed
+(`packaging/linux/verify-published.sh apt-repo|dnf-repo|zypper-repo`).
 The website deploy (`scripts/deploy-site.sh`) never touches `packages/`.
 
 To publish from a workstation, run the script on Debian or Ubuntu with
@@ -375,7 +404,9 @@ To roll back, copy a snapshot over the live tree on the server, for example
 The packages trust the key in `packaging/linux/`: `build-deb.sh` puts it in
 the `.deb` with a source list that `postinst` copies to
 `/etc/apt/sources.list.d/` and `postrm` removes, and the RPM spec installs
-`/etc/yum.repos.d/bitter-browser.repo` and the key in `/etc/pki/rpm-gpg/`.
+`/etc/yum.repos.d/bitter-browser.repo` and the key in `/etc/pki/rpm-gpg/`;
+its `%post` copies the repository for `zypper` where `/etc/zypp/repos.d/`
+exists, and `%postun` removes the copy.
 `packaging/linux/test-install.sh` checks these files in every install test.
 
 ### aarch64 packaging
@@ -557,7 +588,7 @@ AI-opened submissions, so the owner submits the app by hand following
 | --- | --- |
 | AppImage | Blocked. WebKitGTK 6.0 starts its helper processes from a path compiled into the library and always confines them with bubblewrap. A relocatable AppImage needs a private mount namespace (host `bwrap`) to keep that sandbox, which Ubuntu 24.04+ restricts with AppArmor. Shipping it with the sandbox off is not acceptable for a browser. |
 | Flathub | Owner submission (above). |
-| COPR, openSUSE Build Service, Launchpad PPA | Not planned: the APT and RPM repositories above already update Debian, Ubuntu and Fedora. |
+| COPR, openSUSE Build Service, Launchpad PPA | Not planned: the APT and RPM repositories above already update Debian, Ubuntu, Fedora and openSUSE Tumbleweed. |
 | Flatpak repository | Planned: a signed OSTree repository with a `.flatpakref`, so the Flatpak updates until the app is on Flathub. |
 | Snap Store | Not planned before Flathub; the GNOME snap extension would need its own WebKitGTK 6.0. |
 | Arch Linux on aarch64 | The AUR recipes and the pacman repository are x86-64. Debian, RPM, portable and Flatpak packages for aarch64 ship since 0.8.0. |

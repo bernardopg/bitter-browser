@@ -37,9 +37,20 @@ case $format in
         same /usr/share/keyrings/bitter-browser.gpg "$here/bitter-browser-repositories.gpg"
         ;;
     rpm)
+        # openSUSE's image has no find, which test-uninstall.sh needs too.
+        command -v find >/dev/null || zypper_install findutils
         rpm=$(find "$pkgs" -name "bitter-browser-$version-1.*.$machine.rpm" | head -n 1)
         test -n "$rpm"
-        dnf install -y "$rpm"
+        if command -v dnf >/dev/null; then
+            dnf install -y "$rpm"
+        else
+            zypper_install --allow-unsigned-rpm "$rpm"
+            # The package gives zypper the repository and its key.
+            grep -Fx 'baseurl=https://browser.bebitterbebetter.com.br/packages/rpm/' /etc/zypp/repos.d/bitter-browser.repo
+            grep -Fx 'autorefresh=1' /etc/zypp/repos.d/bitter-browser.repo
+            # As install.sh does: until then every refresh fails or asks.
+            rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
+        fi
         grep -Fx 'baseurl=https://browser.bebitterbebetter.com.br/packages/rpm/' /etc/yum.repos.d/bitter-browser.repo
         same /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser "$here/bitter-browser-repositories.asc"
         ;;
@@ -85,7 +96,8 @@ if [ "${BITTER_KEEP_FOR_PROBE:-0}" = 1 ]; then
     # (GLib) ends the browser.
     case $format in
         deb) apt-get install -y --no-install-recommends python3 xvfb xauth dbus-daemon libglib2.0-bin ;;
-        rpm) dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils ;;
+        rpm) if command -v dnf >/dev/null; then dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils
+            else zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow; fi ;;
         pacman) pacman -S --noconfirm --needed python xorg-server-xvfb xorg-xauth dbus glib2 ;;
         tarball) zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow ;;
     esac

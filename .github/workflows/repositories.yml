@@ -95,6 +95,8 @@ jobs:
           - {image: 'fedora:44', method: dnf-repo, arch: x86_64}
           - {image: 'debian:trixie', method: apt-repo, arch: aarch64}
           - {image: 'fedora:44', method: dnf-repo, arch: aarch64}
+          - {image: 'opensuse/tumbleweed', method: zypper-repo, arch: x86_64}
+          - {image: 'opensuse/tumbleweed', method: zypper-repo, arch: aarch64}
     container:
       image: ${{ matrix.image }}
     env:

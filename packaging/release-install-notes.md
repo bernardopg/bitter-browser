@@ -7,6 +7,7 @@
 | Arch Linux (pacman) | The installer above adds the signed repository, or [add it by hand](https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md#arch-linux-pacman-repository) |
 | Debian 13, Ubuntu 26.04, Linux Mint 23 | `sudo apt install ./bitter-browser_@VERSION@-1_amd64.deb`, then updates come with `apt upgrade` |
 | Fedora 44 | `sudo dnf install ./bitter-browser-@VERSION@-1.fc44.x86_64.rpm`, then updates come with `dnf upgrade` |
+| openSUSE Tumbleweed | the installer above adds the signed repository, or [add it by hand](https://github.com/bernardopg/bitter-browser/blob/main/docs/distribution.md#opensuse-tumbleweed); updates come with `zypper dup` |
 | Flatpak | `flatpak install --user ./bitter-browser-@VERSION@-x86_64.flatpak` |
 | Other (glibc 2.41+) | `tar -xJf bitter-browser-@VERSION@-linux-x86_64.tar.xz && ./bitter-browser-@VERSION@-linux-x86_64/install.sh` |
 

@@ -78,7 +78,7 @@ P0 · M2 (update check), M3 (the rest) · Depends: none · Agent
 repositories](docs/distribution.md#apt-and-rpm-repositories) are live at
 `browser.bebitterbebetter.com.br/packages/`, signed with the *Bitter
 Browser Repositories* key; the *Repositories* workflow publishes each
-release and installs from them on Debian, Ubuntu and Fedora (#142). The
+release and installs from them on Debian, Ubuntu, Fedora and openSUSE. The
 `.deb` and `.rpm` add the repositories from 0.9.0 on.
 
 - [x] **DIST-06.1 — First real update.** 0.9.0 is the first release whose
@@ -108,12 +108,17 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
   [Fedora 44](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498027910). The same run upgraded 0.9.2 on all
   three.
 
-- [ ] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
+- [x] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
   openSUSE, and openSUSE is installed from the portable archive in CI.
   Decide between a `zypper` repository built from the same RPM and
   staying with the archive and the installer; implement it or write the
   reason in `docs/distribution.md`. *Done when* an openSUSE install in CI
   updates from a repository, or the document says why it does not.
+  *Evidence:* the RPM built on Fedora and its signed repository serve
+  Tumbleweed. *Packages* installs the package there and probes its sandbox on
+  both architectures, and the job *Update from the published repository*
+  takes the release before the latest one to the latest with `zypper dup`
+  (0.9.2 to 0.9.3 on 2026-12-22).
 - [ ] **DIST-06.3 — Flatpak repository.** A signed OSTree repository on
   the website with a `.flatpakref`, so the Flatpak updates before the app
   is on Flathub. *Done when* `flatpak update` takes an installed bundle to

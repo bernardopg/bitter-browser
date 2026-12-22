@@ -105,7 +105,7 @@ signature check. A job that still fails on a mirror is rerun with
    on Debian, Ubuntu and Fedora. *verify* installs the published release
    with `install.sh` and the pacman repository on Debian, Ubuntu, Fedora,
    Arch and openSUSE, and checks that the native packages update from their
-   repository on Debian, Ubuntu and Fedora. Separate jobs start from the
+   repository on Debian, Ubuntu, Fedora and openSUSE. Separate jobs start from the
    preceding release and from 0.9.0, the first signed repository release.
    *flatpak* installs the published bundle on x86-64 and aarch64 and
    drives it, headless over MCP and with windows. *aur* then pushes `bitter-browser`,

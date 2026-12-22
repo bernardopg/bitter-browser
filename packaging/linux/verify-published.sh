@@ -4,12 +4,12 @@
 #
 # Usage: packaging/linux/verify-published.sh METHOD VERSION [PREVIOUS]
 #
-# apt-update, dnf-update: install the package of release PREVIOUS, which
+# apt-update, dnf-update, zypper-update: install the package of release PREVIOUS, which
 #   adds the repository, then update the system and check that the
 #   repository took it to VERSION, as a person's machine does (DIST-06.1).
 # deb, rpm, pacman, tarball: the one-line installer, then (for the native
 #   packages) an update check through the repository the package set up.
-# apt-repo, dnf-repo, pacman-repo: the repository alone, set up by hand as
+# apt-repo, dnf-repo, zypper-repo, pacman-repo: the repository alone, set up by hand as
 #   docs/distribution.md describes.
 set -eu
 
@@ -21,8 +21,15 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=packaging/linux/retry.sh
 . "$here/retry.sh"
 
+# The documented setup for openSUSE.
+add_zypper_repository() {
+    rpm --import "$here/bitter-browser-repositories.asc"
+    install -Dm644 "$here/bitter-browser-repositories.asc" /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
+    { cat "$here/bitter-browser.repo"; echo autorefresh=1; } > /etc/zypp/repos.d/bitter-browser.repo
+}
+
 case $method in
-    apt-update|dnf-update)
+    apt-update|dnf-update|zypper-update)
         previous=${3:?usage: verify-published.sh $method VERSION PREVIOUS}
         old=https://github.com/$repo/releases/download/v$previous
         if [ "$method" = apt-update ]; then
@@ -35,6 +42,25 @@ case $method in
             apt-get update
             DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
             test "$(dpkg-query -W -f='${Version}' bitter-browser)" = "$version-1"
+        elif [ "$method" = zypper-update ]; then
+            # The one RPM of the release for this machine, built on Fedora.
+            zypper_install curl
+            sum=$(curl -fsSL "$old/bitter-browser-$previous-sha256.txt" |
+                grep "  bitter-browser-$previous-1\.[a-z0-9]*\.$(uname -m)\.rpm\$")
+            curl -fL --proto =https --tlsv1.2 --retry 3 -o "/tmp/${sum##* }" "$old/${sum##* }"
+            (cd /tmp && echo "$sum" | sha256sum -c)
+            zypper_install --allow-unsigned-rpm "/tmp/${sum##* }"
+            test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$previous"
+            # Up to 0.9.3 the package did not give zypper the repository.
+            if [ -e /etc/zypp/repos.d/bitter-browser.repo ]; then
+                rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
+            else
+                add_zypper_repository
+            fi
+            # `dup` is how Tumbleweed updates. Only this repository: the
+            # image can be older than the distribution's.
+            retry zypper --non-interactive dup --repo bitter-browser
+            test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$version"
         else
             dnf install -y "$old/bitter-browser-$previous-1.fc$(rpm -E %fedora).$(uname -m).rpm"
             test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$previous"
@@ -49,7 +75,8 @@ esac
 
 case $method in
     deb|apt-repo) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates ;;
-    rpm|dnf-repo) dnf install -y curl ;;
+    zypper-repo) zypper_install curl ;;
+    rpm|dnf-repo) if command -v dnf >/dev/null; then dnf install -y curl; else zypper_install curl; fi ;;
     pacman|pacman-repo) pacman -Syu --noconfirm --needed curl ;;
     # The image has no font, and install.sh stops on a system without one
     # (test-install.sh checks that refusal); a person's system has a font.
@@ -79,6 +106,10 @@ elif [ "$method" = dnf-repo ]; then
     install -Dm644 "$here/bitter-browser.repo" /etc/yum.repos.d/bitter-browser.repo
     dnf install -y "bitter-browser-$version"
     bin=/usr/bin
+elif [ "$method" = zypper-repo ]; then
+    add_zypper_repository
+    zypper_install "bitter-browser = $version"
+    bin=/usr/bin
 else
     curl -fsSL "$base/install.sh" -o /tmp/install.sh
     # The portable archive installs into /usr/local as root and ~/.local otherwise.
@@ -106,7 +137,12 @@ case $method in
     rpm)
         test -f /etc/yum.repos.d/bitter-browser.repo
         # The installer trusted the key: nothing may ask for it.
-        dnf --refresh --repo=bitter-browser -y reinstall bitter-browser < /dev/null
+        if command -v dnf >/dev/null; then
+            dnf --refresh --repo=bitter-browser -y reinstall bitter-browser < /dev/null
+        else
+            zypper --non-interactive refresh --force bitter-browser
+            zypper --non-interactive install --force --from bitter-browser bitter-browser
+        fi
         ;;
     pacman)
         pacman -Sy
@@ -119,6 +155,7 @@ case $method in
     sh /tmp/install.sh --method "$method" --uninstall
     test ! -e "$bin/bitter-ui"
     test ! -e /etc/apt/sources.list.d/bitter-browser.sources
+    test ! -e /etc/zypp/repos.d/bitter-browser.repo
     ! grep -q '^\[bitter-browser\]$' /etc/pacman.conf 2>/dev/null
     ;;
 esac
