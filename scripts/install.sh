@@ -16,7 +16,8 @@
 # earlier versions of this script installed.
 # The native packages then update with the system: the .deb and the .rpm add
 # the signed Bitter Browser repository, and on Arch Linux this script adds
-# the signed pacman repository and trusts its key.
+# the signed pacman repository and trusts its key. The Flatpak updates from
+# a signed repository too, with `flatpak update`.
 # Every download is checked against the release's SHA-256 checksum file
 # before anything is installed. Read this script before piping it to sh.
 set -eu
@@ -27,6 +28,7 @@ app_id=br.com.bebitterbebetter.browser.Bitter
 pacman_key=A22AFBDCDAA14B6958228038CAEA87029C2D9818
 zypper_repo=/etc/zypp/repos.d/bitter-browser.repo
 pacman_conf=/etc/pacman.conf
+flatpak_repo=https://browser.bebitterbebetter.com.br/packages/flatpak/
 # Each architecture has its own pacman repository.
 case $(uname -m) in
     aarch64) pacman_repo=bitter-browser-aarch64 ;;
@@ -254,7 +256,18 @@ case $method in
         file=bitter-browser-$version-$machine.flatpak
         fetch "$file"
         run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-        run flatpak install --user -y --noninteractive "$tmp/$file"
+        run flatpak install --user -y --noninteractive --or-update "$tmp/$file"
+        # From 0.9.4 on the bundle names the signed repository it updates
+        # from. When it replaces an older one, Flatpak keeps the signature
+        # check of the older one, which was off; turn it on.
+        flatpak_updates=0
+        if [ "$dry_run" = 0 ]; then
+            origin=$(flatpak info --user --show-origin "$app_id")
+            if flatpak remotes --user --columns=name,url | grep -Fq "$origin	$flatpak_repo"; then
+                run flatpak remote-modify --user --gpg-verify "$origin"
+                flatpak_updates=1
+            fi
+        fi
         ;;
     tarball)
         archive=bitter-browser-$version-linux-$machine
@@ -279,7 +292,9 @@ case $method in
         if need dnf; then say "Updates come with the system: sudo dnf upgrade."
         else say "Updates come with the system: sudo zypper dup."; fi ;;
     pacman) say "Updates come with the system: sudo pacman -Syu." ;;
-    flatpak) say "Run this script again to update; the bundle does not update itself." ;;
+    flatpak)
+        if [ "$flatpak_updates" = 1 ]; then say "Updates come with your other Flatpaks: flatpak update."
+        else say "Run this script again to update; this version does not update itself."; fi ;;
     tarball) say "Run this script again to update." ;;
 esac
 say "Make it your default browser in Preferences > General > Default browser,"

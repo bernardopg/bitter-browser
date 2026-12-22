@@ -1,9 +1,12 @@
 #!/bin/sh
-# Make signed, static APT and RPM repositories from verified release assets.
+# Make signed, static APT, RPM and Flatpak repositories from verified release
+# assets.
 # Usage: build-update-repositories.sh VERSION ASSET_DIR OUTPUT_DIR FINGERPRINT
-# Requires GnuPG, apt-ftparchive, dpkg-deb, createrepo_c, rpm and rpmsign.
+# Requires GnuPG, apt-ftparchive, dpkg-deb, createrepo_c, rpm, rpmsign,
+# flatpak and ostree.
 set -eu
 
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 version=${1:?usage: build-update-repositories.sh VERSION ASSET_DIR OUTPUT_DIR FINGERPRINT}
 assets=$(realpath "${2:?}")
 output=${3:?}
@@ -63,6 +66,18 @@ done
 test -n "$(ls -A "$work/site/rpm/Packages")"
 createrepo_c "$work/site/rpm"
 gpg --batch --local-user "$key" --armor --detach-sign "$work/site/rpm/repodata/repomd.xml"
+
+set --
+for arch in x86_64 aarch64; do
+    name=bitter-browser-$version-$arch.flatpak
+    [ -f "$assets/$name" ] || continue
+    verify "$name"
+    set -- "$@" "$assets/$name"
+done
+[ $# -gt 0 ] || { echo "No Flatpak bundle of $version in $assets" >&2; exit 1; }
+sh "$here/build-flatpak-repository.sh" "$work/site/flatpak" "$key" \
+    https://browser.bebitterbebetter.com.br/packages/flatpak/ "$@"
+
 gpg --batch --export "$key" > "$work/site/bitter-browser-repositories.gpg"
 gpg --batch --armor --export "$key" > "$work/site/bitter-browser-repositories.asc"
 test -s "$work/site/bitter-browser-repositories.gpg"
