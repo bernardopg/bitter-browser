@@ -162,6 +162,13 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   (`WTF::RunLoop::TimerBase::~TimerBase`) and with the same shape of stack
   in 1 of 2 runs of a quarter of the suite on 2026-12-22 (2.54.5). The
   object and the test that creates it are not known.
+- `window::browser_tests::bookmarks_and_history_are_exported_and_imported_through_files`
+  failed once in *Tests on Wayland* on 2026-12-22 (run 51142810588): the
+  bookmarks page was still empty after 20 seconds (address `""`, no title).
+  The test loads that page and replaces it several times before its web
+  process runs, as an import does for a person. Not reproduced in 313 runs
+  on the development machine, 190 of them with two sessions on one core. If
+  it is not the test, an import can leave an open bookmarks page blank.
 - `headless::tests::a_real_xvfb_takes_its_lock_file_and_removes_it_when_it_stops`
   failed once in *Tests on Wayland* on 2026-12-22 (run 51095231422): the
   lock file still named the stopped server. Not reproduced in 777 starts on
@@ -182,9 +189,6 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   (`automation/temporary/<pid>`), so they probably collide too; that part
   was read from the code only. Both need a name that is unique across
   instances.
-
-Scheduled, so no longer here: a headless run of the published Flatpak
-(TEST-07.3).
 
 ## Engine limits
 

@@ -33,7 +33,8 @@ uninstall, targets.**
   `clearing_leaves_no_site_on_disk` and `data_on_disk`. Closes SEC-07.
 - [x] NET-01.2 — System proxy. Done on 2026-12-22: `system_proxy` in the
   smoke test, native and on the Flatpak. Closes NET-01.
-- [ ] TEST-07.3 — Headless Flatpak.
+- [x] TEST-07.3 — Headless Flatpak. Done on 2026-12-22: the published bundle
+  in the *Flatpak bundle* jobs of *Packages*. Closes TEST-07.
 - [ ] DIST-06.2 — openSUSE.
 - [ ] DIST-07.1 — Arch Linux ARM.
 - [ ] DIST-06.3 — Flatpak repository (first to move if the sprint is

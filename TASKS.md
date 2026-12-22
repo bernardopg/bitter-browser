@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
-| [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
 | [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
@@ -123,51 +122,6 @@ release and installs from them on Debian, Ubuntu and Fedora (#142). The
 ---
 
 ## M3 — Installed packages
-
-### TEST-07 — Harness for the installed Flatpak
-
-P0 · M3 · Depends: SEC-01.4 · Agent
-
-**Why.** SEC-07, UI-03, NET-01 and the automation follow-up all miss the
-same thing: a check on the Flatpak.
-
-**Status:** In progress. The *Packages* workflow builds the bundle offline,
-installs it and drives it on x86-64 and aarch64, from inside its sandbox
-(`scripts/mcp-debug-check.py` through `scripts/flatpak-mcp-launcher.sh`,
-over stdio, headless on the Broadway display) and from outside it
-(TEST-07.1), with real windows and a file chooser that the test answers
-(TEST-07.2). Open for TEST-07.3: the published bundle instead of the one
-the job built, and the line under Limits.
-
-- [x] **TEST-07.1 — Drive the Flatpak.** Find how the smoke scenarios can
-  drive the browser inside the Flatpak: the automation socket reached from
-  inside the sandbox (`flatpak run --command=`), or from outside through a
-  shared directory. This also answers the open automation limit "reaching
-  a browser inside Flatpak from a program outside it". *Done when* one
-  scenario of `scripts/daily-smoke.py` passes against the installed bundle
-  in CI on both architectures. *Evidence:* the step "Drive the installed
-  bundle from outside its sandbox" of the *Flatpak bundle* jobs (x86-64
-  and aarch64) runs the scenario `agent_automation` with
-  `scripts/daily-smoke.py --flatpak`. It reaches the browser from outside
-  through the part of the runtime directory that Flatpak shares. The first
-  runs found two bugs: the browser refused every client outside its PID
-  namespace (#206), and web processes could not load the network extension.
-- [x] **TEST-07.2 — Portals in the test session.** The file chooser goes
-  through `xdg-desktop-portal`; give the headless session a portal backend
-  that a test can answer, without touching the desktop's own portals (see
-  the rules of `scripts/headless-session.sh`). *Done when* a test picks a
-  file through the portal and the desktop is intact after the run.
-  *Evidence:* `scripts/headless-session.sh --portals` gives the session a
-  file chooser that a test answers (`scripts/portal-backend.py`), and the
-  scenario `portal_file_chooser` of `scripts/daily-smoke.py --flatpak`, in
-  the *Flatpak bundle* jobs, cancels one chooser and then picks a file the
-  sandbox cannot read; the page reads all of it. On a desktop with its own
-  portals running (Arch, 2026-12-22), after the runs no portal unit had
-  failed and `/run/user/UID/doc` was still mounted.
-- [ ] **TEST-07.3 — Headless Flatpak.** Run the published bundle with
-  `--automation --headless` and the MCP server against it. *Done when* the
-  run is in CI and the line under [Limits](docs/agents.md#limits) is
-  removed or rewritten.
 
 ### DIST-07 — Arch Linux on aarch64
 

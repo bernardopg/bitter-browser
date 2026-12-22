@@ -107,7 +107,8 @@ signature check. A job that still fails on a mirror is rerun with
    Arch and openSUSE, and checks that the native packages update from their
    repository on Debian, Ubuntu and Fedora. Separate jobs start from the
    preceding release and from 0.9.0, the first signed repository release.
-   *aur* then pushes `bitter-browser`,
+   *flatpak* installs the published bundle on x86-64 and aarch64 and
+   drives it, headless over MCP and with windows. *aur* then pushes `bitter-browser`,
    `bitter-browser-bin` and `bitter-browser-git` to the AUR and checks the
    versions the AUR reports.
 4. The workflow already verifies the assets; spot-check one download with

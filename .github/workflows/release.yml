@@ -4,6 +4,7 @@ name: Release
 #   check -> packages (build and test every format) -> publish (GitHub release)
 #   -> repositories (signed APT and RPM repositories on the website)
 #   -> verify (install the published release on each distribution) -> aur
+#   publish -> flatpak (install and drive the published Flatpak)
 # The repositories job is repositories.yml and the AUR job is aur.yml; both
 # also republish an existing release by hand.
 # Nothing is published before every package is built and tested, and the AUR
@@ -201,6 +202,48 @@ jobs:
           persist-credentials: false
       - name: Install with the published installer or repository
         run: sh packaging/linux/verify-published.sh "$METHOD" "$VERSION" "$PREVIOUS"
+
+  flatpak:
+    name: Run the published Flatpak (${{ matrix.arch }})
+    # TEST-07.3: the bundle as people download it, headless and with windows.
+    needs: [check, publish]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x86_64, runner: ubuntu-26.04}
+          - {arch: aarch64, runner: ubuntu-26.04-arm}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the published bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci-apt-install.sh flatpak dbus xvfb xauth xdotool libglib2.0-bin \
+            xdg-desktop-portal python3-gi glib-networking gsettings-desktop-schemas
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          bundle="bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
+          mkdir published
+          gh release download "$TAG" --dir published --pattern "$bundle" \
+            --pattern "bitter-browser-$VERSION-sha256.txt"
+          (cd published && sha256sum -c --ignore-missing "bitter-browser-$VERSION-sha256.txt")
+          flatpak install --user -y --noninteractive "published/$bundle"
+          flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
+      - name: Drive it headless over MCP
+        run: |
+          scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
+      - name: Drive it from outside its sandbox
+        run: |
+          scripts/headless-session.sh --portals --screen 1440x1000x24 -- \
+            timeout 240s python3 scripts/daily-smoke.py --flatpak
 
   aur:
     name: AUR

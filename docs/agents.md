@@ -1438,10 +1438,9 @@ answered in order; several clients may be connected.
   limit above holds there. Versions up to 0.9.3 refuse clients outside the
   browser's sandbox, and there `mock`, `redirect` and `headers` miss the
   engine's own requests.
-- On 15 December 2026 the published x86-64 Flatpak ran headless. The
-  [corrected local bundle](agent-benchmark.md#client-compatibility) passed
-  the external Codex test over stdio, with the launcher and the browser
-  inside the same sandbox.
+- The published Flatpak runs headless with the MCP server inside the same
+  sandbox: the *Packages* workflow checks this with the previous release on
+  x86-64 and aarch64, and the *Release* workflow with each new one.
 
 ## Verification
 

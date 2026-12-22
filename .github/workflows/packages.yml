@@ -278,6 +278,11 @@ jobs:
           flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
           scripts/headless-session.sh -- timeout 180s python3 scripts/profile-upgrade-check.py \
             seed --home "$RUNNER_TEMP/upgrade" --flatpak
+      - name: Drive the published bundle headless over MCP
+        # TEST-07.3: the bundle people have, not the one this run built. The
+        # Release workflow does the same with a new release.
+        run: |
+          scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
       - name: Install and start the bundle
         run: |
           flatpak install --user -y --noninteractive --or-update "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
