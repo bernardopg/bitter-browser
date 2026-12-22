@@ -109,11 +109,35 @@ and an object store. The arrows page through 25 primary keys at a time.
 Values are bounded previews. Refresh to read changes. Navigation discards
 the previous document's results. The viewer uses read-only transactions.
 
+## Read the page's HTML
+
+**Elements** shows the document as it is now, after the page's scripts
+changed it: the doctype, every tag with its attributes, text, comments and
+closing tags, one level of nesting further right each time.
+
+- Click an arrow to open or close an element. With **Alt**, it opens or
+  closes everything inside. A small page opens whole; a large one opens to
+  about a screen of lines.
+- Click a line to select its element and read its rules. A selector or the
+  picker opens the way to its element and scrolls to it.
+- With the keyboard, **Up** and **Down** move between lines. **Right**
+  opens a line or enters it, **Left** closes it or goes to its parent, and
+  **Enter** selects it.
+- `flex` and `grid` mark the elements that lay out their children that way.
+
+What you open stays open when you refresh and while you edit. Loading a
+page starts again. The list shows 200 children of an element at a time
+(the last line shows more), 1,000 lines in all, and shortens values after
+1,024 characters. It does not show the inside of frames, shadow trees and
+`<template>` elements.
+
+![The HTML of a page with its attributes in color, beside the rules of body](assets/devtools/elements-dark-compact.png)
+
 ## Find out why a button is too wide
 
 1. Open **Elements**, enter a selector such as `#go` and press Enter.
    If several elements match, the panel selects the first. You can also
-   move up or down the displayed branch of the tree.
+   click its line in the HTML.
 2. In **Rules**, look for declarations that compete. A line through a
    declaration means it lost. A stripe on the left means only some parts
    of a shorthand lost. Select a declaration to edit an inline override.
