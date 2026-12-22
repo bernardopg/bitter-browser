@@ -61,6 +61,11 @@ EOF
 
 retry sudo pacstrap -C "$work/pacman.conf" -G -M "$work/root" base archlinuxarm-keyring
 
+# Docker forbids the Landlock rules of pacman's downloads. Arch's own image
+# has the same setting; the signature checks are not affected.
+sudo sed -i 's/^#\{0,1\}DisableSandboxFilesystem$/DisableSandboxFilesystem/' "$work/root/etc/pacman.conf"
+sudo grep -qx DisableSandboxFilesystem "$work/root/etc/pacman.conf"
+
 sudo tar -C "$work/root" --numeric-owner --xattrs -c . | docker import - "bitter-alarm-$$" >/dev/null
 # pacman in the image trusts the distribution's key, as an installed system.
 docker run --name "bitter-alarm-$$" "bitter-alarm-$$" \
