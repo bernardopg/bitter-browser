@@ -246,6 +246,41 @@ cookie jars. Private windows are not part of the product (roadmap,
   exceptions. Media keys: WebKitGTK writes only a salt, as encrypted media
   is not available.
 
+### NET-01 — Network ownership
+
+P1 · M3 · Depends: TEST-07.1 · Agent
+
+**Status:** Done; closed on 2026-12-22. WebKit owns networking. Preferences choose the
+system proxy settings, no proxy, or a manual `http`, `https` or `socks`
+proxy with exceptions, validated before use and without stored
+credentials; private tabs follow it. A browser test routes ordinary and
+private tabs through a loopback proxy and checks the exception list and
+"No proxy".
+
+- [x] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
+  on the installed Flatpak. *Done when* the scenario passes in CI.
+  *Evidence:* `proxy_modes` in `scripts/daily-smoke.py --flatpak`, in the
+  *Flatpak bundle* jobs: a manual proxy carries ordinary and private tabs,
+  loopback included, a listed host goes past it, and "No proxy" leaves the
+  stored address unused.
+- [x] **NET-01.2 — System proxy.** Where the system setting comes from on
+  each desktop (GSettings, the portal, the environment) and which of them
+  the browser follows, native and Flatpak. *Done when* a test covers the
+  sources a test can set and `docs/daily-browsing.md` names the rest.
+  Seen on 2026-12-22: in the Flatpak, "System settings" did not follow
+  `http_proxy`, although the variable reaches the sandbox, while the guide
+  says that the mode follows the environment.
+  *Evidence:* `system_proxy` in `scripts/daily-smoke.py`: natively, in the
+  smoke jobs of *CI* and *Packages*, the variables with `no_proxy`, the GNOME
+  settings, which win over the variables and are followed while the browser
+  runs, and the Plasma settings; on the Flatpak, in the *Flatpak bundle*
+  jobs, the session's variables through the desktop portal. The Flatpak does
+  not follow a variable of its own because GLib asks the portal there, and
+  the portal has the session's environment. The browser keeps that: the
+  other resolver (`GIO_USE_PROXY_RESOLVER=libproxy`) also offers a direct
+  connection after the proxy, which would go past a proxy that fails. The table of sources is in
+  [Daily browsing](daily-browsing.md#what-system-settings-follows).
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

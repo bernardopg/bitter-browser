@@ -10,6 +10,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import socket
 import ssl
 import stat
@@ -1112,17 +1113,17 @@ def portal_downloads(binary, directory, base, screenshots):
             "saved_to_a_place_chosen_through_the_portal": True, "cancelled_portal_download": True}
 
 
-def proxy_modes(binary, directory, base, screenshots):
-    """The manual proxy carries ordinary and private tabs, its exceptions go
-    past it, and "No proxy" leaves the address in the settings unused
-    (NET-01.1)."""
+@contextmanager
+def recording_proxy(title="Via proxy"):
+    """An HTTP proxy on loopback that answers everything itself: its address
+    and the list of what it was asked for."""
     asked = []
 
     class Proxy(BaseHTTPRequestHandler):
         def do_GET(self):
             # A proxy gets the whole address, a site only the path.
             asked.append(self.path)
-            body = b"<title>Via proxy</title><h1>Via proxy</h1>"
+            body = f"<title>{title}</title><h1>{title}</h1>".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body)))
@@ -1134,17 +1135,109 @@ def proxy_modes(binary, directory, base, screenshots):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    address = f"http://127.0.0.1:{server.server_port}"
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", asked
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def proxied(browser, asked, uri):
+    """The proxy that notes in `asked` gets the request for `uri`."""
+    browser.enter(uri)
+    eventually(lambda: uri in asked, f"The proxy was not asked for {uri}: {asked}")
+
+
+def direct(browser, asked, base, path):
+    """The site gets the request and the proxy does not."""
+    browser.enter(base + path)
+    eventually(lambda: Fixture.count(path) or base + path in asked, f"{path} was not asked for")
+    assert base + path not in asked, f"{path} went to the proxy"
+
+
+def private_tab(browser):
+    browser.key("ctrl+shift+n")
+    time.sleep(0.8)
+
+
+def proxy_modes(binary, directory, base, screenshots):
+    """The manual proxy carries ordinary and private tabs, its exceptions go
+    past it, and "No proxy" leaves the address in the settings unused
+    (NET-01.1)."""
+    with recording_proxy() as (address, asked):
+        @contextmanager
+        def browsing(name, mode, *exceptions):
+            """A browser with a profile of its own: the profile takes the plain
+            settings over once, before its first start."""
+            browser = Browser(binary, directory / name, screenshots)
+            settings = browser.base / "config" / "bitter-browser" / "config.toml"
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text(f'version = 1\n\n[network]\nproxy = "{mode}"\nproxy_url = "{address}"\n'
+                                f"proxy_ignore = {json.dumps(exceptions)}\n")
+            try:
+                browser.start()
+                time.sleep(1.0)
+                yield browser
+            finally:
+                browser.stop()
+
+        with browsing("manual", "manual") as browser:
+            # These hosts exist nowhere, so only a proxy can answer.
+            proxied(browser, asked, "http://ordinary.example.test/page")
+            # Loopback is no exception unless the person lists it.
+            proxied(browser, asked, f"{base}/through-the-proxy")
+            private_tab(browser)
+            proxied(browser, asked, "http://private.example.test/page")
+        assert Fixture.count("/through-the-proxy") == 0, "The site was reached past the proxy"
+        with browsing("exceptions", "manual", "127.0.0.1") as browser:
+            direct(browser, asked, base, "/past-the-proxy")
+            proxied(browser, asked, "http://listed-nowhere.example.test/page")
+            private_tab(browser)
+            direct(browser, asked, base, "/private-past-the-proxy")
+        with browsing("none", "direct") as browser:
+            direct(browser, asked, base, "/no-proxy")
+            private_tab(browser)
+            direct(browser, asked, base, "/private-no-proxy")
+    return {"manual_proxy": True, "proxy_exceptions": True, "no_proxy": True, "private_tabs_follow": True}
+
+
+def restart_portal(environment):
+    """Give the session's desktop portal these variables, as a login that
+    sets them does. It must be a session of headless-session.sh --portals."""
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert (runtime / "portal-test").is_dir(), "Not a session with test portals"
+    subprocess.run(["dbus-update-activation-environment", *(f"{name}={value}" for name, value in environment.items())],
+                   check=True, timeout=10)
+
+    def bus(method, *args):
+        done = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
+                               "/org/freedesktop/DBus", "--method", f"org.freedesktop.DBus.{method}", *args],
+                              capture_output=True, text=True, timeout=10)
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    name = "org.freedesktop.portal.Desktop"
+    answer = bus("GetConnectionUnixProcessID", name)
+    if answer:
+        os.kill(int(re.search(r"uint32 (\d+)", answer)[1]), signal.SIGTERM)
+        eventually(lambda: bus("NameHasOwner", name) == "(false,)", "The portal did not stop")
+
+
+def system_proxy(binary, directory, base, screenshots):
+    """"System settings", the default, follows the sources that
+    docs/daily-browsing.md#proxy names (NET-01.2)."""
+    variables = ("http_proxy", "https_proxy", "no_proxy", "all_proxy", "ftp_proxy")
+    loopback = "127.0.0.0/8"
 
     @contextmanager
-    def browsing(name, mode, *exceptions):
-        """A browser with a profile of its own: the profile takes the plain
-        settings over once, before its first start."""
+    def browsing(name, environment, prepare=None):
         browser = Browser(binary, directory / name, screenshots)
-        settings = browser.base / "config" / "bitter-browser" / "config.toml"
-        settings.parent.mkdir(parents=True, exist_ok=True)
-        settings.write_text(f'version = 1\n\n[network]\nproxy = "{mode}"\nproxy_url = "{address}"\n'
-                            f"proxy_ignore = {json.dumps(exceptions)}\n")
+        for variable in variables:
+            browser.env.pop(variable, None)
+            browser.env.pop(variable.upper(), None)
+        browser.env.pop("XDG_CURRENT_DESKTOP", None)
+        browser.env |= environment
+        if prepare:
+            prepare(browser)
         try:
             browser.start()
             time.sleep(1.0)
@@ -1152,42 +1245,62 @@ def proxy_modes(binary, directory, base, screenshots):
         finally:
             browser.stop()
 
-    def private_tab(browser):
-        browser.key("ctrl+shift+n")
-        time.sleep(0.8)
+    def everywhere(browser, asked, name):
+        proxied(browser, asked, f"http://{name}.example.test/page")
+        if WAYLAND:
+            return
+        private_tab(browser)
+        proxied(browser, asked, f"http://private-{name}.example.test/page")
 
-    def proxied(browser, uri):
-        browser.enter(uri)
-        eventually(lambda: uri in asked, f"The proxy was not asked for {uri}: {asked}")
+    with recording_proxy() as (address, asked), recording_proxy() as (other, other_asked):
+        if FLATPAK:
+            # The desktop portal answers for the Flatpak, from the settings
+            # and variables of the session, not of the application.
+            restart_portal({"http_proxy": "", "no_proxy": ""})
+            with browsing("application", {"http_proxy": address}) as browser:
+                direct(browser, asked, base, "/variable-of-the-application")
+            restart_portal({"http_proxy": address, "no_proxy": "127.0.0.1"})
+            try:
+                with browsing("session", {"http_proxy": other}) as browser:
+                    everywhere(browser, asked, "session")
+                    direct(browser, asked, base, "/no-proxy-of-the-session")
+            finally:
+                restart_portal({"http_proxy": "", "no_proxy": ""})
+            assert not other_asked, f"The variable of the application was used: {other_asked}"
+            return {"system_proxy": ["portal"], "application_variable_is_unused": True}
 
-    def direct(browser, path):
-        """The site gets the request and the proxy does not."""
-        browser.enter(base + path)
-        eventually(lambda: Fixture.count(path) or base + path in asked, f"{path} was not asked for")
-        assert base + path not in asked, f"{path} went to the proxy"
+        if WAYLAND:
+            skipped_on_wayland("system proxy in private tabs", "the address bar needs real keys")
+        with browsing("variables", {"http_proxy": address, "no_proxy": "127.0.0.1"}) as browser:
+            everywhere(browser, asked, "variables")
+            direct(browser, asked, base, "/no-proxy-variable")
 
-    try:
-        with browsing("manual", "manual") as browser:
-            # These hosts exist nowhere, so only a proxy can answer.
-            proxied(browser, "http://ordinary.example.test/page")
-            # Loopback is no exception unless the person lists it.
-            proxied(browser, f"{base}/through-the-proxy")
-            private_tab(browser)
-            proxied(browser, "http://private.example.test/page")
-        assert Fixture.count("/through-the-proxy") == 0, "The site was reached past the proxy"
-        with browsing("exceptions", "manual", "127.0.0.1") as browser:
-            direct(browser, "/past-the-proxy")
-            proxied(browser, "http://listed-nowhere.example.test/page")
-            private_tab(browser)
-            direct(browser, "/private-past-the-proxy")
-        with browsing("none", "direct") as browser:
-            direct(browser, "/no-proxy")
-            private_tab(browser)
-            direct(browser, "/private-no-proxy")
-    finally:
-        server.shutdown()
-        server.server_close()
-    return {"manual_proxy": True, "proxy_exceptions": True, "no_proxy": True, "private_tabs_follow": True}
+        def gnome(browser):
+            host, port = address.removeprefix("http://").split(":")
+            for schema, key, value in (("", "mode", "manual"), (".http", "host", host), (".http", "port", port),
+                                       ("", "ignore-hosts", f"['{loopback}']")):
+                subprocess.run(["gsettings", "set", f"org.gnome.system.proxy{schema}", key, value],
+                               env=browser.env, check=True, timeout=10)
+
+        # On GNOME its settings win over the variables, and a change is
+        # followed at once.
+        with browsing("gnome", {"XDG_CURRENT_DESKTOP": "GNOME", "http_proxy": other}, gnome) as browser:
+            everywhere(browser, asked, "gnome")
+            direct(browser, asked, base, "/ignored-host-on-gnome")
+            subprocess.run(["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "[]"],
+                           env=browser.env, check=True, timeout=10)
+            time.sleep(0.5)
+            proxied(browser, asked, f"{base}/no-longer-ignored-on-gnome")
+
+        def kde(browser):
+            (Path(browser.env["XDG_CONFIG_HOME"]) / "kioslaverc").write_text(
+                f"[Proxy Settings]\nProxyType=1\nhttpProxy={address.replace('1:', '1 ')}\nNoProxyFor=127.0.0.1\n")
+
+        with browsing("kde", {"XDG_CURRENT_DESKTOP": "KDE"}, kde) as browser:
+            everywhere(browser, asked, "kde")
+            direct(browser, asked, base, "/no-proxy-on-kde")
+    assert not other_asked, f"The variable was used on GNOME: {other_asked}"
+    return {"system_proxy": ["variables", "gnome", "kde"], "private_tabs_follow": not WAYLAND}
 
 
 def sidebar_organization(binary, directory, base, screenshots):
@@ -2767,6 +2880,7 @@ def installed_flatpak(screenshots):
             print(json.dumps(portal_file_chooser(None, directory / "portal", base, screenshots)), flush=True)
             print(json.dumps(portal_downloads(None, directory / "saved", base, screenshots)), flush=True)
             print(json.dumps(proxy_modes(None, directory / "proxy", base, screenshots)), flush=True)
+            print(json.dumps(system_proxy(None, directory / "system-proxy", base, screenshots)), flush=True)
         except Exception:
             print("HTTP requests:", dict(Fixture.paths), flush=True)
             for log in directory.glob("*/browser.log"):
@@ -2859,6 +2973,8 @@ def main():
                                                   args.screenshots)), flush=True)
             print(json.dumps(split_view(args.binary, directory / "split", base,
                                         args.screenshots)), flush=True)
+            print(json.dumps(system_proxy(args.binary, directory / "system-proxy", base,
+                                          args.screenshots)), flush=True)
             cli = launcher or Path(args.binary).with_name("bitter-cli")
             print(json.dumps(agent_automation(args.binary, directory / "agent", base,
                                               cli if Path(cli).is_file() else None)), flush=True)

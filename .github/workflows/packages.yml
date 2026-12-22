@@ -259,7 +259,7 @@ jobs:
       - name: Install Flatpak tooling
         run: |
           scripts/ci-apt-install.sh flatpak flatpak-builder dbus xvfb xauth xdotool libglib2.0-bin \
-            xdg-desktop-portal python3-gi
+            xdg-desktop-portal python3-gi glib-networking gsettings-desktop-schemas
           flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
           flatpak install --user -y --noninteractive flathub \
             org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08

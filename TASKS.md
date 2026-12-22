@@ -35,7 +35,6 @@ Status: one of the five words below, then what exists and what is missing.
 | --- | --- | --- | --- | --- | --- |
 | [DIST-06](#dist-06--package-repositories-and-updates) | Package repositories and updates | P0 | M2, M3 | Agent | In progress |
 | [TEST-07](#test-07--harness-for-the-installed-flatpak) | Harness for the installed Flatpak | P0 | M3 | Agent | In progress |
-| [NET-01](#net-01--network-ownership) | Network ownership | P1 | M3 | Agent | In progress |
 | [DIST-07](#dist-07--arch-linux-on-aarch64) | Arch Linux on aarch64 | P0 | M3 | Agent | In progress |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
 | [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
@@ -169,31 +168,6 @@ the job built, and the line under Limits.
   `--automation --headless` and the MCP server against it. *Done when* the
   run is in CI and the line under [Limits](docs/agents.md#limits) is
   removed or rewritten.
-
-### NET-01 — Network ownership
-
-P1 · M3 · Depends: TEST-07.1 · Agent
-
-**Status:** In progress. WebKit owns networking. Preferences choose the
-system proxy settings, no proxy, or a manual `http`, `https` or `socks`
-proxy with exceptions, validated before use and without stored
-credentials; private tabs follow it. A browser test routes ordinary and
-private tabs through a loopback proxy and checks the exception list and
-"No proxy".
-
-- [x] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
-  on the installed Flatpak. *Done when* the scenario passes in CI.
-  *Evidence:* `proxy_modes` in `scripts/daily-smoke.py --flatpak`, in the
-  *Flatpak bundle* jobs: a manual proxy carries ordinary and private tabs,
-  loopback included, a listed host goes past it, and "No proxy" leaves the
-  stored address unused.
-- [ ] **NET-01.2 — System proxy.** Where the system setting comes from on
-  each desktop (GSettings, the portal, the environment) and which of them
-  the browser follows, native and Flatpak. *Done when* a test covers the
-  sources a test can set and `docs/daily-browsing.md` names the rest.
-  Seen on 2026-12-22: in the Flatpak, "System settings" did not follow
-  `http_proxy`, although the variable reaches the sandbox, while the guide
-  says that the mode follows the environment.
 
 ### DIST-07 — Arch Linux on aarch64
 
