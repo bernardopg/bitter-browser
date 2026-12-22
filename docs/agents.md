@@ -1297,8 +1297,9 @@ answered in order; several clients may be connected.
   therefore carries a small extension (`automation/webext.c`), compiled
   with the browser and embedded in its executable, so no package installs
   another file. A browser started with `--automation` writes it to its
-  private control directory and has the engine load it; other browsers
-  never do. The extension reads its rules from a file beside it, so a rule
+  private control directory (inside Flatpak to the application's cache
+  directory: Flatpak shares nothing below `/run` with a web process) and
+  has the engine load it; other browsers never do. The extension reads its rules from a file beside it, so a rule
   holds from the next request on. If it cannot be installed, `mock` and
   `headers` fall back to a script in the page and reach `fetch` and
   `XMLHttpRequest` only; `mock` says which of the two is in effect

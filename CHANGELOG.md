@@ -7,6 +7,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In the Flatpak, the automation calls `mock`, `redirect` and `headers`
+  reach every request, as they say. The web processes could not load
+  the browser's extension there, so the engine's own requests went out
+  unchanged.
+
 ## [0.9.3] - 2026-12-18
 
 ### Added
