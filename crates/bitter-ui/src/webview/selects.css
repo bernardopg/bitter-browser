@@ -1,8 +1,8 @@
 /* The look of a drop-down list that the page colors (see selects.rs). */
 select[data-bitter-select] {
   appearance: none !important;
-  padding-inline-start: calc(attr(data-bitter-start px, 0px) + 4px) !important;
-  padding-inline-end: calc(attr(data-bitter-select px, 0px) + 20px) !important;
+  padding-inline-start: calc(var(--bitter-start, 0px) + 4px) !important;
+  padding-inline-end: calc(var(--bitter-end, 0px) + 20px) !important;
 }
 /* An arrow in the color of the text. */
 select[data-bitter-select]:not([data-bitter-image]) {
@@ -13,11 +13,11 @@ select[data-bitter-select]:not([data-bitter-image]) {
   background-repeat: no-repeat !important;
   background-origin: border-box !important;
   background-position:
-    right calc(attr(data-bitter-select px, 0px) + 9px) center,
-    right calc(attr(data-bitter-select px, 0px) + 5px) center !important;
+    right calc(var(--bitter-end, 0px) + 9px) center,
+    right calc(var(--bitter-end, 0px) + 5px) center !important;
 }
 select[data-bitter-select]:not([data-bitter-image]):dir(rtl) {
   background-position:
-    left calc(attr(data-bitter-select px, 0px) + 5px) center,
-    left calc(attr(data-bitter-select px, 0px) + 9px) center !important;
+    left calc(var(--bitter-end, 0px) + 5px) center,
+    left calc(var(--bitter-end, 0px) + 9px) center !important;
 }

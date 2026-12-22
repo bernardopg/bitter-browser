@@ -7,6 +7,8 @@
   const native = new Set(["auto", "menulist", "menulist-button"]);
   const seen = new WeakSet();
   let waiting = false, all = false;
+  // Whole pixels, one of the rules that selects.rs writes.
+  const pixels = size => Math.min(64, Math.round(parseFloat(size) || 0));
   const mark = list => {
     seen.add(list);
     const marked = list.hasAttribute("data-bitter-select");
@@ -18,8 +20,8 @@
     const colored = !list.multiple && list.size < 2 && (image || !own.has(style.backgroundColor));
     if (colored === marked) return;
     if (colored) {
-      const end = parseFloat(style.paddingInlineEnd) || 0;
-      list.setAttribute("data-bitter-start", parseFloat(style.paddingInlineStart) || 0);
+      const end = pixels(style.paddingInlineEnd);
+      list.setAttribute("data-bitter-start", pixels(style.paddingInlineStart));
       if (image) list.setAttribute("data-bitter-image", "");
       list.setAttribute("data-bitter-select", end);
     } else {
