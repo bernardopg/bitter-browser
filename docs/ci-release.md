@@ -100,9 +100,9 @@ signature check. A job that still fails on a mirror is rerun with
    provenance for every asset and publishes the release with the notes from
    `CHANGELOG.md` and `packaging/release-install-notes.md`, then verifies the
    published checksums and attestations. *repositories* (the
-   *Repositories* workflow) signs the APT and RPM repositories with the
+   *Repositories* workflow) signs the APT, RPM and Flatpak repositories with the
    release's packages, uploads them to the website and installs from them
-   on Debian, Ubuntu and Fedora. *verify* installs the published release
+   on Debian, Ubuntu, Fedora and openSUSE and with Flatpak. *verify* installs the published release
    with `install.sh` and the pacman repository on Debian, Ubuntu, Fedora,
    Arch and openSUSE, and checks that the native packages update from their
    repository on Debian, Ubuntu, Fedora and openSUSE. Separate jobs start from the

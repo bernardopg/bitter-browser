@@ -334,6 +334,67 @@ bundle of the previous release headless (TEST-07.3).
   the bundle just published; its first run is the next release. The line
   under [Limits](agents.md#limits) is rewritten.
 
+### DIST-06 — Package repositories and updates
+
+P0 · M2 (update check), M3 (the rest) · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-22. Signed [APT and RPM
+repositories](distribution.md#apt-rpm-and-flatpak-repositories) are live at
+`browser.bebitterbebetter.com.br/packages/`, signed with the *Bitter
+Browser Repositories* key; the *Repositories* workflow publishes each
+release and installs from them on Debian, Ubuntu, Fedora and openSUSE. The
+`.deb` and `.rpm` add the repositories from 0.9.0 on.
+
+- [x] **DIST-06.1 — First real update.** 0.9.0 is the first release whose
+  packages add the repository, so the next release is the first that can
+  prove an update. *Done when* the release workflow of that release shows
+  `apt` and `dnf` taking a machine from 0.9.0 to it, and the run is
+  linked here.
+  *State (2026-12-16):* 0.9.1's *Release* workflow only reinstalled the
+  package through its repository, so the box stays open. By hand, with
+  `packaging/linux/verify-published.sh apt-update|dnf-update 0.9.1 0.9.0`
+  in containers on x86-64, `apt-get upgrade` took Debian 13 and Ubuntu
+  26.04 from 0.9.0-1 to 0.9.1-1 through the signed repository, and
+  `dnf upgrade` took Fedora 44 from 0.9.0-1 to 0.9.1-1.
+
+  *Evidence (2026-12-17).* The [0.9.2 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/49992313237)
+  upgraded 0.9.1 through the signed repositories on Debian 13, Ubuntu
+  26.04 and Fedora 44. A workflow run starting from 0.9.0 is still missing.
+
+  *Evidence (2026-12-18).* Local containers upgraded from 0.9.0 to 0.9.2
+  through the published repositories on all three distributions. The
+  release matrix now checks both 0.9.0 and the preceding version.
+
+  *Done on 2026-12-18.* The [0.9.3 release workflow](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536)
+  took 0.9.0 to 0.9.3 through the signed repositories: `apt-get upgrade`
+  on [Debian 13](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498027267) and
+  [Ubuntu 26.04](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498026580), and `dnf upgrade` on
+  [Fedora 44](https://github.com/bernardopg/bitter-browser/actions/runs/50395900536/job/155498027910). The same run upgraded 0.9.2 on all
+  three.
+
+- [x] **DIST-06.2 — openSUSE.** The RPM carries no repository file for
+  openSUSE, and openSUSE is installed from the portable archive in CI.
+  Decide between a `zypper` repository built from the same RPM and
+  staying with the archive and the installer; implement it or write the
+  reason in `docs/distribution.md`. *Done when* an openSUSE install in CI
+  updates from a repository, or the document says why it does not.
+  *Evidence:* the RPM built on Fedora and its signed repository serve
+  Tumbleweed. *Packages* installs the package there and probes its sandbox on
+  both architectures, and the job *Update from the published repository*
+  takes the release before the latest one to the latest with `zypper dup`
+  (0.9.2 to 0.9.3 on 2026-12-22).
+- [x] **DIST-06.3 — Flatpak repository.** A signed OSTree repository on
+  the website with a `.flatpakref`, so the Flatpak updates before the app
+  is on Flathub. *Done when* `flatpak update` takes an installed bundle to
+  the next release in CI.
+  *Evidence:* `packaging/linux/test-flatpak-update.sh`, in the *Flatpak
+  bundle* jobs of *Packages*, installs the bundle of the previous release as
+  one that names a signed repository; `flatpak update` takes it to the bundle
+  of the run, and a repository signed with another key changes nothing. The
+  *Repositories* workflow publishes the repository with each release and
+  installs from it; its first run is the next release, and the first update
+  between two published releases the one after that.
+
 ### DIST-07 — Arch Linux on aarch64
 
 P0 · M3 · Depends: none · Agent
