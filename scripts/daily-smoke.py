@@ -7,6 +7,7 @@ import ctypes.util
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import socket
@@ -197,6 +198,25 @@ WAYLAND = bool(os.environ.get("WAYLAND_DISPLAY")) and not os.environ.get("DISPLA
 SKIPPED_ON_WAYLAND = []
 
 
+# With --flatpak the harness drives the installed Flatpak from outside its
+# sandbox (TEST-07.1): its application ID, else None. The browser then keeps
+# its profile below ~/.var/app of the harness's home directory, and its
+# control socket in the part of the runtime directory that Flatpak shares
+# between the host and every instance of the application.
+FLATPAK = None
+
+
+def flatpak_run(command=None):
+    """The start of a command line that runs the installed Flatpak."""
+    return ["flatpak", "run", *([f"--command={command}"] if command else []), FLATPAK]
+
+
+def skipped_in_flatpak(step, reason):
+    """Say that a step cannot run against the Flatpak, and why."""
+    print(f"skipped in the Flatpak: {step}: {reason}", flush=True)
+    return reason
+
+
 def skipped_on_wayland(step, reason):
     """Record a step that cannot run on Wayland, and say so."""
     print(f"skipped on Wayland: {step}: {reason}", flush=True)
@@ -379,12 +399,15 @@ class Fixture(BaseHTTPRequestHandler):
 class Browser:
     def __init__(self, binary, directory, screenshots, prefix=()):
         self.binary = binary
+        self.program = flatpak_run() if FLATPAK else [binary]
         # A command the browser runs under, such as scripts/test-authority.sh.
         self.prefix = list(prefix)
         self.directory = directory
         self.screenshots = screenshots
-        self.profile = directory / "data" / "bitter-browser"
-        self.profile.mkdir(parents=True)
+        # What holds the browser's config, data and cache directories.
+        self.base = directory / "home" / ".var" / "app" / FLATPAK if FLATPAK else directory
+        self.profile = self.base / "data" / "bitter-browser"
+        directory.mkdir(parents=True)
         self.session = self.profile / "session.json"
         self.process = None
         self.window = None
@@ -410,14 +433,32 @@ class Browser:
         }
         if WAYLAND:
             self.env |= {"GDK_BACKEND": "wayland", "WAYLAND_DISPLAY": wayland_socket()}
-        (directory / "schemas").mkdir()
-        subprocess.run(["glib-compile-schemas", "--targetdir", self.env["GSETTINGS_SCHEMA_DIR"],
-                        str(Path(__file__).resolve().parent.parent / "crates/bitter-ui/data")],
-                       check=True)
-        for key in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
-            Path(self.env[key]).mkdir(mode=0o700)
+        for name in ("home", "config", "cache", "runtime"):
+            (directory / name).mkdir(mode=0o700)
+        self.profile.mkdir(parents=True)
+        if FLATPAK:
+            # The package brings its settings schema.
+            del self.env["GSETTINGS_SCHEMA_DIR"]
+            # The installation stays where it is; the session and this
+            # environment name other data and home directories.
+            self.env["FLATPAK_USER_DIR"] = os.environ.get("FLATPAK_USER_DIR") or os.path.join(
+                pwd.getpwuid(os.getuid()).pw_dir, ".local/share/flatpak")
+            # Flatpak's portal, which starts each web process's sandbox,
+            # finds the instance in the session's runtime directory.
+            self.env["XDG_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
+            # flatpak-spawn refuses its arguments in a locale the runtime
+            # does not have (docs/sandbox.md#findings).
+            self.env["LC_ALL"] = "C.UTF-8"
+        else:
+            (directory / "schemas").mkdir()
+            subprocess.run(["glib-compile-schemas", "--targetdir", self.env["GSETTINGS_SCHEMA_DIR"],
+                            str(Path(__file__).resolve().parent.parent / "crates/bitter-ui/data")],
+                           check=True)
         self.downloads = directory / "home" / "Fetched"
         (directory / "config" / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/Fetched"\n')
+        if FLATPAK:
+            # `--filesystem=xdg-download` shares a directory that exists.
+            self.downloads.mkdir()
 
     def xdotool(self, *args):
         assert not WAYLAND, f"xdotool {args[0]} needs X11; skip this step on Wayland"
@@ -636,7 +677,7 @@ class Browser:
         binary to print them (`--inspect-profile`). This works while the
         browser runs."""
         try:
-            result = subprocess.run([self.binary, "--inspect-profile", what], env=self.env,
+            result = subprocess.run([*self.program, "--inspect-profile", what], env=self.env,
                                     capture_output=True, text=True, timeout=10)
         except subprocess.TimeoutExpired:
             return None
@@ -909,14 +950,26 @@ def agent_automation(binary, directory, base, launcher):
 
     The harness speaks the control protocol itself, so this checks the
     browser binary alone. With a launcher it also checks the command line
-    and the MCP server against the same browser."""
+    and the MCP server against the same browser.
+
+    With --flatpak the harness is a program on the host that talks to the
+    browser inside the sandbox, through the control directory the browser
+    chooses by itself there, and the launcher runs in another instance of
+    the application."""
     browser = Browser(binary, directory, None)
-    control = directory / "control"
-    env = browser.env | {"BITTER_AGENT_DIR": str(control)}
+    if FLATPAK:
+        control = Path(browser.env["XDG_RUNTIME_DIR"]) / "app" / FLATPAK / "bitter-browser"
+        env = browser.env
+    else:
+        control = directory / "control"
+        env = browser.env | {"BITTER_AGENT_DIR": str(control)}
+    # The runtime has no Xvfb, so the Flatpak is headless on a Broadway
+    # display: input is made by script and GTK chooses the window's size.
+    scripted_input = WAYLAND or bool(FLATPAK)
     page = f"{base}/agent-page"
     with browser.log.open("ab") as log:
         display = [] if WAYLAND else ["--headless"]
-        process = subprocess.Popen([binary, "--automation", *display, "--automation-timezone", "Asia/Tokyo"],
+        process = subprocess.Popen([*browser.program, "--automation", *display, "--automation-timezone", "Asia/Tokyo"],
                                    env=env, stdout=log, stderr=log)
 
     def ready():
@@ -990,12 +1043,17 @@ def agent_automation(binary, directory, base, launcher):
         memory = result("browser.memory")
         assert memory["total_kb"] > 10_000 and len(memory["processes"]) >= 2, memory
         assert [problem["rule"] for problem in result("page.audit")["problems"]] == ["document-language"]
-        size = result("browser.emulate", width=800, height=600)
-        assert (size["width"], size["height"]) == (800, 600), size
-        assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [800, 600]
+        # GTK's Broadway display gives a window only part of the size asked
+        # for (docs/agents.md#headless-mode): there the answer must say what
+        # the page got.
+        width, height = (600, 400) if FLATPAK else (800, 600)
+        size = result("browser.emulate", width=width, height=height)
+        assert FLATPAK or (size["width"], size["height"]) == (width, height), size
+        assert result("page.evaluate", script="[innerWidth, innerHeight]")["value"] == [size["width"], size["height"]]
         # Headless input is real: the page gets trusted events. A window on
-        # Wayland gets input made by script, where only `isTrusted` is false.
-        trusted = "false" if WAYLAND else "true"
+        # Wayland and a Broadway display get input made by script, where only
+        # `isTrusted` is false.
+        trusted = "false" if scripted_input else "true"
         result("page.evaluate", script="(document.body.insertAdjacentHTML('beforeend', '<input id=box>'), "
                "window.seen = [], ['click', 'keydown'].forEach(kind => addEventListener(kind, "
                "event => window.seen.push(kind + ':' + event.isTrusted), true)), 1)")
@@ -1047,8 +1105,10 @@ def agent_automation(binary, directory, base, launcher):
         results["control_socket"] = True
 
         if launcher:
+            command = launcher if FLATPAK else [launcher]
+
             def agent(*words, text=None):
-                done = subprocess.run([launcher, "agent", *words], env=env, input=text, capture_output=True,
+                done = subprocess.run([*command, "agent", *words], env=env, input=text, capture_output=True,
                                       text=True, timeout=60)
                 assert done.returncode == 0, (words, done.stdout, done.stderr)
                 return done.stdout
@@ -1111,7 +1171,7 @@ def agent_automation(binary, directory, base, launcher):
 
             # The same server over HTTP on loopback: nothing without its
             # token, nothing for a page of another site.
-            served = subprocess.Popen([launcher, "agent", "mcp", "--http", "0", "--no-start", "--shared"], env=env,
+            served = subprocess.Popen([*command, "agent", "mcp", "--http", "0", "--no-start", "--shared"], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             try:
                 address = re.fullmatch(r"MCP over HTTP: (http://127\.0\.0\.1:\d+/mcp)\n", served.stderr.readline())
@@ -1151,14 +1211,18 @@ def agent_automation(binary, directory, base, launcher):
                 served.wait()
             results["mcp_over_http"] = True
 
-            # The storage state goes to a file for its owner only, and a
-            # second session beside this one takes it into a profile that
-            # is gone when that session ends.
-            state = directory / "state.json"
+            # The storage state goes to a file for its owner only.
+            state = browser.base / "data" / "state.json" if FLATPAK else directory / "state.json"
             agent("state", "save", str(state))
             assert state.stat().st_mode & 0o777 == 0o600 and json.loads(state.read_text())["version"] == 1
+            results["storage_state_saved"] = True
+
+            # A second session beside this one takes it into a profile
+            # that is gone when that session ends.
+            # A process of the host has no number inside the Flatpak's sandbox.
+            owned = [] if FLATPAK else ["--owner", str(os.getpid())]
             side = json.loads(agent("--session", "side", "start", "--headless", "--temporary",
-                                    "--owner", str(os.getpid()), "--json"))
+                                    *owned, "--json"))
             assert side["started"] and side["profile"] == "Agent temporary", side
             assert "Stored" in agent("--session", "side", "state", "load", str(state))
             sessions = json.loads(agent("sessions", "--json"))["sessions"]
@@ -1178,31 +1242,35 @@ def agent_automation(binary, directory, base, launcher):
                                      f"browsers still running: {alive}") from None
             results["sessions_and_storage_state"] = True
 
-            # A browser whose owner ended stays while a client is still
-            # connected, and ends when that client leaves.
-            owner = subprocess.Popen(["sleep", "2"])
-            heir = json.loads(agent("--session", "heir", "start", "--headless", "--temporary",
-                                    "--owner", str(owner.pid), "--json"))
-            assert heir["started"], heir
-            client = subprocess.Popen([launcher, "agent", "--session", "heir", "mcp", "--no-start", "--shared"],
-                                      env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=subprocess.DEVNULL, text=True)
-            try:
-                client.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                               "params": {"name": "browser_tabs", "arguments": {}}}) + "\n")
-                client.stdin.flush()
-                assert json.loads(client.stdout.readline())["result"]["isError"] is False
-                owner.wait()
-                time.sleep(1.5)
-                sessions = json.loads(agent("sessions", "--json"))["sessions"]
-                assert "heir" in [entry["session"] for entry in sessions], sessions
-            finally:
-                client.stdin.close()
-                client.wait(timeout=30)
-            eventually(lambda: "heir" not in [entry["session"] for entry in
-                                              json.loads(agent("sessions", "--json"))["sessions"]],
-                       "The browser stayed after its last client left")
-            results["owner_hands_over_to_clients"] = True
+            if FLATPAK:
+                skipped_in_flatpak("owner_hands_over_to_clients",
+                                   "the owner is a process of the host, which the sandbox cannot see")
+            else:
+                # A browser whose owner ended stays while a client is still
+                # connected, and ends when that client leaves.
+                owner = subprocess.Popen(["sleep", "2"])
+                heir = json.loads(agent("--session", "heir", "start", "--headless", "--temporary",
+                                        "--owner", str(owner.pid), "--json"))
+                assert heir["started"], heir
+                client = subprocess.Popen([*command, "agent", "--session", "heir", "mcp", "--no-start", "--shared"],
+                                          env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL, text=True)
+                try:
+                    client.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                   "params": {"name": "browser_tabs", "arguments": {}}}) + "\n")
+                    client.stdin.flush()
+                    assert json.loads(client.stdout.readline())["result"]["isError"] is False
+                    owner.wait()
+                    time.sleep(1.5)
+                    sessions = json.loads(agent("sessions", "--json"))["sessions"]
+                    assert "heir" in [entry["session"] for entry in sessions], sessions
+                finally:
+                    client.stdin.close()
+                    client.wait(timeout=30)
+                eventually(lambda: "heir" not in [entry["session"] for entry in
+                                                  json.loads(agent("sessions", "--json"))["sessions"]],
+                           "The browser stayed after its last client left")
+                results["owner_hands_over_to_clients"] = True
 
         # The profile of automation is kept apart: the person's list of
         # profiles does not name it, and their own profile was never opened.
@@ -1220,6 +1288,9 @@ def agent_automation(binary, directory, base, launcher):
         results["quit_removes_the_socket"] = True
     finally:
         if process.poll() is None:
+            if FLATPAK:
+                # Killing the launcher can leave the sandbox running.
+                subprocess.run(["flatpak", "kill", FLATPAK], env=env, capture_output=True, timeout=10)
             process.kill()
             process.wait()
     return results
@@ -2280,7 +2351,7 @@ def benchmark(binary, directory, base, samples):
 
 def engine_versions(browser):
     """The versions of the browser and its libraries, recorded with each run."""
-    info = subprocess.run([browser.binary, "--debug-info"], env=browser.env, capture_output=True,
+    info = subprocess.run([*browser.program, "--debug-info"], env=browser.env, capture_output=True,
                           text=True, timeout=10)
     assert info.returncode == 0, info
     versions = dict(line.rsplit(" ", 1) for line in info.stdout.splitlines())
@@ -2299,13 +2370,45 @@ def x11_only(step, reason, run):
     return skipped_on_wayland(step, reason) if WAYLAND else run()
 
 
+def installed_flatpak():
+    """The scenarios that run against the installed Flatpak."""
+    if not shutil.which("flatpak"):
+        raise SystemExit("flatpak is required")
+    assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use scripts/headless-session.sh"
+    fixture = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+    threading.Thread(target=fixture.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{fixture.server_port}"
+    with tempfile.TemporaryDirectory(prefix="bitter-daily-", ignore_cleanup_errors=True) as root:
+        directory = Path(root)
+        try:
+            print(json.dumps({"engine": engine_versions(Browser(None, directory / "versions", None))}), flush=True)
+            print(json.dumps(agent_automation(None, directory / "agent", base, flatpak_run("bitter-cli"))), flush=True)
+        except Exception:
+            print("HTTP requests:", dict(Fixture.paths), flush=True)
+            for log in directory.glob("*/browser.log"):
+                print(log.read_text(), flush=True)
+            raise
+        finally:
+            fixture.shutdown()
+            fixture.server_close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
+    parser.add_argument("binary", nargs="?", type=lambda value: str(Path(value).resolve()))
+    parser.add_argument("--flatpak", metavar="APP_ID", nargs="?", const=APP_ID,
+                        help="drive the installed Flatpak instead of BINARY, with the scenario "
+                        f"that needs no window (default {APP_ID})")
     parser.add_argument("--launcher", type=Path, help="also test handoff through an installed bitter-cli")
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--benchmark-samples", type=int, default=0)
     args = parser.parse_args()
+    if bool(args.binary) == bool(args.flatpak):
+        parser.error("give BINARY or --flatpak, not both")
+    if args.flatpak:
+        global FLATPAK
+        FLATPAK = args.flatpak
+        return installed_flatpak()
     launcher = args.launcher.resolve() if args.launcher else None
     if launcher and (not launcher.is_file() or not os.access(launcher, os.X_OK)):
         parser.error("--launcher must be an executable file")
