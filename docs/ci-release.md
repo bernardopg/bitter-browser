@@ -21,6 +21,11 @@ Workflows use the automatically supplied, scoped `GITHUB_TOKEN`; no personal acc
 Pull requests into `main` opened by the repository owner from a branch of this repository get auto-merge enabled with a merge commit. Pull requests stacked on another branch do not, because that branch has no required checks and would merge them at once. GitHub merges them only after all required checks pass and the branch is up to date with `main`; draft pull requests, forks and Dependabot are excluded. Disable it for one pull request with `gh pr merge --disable-auto`. Merges made with `GITHUB_TOKEN` start no workflows: GitHub sends no `closed` or `push` event for them, and repository auto-delete skips them. The *Branch cleanup and main verification* workflow (`maintenance.yml`) covers both gaps, because `workflow_run` and `workflow_dispatch` events start workflows even then. When a check workflow of a pull request (*CI*, *CodeQL*, *Dependency review*, *Packages*) completes, its job *Start main workflows after an auto-merge* waits up to five minutes for the merge, starts CI, CodeQL and the *Website* deploy on the merge commit, and deletes the head branch once its tip is on `main` and no open pull request uses it. Every hour, and with `gh workflow run maintenance.yml`, the same workflow deletes the head branch of every merged pull request and starts those workflows for a `main` commit that has no run yet, in case a merge was missed. Merged branches are always deleted, on GitHub and locally; see [AGENTS.md](../AGENTS.md#cleaning-up-merged-branches-project-default).
 
 The auto-merge job uses `pull_request` and matches the reviewed head SHA.
+The repository's Actions policy names the events each workflow may use
+(*Settings → Actions*, or `gh api repos/OWNER/REPO/actions/policies`). A
+workflow whose event the policy does not allow ends with `startup_failure`
+and no log, so change the policy together with the event in the file. That
+stopped auto-merge from 2026-12-17 to 2026-12-22.
 The privileged `workflow_run` exception in maintenance is limited to
 successful runs on same-repository pull requests into the default branch.
 The job rechecks the head SHA and uses only API metadata. Never consume

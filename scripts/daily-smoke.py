@@ -1108,10 +1108,22 @@ def agent_automation(binary, directory, base, launcher):
             command = launcher if FLATPAK else [launcher]
 
             def agent(*words, text=None):
-                done = subprocess.run([*command, "agent", *words], env=env, input=text, capture_output=True,
-                                      text=True, timeout=60)
-                assert done.returncode == 0, (words, done.stdout, done.stderr)
-                return done.stdout
+                if FLATPAK:
+                    # Flatpak's own process in the sandbox keeps the output
+                    # open until the last program there ends, so after
+                    # `start` a pipe would close with the browser only.
+                    with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+                        code = subprocess.run([*command, "agent", *words], env=env, input=text, stdout=out,
+                                              stderr=err, text=True, timeout=60).returncode
+                        out.seek(0)
+                        err.seek(0)
+                        stdout, stderr = out.read(), err.read()
+                else:
+                    done = subprocess.run([*command, "agent", *words], env=env, input=text, capture_output=True,
+                                          text=True, timeout=60)
+                    code, stdout, stderr = done.returncode, done.stdout, done.stderr
+                assert code == 0, (words, stdout, stderr)
+                return stdout
 
             tabs = json.loads(agent("tabs", "--json"))["tabs"]
             assert [tab["url"] for tab in tabs] == [page], tabs
@@ -1177,6 +1189,10 @@ def agent_automation(binary, directory, base, launcher):
                 address = re.fullmatch(r"MCP over HTTP: (http://127\.0\.0\.1:\d+/mcp)\n", served.stderr.readline())
                 assert address, "The MCP server did not say where it listens"
                 token_file = served.stderr.readline().rsplit(" is in ", 1)[1].strip()
+                if FLATPAK:
+                    # The launcher names the file as its sandbox sees it.
+                    assert Path(token_file).parent.parts[-3:] == control.parts[-3:], token_file
+                    token_file = control / Path(token_file).name
                 assert os.stat(token_file).st_mode & 0o777 == 0o600
 
                 def post(message, **headers):
@@ -1287,10 +1303,11 @@ def agent_automation(binary, directory, base, launcher):
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
         results["quit_removes_the_socket"] = True
     finally:
+        if FLATPAK:
+            # Killing a `flatpak run` can leave its sandbox running. This
+            # ends the instances of this session's runtime directory only.
+            subprocess.run(["flatpak", "kill", FLATPAK], env=env, capture_output=True, timeout=10)
         if process.poll() is None:
-            if FLATPAK:
-                # Killing the launcher can leave the sandbox running.
-                subprocess.run(["flatpak", "kill", FLATPAK], env=env, capture_output=True, timeout=10)
             process.kill()
             process.wait()
     return results
