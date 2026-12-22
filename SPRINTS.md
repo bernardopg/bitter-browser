@@ -41,7 +41,8 @@ upgrade keeps a person's data.
 - [x] UI-03.1 — Downloads and uploads through the portal. Done on
   2026-12-22: `portal_downloads` and `portal_file_chooser` in the *Flatpak
   bundle* jobs.
-- [ ] NET-01.1 — Proxy on the Flatpak.
+- [x] NET-01.1 — Proxy on the Flatpak. Done on 2026-12-22: `proxy_modes`
+  in the *Flatpak bundle* jobs.
 
 ## Planned
 

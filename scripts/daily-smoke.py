@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1103,6 +1104,84 @@ def portal_downloads(binary, directory, base, screenshots):
         browser.stop()
     return {"saved_to_the_download_directory": True, "hostile_name_saved_safely": True,
             "saved_to_a_place_chosen_through_the_portal": True, "cancelled_portal_download": True}
+
+
+def proxy_modes(binary, directory, base, screenshots):
+    """The manual proxy carries ordinary and private tabs, its exceptions go
+    past it, and "No proxy" leaves the address in the settings unused
+    (NET-01.1)."""
+    asked = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # A proxy gets the whole address, a site only the path.
+            asked.append(self.path)
+            body = b"<title>Via proxy</title><h1>Via proxy</h1>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_port}"
+
+    @contextmanager
+    def browsing(name, mode, *exceptions):
+        """A browser with a profile of its own: the profile takes the plain
+        settings over once, before its first start."""
+        browser = Browser(binary, directory / name, screenshots)
+        settings = browser.base / "config" / "bitter-browser" / "config.toml"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(f'version = 1\n\n[network]\nproxy = "{mode}"\nproxy_url = "{address}"\n'
+                            f"proxy_ignore = {json.dumps(exceptions)}\n")
+        try:
+            browser.start()
+            time.sleep(1.0)
+            yield browser
+        finally:
+            browser.stop()
+
+    def private_tab(browser):
+        browser.key("ctrl+shift+n")
+        time.sleep(0.8)
+
+    def proxied(browser, uri):
+        browser.enter(uri)
+        eventually(lambda: uri in asked, f"The proxy was not asked for {uri}: {asked}")
+
+    def direct(browser, path):
+        """The site gets the request and the proxy does not."""
+        browser.enter(base + path)
+        eventually(lambda: Fixture.count(path) or base + path in asked, f"{path} was not asked for")
+        assert base + path not in asked, f"{path} went to the proxy"
+
+    try:
+        with browsing("manual", "manual") as browser:
+            # These hosts exist nowhere, so only a proxy can answer.
+            proxied(browser, "http://ordinary.example.test/page")
+            # Loopback is no exception unless the person lists it.
+            proxied(browser, f"{base}/through-the-proxy")
+            private_tab(browser)
+            proxied(browser, "http://private.example.test/page")
+        assert Fixture.count("/through-the-proxy") == 0, "The site was reached past the proxy"
+        with browsing("exceptions", "manual", "127.0.0.1") as browser:
+            direct(browser, "/past-the-proxy")
+            proxied(browser, "http://listed-nowhere.example.test/page")
+            private_tab(browser)
+            direct(browser, "/private-past-the-proxy")
+        with browsing("none", "direct") as browser:
+            direct(browser, "/no-proxy")
+            private_tab(browser)
+            direct(browser, "/private-no-proxy")
+    finally:
+        server.shutdown()
+        server.server_close()
+    return {"manual_proxy": True, "proxy_exceptions": True, "no_proxy": True, "private_tabs_follow": True}
 
 
 def sidebar_organization(binary, directory, base, screenshots):
@@ -2681,6 +2760,7 @@ def installed_flatpak(screenshots):
             print(json.dumps(data_on_disk(None, directory / "disk", base, screenshots)), flush=True)
             print(json.dumps(portal_file_chooser(None, directory / "portal", base, screenshots)), flush=True)
             print(json.dumps(portal_downloads(None, directory / "saved", base, screenshots)), flush=True)
+            print(json.dumps(proxy_modes(None, directory / "proxy", base, screenshots)), flush=True)
         except Exception:
             print("HTTP requests:", dict(Fixture.paths), flush=True)
             for log in directory.glob("*/browser.log"):

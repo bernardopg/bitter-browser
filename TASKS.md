@@ -213,12 +213,19 @@ credentials; private tabs follow it. A browser test routes ordinary and
 private tabs through a loopback proxy and checks the exception list and
 "No proxy".
 
-- [ ] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
+- [x] **NET-01.1 — Proxy on the Flatpak.** The manual proxy and "No proxy"
   on the installed Flatpak. *Done when* the scenario passes in CI.
+  *Evidence:* `proxy_modes` in `scripts/daily-smoke.py --flatpak`, in the
+  *Flatpak bundle* jobs: a manual proxy carries ordinary and private tabs,
+  loopback included, a listed host goes past it, and "No proxy" leaves the
+  stored address unused.
 - [ ] **NET-01.2 — System proxy.** Where the system setting comes from on
   each desktop (GSettings, the portal, the environment) and which of them
   the browser follows, native and Flatpak. *Done when* a test covers the
   sources a test can set and `docs/daily-browsing.md` names the rest.
+  Seen on 2026-12-22: in the Flatpak, "System settings" did not follow
+  `http_proxy`, although the variable reaches the sandbox, while the guide
+  says that the mode follows the environment.
 
 ### OPS-01 — Reproducible packaging
 
