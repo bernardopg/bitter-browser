@@ -104,7 +104,7 @@ if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
-* Tue Dec 22 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.5-1
+* Wed Dec 23 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.5-1
 - Flatpak bundles install on a system without the browser; internal pages no longer stay blank
 
 * Tue Dec 22 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.4-1

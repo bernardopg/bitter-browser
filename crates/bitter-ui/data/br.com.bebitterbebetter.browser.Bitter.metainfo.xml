@@ -110,7 +110,7 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
-    <release version="0.9.5" date="2026-12-22">
+    <release version="0.9.5" date="2026-12-23">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.5</url>
       <description>
         <p>The downloaded Flatpak installs again on systems that do not have the browser yet.</p>
