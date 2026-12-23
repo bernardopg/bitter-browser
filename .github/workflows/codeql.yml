@@ -89,6 +89,16 @@ jobs:
         with:
           languages: rust
           build-mode: none
+          # Statistics about CodeQL's own model of the code: no alert comes
+          # from them.
+          config: |
+            query-filters:
+              - exclude:
+                  id:
+                    - /rust\/diagnostics\/.*-consistency-counts/
+                    - rust/diagnostics/unextracted-elements
+                    - rust/diagnostics/unresolved-macro-calls
+                    - rust/summary/nodes-at-type-path-length-limit
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         env:
           CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: /home/runner/.cache/codeql-rust
