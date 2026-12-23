@@ -528,8 +528,7 @@ mod tests {
 
     fn script(directory: &std::path::Path, body: &str) -> String {
         let path = directory.join("fake-xvfb");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
         path.to_string_lossy().into_owned()
     }
 

@@ -15,20 +15,20 @@ Application ID: `br.com.bebitterbebetter.browser.Bitter`
 | --- | --- | --- | --- |
 | One-line installer | picks the native package below and sets up its repository | — | with the system, as below |
 | AUR | `bitter-browser` (from source), `bitter-browser-bin` (prebuilt), `bitter-browser-git` (main) | Arch Linux, Arch Linux ARM | AUR helper (`yay`, `paru`) |
-| pacman repository | `bitter-browser` for `x86_64` and, after 0.9.3, `aarch64`, signed | Arch Linux, Arch Linux ARM | `pacman -Syu` |
+| pacman repository | `bitter-browser` for `x86_64` and, from 0.9.4, `aarch64`, signed | Arch Linux, Arch Linux ARM | `pacman -Syu` |
 | APT repository | `bitter-browser` for `amd64` and `arm64`, signed | Debian 13 | `apt upgrade` |
 | RPM repository | `bitter-browser` for `x86_64` and `aarch64`, signed | Fedora 44 | `dnf upgrade` |
 | `.deb` | `bitter-browser_X.Y.Z-1_amd64.deb`, `…_arm64.deb` | Debian 13 | `apt upgrade`: the package adds the APT repository |
 | `.rpm` | `bitter-browser-X.Y.Z-1.fc44.x86_64.rpm`, `….aarch64.rpm` and `.src.rpm` | Fedora 44 | `dnf upgrade`: the package adds the RPM repository |
-| Flatpak repository | `br.com.bebitterbebetter.browser.Bitter` for `x86_64` and `aarch64`, signed, after 0.9.3 | GNOME 51 runtime | `flatpak update` |
-| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | `flatpak update`: after 0.9.3 the bundle names the Flatpak repository |
+| Flatpak repository | `br.com.bebitterbebetter.browser.Bitter` for `x86_64` and `aarch64`, signed, from 0.9.4 | GNOME 51 runtime | `flatpak update` |
+| Flatpak bundle | `bitter-browser-X.Y.Z-x86_64.flatpak`, `…-aarch64.flatpak` | GNOME 51 runtime | `flatpak update`: from 0.9.4 the bundle names the Flatpak repository |
 | Portable archive | `bitter-browser-X.Y.Z-linux-x86_64.tar.xz`, `…-linux-aarch64.tar.xz` | Debian 13 | download the new release |
 | Source | `bitter-browser-X.Y.Z.tar.gz` | — | — |
 
 Every release asset has a SHA-256 checksum in `bitter-browser-X.Y.Z-sha256.txt`
 and a GitHub build provenance attestation. The release also carries an SPDX
 SBOM, the release `PKGBUILD`, `install.sh` and the pacman signing key. From
-the release after 0.9.3, a `.flatpak-build.txt` file beside each Flatpak
+0.9.4, a `.flatpak-build.txt` file beside each Flatpak
 bundle names [what it was built with](#what-a-flatpak-bundle-was-built-with).
 
 ## Supported systems
@@ -38,7 +38,7 @@ The native packages use the distribution's GTK 4 (4.14 or newer), libadwaita
 for the prebuilt binaries. The `.deb`, the `.rpm`, the Flatpak bundle and the
 portable archive are built for x86-64 and, since version 0.8.0, for 64-bit
 ARM (aarch64). The Arch Linux packages and the pacman repository are for
-both from the release after 0.9.3.
+both from 0.9.4.
 
 Which of these the project supports, what "supported" promises, and the
 CI job behind each row is the [support contract](support.md#matrix). This
@@ -47,7 +47,7 @@ table repeats its state and adds the channel to choose.
 | Distribution | Recommended channel | State in the support contract |
 | --- | --- | --- |
 | Arch Linux (x86-64) | pacman repository, or the AUR's `bitter-browser` or `bitter-browser-bin` | Supported |
-| Arch Linux ARM (aarch64) | the same, from the release after 0.9.3 | Supported from that release |
+| Arch Linux ARM (aarch64) | the same, from 0.9.4 | Supported from 0.9.4 |
 | Debian 13 (trixie) | APT repository | Supported, x86-64 and aarch64 |
 | Ubuntu 26.04 LTS | APT repository | Supported, x86-64 and aarch64; the installed `.deb` also passes the whole smoke test in CI |
 | Linux Mint 23 | APT repository | Supported, x86-64 |
@@ -123,7 +123,7 @@ sudo pacman -Syu bitter-browser
 
 On Arch Linux ARM the repository is `[bitter-browser-aarch64]`: write that
 name in the third command. The key and the address are the same. It starts
-with the release after 0.9.3.
+with 0.9.4.
 
 Compare the fingerprint `pacman-key` prints with the one above before you sign
 the key.
@@ -221,7 +221,7 @@ and Slowroll were not tried; the installer uses the portable archive there.
 
 ### Flatpak
 
-From the release after 0.9.3 there is a signed repository, and `flatpak
+From 0.9.4 there is a signed repository, and `flatpak
 update` updates the browser with your other Flatpaks:
 
 ```sh

@@ -198,13 +198,11 @@ mod tests {
     use super::*;
     use crate::client::testing::FakeBrowser;
     use serde_json::Value;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     fn script(directory: &Path, body: &str) -> PathBuf {
         let path = directory.join("fake-browser");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
         path
     }
 

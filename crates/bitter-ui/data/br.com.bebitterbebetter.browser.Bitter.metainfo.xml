@@ -110,6 +110,27 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.4" date="2026-12-22">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.4</url>
+      <description>
+        <p>The Flatpak, openSUSE Tumbleweed and Arch Linux ARM now get updates from signed repositories, and clearing browsing data no longer leaves site names behind.</p>
+        <p xml:lang="pt-BR">O Flatpak, o openSUSE Tumbleweed e o Arch Linux ARM agora recebem atualizações de repositórios assinados, e limpar os dados de navegação não deixa mais nomes de sites para trás.</p>
+        <ul>
+          <li>Drop-down lists show the colors of the site, so white text on a dark page can be read</li>
+          <li xml:lang="pt-BR">Listas suspensas mostram as cores do site, e o texto branco em páginas escuras fica legível</li>
+          <li>The Elements panel shows the whole HTML of the page, in color and indented</li>
+          <li xml:lang="pt-BR">O painel Elementos mostra o HTML completo da página, colorido e indentado</li>
+          <li>Bitter DevTools is tidier, its letters are no longer cut at the top, and the Console shows groups and tables</li>
+          <li xml:lang="pt-BR">O Bitter DevTools está mais organizado, as letras não são mais cortadas no topo e o Console mostra grupos e tabelas</li>
+          <li>Clear Browsing Data removes cached files for every time range</li>
+          <li xml:lang="pt-BR">Limpar os dados de navegação remove os arquivos em cache em qualquer período</li>
+          <li>Automation tools outside the Flatpak can drive the browser inside it</li>
+          <li xml:lang="pt-BR">Ferramentas de automação fora do Flatpak controlam o navegador dentro dele</li>
+          <li>Uninstalling on Arch Linux no longer removes other repositories from pacman.conf</li>
+          <li xml:lang="pt-BR">Desinstalar no Arch Linux não remove mais outros repositórios do pacman.conf</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.3" date="2026-12-18">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.3</url>
       <description>
