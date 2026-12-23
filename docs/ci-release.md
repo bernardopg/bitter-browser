@@ -30,8 +30,9 @@ not know counts as code.
   alone is found the same night, not in the pull request. GitHub sends the
   failure of a scheduled run to the owner. To check every package before a
   merge: `gh workflow run packages.yml --ref BRANCH`.
-- **The Flatpak of a pull request is optimized less** (`BITTER_QUICK_BUILD` of
-  `packaging/linux/build-flatpak.sh`), unless the pull request changes how
+- **The Flatpak of a pull request is a quick build** (`BITTER_QUICK_BUILD` of
+  `packaging/linux/build-flatpak.sh`): it is optimized less and uses the
+  OpenSSL of the runtime instead of building the bundled one, unless the pull request changes how
   packages are made. `gh workflow run packages.yml --ref BRANCH -f quick=true`
   runs that shorter check by hand.
 - **The tests run side by side.** `scripts/run-tests.sh` starts them in five
