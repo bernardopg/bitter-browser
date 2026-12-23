@@ -47,6 +47,10 @@ uninstall, targets.**
   2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`.
 - [x] DEV-08.7 — Every panel on real sites (owner request). Done on
   2026-12-22: a review on 16 sites and the tests its task names.
+- [x] OPS-06.1 — Faster checks (owner request). Done on 2026-12-22: the
+  measured runs in its task. Closes OPS-06.
+- [ ] DEV-08.8 — What the review of the panels left (owner request).
+- [ ] SEC-08.3 — A removed profile stays removed (owner request).
 - [ ] Release 0.9.4. M3 review.
 
 ## Planned

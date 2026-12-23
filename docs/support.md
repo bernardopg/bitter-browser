@@ -23,10 +23,11 @@ It is **supported** when all of these hold:
    distribution and architecture, checks its files and version
    (`packaging/linux/test-install.sh`), starts the browser, and the
    [sandbox probe](sandbox.md) finds every layer on every web process
-   (`packaging/linux/probe-in-container.sh`). This runs on every pull
-   request that changes more than documentation and on every release;
-   *Packages result* is a required check, and a release is not published
-   when one of its jobs fails.
+   (`packaging/linux/probe-in-container.sh`). This runs every night when
+   `main` has changed, on every pull request that changes how packages are
+   made, and on every release ([what runs
+   when](ci-release.md#what-runs-when)). A release is not published when
+   one of its jobs fails.
 3. The distribution keeps WebKitGTK, GTK and libadwaita up to date with
    security fixes, as a maintained release of that distribution does.
 

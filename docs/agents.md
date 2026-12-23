@@ -1195,7 +1195,7 @@ give them to a container that runs the browser, not to one that also
 holds something else worth protecting.
 
 Continuous integration runs the smoke test with the headless browser for
-every pull request.
+every pull request that changes code.
 
 ### Other ways that were looked at
 
