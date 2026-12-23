@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.9.4
+Version:        0.9.5
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -104,6 +104,9 @@ if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Wed Dec 23 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.5-1
+- Flatpak bundles install on a system without the browser; internal pages no longer stay blank
+
 * Tue Dec 22 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.4-1
 - Signed repositories for openSUSE, Arch Linux ARM and the Flatpak; clearing data leaves no site names; automation reaches the Flatpak
 

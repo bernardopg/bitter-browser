@@ -110,6 +110,19 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.5" date="2026-12-23">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.5</url>
+      <description>
+        <p>The downloaded Flatpak installs again on systems that do not have the browser yet.</p>
+        <p xml:lang="pt-BR">O Flatpak baixado volta a ser instalado em sistemas que ainda não têm o navegador.</p>
+        <ul>
+          <li>The Flatpak bundles are signed, and the installer accepts them on a new system</li>
+          <li xml:lang="pt-BR">Os pacotes Flatpak são assinados, e o instalador os aceita em um sistema novo</li>
+          <li>Bookmarks, History and the New Tab page no longer stay blank at times</li>
+          <li xml:lang="pt-BR">Favoritos, Histórico e a página Nova aba não ficam mais em branco às vezes</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.4" date="2026-12-22">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.4</url>
       <description>
