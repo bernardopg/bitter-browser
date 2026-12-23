@@ -11,6 +11,12 @@ on:
   schedule:
     - cron: '11 5 * * *'
   workflow_dispatch:
+    inputs:
+      quick:
+        description: Only what a pull request that changes code runs
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       ref:
@@ -60,6 +66,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
+          QUICK: ${{ inputs.quick }}
         run: |
           build=true full=true
           if [ "$EVENT" = pull_request ]; then
@@ -69,8 +76,10 @@ jobs:
             full=$(sed -n 's/^packages=//p' "$RUNNER_TEMP/changes")
           elif [ "$EVENT" = schedule ]; then
             # Nothing to do on a day without a merge.
-            passed=$(gh run list --workflow packages.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+            passed=$(gh run list --workflow packages.yml --commit "$GITHUB_SHA" --event schedule --status success --json databaseId --jq length)
             [ "$passed" = 0 ] || build=false
+          elif [ "$QUICK" = true ]; then
+            full=false
           fi
           x86='{"arch": "x86_64", "runner": "ubuntu-26.04"}'
           arm='{"arch": "aarch64", "runner": "ubuntu-26.04-arm"}'
@@ -112,7 +121,8 @@ jobs:
           scripts/ci-apt-install.sh desktop-file-utils appstream shellcheck
           desktop-file-validate "crates/bitter-ui/data/$APP_ID.desktop"
           appstreamcli validate --no-net "crates/bitter-ui/data/$APP_ID.metainfo.xml"
-          shellcheck -s sh scripts/install.sh scripts/render-icons.sh scripts/ci-apt-install.sh packaging/*/*.sh \
+          shellcheck -s sh scripts/install.sh scripts/render-icons.sh scripts/ci-apt-install.sh \
+            scripts/ci-changes.sh scripts/run-tests.sh packaging/*/*.sh \
             packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
       - name: Create the source archive
         env:
@@ -354,6 +364,8 @@ jobs:
       - name: Build the bundle with the network off
         # OPS-01.3: also records the commits of the runtime, the SDK and its
         # Rust extension beside the bundle.
+        env:
+          BITTER_QUICK_BUILD: ${{ needs.changes.outputs.full != 'true' && '1' || '' }}
         run: packaging/linux/build-flatpak.sh "$VERSION" out
       - name: Use the previous release
         # OPS-01.1: a profile of the previous release, which the bundle of

@@ -30,10 +30,14 @@ not know counts as code.
   alone is found the same night, not in the pull request. GitHub sends the
   failure of a scheduled run to the owner. To check every package before a
   merge: `gh workflow run packages.yml --ref BRANCH`.
+- **The Flatpak of a pull request is optimized less** (`BITTER_QUICK_BUILD` of
+  `packaging/linux/build-flatpak.sh`), unless the pull request changes how
+  packages are made. `gh workflow run packages.yml --ref BRANCH -f quick=true`
+  runs that shorter check by hand.
 - **The tests run side by side.** `scripts/run-tests.sh` starts them in five
   processes, each with a headless session, and fails if a test ran in none.
 - **The Ubuntu packages come from a cache** (`.github/actions/native-packages`),
-  because the mirror took up to nine minutes for them. The jobs that make
+  because the mirror took up to nine minutes for them, and dpkg installs them. The jobs that make
   packages for people do not use it, nor any cache of compiled code.
 - Only runs on `main` write the caches of compiled code. Pull requests read
   them.

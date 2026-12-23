@@ -9,6 +9,9 @@
 # in .github/workflows/packages.yml. WORK_DIR (default: the current
 # directory) gets the build, the repository and flatpak-builder's state.
 #
+# BITTER_QUICK_BUILD=1 optimizes the browser less, for a check that throws the
+# bundle away: about half the time. Never for a bundle people get.
+#
 # OUT_DIR gets the bundle and, beside it, a .flatpak-build.txt file with the
 # commit of everything from Flathub that took part.
 set -eu
@@ -21,6 +24,20 @@ app_id=br.com.bebitterbebetter.browser.Bitter
 manifest=$root/flatpak/$app_id.json
 arch=$(flatpak --default-arch)
 bundle=$out/bitter-browser-$version-$arch.flatpak
+
+if [ "${BITTER_QUICK_BUILD:-}" = 1 ]; then
+    # Beside the manifest, whose sources are relative to it.
+    python3 - "$manifest" "$root/flatpak/.quick.json" <<'PY'
+import json, sys
+
+with open(sys.argv[1], encoding="utf-8") as file:
+    manifest = json.load(file)
+manifest["build-options"]["env"]["CARGO_PROFILE_RELEASE_OPT_LEVEL"] = "1"
+with open(sys.argv[2], "w", encoding="utf-8") as file:
+    json.dump(manifest, file)
+PY
+    manifest=$root/flatpak/.quick.json
+fi
 
 builder() {
     flatpak-builder --user --disable-rofiles-fuse --force-clean \
@@ -39,7 +56,7 @@ python3 "$root/scripts/check-flatpak-sources.py"
 mkdir -p "$out" "$work"
 builder --download-only
 
-set -- env BITTER_BUILD_WITHOUT_NETWORK=1 sh "$0" "$version" "$out" "$work"
+set -- env BITTER_BUILD_WITHOUT_NETWORK=1 BITTER_QUICK_BUILD="${BITTER_QUICK_BUILD:-}" sh "$0" "$version" "$out" "$work"
 if [ "${GITHUB_ACTIONS:-}" = true ] && ! unshare --map-current-user --net true 2>/dev/null; then
     # Ubuntu runners can restrict unprivileged user namespaces. Only the
     # new namespace uses sudo; the build runs as the runner's user.
