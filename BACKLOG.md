@@ -260,11 +260,6 @@ engine's minor version changes.
   profile in place for the lifetime of the test process
   (`test_support::web_profile_dir`). This also protects pending bubblewrap
   mounts of `mediakeys/v1` after a window closes (2026-12-16).
-- A removed profile's data folder can come back right after the removal,
-  probably written by that same network process; what is set aside covers
-  the cache only. Seen once on 2026-12-22 on a loaded machine
-  (`profiles_are_separate_and_can_be_created_switched_renamed_and_removed`),
-  not in five runs after it. SEC-08.3 deals with it.
 - WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
   process when a Web Inspector is still opening (shown, not yet docked
   or in its window) as its page's web process is ended and the page is

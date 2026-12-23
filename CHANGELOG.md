@@ -74,6 +74,8 @@ All notable changes to Bitter Browser are documented here. The format follows
   been changed, it removed everything after it.
 - *Clear Browsing Data* removes cached files for every time range. For any
   range but "All time", the cache stayed on disk.
+- The website data of a removed profile stays removed. The engine could
+  write some of it again just after the removal.
 - *Clear Browsing Data* leaves no addresses behind. The site icons, the list
   of sites that asked for HTTPS only and the storage directory of an open
   site kept the names of visited sites, and tracking prevention noted the

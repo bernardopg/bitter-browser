@@ -179,6 +179,19 @@ impl Profile {
         set_cache_aside(cache, id)
     }
 
+    /// Removes the website data of a removed profile when it came back:
+    /// WebKit's network process keeps the session of a closed window for a
+    /// while and can write to its directory again (2026-12-22). Whether
+    /// there was any. The cache stays: see [`Profile::remove_named_at`].
+    /// The profile must not be listed any more.
+    pub fn remove_data_written_again_at(data: &Path, id: &str) -> Result<bool, ProfileError> {
+        let directory = data.join(PROFILE_DIR).join("profiles").join(id);
+        if !valid_profile_id(id) || id == DEFAULT_PROFILE || !directory.exists() {
+            return Ok(false);
+        }
+        remove_directory(&directory).map(|()| true)
+    }
+
     /// Removes what [`Profile::remove_named_at`] set aside in browsers
     /// that have ended, and what their network process wrote again for
     /// the profiles they removed. Run it before a profile is opened.
@@ -846,6 +859,18 @@ mod tests {
         let again = removed.join(format!("{}.p-work.2", std::process::id()));
         assert_eq!(tree(&again), ["web", "web/WebKitCache"]);
         assert_eq!(tree(&aside), ["web", "web/WebKitCache"]);
+        // Website data that came back goes at once.
+        let written = data.join("bitter-browser/profiles/p-work/web");
+        fs::create_dir_all(&written).unwrap();
+        fs::write(written.join("observations.db"), b"site").unwrap();
+        assert!(Profile::remove_data_written_again_at(&data, "p-work").unwrap());
+        assert!(!written.parent().unwrap().exists());
+        assert!(!Profile::remove_data_written_again_at(&data, "p-work").unwrap());
+        fs::create_dir_all(data.join("bitter-browser/web")).unwrap();
+        for id in [DEFAULT_PROFILE, "..", ""] {
+            assert!(!Profile::remove_data_written_again_at(&data, id).unwrap());
+        }
+        assert!(data.join("bitter-browser/web").exists());
         // While this browser runs, nothing is removed.
         fs::create_dir_all(cache.join("bitter-browser/profiles/p-work/web/WebKitCache")).unwrap();
         fs::create_dir_all(data.join("bitter-browser/profiles/p-work/web")).unwrap();
