@@ -9,6 +9,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- The Flatpak bundle of a release, and the installer with `--method
+  flatpak`, install on a system that does not have the browser. Flatpak
+  refused the bundles of 0.9.4 there, because they name the signed
+  repository but had no signature of their own. Updating from an older
+  Flatpak and installing from the repository worked.
 - *Bookmarks*, *History* and the New Tab page no longer stay blank at times
   when their list changes several times while they load.
 

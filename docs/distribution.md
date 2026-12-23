@@ -236,6 +236,9 @@ repository, so it updates too:
 flatpak install --user ./bitter-browser-X.Y.Z-x86_64.flatpak
 ```
 
+The bundles of 0.9.4 are an exception: without a signature of their own,
+they install only over an older version. Install 0.9.4 from the repository.
+
 **If you have the Flatpak of 0.9.3 or older**, it names no repository. Run
 the one-line installer with `--method flatpak` once. By hand, uninstall it
 and install from the address above; your profile stays. If you install a
@@ -520,7 +523,9 @@ nothing ([what runs when](ci-release.md#what-runs-when)). The final
    release and uses it; the new one must open that profile.
    `packaging/linux/test-flatpak-update.sh` serves both from a repository
    signed for the test: `flatpak update` must take the older bundle to the
-   newer one, and must refuse another key.
+   newer one, and must refuse another key. It also signs the new bundle as a
+   release does and installs it on a system without the browser. The bundle
+   the job keeps has no signature; the *Release* workflow signs it.
 6. **verify-linux**, **verify-rpm** and **verify-arch** start as soon as
    their own artifacts are ready. Each distribution and architecture
    installs once with `test-install.sh`. From that image,

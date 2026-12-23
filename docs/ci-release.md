@@ -138,7 +138,9 @@ signature check. A job that still fails on a mirror is rerun with
    workflow) builds the source archive, the `.deb`, portable archive, `.rpm`,
    Arch packages, signed pacman repository and Flatpak bundle, installs each
    package on its distributions and drives the installed browser.
-   *publish* generates an SPDX SBOM and a checksum file, attests build
+   *publish* signs the Flatpak
+   bundles and installs each one from nothing
+   (`packaging/linux/sign-flatpak-bundle.sh`), generates an SPDX SBOM and a checksum file, attests build
    provenance for every asset and publishes the release with the notes from
    `CHANGELOG.md` and `packaging/release-install-notes.md`, then verifies the
    published checksums and attestations. *repositories* (the

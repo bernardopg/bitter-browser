@@ -1,6 +1,7 @@
 #!/bin/sh
-# Checks that `flatpak update` takes an installed bundle to the next one
-# from a signed repository (DIST-06.3), and that nothing unsigned gets in.
+# Checks that a bundle installs on a system that never had the browser, that
+# `flatpak update` takes an installed bundle to the next one from a signed
+# repository (DIST-06.3), and that nothing unsigned gets in.
 #
 # Usage: packaging/linux/test-flatpak-update.sh OLD_BUNDLE NEW_BUNDLE
 #
@@ -67,6 +68,22 @@ commit_of() { ostree rev-parse --repo="$work/www/flatpak" "app/$app_id/$(flatpak
 signed_only() {
     ! flatpak remotes --user --columns=options | grep -q no-gpg-verify || fail "$1: updates are not checked against the key"
 }
+
+# The new bundle as the release makes it, on a system without the browser.
+# The release of 0.9.4 published one that only installed over an older one.
+use unsigned-bundle
+cp "$new" "$work/release.flatpak"
+if install_app "$work/release.flatpak" 2> "$work/unsigned"; then
+    fail "a bundle that names a key was installed without a signature"
+fi
+grep -q 'no signatures found' "$work/unsigned" || fail "$(cat "$work/unsigned")"
+BITTER_TEST_BUNDLE_KEY="$key" BITTER_TEST_BUNDLE_URL="$url" \
+    sh "$here/sign-flatpak-bundle.sh" "$work/release.flatpak" > "$work/sign.log" 2>&1 || fail "$(cat "$work/sign.log")"
+use fresh
+install_app "$work/release.flatpak"
+signed_only "a new installation"
+echo "The signed bundle installs on a system without the browser"
+new=$work/release.flatpak
 
 # The older bundle as one that names the repository, as the releases do.
 publish "$old" "$key"

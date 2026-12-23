@@ -97,6 +97,17 @@ jobs:
           cp scripts/install.sh dist/install.sh
           cp packaging/arch/bitter-browser-packages.asc dist/
           ls -la dist
+      - name: Sign the Flatpak bundles
+        # Here and not where they are built: no code of a dependency runs in
+        # this job. A bundle that a new installation refuses stops the
+        # release before anything is published.
+        env:
+          REPOSITORY_GPG_PRIVATE_KEY: ${{ secrets.REPOSITORY_GPG_PRIVATE_KEY }}
+          REPOSITORY_GPG_FINGERPRINT: ${{ secrets.REPOSITORY_GPG_FINGERPRINT }}
+          REPOSITORY_GPG_PASSPHRASE: ${{ secrets.REPOSITORY_GPG_PASSPHRASE }}
+        run: |
+          scripts/ci-apt-install.sh -qq --no-install-recommends flatpak ostree gnupg
+          packaging/linux/sign-flatpak-bundle.sh dist/*.flatpak
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
