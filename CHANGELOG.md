@@ -7,6 +7,14 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Flatpak bundle of a release, and the installer with `--method
+  flatpak`, install on a system that does not have the browser. Flatpak
+  refused the bundles of 0.9.4 there, because they name the signed
+  repository but had no signature of their own. Updating from an older
+  Flatpak and installing from the repository worked.
+
 ## [0.9.4] - 2026-12-22
 
 ### Added

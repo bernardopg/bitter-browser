@@ -394,6 +394,11 @@ release and installs from them on Debian, Ubuntu, Fedora and openSUSE. The
   *Repositories* workflow publishes the repository with each release and
   installs from it; its first run is the next release, and the first update
   between two published releases the one after that.
+  *Corrected after 0.9.4 (2026-12-22):* the repository worked, but a system
+  without the browser refused the bundle of the release itself, because only
+  the repository's commit was signed. The checks had always installed the
+  bundle over an older one. The *Release* workflow now signs the bundles and
+  installs each from nothing before it publishes.
 
 ### DIST-07 — Arch Linux on aarch64
 

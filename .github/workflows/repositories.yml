@@ -58,7 +58,7 @@ jobs:
         run: |
           scripts/ci-apt-install.sh -qq --no-install-recommends apt-utils createrepo-c rpm gnupg rsync flatpak ostree
           shellcheck -s sh packaging/linux/publish-repositories.sh packaging/linux/build-update-repositories.sh \
-            packaging/linux/build-flatpak-repository.sh
+            packaging/linux/build-flatpak-repository.sh packaging/linux/repository-key.sh
       - name: Publish
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -150,7 +150,13 @@ jobs:
             exit 0
           fi
           flatpak uninstall --user -y --noninteractive "$APP_ID"
-          flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
+          if [ "$previous" = 0.9.4 ]; then
+            # Its bundle has no signature and only installs over an older
+            # one, which is how people got it.
+            gh release download v0.9.3 --dir previous --pattern "bitter-browser-0.9.3-${{ matrix.arch }}.flatpak"
+            flatpak install --user -y --noninteractive "previous/bitter-browser-0.9.3-${{ matrix.arch }}.flatpak"
+          fi
+          flatpak install --user -y --noninteractive --or-update "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $previous"
           flatpak update --user -y --noninteractive "$APP_ID"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
