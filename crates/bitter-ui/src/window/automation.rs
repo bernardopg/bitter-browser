@@ -809,6 +809,7 @@ impl Browser {
                 level,
                 text: clip(&text),
                 source: clip(&place),
+                ..Default::default()
             });
             true
         });
@@ -870,15 +871,7 @@ impl Browser {
                     sent.push_back((word("method"), word("url"), body));
                     return;
                 }
-                let level = message["level"]
-                    .as_str()
-                    .filter(|level| ["log", "info", "warn", "error", "debug"].contains(level))
-                    .unwrap_or("log");
-                console.console.push(ConsoleMessage {
-                    level: level.to_owned(),
-                    text: clip(message["text"].as_str().unwrap_or("")),
-                    source: clip(message["source"].as_str().unwrap_or("")),
-                });
+                console.console.push(ConsoleMessage::reported(&message));
             });
 
         // Requests.

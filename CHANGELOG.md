@@ -44,7 +44,14 @@ All notable changes to Bitter Browser are documented here. The format follows
   sheets, such as YouTube, and lists the ones that win first. It stopped
   after 3,000 rules and could leave them out.
 - The Console applies the format marks of `console.log`, such as `%s` and
-  `%c`, instead of showing them.
+  `%c`, instead of showing them. The colors of `%c` are shown where they can
+  be read.
+- The Console lists what a page writes with `console.group`,
+  `console.table`, `console.assert`, `console.count`, `console.time`,
+  `console.dir` and `console.trace`. They were missing. Groups can be
+  closed, and tables have columns.
+- *Rules* lists the rules inside `@container` and `@scope` that are for the
+  element, instead of saying that some rules are missing.
 - An edit in *Elements* is no longer lost when the dock changes size before
   the page answers.
 - An empty field or a wrong selector in *Elements* is no longer listed as an
