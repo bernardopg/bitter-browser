@@ -451,12 +451,14 @@ In continuous integration:
   (Weston) and under Broadway, with both reports as an artifact.
 - *Packages*, jobs *verify-linux*, *verify-rpm* and *verify-arch*: `probe-in-container.sh` for every native
   package on its distributions and both architectures, with the report in
-  the job summary and as an artifact. It is part of the required
-  *Packages result*.
+  the job summary and as an artifact. These jobs run every night, for a
+  release and on pull requests that change how packages are made ([what
+  runs when](ci-release.md#what-runs-when)).
 - *Packages*, job *Flatpak bundle*: the probe with `--flatpak` on the
   installed bundle, on x86-64 and aarch64, both on Ubuntu 26.04 runners
-  (Flatpak 1.16), with the report in the job summary and as an artifact. It is part of the required *Packages
-  result*.
+  (Flatpak 1.16), with the report in the job summary and as an artifact.
+  The x86-64 bundle is built and probed on every pull request that changes
+  code, as part of the required *Packages result*.
 - *Packages*, job *smoke*: the page boundaries in
   `scripts/daily-smoke.py`, and the probe on the installed `.deb` on the
   Ubuntu runner itself.

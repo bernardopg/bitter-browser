@@ -66,19 +66,20 @@ belongs. The rules that hold for every task:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked
 cargo audit                      # needs cargo-audit installed
-scripts/headless-session.sh -- cargo test --workspace --locked
+scripts/run-tests.sh             # every test, in parallel processes
 ```
 
 - Coverage has floors per crate in `scripts/coverage-floors.json`, checked in
   CI by `scripts/check-coverage.py lcov.info`. Measure locally with
-  `scripts/headless-session.sh -- cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`
+  `scripts/run-tests.sh --coverage lcov.info`
   (with `GTK_A11Y=none GDK_BACKEND=x11 GSK_RENDERER=cairo`). After adding
   tests, raise the floors with `--update`; never lower one without saying
   why in the pull request. See [docs/coverage.md](docs/coverage.md).
 
 - WebKit tests need a display and a session bus. Run them through
   `scripts/headless-session.sh`, as CI does, never through a bare
-  `xvfb-run -a dbus-run-session`. See
+  `xvfb-run -a dbus-run-session`. `scripts/run-tests.sh` starts five such
+  sessions, one for each part of the suite. See
   [Display tests](#display-tests-headless-session).
 - Tests that create GTK or WebKit objects or use the global GLib main context
   are `#[gtk4::test]` functions that hold `test_support::gtk_lock()`. They
@@ -291,7 +292,7 @@ the merge, both on GitHub and locally, together with any worktree that holds
 it. Never keep merged branches around.
 
 - GitHub: the *Branch cleanup and main verification* workflow
-  (`.github/workflows/maintenance.yml`) runs every hour and deletes the head
+  (`.github/workflows/maintenance.yml`) runs every six hours and deletes the head
   branch of every merged pull request, unless an open pull request still
   uses it or it has commits that are not on `main`. It is the safety net,
   not the plan. Run it at once with `gh workflow run maintenance.yml`, or
@@ -322,8 +323,10 @@ The full guide is [docs/distribution.md](docs/distribution.md).
   belongs to another product, so never reuse it.
 - Packaging lives in `packaging/` (`linux/`, `debian/`, `rpm/`, `arch/`,
   `arch-bin/`) and the root `PKGBUILD` (`-git`). The *Packages* workflow
-  builds and installs every format on every pull request that changes more
-  than documentation, the website or the brand book, and its *Packages
+  builds and installs every format every night, for a release and on the
+  pull requests that change how packages are made; other changes of the code
+  build and drive the x86-64 Flatpak
+  ([what runs when](docs/ci-release.md#what-runs-when)). Its *Packages
   result* job is a required check;
   run the same scripts locally in Docker containers (examples in the guide).
 - A version bump also changes `packaging/arch-bin/PKGBUILD` and

@@ -10,7 +10,9 @@
 //! past what it holds, and the lines of the input line stay in the panel.
 use super::panel_list::{RowList, copy_text, save_text, thousands, time_of_day};
 use super::*;
-use crate::webview::agent_log::{AgentLog, CAPACITY, ConsoleMessage, clip};
+use crate::webview::agent_log::{
+    AgentLog, CAPACITY, ConsoleKind, ConsoleMessage, ConsoleStyle, clip,
+};
 
 /// The function that describes the input line's values and lists the
 /// properties of its objects, in the page's main world.
@@ -107,6 +109,11 @@ pub(super) struct Line {
     pub handle: Option<u64>,
     /// What tells the lines of the input line apart; 0 for a message.
     pub key: u64,
+    pub kind: ConsoleKind,
+    /// The numbers of the page's groups the line is in, outermost first.
+    pub groups: Vec<u64>,
+    /// How the page wants parts of the text to look.
+    pub styles: Vec<ConsoleStyle>,
 }
 
 impl Line {
@@ -119,17 +126,36 @@ impl Line {
             time,
             first: number,
             last: number,
-            expanded: false,
+            // A table shows its rows, and a group what is in it, at once.
+            expanded: matches!(
+                message.kind,
+                ConsoleKind::Table
+                    | ConsoleKind::Group {
+                        collapsed: false,
+                        ..
+                    }
+            ),
             depth: 0,
             handle: None,
             key: 0,
+            kind: message.kind,
+            groups: message.groups,
+            styles: message.styles,
         }
     }
 
-    /// Whether the line can show more: an object's properties, or the
-    /// rest of a text over several lines, such as an error's stack.
+    /// The number of the group the line is the title of.
+    fn group(&self) -> Option<u64> {
+        match self.kind {
+            ConsoleKind::Group { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether the line can show more: an object's properties, the
+    /// messages of a group, or the rest of a text over several lines, such as an error's stack.
     pub fn expandable(&self) -> bool {
-        self.handle.is_some() || self.text.contains('\n')
+        self.handle.is_some() || self.group().is_some() || self.text.contains('\n')
     }
 
     /// Counts `message` in this line when it repeats the line's message
@@ -139,6 +165,9 @@ impl Line {
             || self.level != message.level
             || self.text != message.text
             || self.source != message.source
+            || self.kind != message.kind
+            || self.groups != message.groups
+            || self.styles != message.styles
         {
             return false;
         }
@@ -151,10 +180,16 @@ impl Line {
     /// The line as *Copy All* and *Save as Text* write it.
     pub fn written(&self) -> String {
         let mut out = format!(
-            "{} [{}] {}{}",
+            "{} [{}] {}{}{}",
             time_of_day(self.time),
             self.level,
-            "  ".repeat(self.depth.into()),
+            "  ".repeat(self.groups.len() + usize::from(self.depth)),
+            // The columns of a table line up below each other.
+            if self.kind == ConsoleKind::Table {
+                "\n"
+            } else {
+                ""
+            },
             self.text
         );
         if !self.source.is_empty() {
@@ -173,6 +208,8 @@ impl Line {
 struct Filter {
     levels: Cell<u8>,
     text: RefCell<String>,
+    /// The groups that are closed. A search looks into them too.
+    closed: RefCell<HashSet<u64>>,
 }
 
 impl Filter {
@@ -182,10 +219,13 @@ impl Filter {
             return false;
         }
         let text = self.text.borrow();
-        text.is_empty()
-            || [&line.level, &line.text, &line.source]
-                .iter()
-                .any(|field| field.to_lowercase().contains(text.as_str()))
+        if text.is_empty() {
+            let closed = self.closed.borrow();
+            return closed.is_empty() || !line.groups.iter().any(|group| closed.contains(group));
+        }
+        [&line.level, &line.text, &line.source]
+            .iter()
+            .any(|field| field.to_lowercase().contains(text.as_str()))
     }
 }
 
@@ -211,6 +251,8 @@ pub(super) struct Console {
     keys: Cell<u64>,
     /// Whether the page holds objects the input line described.
     objects: Cell<bool>,
+    /// Draws the page's colors again when the theme changes.
+    theme: RefCell<Option<glib::SignalHandlerId>>,
 }
 
 impl Console {
@@ -238,6 +280,13 @@ impl Console {
                     false
                 };
                 if !grouped {
+                    if let ConsoleKind::Group {
+                        id,
+                        collapsed: true,
+                    } = message.kind
+                    {
+                        self.filter.closed.borrow_mut().insert(id);
+                    }
                     added.push(Line::new(number, message, time));
                 }
             }
@@ -259,11 +308,19 @@ impl Console {
     /// Removes the lines of messages the recorder no longer holds.
     fn trim(&self, oldest: u64) {
         let mut gone = 0;
-        while self.list.get(gone).is_some_and(|line| line.last < oldest) {
+        let mut opened = false;
+        while let Some(line) = self.list.get(gone).filter(|line| line.last < oldest) {
+            // Without its title, nothing could open a closed group.
+            if let Some(group) = line.group() {
+                opened |= self.filter.closed.borrow_mut().remove(&group);
+            }
             gone += 1;
         }
         if gone > 0 {
             self.list.store.splice(0, gone, &[] as &[glib::Object]);
+        }
+        if opened {
+            self.list.refilter();
         }
         if let Some(mut line) = self.list.get(0)
             && line.first < oldest
@@ -281,6 +338,7 @@ impl Console {
         let pushed = self.log.console.pushed();
         self.mark.set(pushed);
         self.next.set(pushed);
+        self.filter.closed.borrow_mut().clear();
         self.list.store.remove_all();
         self.release();
         self.show_state();
@@ -323,6 +381,9 @@ impl Console {
             depth: 0,
             handle,
             key: self.new_key(),
+            kind: ConsoleKind::Message,
+            groups: Vec::new(),
+            styles: Vec::new(),
         }
     }
 
@@ -339,7 +400,7 @@ impl Console {
     }
 
     /// Shows or hides more of the line at `index` of the list: the whole
-    /// text, or the properties of its object, which the page lists when
+    /// text, the messages of its group, or the properties of its object, which the page lists when
     /// the line opens.
     pub fn toggle(self: &Rc<Self>, index: u32) {
         let Some(mut line) = self.list.get(index) else {
@@ -347,6 +408,17 @@ impl Console {
         };
         line.expanded = !line.expanded;
         self.list.replace(index, line.clone());
+        if let Some(group) = line.group() {
+            let mut closed = self.filter.closed.borrow_mut();
+            if line.expanded {
+                closed.remove(&group);
+            } else {
+                closed.insert(group);
+            }
+            drop(closed);
+            self.list.refilter();
+            return;
+        }
         let Some(handle) = line.handle else {
             return;
         };
@@ -414,6 +486,9 @@ impl Console {
             depth: parent.depth.saturating_add(1),
             handle,
             key: self.new_key(),
+            kind: ConsoleKind::Message,
+            groups: Vec::new(),
+            styles: Vec::new(),
         };
         let mut lines = Vec::new();
         match answer
@@ -496,21 +571,44 @@ impl Console {
 
 impl Drop for Console {
     fn drop(&mut self) {
+        if let Some(theme) = self.theme.take() {
+            adw::StyleManager::default().disconnect(theme);
+        }
         self.release();
     }
 }
 
+/// Where a message comes from, as a row has room for it: the file's name
+/// with the line and column of `address:line:column`.
+fn short_source(source: &str) -> String {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let mut address = source;
+    let mut numbers = 0;
+    while numbers < 2
+        && let Some((rest, number)) = address.rsplit_once(':')
+        && digits(number)
+        // A port ends the host, not the file.
+        && rest.split("://").nth(1).is_some_and(|rest| rest.contains('/'))
+    {
+        address = rest;
+        numbers += 1;
+    }
+    let name = super::panels::file_name(address);
+    let name = name.split('?').next().unwrap_or_default();
+    format!("{name}{}", &source[address.len()..])
+}
+
 /// The widgets of a row, made once and filled for each line it shows: the
-/// level's icon, the expander, the message, the repeat count, the source
-/// and the time. A click on the source opens Debug of `view`.
+/// level's icon, the expander, the message, the repeat count and the
+/// source. A click on the source opens Debug of `view`.
 fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     row.add_css_class("devtools-row");
     let icon = gtk4::Image::builder()
-        .pixel_size(16)
-        .width_request(16)
+        .pixel_size(12)
+        .width_request(12)
         .valign(gtk4::Align::Start)
-        .margin_top(2)
+        .margin_top(3)
         .build();
     let expander = gtk4::Button::builder()
         .icon_name("pan-end-symbolic")
@@ -544,7 +642,7 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     let source_text = gtk4::Label::builder()
         .xalign(1.0)
         .ellipsize(gtk4::pango::EllipsizeMode::Middle)
-        .max_width_chars(36)
+        .max_width_chars(28)
         .build();
     source_text.add_css_class("caption");
     let source = gtk4::Button::builder()
@@ -554,24 +652,22 @@ fn row_setup(item: &gtk4::ListItem, view: &Weak<TabView>) {
     source.add_css_class("flat");
     source.add_css_class("devtools-source");
     let tab = view.clone();
-    let location = source_text.clone();
+    let shown = item.downgrade();
     source.connect_clicked(move |_| {
         if let Some(view) = tab.upgrade()
             && let Some(panels) = view.panels.borrow().as_ref()
         {
-            super::panels::debug::open(&panels.stack, &location.text());
+            let line = shown.upgrade().and_then(|item| item.item());
+            let source = line.map(|line| super::panel_list::row::<Line>(&line).source);
+            super::panels::debug::open(&panels.stack, &source.unwrap_or_default());
         }
     });
-    let time = gtk4::Label::builder().valign(gtk4::Align::Start).build();
-    time.add_css_class("caption");
-    time.add_css_class("numeric");
     for widget in [
         icon.upcast_ref::<gtk4::Widget>(),
         expander.upcast_ref(),
         message.upcast_ref(),
         count.upcast_ref(),
         source.upcast_ref(),
-        time.upcast_ref(),
     ] {
         row.append(widget);
     }
@@ -587,23 +683,22 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         child = widget.next_sibling();
         parts.push(widget);
     }
-    let [icon, expander, message, count, source, time] = parts.as_slice() else {
+    let [icon, expander, message, count, source] = parts.as_slice() else {
         return;
     };
-    let (Some(icon), Some(expander), Some(message), Some(count), Some(source), Some(time)) = (
+    let (Some(icon), Some(expander), Some(message), Some(count), Some(source)) = (
         icon.downcast_ref::<gtk4::Image>(),
         expander.downcast_ref::<gtk4::Button>(),
         message.downcast_ref::<gtk4::Label>(),
         count.downcast_ref::<gtk4::Label>(),
         source.downcast_ref::<gtk4::Button>(),
-        time.downcast_ref::<gtk4::Label>(),
     ) else {
         return;
     };
     let Some(source_text) = source.child().and_downcast::<gtk4::Label>() else {
         return;
     };
-    row.set_margin_start(INDENT * i32::from(line.depth));
+    row.set_margin_start(INDENT * (i32::from(line.depth) + line.groups.len() as i32));
     let (name, class) = level_icon(&line.level).unzip();
     let colored = class.filter(|class| *class == "error" || *class == "warning");
     // Only what changes: a change of style class restyles the row.
@@ -624,11 +719,12 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         icon.set_icon_name(name);
     }
     // A property has no level: its slot goes, and the tree's indent shows
-    // where it belongs.
-    icon.set_visible(line.depth == 0);
+    // where it belongs. The expander takes the slot of a level without an
+    // icon, so that what is in a group starts right of the group's title.
+    let expandable = line.expandable();
+    icon.set_visible(line.depth == 0 && (name.is_some() || !expandable));
     // A line of a tree keeps the expander's place when it has nothing to
     // show, so that the names of one object line up.
-    let expandable = line.expandable();
     expander.set_visible(expandable || line.depth > 0);
     expander.set_opacity(if expandable { 1.0 } else { 0.0 });
     expander.set_sensitive(expandable);
@@ -651,22 +747,32 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     // An object's line keeps one line: its properties are the rows below.
     if line.expanded && line.handle.is_none() {
         message.set_label(&line.text);
-        message.set_wrap(true);
+        // A row of a table stays on one line, so that its columns line up.
+        let table = line.kind == ConsoleKind::Table;
+        message.set_wrap(!table);
         message.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-        message.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+        message.set_ellipsize(if table {
+            gtk4::pango::EllipsizeMode::End
+        } else {
+            gtk4::pango::EllipsizeMode::None
+        });
     } else {
         message.set_label(first_line);
         message.set_wrap(false);
         message.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     }
-    message.set_tooltip_text(Some(&format!("{word}: {}", line.text)));
+    message.set_attributes(attributes(line, adw::StyleManager::default().is_dark()).as_ref());
+    message.set_tooltip_text(Some(&format!(
+        "{} · {word}: {}",
+        time_of_day(line.time),
+        line.text
+    )));
     count.set_visible(line.count > 1);
     count.set_label(&thousands(line.count));
     source.set_visible(!line.source.is_empty());
-    source_text.set_label(&line.source);
+    source_text.set_label(&short_source(&line.source));
     source.set_tooltip_text(Some(&source_tip(&line.source)));
     source.update_property(&[gtk4::accessible::Property::Label(&source_tip(&line.source))]);
-    time.set_label(&time_of_day(line.time));
     let mut name = format!("{word}: {first_line}");
     if line.count > 1 {
         name.push_str(&format!(", {} times", line.count));
@@ -682,6 +788,115 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
         });
     }
     item.set_accessible_label(&name);
+}
+
+/// The least contrast a page's color must have with what is behind it:
+/// WCAG's for large text and parts of controls. The text keeps the panel's
+/// color below that.
+const LEAST_CONTRAST: f64 = 3.0;
+
+/// The WCAG contrast of two opaque colors.
+fn contrast(one: &gtk4::gdk::RGBA, other: &gtk4::gdk::RGBA) -> f64 {
+    let luminance = |color: &gtk4::gdk::RGBA| {
+        let part = |value: f32| {
+            let value = f64::from(value);
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(color.red()) + 0.7152 * part(color.green()) + 0.0722 * part(color.blue())
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// How a line's text looks beyond its level: what the page asked for with
+/// `%c`, the title of a group and the column names of a table in bold.
+fn attributes(line: &Line, dark: bool) -> Option<gtk4::pango::AttrList> {
+    use gtk4::pango;
+    let list = pango::AttrList::new();
+    let mut any = false;
+    let mut add = |mut attribute: pango::Attribute, from: usize, to: usize| {
+        attribute.set_start_index(from as u32);
+        attribute.set_end_index(to as u32);
+        list.insert(attribute);
+        any = true;
+    };
+    let bold = || pango::AttrInt::new_weight(pango::Weight::Bold).upcast();
+    match line.kind {
+        ConsoleKind::Message => {}
+        ConsoleKind::Table => add(bold(), 0, line.text.find('\n').unwrap_or(line.text.len())),
+        ConsoleKind::Group { .. } => add(bold(), 0, line.text.len()),
+    }
+    // Pango counts bytes, scripts UTF-16 units.
+    let byte = |unit: usize| {
+        let mut units = 0;
+        line.text
+            .char_indices()
+            .find(|(_, letter)| {
+                let here = units >= unit;
+                units += letter.len_utf16();
+                here
+            })
+            .map_or(line.text.len(), |(at, _)| at)
+    };
+    let opaque = |css: &str| {
+        gtk4::gdk::RGBA::parse(css)
+            .ok()
+            .filter(|color| color.alpha() > 0.99)
+    };
+    let channel = |value: f32| (value * 65535.0) as u16;
+    for style in &line.styles {
+        let (from, to) = (byte(style.from), byte(style.to));
+        if from >= to {
+            continue;
+        }
+        let shade = if dark { 0.114 } else { 1.0 };
+        let list_color = gtk4::gdk::RGBA::new(shade, shade, shade, 1.0);
+        let text_shade = if dark { 1.0 } else { 0.0 };
+        let text_color = gtk4::gdk::RGBA::new(text_shade, text_shade, text_shade, 1.0);
+        let color = opaque(&style.color);
+        let background = opaque(&style.background);
+        // A pair the page chose counts as a pair; a color alone is read on
+        // the list, and a background alone behind the list's text.
+        let readable = contrast(
+            &color.unwrap_or(text_color),
+            &background.unwrap_or(list_color),
+        ) >= LEAST_CONTRAST;
+        if readable {
+            if let Some(color) = color {
+                let [r, g, b] = [color.red(), color.green(), color.blue()].map(channel);
+                add(pango::AttrColor::new_foreground(r, g, b).upcast(), from, to);
+            }
+            if let Some(color) = background {
+                let [r, g, b] = [color.red(), color.green(), color.blue()].map(channel);
+                add(pango::AttrColor::new_background(r, g, b).upcast(), from, to);
+            }
+        }
+        if style.bold {
+            add(bold(), from, to);
+        }
+        if style.italic {
+            add(
+                pango::AttrInt::new_style(pango::Style::Italic).upcast(),
+                from,
+                to,
+            );
+        }
+        if style.underline {
+            add(
+                pango::AttrInt::new_underline(pango::Underline::Single).upcast(),
+                from,
+                to,
+            );
+        }
+        if style.strikethrough {
+            add(pango::AttrInt::new_strikethrough(true).upcast(), from, to);
+        }
+    }
+    any.then_some(list)
 }
 
 /// The tooltip of a source: what a click does, and what it cannot do.
@@ -802,7 +1017,21 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
         web: view.web.downgrade(),
         keys: Cell::new(1),
         objects: Cell::new(false),
+        theme: RefCell::default(),
     });
+    let weak = Rc::downgrade(&console);
+    let theme = adw::StyleManager::default().connect_dark_notify(move |_| {
+        if let Some(console) = weak.upgrade() {
+            for index in 0..console.list.store.n_items() {
+                if let Some(line) = console.list.get(index)
+                    && !line.styles.is_empty()
+                {
+                    console.list.replace(index, line);
+                }
+            }
+        }
+    });
+    console.theme.replace(Some(theme));
 
     // The filter.
     let weak = Rc::downgrade(&console);
@@ -1193,7 +1422,229 @@ mod tests {
             level: level.into(),
             text: text.into(),
             source: "https://example.test/app.js:3:7".into(),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_source_is_short_in_its_row() {
+        for (source, short) in [
+            ("https://site.test/js/app.js?v=3:12:7", "app.js:12:7"),
+            ("https://site.test/:5964:54528", "site.test:5964:54528"),
+            ("http://127.0.0.1:8080/a.js:3:1", "a.js:3:1"),
+            ("http://127.0.0.1:8080/", "127.0.0.1:8080"),
+            ("https://site.test/app.js:9", "app.js:9"),
+            ("", ""),
+        ] {
+            assert_eq!(short_source(source), short, "{source}");
+        }
+    }
+
+    /// Sites style their messages with `%c` and place values with `%s`.
+    #[gtk4::test]
+    fn a_message_places_its_values_and_leaves_its_styles_out() {
+        let f = Fixture::new();
+        let site = Server::start(|_| {
+            page(
+                "Format",
+                &[],
+                r#"<script>
+                console.log("%cStop!%c now", "color: red; font-size: 40px", "");
+                console.log("%s has %d items, %f%% %o", "Cart", "3.9", 1.5, {a: 1}, "rest");
+                console.log("100%", 5);
+                console.log("%s and %s", "one");
+                console.log("alone %c");
+                console.log(1, "%s", 2);
+                </script>"#,
+            )
+        });
+        f.load(&site.base, "Format");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        view.web.reload();
+        assert!(wait_until(WAIT, || texts(&console).len() == 6));
+        assert_eq!(
+            texts(&console),
+            [
+                "Stop! now",
+                r#"Cart has 3 items, 1.5% {"a":1} rest"#,
+                "100% 5",
+                "one and %s",
+                "alone %c",
+                "1 %s 2",
+            ]
+        );
+    }
+
+    /// DEV-08.8: groups fold, a table has columns, a failed assertion is an
+    /// error, `%c` colors its part of the text, and counters and timers
+    /// are listed.
+    #[gtk4::test]
+    fn groups_tables_assertions_and_styles_are_shown() {
+        let f = Fixture::new();
+        f.window.window.set_size_request(1200, 900);
+        let site = Server::start(|head| {
+            let script = if head.starts_with("GET /blank ") {
+                ""
+            } else {
+                r#"
+                console.group("Cart of %s", "Ann");
+                console.log("three items");
+                console.groupCollapsed("Prices");
+                console.log("one price");
+                console.groupEnd();
+                console.warn("slow");
+                console.groupEnd();
+                console.log("outside");
+                console.table([{ name: "Ann", age: 31 }, { name: "Bartholomew", city: "Recife" }]);
+                console.table([{ name: "Ann", age: 31 }], ["age"]);
+                console.table(["x", [1, 2]]);
+                console.table(new Map([["k", 1]]));
+                console.table("plain");
+                console.assert(1 === 1, "never");
+                console.assert(false, "%d left", 3);
+                console.assert(false);
+                console.log("%cé Stop!%c now", "color: #fff; background: red; font-weight: bold", "color: #fefefe");
+                console.count(); console.count("a"); console.count();
+                console.time("t"); console.timeEnd("t"); console.timeEnd("t");
+                function outer() { console.trace("here"); }
+                outer();
+                console.dir({ a: 1 });
+                "#
+            };
+            page("Groups", &[], &format!("<script>{script}</script>"))
+        });
+        f.load(&format!("{}/blank", site.base), "Groups");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        let console = console_of(&view);
+        view.web.load_uri(&site.base);
+        assert!(
+            wait_until(WAIT, || texts(&console).last().map(String::as_str)
+                == Some(r#"{"a":1}"#)),
+            "{:?}",
+            texts(&console)
+        );
+        let shown = texts(&console);
+        assert_eq!(
+            shown[..13],
+            [
+                "Cart of Ann",
+                "three items",
+                "Prices",
+                "slow",
+                "outside",
+                "(index)  name         age  city\n0        Ann          31\n1        Bartholomew       Recife",
+                "(index)  age\n0        31",
+                "(index)  0  1  Value\n0              x\n1        1  2",
+                "(index)  Key  Value\n0        k    1",
+                "plain",
+                "Assertion failed: 3 left",
+                "Assertion failed",
+                "é Stop! now",
+            ]
+        );
+        assert_eq!(shown[13..16], ["default: 1", "a: 1", "default: 2"]);
+        assert!(
+            shown[16].starts_with("t: ") && shown[16].ends_with(" ms"),
+            "{shown:?}"
+        );
+        assert!(shown[17].starts_with("here\nouter@"), "{shown:?}");
+        assert_eq!(shown.len(), 19, "{shown:?}");
+        let lines = console.list.visible();
+        assert_eq!(
+            lines[..5]
+                .iter()
+                .map(|line| (line.groups.len(), line.expanded, line.expandable()))
+                .collect::<Vec<_>>(),
+            [
+                (0, true, true),
+                (1, false, false),
+                (1, false, true),
+                (1, false, false),
+                (0, false, false)
+            ]
+        );
+        assert_eq!(lines[10].level, "error");
+        assert!(
+            lines.iter().all(|line| line.source.starts_with(&site.base)),
+            "{lines:?}"
+        );
+        assert!(lines[5].written().contains("[log] \n(index)"));
+
+        // The rows: a group's messages are indented below its title, and a
+        // table shows every row.
+        assert!(wait_until(WAIT, || drawn(&console).len() >= 13));
+        let row = |text: &str| row_starting(&console, text);
+        assert_eq!(row("Cart of Ann").margin_start(), 0);
+        assert_eq!(row("slow").margin_start(), INDENT);
+        assert!(message_of(&row("(index)  name")).label().contains("Recife"));
+        console
+            .list
+            .view
+            .scroll_to(0, gtk4::ListScrollFlags::NONE, None);
+        screenshot("console-groups-light");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        screenshot("console-groups-dark");
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
+
+        // Opening the closed group shows its message; closing the outer one
+        // hides all it holds. A search finds what a closed group hides.
+        expander_of(&row("Prices")).emit_clicked();
+        assert!(wait_until(WAIT, || texts(&console)[3] == "one price"));
+        assert!(wait_until(WAIT, || drawn(&console).iter().any(|row| {
+            message_of(row).label() == "one price" && row.margin_start() == 2 * INDENT
+        })));
+        expander_of(&row("Cart of Ann")).emit_clicked();
+        assert!(wait_until(WAIT, || texts(&console)[1] == "outside"));
+        let search: gtk4::SearchEntry = first(&page_of(&view));
+        search.set_text("price");
+        assert!(wait_until(WAIT, || texts(&console) == ["Prices", "one price"]));
+        search.set_text("");
+        assert!(wait_until(WAIT, || texts(&console)
+            .get(1)
+            .map(String::as_str)
+            == Some("outside")));
+        console.clear();
+        assert!(console.filter.closed.borrow().is_empty());
+        super::super::panels::close_panels(&view);
+    }
+
+    #[gtk4::test]
+    fn a_style_of_the_page_is_used_where_it_can_be_read() {
+        let style = |color: &str, background: &str| ConsoleStyle {
+            from: 1,
+            to: 3,
+            color: color.into(),
+            background: background.into(),
+            ..Default::default()
+        };
+        let drawn = |style: ConsoleStyle, dark: bool| {
+            let mut line = Line::new(0, message("log", "é😀b"), 0);
+            line.styles = vec![style];
+            attributes(&line, dark).map(|list| list.to_str().to_string())
+        };
+        // The part is one letter of two UTF-16 units and four bytes.
+        assert_eq!(
+            drawn(style("red", ""), false).unwrap(),
+            "2 6 foreground #ffff00000000"
+        );
+        // White text needs its dark background, or a dark theme.
+        assert_eq!(drawn(style("white", ""), false), None);
+        assert!(drawn(style("white", ""), true).is_some());
+        assert!(
+            drawn(style("white", "black"), false)
+                .unwrap()
+                .contains("background")
+        );
+        // Yellow behind white text cannot be read; nor what is no color.
+        assert_eq!(drawn(style("", "yellow"), true), None);
+        assert_eq!(drawn(style("url(x)", "var(--a)"), false), None);
+        let mut bold = style("", "");
+        bold.bold = true;
+        bold.to = 900;
+        assert_eq!(drawn(bold, false).unwrap(), "2 7 weight bold");
     }
 
     #[test]
@@ -2330,6 +2781,7 @@ mod tests {
                     level: "log".into(),
                     text: format!("pushed {number}"),
                     source: String::new(),
+                    ..Default::default()
                 });
             }
             console.refresh();

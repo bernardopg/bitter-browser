@@ -323,25 +323,32 @@ other lists follow them with DEV-04.1 and DEV-05.1.
 
 | Density | List row (minimum) | Data text | Panel toolbar (minimum) | Waterfall bar |
 | --- | --- | --- | --- | --- |
-| Comfortable | 32 px | Monospace at 100% (19 px line) | 40 px | 6 px |
-| Compact | 28 px | Monospace at 100% | 36 px | 4 px |
-| Ultra Compact | 24 px | Monospace at 92% (17 px line) | 32 px, buttons 26 px as in the header bar | 4 px |
+| Comfortable | 22 px | 12 px | 28 px, buttons 22 px | 6 px |
+| Compact | 20 px | 12 px | 26 px, buttons 22 px | 4 px |
+| Ultra Compact | 18 px | 12 px | 24 px, buttons 20 px | 4 px |
+
+One size of text serves everything in the dock, tabs and buttons included:
+82% of the interface's, rounded to whole pixels (12 px at the default
+11 pt), so it follows the font size of the desktop. **Never give text in
+the dock a fraction of a pixel.** GTK's GPU renderers cut the top row of
+pixels off the letters at some fractional sizes, such as 13.49 px, which
+the earlier 92% gave (found on 2026-12-22 on Hyprland). The headless tests
+use the cairo renderer, which does not show it;
+`text_of_the_developer_tools_has_a_whole_number_of_pixels` checks the size.
 
 - Lists are `GtkColumnView` with `.data-table` (2 px above and below each
   cell, 6 px at the sides); the row height comes from `min-height`, never
   from a fixed height, so larger text makes rows taller.
-- 24 px is the floor: WCAG 2.2 asks for 24 px targets (2.5.8), and a row
-  is a target.
-- The steps follow the tab list (38, 31 and 26 px) a little lower, since a
-  panel shows many more rows than a sidebar.
+- The rows are lower than those of the sidebar (38, 31 and 26 px), as in
+  the tools of other browsers: a panel shows many more of them. They are
+  below the 24 px of WCAG 2.2 (2.5.8); the lists also work with the
+  keyboard. The owner asked for the smaller sizes on 2026-12-22.
 
 ```css
-.devtools-list > listview > row { min-height: 32px; }
-.density-compact .devtools-list > listview > row { min-height: 28px; }
-.density-ultra-compact .devtools-list > listview > row { min-height: 24px; }
-.density-ultra-compact .devtools-list .monospace {
-  font-size: calc(var(--monospace-font-size) * 0.92);
-}
+.devtools { font-size: round(0.82em, 1px); --monospace-font-size: 1em; }
+.devtools-list > listview > row { min-height: 22px; }
+.density-compact .devtools-list > listview > row { min-height: 20px; }
+.density-ultra-compact .devtools-list > listview > row { min-height: 18px; }
 ```
 
 ### Empty states

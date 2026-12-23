@@ -10,11 +10,12 @@ the shortcut again to cancel.
 Enable developer tools in **Preferences → Advanced**. Open a web page,
 then press **Ctrl+K** and choose **Open Bitter DevTools**. The browser
 remembers the last panel. In a narrow dock, use the menu in place of the
-tabs. Drag the divider to resize the dock, or use **Move Inspector to the
-Other Side** to place it below or beside the page.
+tabs. Drag the divider to resize the dock. The button beside the close
+button, or **Move Inspector to the Other Side**, places it below or beside
+the page.
 
-Open the tools **before** reloading the page. Turn on **Preserve log** if
-the action you are investigating navigates away. Closing the dock ends
+Open the tools **before** reloading the page. Turn on **Preserve log** in
+Console or Network if the action you are investigating navigates away. Closing the dock ends
 recording in an ordinary tab. Switching panels keeps the filters and logs.
 
 ## Debug
@@ -141,6 +142,7 @@ page starts again. The list shows 200 children of an element at a time
 2. In **Rules**, look for declarations that compete. A line through a
    declaration means it lost. A stripe on the left means only some parts
    of a shorthand lost. Select a declaration to edit an inline override.
+   The rule that wins comes first, and the inline style comes before all.
 3. Check **Computed** for the value the browser actually uses. An inline
    change can still lose to an important declaration. The minus button
    removes the inline declaration, not the rule in the stylesheet.
@@ -163,6 +165,10 @@ Reload to discard style edits.
 
 ## Compare CSS rules
 
+**Rules** lists every rule that is for the selected element now, the ones
+that win first. That includes rules in `@media`, `@supports`, `@layer`,
+`@container` and `@scope` whose conditions hold.
+
 Clear the checkbox beside a declaration in **Rules** to disable it in
 the live stylesheet. This affects every element matching that rule.
 Check it again to restore the original value and `!important` priority.
@@ -182,8 +188,8 @@ declaration; equal values alone do not prove where a style came from.
 
 ## Pick a color
 
-Press the pencil beside a color declaration in **Rules**. The color strip
-below the toolbar shows a swatch and red, green, blue and alpha sliders.
+Click a color declaration in **Rules**. The color strip below the toolbar
+shows a swatch and red, green, blue and alpha sliders.
 Moving a slider updates the draft value only. **Apply** writes it as an
 inline style; **Cancel** restores the previous value and leaves the page
 unchanged.
@@ -234,8 +240,8 @@ empty grid tracks have no numbered box. Overflow is clipped at the edges.
 
 ## Inspect the layout on the page
 
-In **Elements**, select a container and turn on the grid icon at the end
-of the style toolbar. Scroll the page or resize the window. The overlay
+In **Elements**, select a container and turn on the grid icon beside the
+selector. Scroll the page or resize the window. The overlay
 follows the current selector and lets clicks reach the page. Change the
 selector to compare another container without closing the tool.
 
@@ -267,7 +273,22 @@ part of the browser, not an element inserted into the page.
 ## Follow a request from Console to Network
 
 **Ctrl+Shift+J** opens **Console**. Filter by message or source. Repeated
-messages have a count. Expand a long message to read it in full. To check
+messages have a count. A source is the file, the line and the column; hover
+over it for the whole address, and over a message for its time. The format
+marks of `console.log` (`%s`, `%d`, `%i`, `%f`, `%o`, `%O` and `%c`) are
+applied. Of the styles of `%c`, the colors, bold, italic and lines are
+shown; a color that could not be read on the panel is left out. Expand a
+long message to read it in full.
+
+`console.group` starts a group: its messages are indented below its title,
+and the arrow beside the title hides and shows them. A search also finds
+messages in a closed group. `console.table` shows an array or an object in
+columns, up to 200 rows and 20 columns. A failed `console.assert` is an
+error. `console.count`, `console.time`, `console.dir` and `console.trace`
+are listed as messages. `console.clear` does not empty the panel; use
+**Clear**.
+
+To check
 the selected example from the page itself, enter
 `document.querySelector('#go')?.offsetWidth`. In this example it returns
 `62`. The Console runs JavaScript in the page, so only run code you trust.
@@ -276,7 +297,8 @@ the selected example from the page itself, enter
 
 **Ctrl+Shift+E** opens **Network**. Reload, filter by part of a URL and
 select a row. Turn on **Details**. In the example, `/data` returned HTTP
-200. Open **Response** to check that it returned the expected JSON, not
+200. The list names a request by its file; hover over the name for the
+address. Open **Response** to check that it returned the expected JSON, not
 an HTML error page with a successful status. Use **Payload** for the
 submitted data, **Headers** for redirects and **Timing** for delays.
 
@@ -290,8 +312,10 @@ Restore **No throttling**, turn off **Offline** and clear any blocks when done.
 
 ## Check what the site saved
 
-Press **Shift+F9** for **Storage**. Choose cookies, local storage or
-session storage. Select a row, change its value and press **Save**. To
+Press **Shift+F9** for **Storage**. Choose cookies, local storage, session
+storage or IndexedDB at the top; the first three say how many entries they
+hold. Select a row, change its value in the fields below the list and press
+**Save**. To
 verify a local storage edit, read the same key in Console, for example
 `localStorage.getItem('theme')`. Cookie flags such as `HttpOnly` explain
 why a cookie visible here might not appear in `document.cookie`.

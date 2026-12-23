@@ -1,4 +1,5 @@
 //! Read-only, paged IndexedDB browser for the top document.
+use super::super::storage_panel::StoragePage;
 use super::*;
 use crate::i18n::tr;
 use std::cell::Cell;
@@ -126,13 +127,24 @@ impl BrowserState {
     }
 }
 
-pub(super) fn install(view: &Rc<TabView>, page: &gtk4::Box, regular: &gtk4::Box) {
-    let bar = toolbar();
+/// Adds IndexedDB to the Storage panel, as one more of its areas.
+pub(super) fn install(view: &Rc<TabView>, storage: &StoragePage) {
+    let page = &storage.page;
     let toggle = gtk4::ToggleButton::with_label(tr("IndexedDB"));
+    toggle.add_css_class("flat");
     toggle.set_widget_name("indexed-toggle");
-    bar.append(&toggle);
-    let controls = toolbar();
-    bar.append(&controls);
+    toggle.set_group(
+        storage
+            .areas
+            .first_child()
+            .and_downcast::<gtk4::ToggleButton>()
+            .as_ref(),
+    );
+    storage.areas.append(&toggle);
+    let controls = gtk4::Box::new(gtk4::Orientation::Horizontal, 3);
+    storage
+        .bar
+        .insert_child_after(&controls, storage.areas.next_sibling().as_ref());
     let (scroll, text) = output();
     text.set_widget_name("indexed-records");
     let state = Rc::new(BrowserState {
@@ -170,8 +182,6 @@ pub(super) fn install(view: &Rc<TabView>, page: &gtk4::Box, regular: &gtk4::Box)
             }
         });
     }
-    page.append(&scrolling(&bar));
-    page.append(regular);
     page.append(&scroll);
     controls.set_visible(false);
     scroll.set_visible(false);
@@ -201,9 +211,11 @@ pub(super) fn install(view: &Rc<TabView>, page: &gtk4::Box, regular: &gtk4::Box)
             s.load(0);
         }
     });
-    let regular = regular.clone();
+    let own = storage.own.clone();
     toggle.connect_toggled(move |t| {
-        regular.set_visible(!t.is_active());
+        for part in &own {
+            part.set_visible(!t.is_active());
+        }
         controls.set_visible(t.is_active());
         state.reset();
         scroll.set_visible(t.is_active());

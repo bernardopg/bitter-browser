@@ -33,7 +33,7 @@ fn declaration(
     important: bool,
     key: &gtk4::Entry,
     value: &gtk4::Entry,
-    names: &gtk4::SizeGroup,
+    names: Option<&gtk4::SizeGroup>,
 ) -> gtk4::Button {
     let suffix = if important { " !important" } else { "" };
     let caption = format!("{name}: {raw}{suffix}");
@@ -41,19 +41,26 @@ fn declaration(
     let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let property = label(name, "monospace");
     property.add_css_class("css-name");
-    property.set_width_chars(15);
-    property.set_max_width_chars(30);
-    names.add_widget(&property);
+    // A table of its own for the computed values; a rule reads as it is
+    // written, each value right after its name.
+    if let Some(names) = names {
+        property.set_width_chars(15);
+        property.set_max_width_chars(30);
+        names.add_widget(&property);
+    } else {
+        property.set_text(&format!("{name}:"));
+        property.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+    }
     line.append(&property);
     if let Ok(color) = gtk4::gdk::RGBA::parse(raw) {
         let chip = gtk4::DrawingArea::builder()
-            .content_width(14)
-            .content_height(14)
+            .content_width(11)
+            .content_height(11)
             .valign(gtk4::Align::Center)
             .build();
         chip.set_widget_name("css-swatch");
         chip.set_draw_func(move |_, cr, _, _| {
-            cr.rectangle(0.5, 0.5, 13., 13.);
+            cr.rectangle(0.5, 0.5, 10., 10.);
             cr.set_source_rgba(
                 color.red().into(),
                 color.green().into(),
@@ -198,6 +205,15 @@ fn layout_map(layout: &Value, bounds: &Value) -> Option<gtk4::Box> {
     Some(group)
 }
 
+/// A length with one decimal at most; anything else as it is. The field
+/// has the exact value while it is edited.
+fn rounded(length: &str) -> String {
+    match length.strip_suffix("px").map(str::parse::<f64>) {
+        Some(Ok(pixels)) => format!("{}px", (pixels * 10.).round() / 10.),
+        _ => length.to_owned(),
+    }
+}
+
 fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
     let layout = &data["layout"];
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -206,10 +222,12 @@ fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
     page.set_margin_end(6);
     let field = |name: String, shown: &Value, css: &Value, layer: &str| {
         let raw = string(css).to_owned();
-        let display = string(shown).to_owned();
+        let display = rounded(string(shown));
+        // Room for all the digits of a tall page: 11795.2px.
+        let width = display.chars().count().clamp(5, 12) as i32;
         let entry = gtk4::Entry::builder()
-            .width_chars(5)
-            .max_width_chars(6)
+            .width_chars(width)
+            .max_width_chars(width.max(6))
             .has_frame(false)
             .text(&display)
             .build();
@@ -295,6 +313,7 @@ fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
         grid.add_css_class(&format!("box-{layer}"));
         let sides = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
         let title = label(layer, "caption");
+        title.set_ellipsize(gtk4::pango::EllipsizeMode::None);
         grid.attach(&title, 0, 0, 1, 1);
         sides.add_widget(&title);
         for (i, (x, y)) in [(1, 0), (2, 1), (1, 2), (0, 1)].into_iter().enumerate() {
@@ -359,17 +378,14 @@ pub(super) fn elements(
 ) {
     let (key, value) = (editor.key, editor.value);
     let bounds = &data["box"];
-    let mut description = format!(
-        "{}    {:.1} × {:.1} px    ·    {} {}\n",
+    let description = format!(
+        "{}  {:.1} × {:.1} px · {} {}",
         string(&data["element"]),
         number(&bounds["width"]),
         number(&bounds["height"]),
         data["matches"],
         tr("matched")
     );
-    for (name, val) in data["attributes"].as_object().into_iter().flatten() {
-        description.push_str(&format!("\n{name} = {}", string(val)));
-    }
     let previous = book.visible_child_name();
     while let Some(child) = book.first_child() {
         book.remove(&child);
@@ -413,7 +429,7 @@ pub(super) fn elements(
                 item["important"] == true,
                 key,
                 value,
-                &names,
+                None,
             );
             edit.set_widget_name("css-rule");
             let state = if item["disabled"] == true {
@@ -457,9 +473,6 @@ pub(super) fn elements(
             "css-selector",
         ));
     }
-    if data["partial"] == true {
-        rules.append(&label("Some rules are inaccessible or omitted", "caption"));
-    }
     if let Some(values) = data["inherited"]["values"]
         .as_object()
         .filter(|v| !v.is_empty())
@@ -484,7 +497,7 @@ pub(super) fn elements(
     }
     let computed = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     for (name, val) in data["computed"].as_object().into_iter().flatten() {
-        let edit = declaration(name, string(val), false, key, value, &names);
+        let edit = declaration(name, string(val), false, key, value, Some(&names));
         if name == "color" {
             edit.set_widget_name("css-color");
         }
@@ -517,8 +530,8 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
         .map(|e| number(&e["startMs"]) + number(&e["durationMs"]))
         .fold(1.0, f64::max);
     let nav = &data["navigation"];
-    let mut report = format!(
-        "{} {}\n{} {}\n\n{}    {:.1} ms\n{}         {:.1} ms\n{}   {:.1} ms\n\n{}\n",
+    let report = format!(
+        "{} {}\n{} {}\n\n{}  {:.1} ms\n{}  {:.1} ms\n{}  {:.1} ms\n\n{}",
         data["nodes"],
         tr("DOM nodes"),
         data["total"],
@@ -529,7 +542,7 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
         number(&nav["loadEventEnd"]),
         tr("First byte"),
         number(&nav["responseStart"]),
-        tr("Recent activity")
+        tr("Select an entry to see its details.")
     );
     let axis = label(
         &crate::i18n::tr("Timeline    0 – {span} ms    ·    {count} of {total} entries")
@@ -554,20 +567,25 @@ pub(super) fn performance(data: &Value, rows: &gtk4::Box, text: &gtk4::TextView)
             tr("Start"),
             tr("Duration")
         );
-        report.push_str(&format!("\n{detail}\n"));
         let button = row(&detail);
         button.set_widget_name("timeline-entry");
         button.set_tooltip_text(Some(&detail));
         let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        let title = label(name, "caption");
-        title.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
-        title.set_width_chars(18);
-        title.set_max_width_chars(18);
+        // Marks and measures have names of their own; the rest are requests.
+        let title_text = if matches!(kind, "navigation" | "resource") {
+            file_name(name)
+        } else {
+            name.to_owned()
+        };
+        let title = label(&title_text, "caption");
+        title.set_tooltip_text(Some(name));
+        title.set_width_chars(26);
+        title.set_max_width_chars(26);
         line.append(&title);
         let bar = gtk4::DrawingArea::builder()
             .hexpand(true)
             .content_width(70)
-            .content_height(18)
+            .content_height(16)
             .build();
         bar.add_css_class(match kind {
             "navigation" => "success",

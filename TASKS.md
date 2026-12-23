@@ -220,6 +220,13 @@ logs.
   logged at each level, where, for how long, and that nothing leaves the
   machine. *Done when* the "(draft)" is gone and the website publishes it.
 
+- [ ] **SEC-08.3 — A removed profile stays removed.** The data folder of a
+  removed profile came back once right after the removal (2026-12-22), and
+  it can hold the site data the person removed. Find what writes it, and
+  remove it also when it comes back. *Done when* a test writes into the
+  folder after the removal, as the network process does, and the folder is
+  gone afterwards.
+
 ### SEC-09 — Security verification and response
 
 P0 · M5 · Depends: SEC-01, SEC-04, SEC-08 · Both
@@ -370,7 +377,8 @@ mode includes the isolated test in the workspace report.
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** In progress. DEV-08.1, DEV-08.2 and DEV-08.6 have browser tests.
+**Status:** In progress. DEV-08.1, DEV-08.2 and DEV-08.6 to DEV-08.8 have
+browser tests.
 On 2026-12-18 the native dock replaced the WebKit frontend on F12,
 Ctrl+Shift+I, the page context menu and the element picker shortcut.
 On Hyprland with a temporary profile, Ctrl+Shift+C selected a button,
@@ -415,6 +423,32 @@ showed a logged error. Keyboard, screen reader and density audits remain.
   rows, and a screenshot is reviewed. Done on
   2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`;
   the screenshots in both themes and the three densities were reviewed.
+- [x] **DEV-08.7 — Every panel on real sites.** The owner met cut letters,
+  large text and untidy panels on Hyprland. Use each panel on sites built
+  in different ways and fix what is wrong in how it looks and works.
+  *Done when* no letter is cut with GTK's GPU renderer, each panel shows
+  its data on every site of the set, and tests cover each fix. Done on
+  2026-12-22 in a nested Hyprland session, on 16 public sites of different
+  kinds (static pages, React, Svelte, large shops, video), in both themes,
+  the three densities and both dock positions. Tests:
+  `text_of_the_developer_tools_has_a_whole_number_of_pixels`,
+  `the_last_rule_of_a_large_stylesheet_is_listed_first`,
+  `a_request_is_named_by_its_file_or_its_host`,
+  `a_source_is_short_in_its_row`,
+  `a_message_places_its_values_and_leaves_its_styles_out`,
+  `each_storage_area_says_how_much_it_holds` and
+  `the_panel_header_and_request_split_fit_both_dock_positions`.
+- [x] **DEV-08.8 — What the review of the panels left.** The Console records
+  `console.table`, `console.group`, `console.groupCollapsed`,
+  `console.groupEnd` and `console.assert`, and shows the styles of `%c`.
+  *Rules* reads the rules inside `@container` and `@scope`. *Done when*
+  browser tests of loopback pages show each of them in its panel, and the
+  guide describes them. Done on 2026-12-22:
+  `groups_tables_assertions_and_styles_are_shown`,
+  `a_style_of_the_page_is_used_where_it_can_be_read` and
+  `rules_in_container_queries_and_scopes_are_read`. On GitHub, The Verge,
+  Apple, MDN and Tailwind CSS no rule of twelve elements each is reported
+  as missing.
 
 ### DEV-04 — Console panel
 

@@ -4,7 +4,7 @@ use super::*;
 
 const OPAQUE: &str = r#"(() => {
     const urls = new Set();
-    let budget = 3000;
+    let budget = 200000;
     function scan(sheet, depth) {
         if (!sheet || sheet.disabled || depth > 12 || --budget < 0) return;
         try {

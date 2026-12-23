@@ -45,7 +45,8 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   2026-12-22 (time-outs, then a 403), and in several runs since 2026-12-16,
   while the same file came at once from another network. Since then the
   openSUSE jobs do not block pull requests (`continue-on-error` in
-  `packages.yml`); they still block a release. Give the checks a second
+  `packages.yml`); they still block a release. They passed in the runs of
+  pull request #224 on the same day. Give the checks a second
   server to fall back to, then make them block again.
 - AppImage: blocked, not planned. WebKitGTK confines its helpers with
   bubblewrap at a compiled-in path; a relocatable AppImage would need a
@@ -216,6 +217,11 @@ engine's minor version changes.
   list it; a block after a redirect fails with `WebKitPolicyError` and is
   listed as *Blocked*. Requests to a restricted port are not reported
   either (2.54.5, 2026-12-16).
+- GTK's GPU renderers cut the top row of pixels off the letters at some
+  fractional font sizes (Inter and Adwaita Sans at 13.4 to 13.7 px,
+  Adwaita Mono at 12.1 to 12.2 and 15.9 to 16.3 px); cairo does not. The
+  developer tools use whole pixels. Not reported to GTK yet (GTK 4.24.2,
+  2026-12-22).
 - A `<select>` with a background keeps the engine's light box behind the
   page's text color. `webview/selects.rs` draws such lists from the page's
   style instead; it does not reach lists in shadow trees (2.54.5,
@@ -254,6 +260,11 @@ engine's minor version changes.
   profile in place for the lifetime of the test process
   (`test_support::web_profile_dir`). This also protects pending bubblewrap
   mounts of `mediakeys/v1` after a window closes (2026-12-16).
+- A removed profile's data folder can come back right after the removal,
+  probably written by that same network process; what is set aside covers
+  the cache only. Seen once on 2026-12-22 on a loaded machine
+  (`profiles_are_separate_and_can_be_created_switched_renamed_and_removed`),
+  not in five runs after it. SEC-08.3 deals with it.
 - WebKitGTK 2.52.6 (Ubuntu 26.04, the CI runners) crashes the browser
   process when a Web Inspector is still opening (shown, not yet docked
   or in its window) as its page's web process is ended and the page is

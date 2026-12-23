@@ -1,13 +1,22 @@
 name: Packages
 # Builds every Linux package from the source archive and tests each one on the
-# distributions it targets. It runs on every pull request; the changes job
-# skips the build when only documentation, the website or the brand book
-# changed. "Packages result" is a required check for main. The Release
-# workflow calls it for the tag and publishes the result.
-# See docs/distribution.md.
+# distributions it targets: every night when main has changed, for a release
+# (the Release workflow calls it for the tag and publishes the result), and
+# on the pull requests that change how packages are made. Any other change of
+# the code builds and drives the x86-64 Flatpak only. "Packages result" is a
+# required check for main.
+# See docs/distribution.md and docs/ci-release.md#what-runs-when.
 on:
   pull_request:
+  schedule:
+    - cron: '11 5 * * *'
   workflow_dispatch:
+    inputs:
+      quick:
+        description: Only what a pull request that changes code runs
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       ref:
@@ -39,33 +48,47 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
     outputs:
       build: ${{ steps.decide.outputs.build }}
+      full: ${{ steps.decide.outputs.full }}
+      flatpak: ${{ steps.decide.outputs.flatpak }}
     steps:
       # Compare the tested merge tree to its base, including both sides
       # of renames. No paginated API, mutable PR head or file-count limit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
           persist-credentials: false
       - name: Look at the changed files
         id: decide
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          QUICK: ${{ inputs.quick }}
         run: |
+          build=true full=true
           if [ "$EVENT" = pull_request ]; then
-            git diff --no-renames --name-only -z "$BASE" HEAD -- \
-              ':(exclude)docs/**' ':(exclude)site/**' ':(exclude)release-checks/**' \
-              ':(exclude)*.md' > "$RUNNER_TEMP/paths"
-            if [ ! -s "$RUNNER_TEMP/paths" ]; then
-              echo "build=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+            scripts/ci-changes.sh HEAD^1 > "$RUNNER_TEMP/changes"
+            cat "$RUNNER_TEMP/changes"
+            build=$(sed -n 's/^code=//p' "$RUNNER_TEMP/changes")
+            full=$(sed -n 's/^packages=//p' "$RUNNER_TEMP/changes")
+          elif [ "$EVENT" = schedule ]; then
+            # Nothing to do on a day without a merge.
+            passed=$(gh run list --workflow packages.yml --commit "$GITHUB_SHA" --event schedule --status success --json databaseId --jq length)
+            [ "$passed" = 0 ] || build=false
+          elif [ "$QUICK" = true ]; then
+            full=false
           fi
-          echo "build=true" >> "$GITHUB_OUTPUT"
+          x86='{"arch": "x86_64", "runner": "ubuntu-26.04"}'
+          arm='{"arch": "aarch64", "runner": "ubuntu-26.04-arm"}'
+          if [ "$full" = true ]; then flatpak="[$x86, $arm]"; else flatpak="[$x86]"; fi
+          {
+            echo "build=$build"
+            echo "full=$full"
+            echo "flatpak=$flatpak"
+          } | tee -a "$GITHUB_OUTPUT"
 
   source:
     name: Source archive and metadata
@@ -98,7 +121,8 @@ jobs:
           scripts/ci-apt-install.sh desktop-file-utils appstream shellcheck
           desktop-file-validate "crates/bitter-ui/data/$APP_ID.desktop"
           appstreamcli validate --no-net "crates/bitter-ui/data/$APP_ID.metainfo.xml"
-          shellcheck -s sh scripts/install.sh scripts/render-icons.sh scripts/ci-apt-install.sh packaging/*/*.sh \
+          shellcheck -s sh scripts/install.sh scripts/render-icons.sh scripts/ci-apt-install.sh \
+            scripts/ci-changes.sh scripts/run-tests.sh packaging/*/*.sh \
             packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
       - name: Create the source archive
         env:
@@ -116,7 +140,8 @@ jobs:
 
   linux:
     name: Portable build and .deb (Debian 13, ${{ matrix.arch }})
-    needs: source
+    needs: [changes, source]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -159,7 +184,8 @@ jobs:
 
   rpm:
     name: RPM (Fedora 44, ${{ matrix.arch }})
-    needs: source
+    needs: [changes, source]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -303,7 +329,7 @@ jobs:
 
   flatpak:
     name: Flatpak bundle (${{ matrix.arch }})
-    needs: source
+    needs: [changes, source]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -313,14 +339,15 @@ jobs:
         # installation of the test session's environment, not of the
         # browser's, so WebKit's sandbox for web processes fails and WebKit
         # starts them without one (docs/sandbox.md#inside-the-flatpak).
-        include:
-          - {arch: x86_64, runner: ubuntu-26.04}
-          - {arch: aarch64, runner: ubuntu-26.04-arm}
+        include: ${{ fromJSON(needs.changes.outputs.flatpak) }}
     timeout-minutes: 90
     permissions:
       contents: read
     env:
       VERSION: ${{ needs.source.outputs.version }}
+      # The steps about the previous release and the published bundle test
+      # packaging, not this change.
+      FULL: ${{ needs.changes.outputs.full }}
       FLATHUB: https://dl.flathub.org/repo/flathub.flatpakrepo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -337,6 +364,8 @@ jobs:
       - name: Build the bundle with the network off
         # OPS-01.3: also records the commits of the runtime, the SDK and its
         # Rust extension beside the bundle.
+        env:
+          BITTER_QUICK_BUILD: ${{ needs.changes.outputs.full != 'true' && '1' || '' }}
         run: packaging/linux/build-flatpak.sh "$VERSION" out
       - name: Use the previous release
         # OPS-01.1: a profile of the previous release, which the bundle of
@@ -351,12 +380,14 @@ jobs:
             seed --home "$RUNNER_TEMP/upgrade" --flatpak
           echo "PREVIOUS_BUNDLE=previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak" >> "$GITHUB_ENV"
       - name: Update the previous release from a signed repository
+        if: env.FULL == 'true'
         # DIST-06.3: `flatpak update` takes an installed bundle of the
         # previous release to this one, and refuses another key. In
         # installations of its own; the published repository is checked by
         # the Release workflow.
         run: packaging/linux/test-flatpak-update.sh "$PREVIOUS_BUNDLE" "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
       - name: Drive the published bundle headless over MCP
+        if: env.FULL == 'true'
         # TEST-07.3: the bundle people have, not the one this run built. The
         # Release workflow does the same with a new release.
         run: |
@@ -499,7 +530,8 @@ jobs:
     # DIST-06.2: the published repository updates openSUSE, from the release
     # before the latest one. The Release workflow repeats it with a new one.
     name: Update from the published repository on opensuse/tumbleweed
-    needs: source
+    needs: [changes, source]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # As in verify-linux.
@@ -641,13 +673,21 @@ jobs:
       - name: Every package job passed, or the build was not needed
         env:
           BUILD: ${{ needs.changes.outputs.build }}
+          FULL: ${{ needs.changes.outputs.full }}
           CHANGES: ${{ needs.changes.result }}
+          SOURCE: ${{ needs.source.result }}
+          FLATPAK: ${{ needs.flatpak.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "Job results: $RESULTS"
           if [ "$CHANGES" = success ] && [ "$BUILD" = false ]; then
             echo "No package build needed"
             exit 0
+          fi
+          if [ "$CHANGES" = success ] && [ "$FULL" = false ]; then
+            echo "The change does not touch the packages: the x86-64 Flatpak stands for them"
+            [ "$SOURCE" = success ] && [ "$FLATPAK" = success ]
+            exit
           fi
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1

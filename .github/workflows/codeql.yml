@@ -1,36 +1,104 @@
 name: CodeQL
+# Every night on main, and on the pull requests that change what it reads.
+# See docs/ci-release.md#what-runs-when.
 on:
-  push:
-    branches: [main]
   pull_request:
   schedule:
-    - cron: '27 3 * * 1'
+    - cron: '27 3 * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
   group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  analyze:
-    name: Analyze ${{ matrix.language }}
+  changes:
+    name: Decide what to analyze
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
+      actions: ${{ steps.changes.outputs.actions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/ci-changes.sh HEAD^1 > "$RUNNER_TEMP/changes"
+          else
+            scripts/ci-changes.sh --all > "$RUNNER_TEMP/changes"
+          fi
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/changes"
+
+  # Both are required checks. GitHub counts a skipped one as passed, so they
+  # also run when the job above failed and said nothing.
+  actions:
+    name: Analyze actions
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.actions != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions: &permissions
+      contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [actions, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          category: .github/workflows/codeql.yml:analyze/language:actions
+
+  rust:
+    name: Analyze rust
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions: *permissions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install native dependencies
-        if: matrix.language == 'rust'
-        run: scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        uses: ./.github/actions/native-packages
+      - name: Name the cache of the dependencies
+        id: cache
+        run: echo "key=codeql-rust-$(rustc --version | cut -d' ' -f2)-$(sha256sum Cargo.lock | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # The extractor builds the dependencies before it reads the code, which
+      # took 150 of its 170 seconds. Only main writes the cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: restore
+        with:
+          path: &extractor-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/codeql-rust
+          key: ${{ steps.cache.outputs.key }}
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
-          languages: ${{ matrix.language }}
+          languages: rust
           build-mode: none
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        env:
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: /home/runner/.cache/codeql-rust
+          # The extractor waits two minutes for the bundled OpenSSL, which it
+          # does not read; Ubuntu's is there.
+          OPENSSL_NO_VENDOR: '1'
+        with:
+          category: .github/workflows/codeql.yml:analyze/language:rust
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
+        with:
+          path: *extractor-paths
+          key: ${{ steps.cache.outputs.key }}

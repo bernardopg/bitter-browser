@@ -1195,7 +1195,7 @@ give them to a container that runs the browser, not to one that also
 holds something else worth protecting.
 
 Continuous integration runs the smoke test with the headless browser for
-every pull request.
+every pull request that changes code.
 
 ### Other ways that were looked at
 
@@ -1387,6 +1387,8 @@ answered in order; several clients may be connected.
   is kept open, and it holds for the whole session.
 - What a page writes to its console is recorded by a script in the page,
   which keeps every argument of a message but which the page can change.
+  A table (`console.table`) comes as text in columns, a failed
+  `console.assert` as an error, and the title of a group as a message.
   What the engine writes itself (failed loads, security and content
   policy messages, marked `[network]`, `[security]` or `[other]`) comes
   from the web process extension, which no page can see: only in a

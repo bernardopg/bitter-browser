@@ -531,15 +531,19 @@ pub(super) fn install_for(
         if std::env::var_os("BITTER_DEBUG_PROJECT").is_some() {
             return;
         }
-        for p in [&debug, &perf] {
+        for (page, tools) in [(&debug, "debug-tools"), (&perf, "performance-tools")] {
             let button = gtk4::Button::with_label(tr("Debug local project…"));
             button.set_tooltip_text(Some(tr(
                 "Open trusted HTML in an isolated browser for breakpoints and profiling",
             )));
             button.add_css_class("flat");
             button.connect_clicked(launch);
-            button.set_halign(gtk4::Align::Start);
-            p.append(&button);
+            button.set_halign(gtk4::Align::End);
+            button.set_hexpand(true);
+            debug::named(page.upcast_ref(), tools)
+                .and_downcast::<gtk4::Box>()
+                .expect("the panel has a toolbar")
+                .append(&button);
         }
         return;
     };
