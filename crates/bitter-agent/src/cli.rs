@@ -2055,21 +2055,17 @@ mod tests {
 
     #[test]
     fn a_window_is_attached_to_when_the_person_allows_it() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let base = root.path().join("control");
         let attached = base.join(crate::paths::ATTACHED_DIR);
         crate::paths::prepare_dir(&attached).unwrap();
         // A stand-in for the browser: it records that it was asked, and
         // does what its first word says the person answered.
-        // Each stand-in gets its own file: writing over one that was just
-        // run can fail with "Text file busy" while it is still open.
         let made = std::cell::Cell::new(0);
         let binary = |body: &str| {
             made.set(made.get() + 1);
             let path = root.path().join(format!("fake-browser-{}", made.get()));
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_support::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
             path
         };
         let attach = |browser: &Path| run_in(Some(&base), browser, "attach", "");
@@ -2149,18 +2145,14 @@ mod tests {
 
     #[test]
     fn sign_ins_are_copied_after_the_person_allows_it() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let base = root.path().join("control");
         crate::paths::prepare_dir(&base).unwrap();
-        // Each stand-in gets its own file: writing over one that was just
-        // run can fail with "Text file busy" while it is still open.
         let made = std::cell::Cell::new(0);
         let binary = |body: &str| {
             made.set(made.get() + 1);
             let path = root.path().join(format!("fake-browser-{}", made.get()));
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_support::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
             path
         };
         let shared = base.join(crate::paths::SIGN_INS_NAME);
@@ -2326,21 +2318,18 @@ mod tests {
 
     #[test]
     fn mcp_prewarm_starts_the_browser_with_the_server() {
-        use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let control = folder.path().join("control");
         let started = folder.path().join("started");
         // A browser that notes its start and never listens.
         let program = folder.path().join("bitter-ui");
-        std::fs::write(
+        crate::test_support::write_program(
             &program,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$@\" > {}\nexec sleep 5\n",
                 started.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         // The client says nothing: without --prewarm, nothing starts.
         let (status, _, errors) = run_in(Some(&control), &program, "mcp --headless", "");
         assert_eq!(status, 0, "{errors}");
