@@ -9,8 +9,9 @@
 # in .github/workflows/packages.yml. WORK_DIR (default: the current
 # directory) gets the build, the repository and flatpak-builder's state.
 #
-# BITTER_QUICK_BUILD=1 optimizes the browser less, for a check that throws the
-# bundle away: about half the time. Never for a bundle people get.
+# BITTER_QUICK_BUILD=1 is for a check that throws the bundle away: it takes
+# the OpenSSL of the runtime instead of building its own, which takes most of
+# the time, and optimizes less. Never for a bundle people get.
 #
 # OUT_DIR gets the bundle and, beside it, a .flatpak-build.txt file with the
 # commit of everything from Flathub that took part.
@@ -32,7 +33,7 @@ import json, sys
 
 with open(sys.argv[1], encoding="utf-8") as file:
     manifest = json.load(file)
-manifest["build-options"]["env"]["CARGO_PROFILE_RELEASE_OPT_LEVEL"] = "1"
+manifest["build-options"]["env"].update(CARGO_PROFILE_RELEASE_OPT_LEVEL="1", OPENSSL_NO_VENDOR="1")
 with open(sys.argv[2], "w", encoding="utf-8") as file:
     json.dump(manifest, file)
 PY
