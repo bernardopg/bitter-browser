@@ -27,4 +27,6 @@ pub mod mcp_http;
 pub mod paths;
 pub mod protocol;
 pub mod scope;
+#[cfg(test)]
+mod test_support;
 pub mod tools;
