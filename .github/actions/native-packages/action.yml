@@ -19,4 +19,4 @@ runs:
       run: |
         BITTER_APT_CACHE="$HOME/.cache/bitter-apt" scripts/ci-apt-install.sh libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
           libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good \
-          dbus xvfb xauth xdotool weston libgtk-4-bin openssl iproute2 util-linux
+          dbus xvfb xauth xdotool weston libgtk-4-bin openssl libssl-dev iproute2 util-linux

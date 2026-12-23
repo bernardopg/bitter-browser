@@ -422,6 +422,27 @@ release with them. An AppImage is not part of this task (roadmap,
   installs the published package and the repository in the job *Install the
   published release on Arch Linux ARM*; its first run is the next release.
 
+## M5 — Operations
+
+### OPS-06 — Faster checks
+
+P1 · M5 · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-22 (#225). Owner request: the checks
+made development slow. [What runs when](ci-release.md#what-runs-when)
+says what each kind of change runs.
+
+- [x] **OPS-06.1 — Run each check once, where it can find something.** Look at
+  where the workflows spend their time and remove what is repeated or
+  waits. No check may be lost: what a pull request no longer runs must run
+  every night and before a release. *Done when* the runs of a pull request
+  before and after are measured. Done on 2026-12-22:
+  a pull request that changes code went from 14 to about 6 minutes, and
+  from 107 to about 23 machine minutes; the 25 machine minutes of the same
+  checks on `main` after the merge are gone. Before: the runs of #224
+  (Packages 51196555474, CodeQL 51196555499). After: CI 51203563254, CodeQL
+  51205397406 and Packages 51205394389.
+
 ## P0 — Linux distribution (priority)
 
 - [x] **DIST-01 — Native packages and AUR.** `.deb`, `.rpm`, portable `.tar.xz` with installer, AUR `bitter-browser`, `bitter-browser-bin` and `bitter-browser-git`, built from the source archive and installed on Debian, Ubuntu, Mint, Fedora, Arch and openSUSE in CI. Depends: OPS-02.

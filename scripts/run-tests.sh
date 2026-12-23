@@ -55,6 +55,8 @@ part() {
     name=$1
     shift
     # shellcheck disable=SC2086
+    $run -- --list "$@" > "$logs/$name.list" 2>&1 || echo "$name" >> "$logs/failed"
+    # shellcheck disable=SC2086
     scripts/headless-session.sh $session -- $run -- "$@" > "$logs/$name.log" 2>&1 || echo "$name" >> "$logs/failed"
 }
 rm -f "$logs/failed"
@@ -82,12 +84,17 @@ if [ -s "$logs/failed" ]; then
     done < "$logs/failed"
     exit 1
 fi
-# No test may fall between the parts.
-ran=$(cat "$logs/automation.log" "$logs/mixed.log" "$logs/panels.log" "$logs/browser.log" "$logs/rest.log" |
-    grep -E '^test .* \.\.\. ' | sed 's/^test \(.*\) \.\.\. .*/\1/' | sort -u | wc -l)
-known=$(sed -n 's/: test$//p' "$logs/list.log" | sort -u | wc -l)
-echo "$known tests known ($listed listed), $ran seen"
-[ "$ran" -ge "$known" ] || { echo "some tests ran in no part; compare $logs/list.log" >&2; exit 1; }
+# No test may fall between the parts. Compare what each part was asked to run:
+# the logs are no proof, as other output can break into their lines.
+names() { sed -n 's/: test$//p' "$@" | sort -u; }
+names "$logs/list.log" > "$logs/known"
+names "$logs"/*.list > "$logs/ran"
+echo "$(wc -l < "$logs/known") tests known ($listed listed), $(wc -l < "$logs/ran") in the parts"
+if ! cmp -s "$logs/known" "$logs/ran"; then
+    echo "these tests are in no part:" >&2
+    comm -23 "$logs/known" "$logs/ran" >&2
+    exit 1
+fi
 if [ -n "$lcov" ]; then
     cargo llvm-cov report --lcov --output-path "$lcov"
 fi
