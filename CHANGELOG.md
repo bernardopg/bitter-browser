@@ -7,6 +7,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-22
+
 ### Fixed
 
 - The Flatpak bundle of a release, and the installer with `--method
@@ -1149,3 +1151,4 @@ but its release workflow could not start, so 0.6.1 was never published.
 [0.2.0]: https://github.com/bernardopg/bitter-browser/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/bernardopg/bitter-browser/releases/tag/v0.1.1
 [0.9.4]: https://github.com/bernardopg/bitter-browser/compare/v0.9.3...v0.9.4
+[0.9.5]: https://github.com/bernardopg/bitter-browser/compare/v0.9.4...v0.9.5
