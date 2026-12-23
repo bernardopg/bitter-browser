@@ -1085,6 +1085,9 @@ impl Session {
 struct Host(Weak<Session>);
 
 const CLOSING: &str = "The browser is closing.";
+/// When to look for data the engine wrote after its profile was removed, in
+/// seconds after the removal.
+const WRITTEN_AGAIN: [u32; 3] = [1, 5, 30];
 
 impl ProfileHost for Host {
     fn profiles(&self) -> Vec<ProfileEntry> {
@@ -1188,8 +1191,26 @@ impl ProfileHost for Host {
             .as_mut()
             .ok_or(CLOSING)?
             .remove(id)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        // The engine can write to the directory of a closed window for a
+        // while. The next start of the browser looks once more.
+        for seconds in WRITTEN_AGAIN {
+            let (session, id) = (self.0.clone(), id.to_owned());
+            glib::timeout_add_seconds_local_once(seconds, move || {
+                let Some(session) = session.upgrade() else {
+                    return;
+                };
+                if session.entry(&id).is_some() {
+                    return;
+                }
+                match Profile::remove_data_written_again_at(&session.roots.data, &id) {
+                    Ok(true) => tracing::info!("Removed data written after a profile was removed"),
+                    Ok(false) => {}
+                    Err(error) => tracing::warn!("Could not remove a profile's data: {error}"),
+                }
+            });
+        }
+        Ok(())
     }
 
     fn set_password(&self, password: Option<&str>) -> Result<(), String> {
@@ -2672,14 +2693,20 @@ mod tests {
         );
         host.remove(&work.id).unwrap();
         assert!(!work_dir.exists());
-        assert!(
-            !setup
-                .roots
-                .data()
-                .join("bitter-browser/profiles")
-                .join(&work.id)
-                .exists()
-        );
+        // SEC-08.3: the engine can write to the directory after the removal.
+        // It goes again, and the data of the other profiles stays.
+        let removed = setup
+            .roots
+            .data()
+            .join("bitter-browser/profiles")
+            .join(&work.id);
+        let other = removed.with_file_name("p-other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::create_dir_all(removed.join("web")).unwrap();
+        std::fs::write(removed.join("web/observations.db"), b"site.test").unwrap();
+        assert!(wait_until(Duration::from_secs(10), || !removed.exists()));
+        assert!(other.exists());
+        std::fs::remove_dir(&other).unwrap();
         assert!(!setup.keys.keys.borrow().contains_key(&work.id));
         assert_eq!(host.profiles().len(), 1);
         assert!(host.remove(&work.id).is_err());
