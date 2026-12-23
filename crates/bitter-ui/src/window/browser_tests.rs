@@ -2096,6 +2096,25 @@ fn a_bookmark_address_can_be_edited_without_taking_another_bookmark() {
     assert_eq!(f.active().uri(), BOOKMARKS);
 }
 
+/// The HTML of the page in `web`.
+fn page_text(web: &webkit6::WebView) -> String {
+    let text: Rc<RefCell<Option<String>>> = Rc::default();
+    let slot = text.clone();
+    web.evaluate_javascript(
+        "document.documentElement.outerHTML",
+        None,
+        None,
+        gtk4::gio::Cancellable::NONE,
+        move |result| {
+            slot.replace(Some(
+                result.map_or_else(|_| String::new(), |value| value.to_str().to_string()),
+            ));
+        },
+    );
+    assert!(wait_until(WAIT, || text.borrow().is_some()));
+    text.take().unwrap()
+}
+
 #[gtk4::test]
 fn bookmarks_and_history_are_exported_and_imported_through_files() {
     use crate::preferences::{BackupPreview, ExportKind};
@@ -2232,6 +2251,14 @@ fn bookmarks_and_history_are_exported_and_imported_through_files() {
         "Bookmarks page did not settle: URI {:?}, title {:?}",
         view.web.uri(),
         view.web.title()
+    );
+    // The page was still loading when the lists changed: it is written once
+    // more after that, with what the last import added.
+    assert!(wait_until(WAIT, || !view.refresh_due.get() && !view.web.is_loading()));
+    assert!(
+        wait_until(WAIT, || page_text(&view.web)
+            .contains("https://ok.example.test/")),
+        "the page does not list what was imported"
     );
 }
 

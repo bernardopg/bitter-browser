@@ -207,7 +207,7 @@ impl Browser {
                 if tab.uri() == HOME_URI
                     && let Some(view) = tab.view()
                 {
-                    self.navigate(tab, &view, HOME_URI);
+                    self.reload_internal_page(tab, &view);
                 }
             }
         }
