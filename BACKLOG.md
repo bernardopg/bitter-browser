@@ -173,12 +173,11 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
   in 1 of 2 runs of a quarter of the suite on 2026-12-22 (2.54.5). The
   object and the test that creates it are not known.
 - `window::browser_tests::bookmarks_and_history_are_exported_and_imported_through_files`
-  failed once in *Tests on Wayland* on 2026-12-22 (run 51142810588): the
-  bookmarks page was still empty after 20 seconds (address `""`, no title).
-  The test loads that page and replaces it several times before its web
-  process runs, as an import does for a person. Not reproduced in 313 runs
-  on the development machine, 190 of them with two sessions on one core. If
-  it is not the test, an import can leave an open bookmarks page blank.
+  found the bookmarks page empty after 20 seconds (address `""`, no title)
+  three times in CI on 2026-12-22, on X11 and on Wayland, and never in about
+  400 runs on the development machine. #232 fixes the likely cause: a page
+  that was written again while it still loaded. If it does not come back by
+  release 0.10.0, remove this line.
 - The smoke test failed 9 of 15 times on the development machine on
   2026-12-22 at `archive.zip`, the third download that `run_flow` starts
   from the address bar: the file never arrives. It fails with and without

@@ -22,43 +22,8 @@ them. The outcomes they serve are in [MILESTONES.md](MILESTONES.md).
 
 ## Current sprint
 
-**Sprint 4 — 2027-01-04 to 2027-01-10, started early on 2026-12-22 — M3:
-uninstall, targets.**
-
-- [x] OPS-01.2 — Uninstall. Done on 2026-12-22: the *Verify* and *Flatpak
-  bundle* jobs of *Packages*.
-- [x] OPS-01.3 — Provenance and a build with the network off. Done on
-  2026-12-22: the *Flatpak bundle* jobs of *Packages*. Closes OPS-01.
-- [x] SEC-07.2 — What clearing leaves. Done on 2026-12-22:
-  `clearing_leaves_no_site_on_disk` and `data_on_disk`. Closes SEC-07.
-- [x] NET-01.2 — System proxy. Done on 2026-12-22: `system_proxy` in the
-  smoke test, native and on the Flatpak. Closes NET-01.
-- [x] TEST-07.3 — Headless Flatpak. Done on 2026-12-22: the published bundle
-  in the *Flatpak bundle* jobs of *Packages*. Closes TEST-07.
-- [x] DIST-06.2 — openSUSE. Done on 2026-12-22: the *zypper-update* job of
-  *Packages*, and the RPM on Tumbleweed.
-- [x] DIST-07.1 — Arch Linux ARM. Done on 2026-12-22: the *Arch Linux ARM
-  packages* job of *Packages*. Closes DIST-07.
-- [x] DIST-06.3 — Flatpak repository. Done on 2026-12-22: the *Flatpak
-  bundle* jobs of *Packages*. Closes DIST-06.
-- [x] UI-07.4 — Drop-down lists in the site's colors (owner request). Done
-  on 2026-12-22: `a_list_the_page_colors_is_drawn_in_its_colors`.
-- [x] DEV-08.6 — Elements shows the whole document (owner request). Done on
-  2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`.
-- [x] DEV-08.7 — Every panel on real sites (owner request). Done on
-  2026-12-22: a review on 16 sites and the tests its task names.
-- [x] OPS-06.1 — Faster checks (owner request). Done on 2026-12-22: the
-  measured runs in its task. Closes OPS-06.
-- [x] DEV-08.8 — What the review of the panels left (owner request). Done on
-  2026-12-22: the tests its task names.
-- [x] SEC-08.3 — A removed profile stays removed (owner request). Done on
-  2026-12-22: the test its task names.
-- [ ] Release 0.9.4. M3 review.
-
-## Planned
-
-**Sprint 5 — 2027-01-11 to 2027-01-17 — M4: Wayland and the localization
-design.**
+**Sprint 5 — 2027-01-11 to 2027-01-17, started early on 2026-12-22 — M4:
+Wayland and the localization design.**
 
 - [x] TEST-02.1 — Headless Wayland compositor in
   `scripts/headless-session.sh`. Done early, on 2026-12-15.
@@ -67,6 +32,8 @@ design.**
 - [x] UI-06.1 — Localization design, one string of each kind end to end.
   Done early, on 2026-12-18 (#202).
 - [ ] UI-06.5 — Accessibility tree check.
+
+## Planned
 
 **Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**
 
@@ -233,6 +200,62 @@ browser on the development machine and in every native package.
   `doc/doc-01-contracts`).
 - [x] Release 0.9.3 — [published](https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.3) on 2026-12-18 (#202), ahead of its sprint. M2 review: every exit criterion has its evidence; see [MILESTONES.md](MILESTONES.md#m2--security-boundaries).
 
+**Sprint 3 — 2026-12-28 to 2027-01-03, started early on 2026-12-22 — M3:
+drive the Flatpak, keep the profile on upgrade.**
+
+Goal: know, from checks on the installed package, that the Flatpak browses,
+keeps private data private and moves files through the portal, and that an
+upgrade keeps a person's data.
+
+- [x] TEST-07.1 — Smoke scenarios against the installed Flatpak. Done on
+  2026-12-22: `daily-smoke.py --flatpak` in the *Flatpak bundle* jobs.
+- [x] OPS-01.1 — Upgrade from the previous release (from Sprint 4, by the
+  owner's decision of 2026-12-22). Done on 2026-12-22: the upgrade jobs and
+  steps of *Packages*.
+- [x] SEC-07.1 — Private tabs and clearing on the Flatpak. Done on
+  2026-12-22: `data_on_disk` in the *Flatpak bundle* jobs.
+- [x] TEST-07.2 — A portal backend in the test session. Done on
+  2026-12-22: `portal_file_chooser` in the *Flatpak bundle* jobs.
+- [x] UI-03.1 — Downloads and uploads through the portal. Done on
+  2026-12-22: `portal_downloads` and `portal_file_chooser` in the *Flatpak
+  bundle* jobs.
+- [x] NET-01.1 — Proxy on the Flatpak. Done on 2026-12-22: `proxy_modes`
+  in the *Flatpak bundle* jobs.
+
+**Sprint 4 — 2027-01-04 to 2027-01-10, started early on 2026-12-22 — M3:
+uninstall, targets.**
+
+- [x] OPS-01.2 — Uninstall. Done on 2026-12-22: the *Verify* and *Flatpak
+  bundle* jobs of *Packages*.
+- [x] OPS-01.3 — Provenance and a build with the network off. Done on
+  2026-12-22: the *Flatpak bundle* jobs of *Packages*. Closes OPS-01.
+- [x] SEC-07.2 — What clearing leaves. Done on 2026-12-22:
+  `clearing_leaves_no_site_on_disk` and `data_on_disk`. Closes SEC-07.
+- [x] NET-01.2 — System proxy. Done on 2026-12-22: `system_proxy` in the
+  smoke test, native and on the Flatpak. Closes NET-01.
+- [x] TEST-07.3 — Headless Flatpak. Done on 2026-12-22: the published bundle
+  in the *Flatpak bundle* jobs of *Packages*. Closes TEST-07.
+- [x] DIST-06.2 — openSUSE. Done on 2026-12-22: the *zypper-update* job of
+  *Packages*, and the RPM on Tumbleweed.
+- [x] DIST-07.1 — Arch Linux ARM. Done on 2026-12-22: the *Arch Linux ARM
+  packages* job of *Packages*. Closes DIST-07.
+- [x] DIST-06.3 — Flatpak repository. Done on 2026-12-22: the *Flatpak
+  bundle* jobs of *Packages*. Closes DIST-06.
+- [x] UI-07.4 — Drop-down lists in the site's colors (owner request). Done
+  on 2026-12-22: `a_list_the_page_colors_is_drawn_in_its_colors`.
+- [x] DEV-08.6 — Elements shows the whole document (owner request). Done on
+  2026-12-22: `elements_shows_the_whole_document_and_keeps_its_branches`.
+- [x] DEV-08.7 — Every panel on real sites (owner request). Done on
+  2026-12-22: a review on 16 sites and the tests its task names.
+- [x] OPS-06.1 — Faster checks (owner request). Done on 2026-12-22: the
+  measured runs in its task. Closes OPS-06.
+- [x] DEV-08.8 — What the review of the panels left (owner request). Done on
+  2026-12-22: the tests its task names.
+- [x] SEC-08.3 — A removed profile stays removed (owner request). Done on
+  2026-12-22: the test its task names.
+- [x] Release 0.9.4. M3 review. Done on 2026-12-22 (#229): every exit
+  criterion of M3 has its evidence, named in `MILESTONES.md`.
+
 ## Sprint review
 
 At the end of a sprint, in one pull request:
@@ -251,6 +274,7 @@ Newest first: what a sprint finished, what moved and why.
 
 | Sprint | Dates | Finished | Moved, and why |
 | --- | --- | --- | --- |
+| 4 | 2026-12-22 | Every line, on the day the sprint started: OPS-01.2, OPS-01.3, SEC-07.2, NET-01.2, TEST-07.3, DIST-06.2, DIST-07.1, DIST-06.3 and release 0.9.4, and six owner requests: UI-07.4, DEV-08.6 to DEV-08.8, OPS-06.1 and SEC-08.3. M3 closed. Sprint 5 starts early. | The Flatpak bundles of 0.9.4 do not install on a system without the browser; #231 fixes that for the next release. The AUR still has 0.9.3, because its job waits for every install check. |
 | 3 | 2026-12-22 | Every line, on the day the sprint started: TEST-07.1, OPS-01.1, SEC-07.1, TEST-07.2, UI-03.1 and NET-01.1 (#205 to #213). UI-03 is closed. Sprint 4 starts early. | — |
 | 2 | 2026-12-22 | Every line, all ahead of its sprint: SEC-01.4, SEC-01.5, SEC-01.7, SEC-04, SEC-10.1, DOC-01 and release 0.9.3. Sprint 3 starts early. | OPS-01.1 moves from Sprint 4 to Sprint 3, and SEC-07.1 goes before TEST-07.2, by the owner's decision ([decision log](ROADMAP.md#decision-log)). |
 | 1 | 2026-12-18 | Pull request #202 merged UI-02.2, UI-06.1, SEC-01.7, breakpoints, stepping, profiling and IndexedDB in Bitter DevTools, and release 0.9.3. DIST-06.1 closed with the release workflow. M2 is closed. | UI-02.2, UI-06.1 and the DevTools debugger added to this sprint by the owner. SEC-01.7 and release 0.9.3 finished ahead of Sprint 2. One pull request held all of it, by the owner's decision. |
