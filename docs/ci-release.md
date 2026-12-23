@@ -130,9 +130,15 @@ signature check. A job that still fails on a mirror is rerun with
    the newest `<release>` in the
    AppStream metadata, the README bundle name and `CHANGELOG.md`.
    `python3 scripts/check-version.py` confirms they agree.
-2. Merge the pull request, then tag the merge commit on `main` and push the
+2. When the repository key, `sign-flatpak-bundle.sh` or `repository-key.sh`
+   changed since the last release, rehearse the signing on `main`:
+   `gh workflow run signing-rehearsal.yml -f tag=vX.Y.Z`, with the newest
+   published release. It signs copies of that release's Flatpak bundles with
+   the real key and installs each one from nothing. It publishes nothing.
+   Pull requests use a test key, so a tag is otherwise the first to try it.
+3. Merge the pull request, then tag the merge commit on `main` and push the
    tag: `git tag -s vX.Y.Z && git push origin vX.Y.Z`.
-3. The *Release* workflow runs a chain of jobs; each one needs the previous
+4. The *Release* workflow runs a chain of jobs; each one needs the previous
    one to pass. *check* confirms the versions, that the tag is on `main` and
    that the vendored sources are current. *packages* (the *Packages*
    workflow) builds the source archive, the `.deb`, portable archive, `.rpm`,
@@ -154,10 +160,11 @@ signature check. A job that still fails on a mirror is rerun with
    *flatpak* installs the published bundle on x86-64 and aarch64 and
    drives it, headless over MCP and with windows. *aur* then pushes `bitter-browser`,
    `bitter-browser-bin` and `bitter-browser-git` to the AUR and checks the
-   versions the AUR reports.
-4. The workflow already verifies the assets; spot-check one download with
+   versions the AUR reports. The checks that reach the website try again for
+   about eight minutes. If one still times out, run the failed jobs again.
+5. The workflow already verifies the assets; spot-check one download with
    `sha256sum -c` and `gh attestation verify`, and the AUR pages.
-5. Write the release check record in `release-checks/vX.Y.Z.md` (ignored by
+6. Write the release check record in `release-checks/vX.Y.Z.md` (ignored by
    git) with the checks, checksums, Flatpak runtime and SDK commits,
    problems found and the manual test
    checklist; see [AGENTS.md](../AGENTS.md#release-check-records).
