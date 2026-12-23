@@ -15,8 +15,8 @@ when it ships.
 | — (no milestone) | Sandbox fixes, MCP fixes, the MCP JavaScript debugger and a first version of Bitter DevTools ([decision](ROADMAP.md#decision-log)) | 0.9.1 | 1 | Released 2026-12-16 |
 | — (no milestone) | Bitter DevTools in the dock, the first DevTools extensions (DEV-11.1 to DEV-12.2) and HTTPS-only upgrades before the first request ([decision](ROADMAP.md#decision-log)) | 0.9.2 | 1 | Released 2026-12-17 |
 | [M2 — Security boundaries](#m2--security-boundaries) | Sandbox and transport security verified per configuration | 0.9.3 | 1, 2 | Closed 2026-12-18 |
-| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.4 | 3, 4 | In progress |
-| [M4 — Display and people](#m4--display-and-people) | Wayland tests, high contrast, scaling, translatable strings | 0.10.0 | 5 to 7 | Planned |
+| [M3 — Installed packages](#m3--installed-packages) | Flatpak and native packages proven where they differ from the build | 0.9.4 | 3, 4 | Closed 2026-12-22 |
+| [M4 — Display and people](#m4--display-and-people) | Wayland tests, high contrast, scaling, translatable strings | 0.10.0 | 5 to 7 | In progress |
 | [M5 — Operations and candidate](#m5--operations-and-candidate) | Policies written, a candidate run through every gate | 0.11.0 | 8, 9 | Planned |
 | [M6 — DevTools: Console and Network](#m6--devtools-console-and-network) | Two native panels in the dock | 0.12.0 | 10 to 13 | Planned |
 | [M7 — DevTools: Storage and polish](#m7--devtools-storage-and-polish) | Storage panel, keyboard and screen reader, guide | 0.13.0 | 14, 15 | Planned |
@@ -70,6 +70,15 @@ the headless run of the published Flatpak (AGT follow-up, in TEST-07).
   disk written down.
 - openSUSE users get updates from a repository, and Arch has an aarch64
   package, or each has a written reason why not.
+
+**Review, 2026-12-22.** Every criterion is met in the *Packages* workflow:
+the *Flatpak bundle* jobs on x86-64 and aarch64 drive the installed Flatpak
+(TEST-07, SEC-07, UI-03.1, NET-01), the *Verify* jobs upgrade and uninstall
+the packages (OPS-01), *zypper-update* covers openSUSE (DIST-06.2) and *Arch
+Linux ARM packages* covers aarch64 (DIST-07.1). The review found one gap: the
+Flatpak checks installed over an older version, so nobody saw that the
+bundles of 0.9.4 do not install on a new system. Since #231 the checks
+install them on a system that never had the browser.
 
 ## M4 — Display and people
 
