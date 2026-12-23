@@ -51,7 +51,8 @@ uninstall, targets.**
   measured runs in its task. Closes OPS-06.
 - [x] DEV-08.8 — What the review of the panels left (owner request). Done on
   2026-12-22: the tests its task names.
-- [ ] SEC-08.3 — A removed profile stays removed (owner request).
+- [x] SEC-08.3 — A removed profile stays removed (owner request). Done on
+  2026-12-22: the test its task names.
 - [ ] Release 0.9.4. M3 review.
 
 ## Planned

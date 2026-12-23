@@ -220,12 +220,15 @@ logs.
   logged at each level, where, for how long, and that nothing leaves the
   machine. *Done when* the "(draft)" is gone and the website publishes it.
 
-- [ ] **SEC-08.3 — A removed profile stays removed.** The data folder of a
+- [x] **SEC-08.3 — A removed profile stays removed.** The data folder of a
   removed profile came back once right after the removal (2026-12-22), and
   it can hold the site data the person removed. Find what writes it, and
   remove it also when it comes back. *Done when* a test writes into the
   folder after the removal, as the network process does, and the folder is
-  gone afterwards.
+  gone afterwards. Done on 2026-12-22: the engine's network process outlives
+  the window, so the browser looks 1, 5 and 30 seconds after the removal
+  and at its next start
+  (`profiles_are_separate_and_can_be_created_switched_renamed_and_removed`).
 
 ### SEC-09 — Security verification and response
 
