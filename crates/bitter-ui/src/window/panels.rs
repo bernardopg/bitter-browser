@@ -1645,6 +1645,62 @@ setInterval(hot, 45);
         );
     }
 
+    /// DEV-08.8: the engine says which rules in `@container` and `@scope`
+    /// are for the element; the others are not listed, and nothing is
+    /// reported as missing.
+    #[gtk4::test]
+    fn rules_in_container_queries_and_scopes_are_read() {
+        let f = Fixture::new();
+        let site = Server::start(|_| {
+            page(
+                "Scopes",
+                &[],
+                r#"<style>
+                main { container: box / inline-size; width: 400px }
+                @container box (min-width: 300px) { p { color: red } }
+                @container (min-width: 900px) { p { color: orange } }
+                @container other (min-width: 1px) { p { color: pink } }
+                p { @container (max-width: 500px) { opacity: 0.5 } }
+                @scope (main) to (.edge) { p { margin-left: 3px } :scope > p { margin-right: 4px } }
+                @scope (.edge) { p { cursor: help } }
+                @scope (main) { @container (min-width: 1px) { p { cursor: wait } } }
+                @starting-style { p { opacity: 0 } }
+                @layer low { @container (min-width: 1px) { p { color: blue } } }
+                </style>
+                <body><main><p>Text</p><div class="edge"></div></main></body>"#,
+            )
+        });
+        f.load(&site.base, "Scopes");
+        let view = f.active().view().unwrap();
+        f.browser.command("diagnostics");
+        stack(&view).set_visible_child_name("elements");
+        let page = panel(&view, "elements");
+        let selector = css_field(&page, "css-selector-field");
+        selector.set_text("p");
+        selector.emit_activate();
+        assert!(wait_until(WAIT, || declarations(&page)
+            .iter()
+            .any(|text| text.contains("cursor"))));
+        let mut found = declarations(&page);
+        found.sort();
+        for (declaration, expected) in found.iter().zip([
+            "Active among matched author rules · color: red",
+            "Active among matched author rules · cursor: wait",
+            "Active among matched author rules · margin-left: 3px",
+            "Active among matched author rules · margin-right: 4px",
+            "Active among matched author rules · opacity: 0.5",
+            "Overridden · color: blue",
+        ]) {
+            assert!(declaration.starts_with(expected), "{found:?}");
+        }
+        assert_eq!(found.len(), 6, "{found:?}");
+        assert!(
+            !find::<gtk4::Label>(&page, Some("css-incomplete"))
+                .unwrap()
+                .is_visible()
+        );
+    }
+
     #[gtk4::test]
     fn rules_use_loaded_cross_origin_css_and_webkit_cascade_order() {
         let f = Fixture::new();
