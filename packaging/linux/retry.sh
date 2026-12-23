@@ -6,11 +6,25 @@
 # retry COMMAND [ARG...]: runs COMMAND up to three times, waiting 15 and then
 # 60 seconds between tries, and returns the status of the last try.
 retry() {
+    retry_times 3 "$@"
+}
+
+# retry_site COMMAND [ARG...]: the same for a command that reaches the
+# project's website, five times in about eight minutes. The website does not
+# answer some CI machines for minutes (every release since 0.9.0).
+retry_site() {
+    retry_times 5 "$@"
+}
+
+# retry_times TRIES COMMAND [ARG...]: waits 15, 60, 135 and 240 seconds.
+retry_times() {
+    _retry_most=$1
+    shift
     _retry_try=1
     while :; do
         "$@" && return 0
         _retry_status=$?
-        if [ "$_retry_try" -ge 3 ]; then
+        if [ "$_retry_try" -ge "$_retry_most" ]; then
             echo "Failed $_retry_try times (status $_retry_status): $*" >&2
             return "$_retry_status"
         fi
@@ -28,4 +42,10 @@ retry() {
 zypper_install() {
     retry zypper --non-interactive refresh || return
     retry zypper --non-interactive install "$@"
+}
+
+# apt_refresh_site: `apt-get update` that fails when one repository does not
+# answer. By default apt only warns, and the next command fails instead.
+apt_refresh_site() {
+    retry_site apt-get -o APT::Update::Error-Mode=any update
 }
