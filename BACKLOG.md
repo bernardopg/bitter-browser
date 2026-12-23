@@ -33,6 +33,13 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   (`/run/user/UID/doc/…`). If the grant does not last, the list says
   "Deleted" for a file that is where the person put it, and cannot open it.
   Not checked yet; from the review of UI-03.1 (2026-12-22).
+- An internal page that stays blank after several loads in a row. Once in
+  CI (run 51213990696, 2026-12-22), *Bookmarks* had no address and no title
+  20 seconds after an import reloaded it, in
+  `bookmarks_and_history_are_exported_and_imported_through_files`. The test
+  starts six loads before the first one can begin. It did not happen in 344
+  repetitions on a developer machine, also with two busy cores. If it comes
+  back, start the reloads of one import together.
 
 ## Distribution
 
