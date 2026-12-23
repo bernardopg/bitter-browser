@@ -1,0 +1,45 @@
+name: Signing rehearsal
+# Signs copies of the Flatpak bundles of a published release with the real
+# repository key and installs each one from nothing, as the *publish* job of
+# release.yml does with new bundles. It publishes nothing and keeps nothing.
+# Run it by hand before a tag, when the key or the signing scripts changed:
+#   gh workflow run signing-rehearsal.yml -f tag=vX.Y.Z
+# See docs/ci-release.md#releases.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release whose bundles are signed, for example v0.9.4
+        required: true
+        type: string
+permissions: {}
+jobs:
+  sign:
+    name: Sign copies of the published bundles
+    # The key signs only with the scripts of main, never of a branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the bundles
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir dist
+          gh release download "$TAG" --dir dist --pattern '*.flatpak' --pattern '*.flatpak-build.txt'
+          ls -la dist
+      - name: Sign the Flatpak bundles
+        env:
+          REPOSITORY_GPG_PRIVATE_KEY: ${{ secrets.REPOSITORY_GPG_PRIVATE_KEY }}
+          REPOSITORY_GPG_FINGERPRINT: ${{ secrets.REPOSITORY_GPG_FINGERPRINT }}
+          REPOSITORY_GPG_PASSPHRASE: ${{ secrets.REPOSITORY_GPG_PASSPHRASE }}
+        run: |
+          scripts/ci-apt-install.sh -qq --no-install-recommends flatpak ostree gnupg
+          packaging/linux/sign-flatpak-bundle.sh dist/*.flatpak

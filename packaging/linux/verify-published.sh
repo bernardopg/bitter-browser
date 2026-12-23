@@ -43,8 +43,8 @@ case $method in
                 "$old/bitter-browser_$previous-1_$(dpkg --print-architecture).deb"
             DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/previous.deb
             test "$(dpkg-query -W -f='${Version}' bitter-browser)" = "$previous-1"
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+            apt_refresh_site
+            retry_site env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
             test "$(dpkg-query -W -f='${Version}' bitter-browser)" = "$version-1"
         elif [ "$method" = zypper-update ]; then
             # The one RPM of the release for this machine, built on Fedora.
@@ -65,12 +65,12 @@ case $method in
             # repository: the image can be older than the distribution's.
             # Not `--repo`, which also hides the distribution's packages
             # that a new version can need, as 0.9.4 needs a font.
-            retry zypper --non-interactive dup --from bitter-browser
+            retry_site zypper --non-interactive dup --from bitter-browser
             test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$version"
         else
             dnf install -y "$old/bitter-browser-$previous-1.fc$(rpm -E %fedora).$(uname -m).rpm"
             test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$previous"
-            dnf upgrade -y --refresh bitter-browser < /dev/null
+            retry_site dnf upgrade -y --refresh bitter-browser < /dev/null
             test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$version"
         fi
         test "$(bitter-cli --version)" = "Bitter Browser $version"
@@ -104,16 +104,17 @@ elif [ "$method" = apt-repo ]; then
     install -Dm644 "$here/bitter-browser-repositories.gpg" /usr/share/keyrings/bitter-browser.gpg
     sed "s/@ARCH@/$(dpkg --print-architecture)/" "$here/bitter-browser.sources.in" \
         > /etc/apt/sources.list.d/bitter-browser.sources
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "bitter-browser=$version-1"
+    apt_refresh_site
+    retry_site env DEBIAN_FRONTEND=noninteractive apt-get install -y "bitter-browser=$version-1"
     bin=/usr/bin
 elif [ "$method" = dnf-repo ]; then
     install -Dm644 "$here/bitter-browser-repositories.asc" /etc/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
     install -Dm644 "$here/bitter-browser.repo" /etc/yum.repos.d/bitter-browser.repo
-    dnf install -y "bitter-browser-$version"
+    retry_site dnf install -y "bitter-browser-$version"
     bin=/usr/bin
 elif [ "$method" = zypper-repo ]; then
     add_zypper_repository
+    retry_site zypper --non-interactive refresh bitter-browser
     zypper_install "bitter-browser = $version"
     bin=/usr/bin
 else
@@ -136,18 +137,18 @@ echo "Published release $version installs with $method"
 case $method in
     deb)
         test -f /etc/apt/sources.list.d/bitter-browser.sources
-        apt-get update
+        apt_refresh_site
         apt-cache policy bitter-browser | grep -F "https://browser.bebitterbebetter.com.br/packages/apt/"
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall bitter-browser
+        retry_site env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall bitter-browser
         ;;
     rpm)
         test -f /etc/yum.repos.d/bitter-browser.repo
         # The installer trusted the key: nothing may ask for it.
         if command -v dnf >/dev/null; then
-            dnf --refresh --repo=bitter-browser -y reinstall bitter-browser < /dev/null
+            retry_site dnf --refresh --repo=bitter-browser -y reinstall bitter-browser < /dev/null
         else
-            zypper --non-interactive refresh --force bitter-browser
-            zypper --non-interactive install --force --from bitter-browser bitter-browser
+            retry_site zypper --non-interactive refresh --force bitter-browser
+            retry_site zypper --non-interactive install --force --from bitter-browser bitter-browser
         fi
         ;;
     pacman)

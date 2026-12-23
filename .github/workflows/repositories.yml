@@ -134,7 +134,8 @@ jobs:
         run: |
           scripts/ci-apt-install.sh flatpak
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive \
+          . packaging/linux/retry.sh
+          retry_site flatpak install --user -y --noninteractive \
             https://browser.bebitterbebetter.com.br/packages/bitter-browser.flatpakref
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
           if flatpak remotes --user --columns=options | grep no-gpg-verify; then exit 1; fi
@@ -158,5 +159,6 @@ jobs:
           fi
           flatpak install --user -y --noninteractive --or-update "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $previous"
-          flatpak update --user -y --noninteractive "$APP_ID"
+          . packaging/linux/retry.sh
+          retry_site flatpak update --user -y --noninteractive "$APP_ID"
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
