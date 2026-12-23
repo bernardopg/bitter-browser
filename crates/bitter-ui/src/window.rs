@@ -2039,6 +2039,28 @@ impl Browser {
 
         let weak = Rc::downgrade(self);
         let weak_tab = Rc::downgrade(tab);
+        view.web.connect_is_loading_notify(move |web| {
+            if web.is_loading() {
+                return;
+            }
+            let (weak, weak_tab, web) = (weak.clone(), weak_tab.clone(), web.clone());
+            // Not from inside the engine's own notice of the end.
+            glib::idle_add_local_once(move || {
+                let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
+                    return;
+                };
+                if let Some(view) = tab.view_for(&web)
+                    && !web.is_loading()
+                    && view.refresh_due.take()
+                    && !view.failed.get()
+                {
+                    browser.reload_internal_page(&tab, &view);
+                }
+            });
+        });
+
+        let weak = Rc::downgrade(self);
+        let weak_tab = Rc::downgrade(tab);
         view.web.connect_load_failed(move |web, _, uri, error| {
             let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                 return false;
@@ -2758,7 +2780,15 @@ impl Browser {
         }
     }
 
+    /// Writes an internal page again after its list changed. While a load
+    /// is under way this waits for its end, once for any number of changes:
+    /// of several loads started before the first one began, the engine can
+    /// lose the last one and leave the page blank (two CI runs, 2026-12-22).
     fn reload_internal_page(&self, tab: &Tab, view: &TabView) {
+        if view.web.is_loading() {
+            view.refresh_due.set(true);
+            return;
+        }
         let uri = tab.uri();
         if uri.starts_with("bitter://") {
             self.navigate(tab, view, &uri);

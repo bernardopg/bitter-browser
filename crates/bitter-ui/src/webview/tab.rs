@@ -95,6 +95,9 @@ pub struct TabView {
     pub requested: RefCell<String>,
     /// The sites an internal page lists, whose icons it shows once known.
     pub listed_sites: RefCell<Vec<String>>,
+    /// The internal page shown is out of date and is written again when the
+    /// load under way ends.
+    pub refresh_due: Cell<bool>,
     /// What the page did under automation; set when a program first works
     /// with this page.
     pub diagnostics: std::cell::OnceCell<(Rc<super::agent_log::AgentLog>, webkit6::UserScript)>,
@@ -340,6 +343,7 @@ impl TabView {
             retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
             listed_sites: RefCell::default(),
+            refresh_due: Cell::new(false),
             diagnostics: Default::default(),
             recording: Default::default(),
             panels: Default::default(),

@@ -7,6 +7,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- *Bookmarks*, *History* and the New Tab page no longer stay blank at times
+  when their list changes several times while they load.
+
 ## [0.9.4] - 2026-12-22
 
 ### Added
