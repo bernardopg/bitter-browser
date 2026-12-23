@@ -375,7 +375,20 @@ jobs:
         run: |
           previous=$(packaging/linux/fetch-previous-release.sh "$VERSION" previous \
             "bitter-browser-@VERSION@-${{ matrix.arch }}.flatpak")
-          flatpak install --user -y --noninteractive "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak"
+          # Copies of both bundles, signed as a release signs them but with
+          # a key of this run: a bundle that names a repository installs
+          # only with a signature. The artifact below stays unsigned, and
+          # the Release workflow signs it.
+          mkdir signed
+          cp "previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak" signed/previous.flatpak
+          cp "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak" signed/new.flatpak
+          export GNUPGHOME="$RUNNER_TEMP/bundle-key"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-generate-key 'CI <ci@example.invalid>' ed25519 sign never
+          BITTER_TEST_BUNDLE_KEY=$(gpg --batch --list-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          export BITTER_TEST_BUNDLE_KEY
+          packaging/linux/sign-flatpak-bundle.sh signed/previous.flatpak signed/new.flatpak
+          flatpak install --user -y --noninteractive signed/previous.flatpak
           scripts/headless-session.sh -- timeout 180s python3 scripts/profile-upgrade-check.py \
             seed --home "$RUNNER_TEMP/upgrade" --flatpak
           echo "PREVIOUS_BUNDLE=previous/bitter-browser-$previous-${{ matrix.arch }}.flatpak" >> "$GITHUB_ENV"
@@ -394,7 +407,7 @@ jobs:
           scripts/headless-session.sh -- timeout 120s python3 scripts/mcp-debug-check.py scripts/flatpak-mcp-launcher.sh
       - name: Install and start the bundle
         run: |
-          flatpak install --user -y --noninteractive --or-update "out/bitter-browser-$VERSION-${{ matrix.arch }}.flatpak"
+          flatpak install --user -y --noninteractive --or-update signed/new.flatpak
           flatpak run "$APP_ID" --version | grep -Fx "Bitter Browser $VERSION"
       - name: Open the profile of the previous release
         run: |

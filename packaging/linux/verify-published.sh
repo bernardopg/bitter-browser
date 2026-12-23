@@ -61,9 +61,11 @@ case $method in
             else
                 add_zypper_repository
             fi
-            # `dup` is how Tumbleweed updates. Only this repository: the
-            # image can be older than the distribution's.
-            retry zypper --non-interactive dup --repo bitter-browser
+            # `dup` is how Tumbleweed updates. Only the packages of this
+            # repository: the image can be older than the distribution's.
+            # Not `--repo`, which also hides the distribution's packages
+            # that a new version can need, as 0.9.4 needs a font.
+            retry zypper --non-interactive dup --from bitter-browser
             test "$(rpm -q --qf '%{VERSION}' bitter-browser)" = "$version"
         else
             dnf install -y "$old/bitter-browser-$previous-1.fc$(rpm -E %fedora).$(uname -m).rpm"

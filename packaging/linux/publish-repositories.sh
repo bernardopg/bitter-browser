@@ -55,20 +55,9 @@ trap 'gpgconf --homedir "$work/gnupg" --kill gpg-agent 2>/dev/null || true; rm -
 trap 'exit 1' HUP INT TERM
 
 # The key that signs must be the one the packages trust.
-expected=$(gpg --batch --show-keys --with-colons "$public_key" | awk -F: '/^fpr/ {print $10; exit}')
-[ "$REPOSITORY_GPG_FINGERPRINT" = "$expected" ] || {
-    echo "REPOSITORY_GPG_FINGERPRINT is not the key in $public_key ($expected)" >&2
-    exit 1
-}
-export GNUPGHOME="$work/gnupg"
-mkdir -m700 "$GNUPGHOME"
-if [ -n "${REPOSITORY_GPG_PASSPHRASE:-}" ]; then
-    # Every gpg call, including the one rpmsign makes, reads gpg.conf.
-    printf '%s' "$REPOSITORY_GPG_PASSPHRASE" > "$GNUPGHOME/passphrase"
-    printf 'pinentry-mode loopback\npassphrase-file %s\n' "$GNUPGHOME/passphrase" > "$GNUPGHOME/gpg.conf"
-fi
-printf '%s\n' "$REPOSITORY_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
-gpg --batch --list-secret-keys "$REPOSITORY_GPG_FINGERPRINT" >/dev/null
+# shellcheck source=packaging/linux/repository-key.sh
+. "$here/repository-key.sh"
+import_repository_key "$work/gnupg" "$public_key"
 
 if [ -z "$assets" ]; then
     assets=$work/assets

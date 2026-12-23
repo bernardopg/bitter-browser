@@ -96,8 +96,17 @@ if [ "${BITTER_KEEP_FOR_PROBE:-0}" = 1 ]; then
     # (GLib) ends the browser.
     case $format in
         deb) apt-get install -y --no-install-recommends python3 xvfb xauth dbus-daemon libglib2.0-bin ;;
-        rpm) if command -v dnf >/dev/null; then dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils
-            else zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow; fi ;;
+        # zypper without the repository the package just added: this check
+        # runs before a release is published and must not need the website,
+        # which did not answer a runner during the release of 0.9.4. dnf
+        # skips a repository that does not answer.
+        rpm) if command -v dnf >/dev/null; then
+                dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon glib2 shadow-utils
+            else
+                mv /etc/zypp/repos.d/bitter-browser.repo /tmp/bitter-browser.repo
+                zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow
+                mv /tmp/bitter-browser.repo /etc/zypp/repos.d/bitter-browser.repo
+            fi ;;
         pacman) pacman -S --noconfirm --needed python xorg-server-xvfb xorg-xauth dbus glib2 ;;
         tarball) zypper_install python3 xvfb-run xauth dbus-1-daemon glib2-tools shadow ;;
     esac
