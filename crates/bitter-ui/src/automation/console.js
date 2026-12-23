@@ -52,35 +52,128 @@
       return String(value);
     }
   };
+  // What `%c` can change in the panel: colors, weight, slant and lines.
+  // Sizes, images and layout stay the panel's own.
+  const styleOf = (css) => {
+    const { style } = document.createElement("span");
+    style.cssText = String(css).slice(0, 2000);
+    const found = {
+      color: style.color,
+      background: style.backgroundColor,
+      weight: /^(bold|bolder|[6-9]00)$/.test(style.fontWeight) ? "bold" : "",
+      slant: /^(italic|oblique)/.test(style.fontStyle) ? "italic" : "",
+      line: /underline|line-through/.exec(style.textDecorationLine || style.textDecoration)?.[0],
+    };
+    const set = Object.entries(found).filter(([, value]) => value);
+    return set.length ? Object.fromEntries(set) : null;
+  };
   // The text of a message: the page's first string can place the other
   // values (`%s`, `%d`, `%i`, `%f`, `%o`, `%O`, `%j`) and style the text
-  // after `%c`, as the Console standard says. Styles are left out.
-  const format = (values) => {
+  // after `%c`, as the Console standard says. The styles are put into
+  // `styles`, each with the part of the text it is for.
+  const format = (values, styles = []) => {
     if (typeof values[0] !== "string" || values.length < 2) {
       return values.map(show).join(" ");
     }
     const rest = values.slice(1);
-    const text = values[0].replace(/%([%csdifoOj])/g, (whole, kind) => {
+    const pieces = /%([%csdifoOj])/g;
+    let text = "";
+    let end = 0;
+    let open = null;
+    const close = () => {
+      if (open?.style && open.from < text.length && styles.length < 100) {
+        styles.push({ from: open.from, to: text.length, ...open.style });
+      }
+      open = null;
+    };
+    for (let piece; (piece = pieces.exec(values[0])); ) {
+      const [whole, kind] = piece;
+      text += values[0].slice(end, piece.index);
+      end = pieces.lastIndex;
       if (kind === "%") {
-        return "%";
+        text += "%";
+      } else if (!rest.length) {
+        text += whole;
+      } else {
+        const value = rest.shift();
+        switch (kind) {
+          case "c":
+            close();
+            open = { from: text.length, style: styleOf(value) };
+            break;
+          case "d":
+          case "i":
+            text += typeof value === "symbol" ? "NaN" : String(parseInt(value, 10));
+            break;
+          case "f":
+            text += typeof value === "symbol" ? "NaN" : String(parseFloat(value));
+            break;
+          default:
+            text += show(value);
+        }
       }
-      if (!rest.length) {
-        return whole;
-      }
-      const value = rest.shift();
-      switch (kind) {
-        case "c":
-          return "";
-        case "d":
-        case "i":
-          return typeof value === "symbol" ? "NaN" : String(parseInt(value, 10));
-        case "f":
-          return typeof value === "symbol" ? "NaN" : String(parseFloat(value));
-        default:
-          return show(value);
-      }
-    });
+    }
+    text += values[0].slice(end);
+    close();
     return [text, ...rest.map(show)].join(" ");
+  };
+  // The rows of `console.table` as text in columns, or null for a value
+  // that has no rows. `only` names the columns to show.
+  const table = (data, only) => {
+    if (typeof data !== "object" || data === null) {
+      return null;
+    }
+    const cell = (value) => {
+      const text = show(value).replace(/\s+/g, " ");
+      return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+    };
+    let rows;
+    if (data instanceof Map) {
+      rows = [...data].map(([key, value], index) => [index, { Key: key, Value: value }]);
+    } else if (data instanceof Set) {
+      rows = [...data].map((value, index) => [index, value]);
+    } else {
+      rows = Object.keys(data).map((key) => [key, data[key]]);
+    }
+    if (!rows.length) {
+      return null;
+    }
+    // A row that is one value goes into a column of its own.
+    const wanted = Array.isArray(only) ? only.map(String) : null;
+    const names = new Set(wanted ?? []);
+    let single = false;
+    const total = rows.length;
+    rows = rows.slice(0, 200).map(([key, value]) => {
+      const cells = new Map();
+      if (typeof value === "object" && value !== null) {
+        for (const name of Object.keys(value)) {
+          if (wanted ? names.has(name) : names.has(name) || names.size < 20) {
+            names.add(name);
+            cells.set(name, cell(value[name]));
+          }
+        }
+        return { key: cell(key), cells };
+      }
+      single = true;
+      return { key: cell(key), cells, value: cell(value) };
+    });
+    const lines = [["(index)", ...[...names].map(cell), ...(single ? ["Value"] : [])]];
+    for (const { key, cells, value } of rows) {
+      lines.push([key, ...[...names].map((name) => cells.get(name) ?? ""), ...(single ? [value ?? ""] : [])]);
+    }
+    const widths = lines[0].map((_, column) => Math.max(...lines.map((line) => line[column].length)));
+    let text = "";
+    let shown = 0;
+    for (const line of lines) {
+      const row = line.map((value, column) => value.padEnd(widths[column])).join("  ").trimEnd();
+      if (text.length + row.length > 3900) {
+        break;
+      }
+      text += `${shown ? "\n" : ""}${row}`;
+      shown += 1;
+    }
+    const more = total + 1 - shown;
+    return more > 0 ? `${text}\n… ${more} more` : text;
   };
   // Where the caller of a console method is: the frame after this script's
   // own, as "address:line:column".
@@ -91,24 +184,111 @@
       frames.find((line) => /:\d+:\d+\)?$/.test(line) && !line.includes("user-script:")) || "";
     return frame.replace(/^.*@/, "").replace(/^\s*at\s+(.*\()?/, "").replace(/\)$/, "");
   };
-  const send = (level, values, source) => {
+  // The groups the page has open, outermost first. Their numbers tell the
+  // groups of two documents apart.
+  const groups = [];
+  let group = Math.floor(Math.random() * 2 ** 32) * 2 ** 16;
+  const send = (level, values, source, more) => {
     if (paused) {
       return;
     }
     try {
-      const text = format(values).slice(0, 4000);
-      handler.postMessage(JSON.stringify({ level, text, source: source ?? caller() }));
+      const styles = [];
+      const text = format(values, styles).slice(0, 4000);
+      const message = { level, text, source: source ?? caller(), ...more };
+      if (styles.length) {
+        message.styles = styles;
+      }
+      if (groups.length) {
+        message.groups = groups.slice(0, 32);
+      }
+      handler.postMessage(JSON.stringify(message));
     } catch {
       // The console must keep working when the report cannot be sent.
     }
   };
-  for (const level of ["log", "info", "warn", "error", "debug"]) {
-    const original = console[level];
-    console[level] = function (...values) {
-      send(level, values);
+  // Reports what a method of the console is called with, then calls it.
+  const report = (name, tell) => {
+    const original = console[name];
+    if (typeof original !== "function") {
+      return;
+    }
+    console[name] = function (...values) {
+      try {
+        tell(values);
+      } catch {
+        // A value of the page can throw when it is read.
+      }
       return original.apply(this, values);
     };
+  };
+  for (const level of ["log", "info", "warn", "error", "debug"]) {
+    report(level, (values) => send(level, values));
   }
+  report("dir", ([value]) => send("log", [value]));
+  report("dirxml", (values) => send("log", values));
+  report("trace", (values) => {
+    const stack = String(new Error().stack || "")
+      .split("\n")
+      .filter((line) => line && !line.includes("user-script:"))
+      .join("\n");
+    send("log", [`${values.length ? format(values) : "console.trace"}\n${stack}`]);
+  });
+  report("assert", ([condition, ...values]) => {
+    if (condition) {
+      return;
+    }
+    if (typeof values[0] === "string") {
+      send("error", [`Assertion failed: ${values[0]}`, ...values.slice(1)]);
+    } else {
+      send("error", ["Assertion failed", ...values]);
+    }
+  });
+  report("table", ([data, only]) => {
+    const text = table(data, only);
+    if (text === null) {
+      send("log", [data]);
+    } else {
+      send("log", [text], undefined, { kind: "table" });
+    }
+  });
+  for (const [name, kind] of [["group", "group"], ["groupCollapsed", "collapsed"]]) {
+    report(name, (values) => {
+      group += 1;
+      try {
+        send("log", values.length ? values : [`console.${name}`], undefined, { kind, group });
+      } finally {
+        groups.push(group);
+      }
+    });
+  }
+  report("groupEnd", () => groups.pop());
+  report("clear", () => groups.splice(0));
+  // Counters and timers, whose results only the console shows.
+  const counts = new Map();
+  const labelled = ([label]) => (label === undefined ? "default" : String(label));
+  report("count", (values) => {
+    const label = labelled(values);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    send("log", [`${label}: ${counts.get(label)}`]);
+  });
+  report("countReset", (values) => counts.delete(labelled(values)));
+  const timers = new Map();
+  report("time", (values) => {
+    if (!timers.has(labelled(values))) {
+      timers.set(labelled(values), performance.now());
+    }
+  });
+  const elapsed = (values, more) => {
+    const label = labelled(values);
+    if (timers.has(label)) {
+      const time = `${label}: ${(performance.now() - timers.get(label)).toFixed(2)} ms`;
+      send("log", [[time, ...more.map(show)].join(" ")]);
+    }
+    return label;
+  };
+  report("timeLog", (values) => void elapsed(values, values.slice(1)));
+  report("timeEnd", (values) => timers.delete(elapsed(values, [])));
   // What the page sends with its own requests: the engine tells the
   // browser about a request, never about its body.
   const sent = (method, address, body) => {

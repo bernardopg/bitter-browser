@@ -139,7 +139,7 @@
       // Large sites have tens of thousands of rules (YouTube: 26,000), and
       // the ones that win are often the last. Time is what counts.
       let remaining = 200000, budget = 600, layered = false;
-      const until = performance.now() + 600;
+      let until = performance.now() + 600;
       const spent = () => --remaining < 0 || !budget || (remaining % 256 === 0 && performance.now() > until);
       const collect = (selector, style, parent, href) => {
         const declarations = [], byName = new Map();
@@ -192,7 +192,7 @@
           if (declarations.length > count+budget) { declarations.length=count+budget; partial=true; }
           budget -= declarations.length-count;
         }
-        if (parent && parent !== mirror) layered = true;
+        if (parent && parent !== mirror && !scopes.has(parent)) layered = true;
         if (declarations.length) rules.push({selector: selector.slice(0, 512), href, declarations, specificity:cascade?.specificity(selector)});
       };
       collect("element.style", node.style, null, "");
@@ -206,36 +206,95 @@
         if (inner.indexOf("&") !== inner.lastIndexOf("&")) return null;
         return inner.replace("&", () => ":is(" + outer + ")");
       };
-      const visit = (list, depth, parent, href, outer = "") => {
+      // Whether a rule inside @container or @scope applies depends on the
+      // sizes around the element and on its ancestors. The engine answers
+      // that: a first pass (`asked` is a map) only gathers the questions,
+      // and `ask` puts them all to the engine at once.
+      let asked = null;
+      const answers = new Map(), scopes = new WeakSet();
+      const applies = (selector, around) => {
+        if (!around.length) return !asked && node.matches(selector);
+        const key = around.join("{") + "{" + selector;
+        if (!asked) {
+          if (answers.get(key) === undefined) partial = true;
+          return !!answers.get(key);
+        }
+        if (asked.size < 2000) asked.set(key, {selector, around});
+        return false;
+      };
+      const ask = () => {
+        const questions = new CSSStyleSheet();
+        // The element's place in the document: a rule for it alone keeps
+        // the answers of its ancestors, which it would inherit, away.
+        let place = "";
+        for (let at = node; at !== document.documentElement; at = at.parentElement)
+          place = ">:nth-child(" + (1 + Array.prototype.indexOf.call(at.parentElement.children, at)) + ")" + place;
+        const own = insert(questions, ":root" + place + " {}");
+        const names = new Map();
+        for (const [key, {selector, around}] of asked) {
+          const name = prefix + "asked-" + names.size;
+          try {
+            questions.insertRule(around.map(part => part + "{").join("") + selector + "{" + name + ":1 !important}" + "}".repeat(around.length), questions.cssRules.length);
+            own.style.setProperty(name, "0");
+            names.set(key, name);
+          } catch { /* No answer: the rule counts as not read. */ }
+        }
+        const before = [...document.adoptedStyleSheets];
+        try {
+          document.adoptedStyleSheets = [...before, questions];
+          const resolved = getComputedStyle(node);
+          for (const [key, name] of names) answers.set(key, resolved.getPropertyValue(name).trim() === "1");
+        } finally {
+          document.adoptedStyleSheets = before;
+        }
+      };
+      const visit = (list, depth, parent, href, outer = "", around = []) => {
         if (depth > 12) { partial = true; return; }
         for (const rule of list) {
           if (spent()) { partial = true; remaining = 0; break; }
           if (rule instanceof CSSStyleRule) {
             const selector = nested(outer, rule.selectorText);
             if (!selector) { partial = true; continue; }
-            if (node.matches(selector)) collect(selector, rule.style, parent, href);
-            if (rule.cssRules?.length) visit(rule.cssRules, depth+1, parent, href, selector);
+            if (applies(selector, around)) collect(selector, rule.style, parent, href);
+            if (rule.cssRules?.length) visit(rule.cssRules, depth+1, parent, href, selector, around);
           } else if (rule.constructor.name === "CSSNestedDeclarations") {
-            if (outer && node.matches(outer)) collect(outer, rule.style, parent, href);
+            // Directly in @scope, they are for the root of the scope.
+            const selector = outer || (around.length ? ":where(:scope)" : "");
+            if (selector && applies(selector, around)) collect(selector, rule.style, parent, href);
           } else if (rule instanceof CSSMediaRule) {
-            if (matchMedia(rule.conditionText).matches) visit(rule.cssRules, depth+1, parent, href, outer);
+            if (matchMedia(rule.conditionText).matches) visit(rule.cssRules, depth+1, parent, href, outer, around);
           } else if (rule instanceof CSSSupportsRule) {
-            if (CSS.supports(rule.conditionText)) visit(rule.cssRules, depth+1, parent, href, outer);
+            if (CSS.supports(rule.conditionText)) visit(rule.cssRules, depth+1, parent, href, outer, around);
+          } else if (rule.constructor.name === "CSSContainerRule") {
+            const condition = "@container " + [rule.containerName, rule.containerQuery].filter(Boolean).join(" ");
+            visit(rule.cssRules, depth+1, parent, href, outer, [...around, condition]);
+          } else if (rule.constructor.name === "CSSScopeRule") {
+            // Inside a style rule, & in the scope's limits is that rule.
+            if (outer) { partial = true; continue; }
+            const scope = "@scope" + (rule.start ? " (" + rule.start + ")" : "") + (rule.end ? " to (" + rule.end + ")" : "");
+            // The nearer scope wins, so the copy keeps the scope.
+            const copy = asked ? parent : insert(parent, scope + " {}");
+            if (!asked && (parent === mirror || scopes.has(parent))) scopes.add(copy);
+            visit(rule.cssRules, depth+1, copy, href, "", [...around, scope]);
           } else if (rule instanceof CSSImportRule) {
             if (rule.styleSheet && (!rule.media.length || matchMedia(rule.media.mediaText).matches)) {
-              const dest = rule.layerName == null ? parent : insert(parent, "@layer " + layerName(rule.layerName) + " {}");
+              const dest = rule.layerName == null || asked ? parent : insert(parent, "@layer " + layerName(rule.layerName) + " {}");
               sheet(rule.styleSheet, depth+1, dest);
             }
           } else if (rule.constructor.name === "CSSLayerStatementRule") {
-            insert(parent, "@layer " + Array.from(rule.nameList, layerName).join(",") + ";");
+            if (!asked) insert(parent, "@layer " + Array.from(rule.nameList, layerName).join(",") + ";");
           } else if (rule.constructor.name === "CSSLayerBlockRule") {
-            const layer = insert(parent, "@layer " + layerName(rule.name) + " {}");
-            visit(rule.cssRules, depth+1, layer, href, outer);
+            const layer = asked ? parent : insert(parent, "@layer " + layerName(rule.name) + " {}");
+            visit(rule.cssRules, depth+1, layer, href, outer, around);
+          } else if (rule.constructor.name === "CSSStartingStyleRule") {
+            // What an element changes from when it first appears, never
+            // what it has now.
           } else if (rule.cssRules && !(rule instanceof CSSKeyframesRule)) {
             partial = true;
           }
         }
       };
+      const parsed = new Map();
       const sheet = (source, depth, parent) => {
         if (source.disabled || (source.media.length && !matchMedia(source.media.mediaText).matches)) return;
         try {
@@ -245,22 +304,35 @@
             if (css === undefined) { partial = true; return; }
             // This parser is detached. An opaque stylesheet is never
             // adopted, inserted in the DOM or requested a second time.
-            const parsed = new CSSStyleSheet();
-            opaque.add(parsed);
-            parsed.replaceSync(css);
+            let copy = parsed.get(source);
+            if (!copy) {
+              copy = new CSSStyleSheet();
+              opaque.add(copy);
+              copy.replaceSync(css);
+              parsed.set(source, copy);
+            }
             if (/@import\b/i.test(css)) partial = true;
-            list = parsed.cssRules;
+            list = copy.cssRules;
           }
           visit(list, depth, parent, source.href || "");
         } catch { partial = true; }
       };
       const original = [...document.adoptedStyleSheets];
-      for (const sources of [document.styleSheets, original]) {
-        for (const source of sources) {
-          if (spent()) { partial = true; remaining = 0; break; }
-          sheet(source, 0, mirror);
+      const walk = () => {
+        for (const sources of [document.styleSheets, original]) {
+          for (const source of sources) {
+            if (spent()) { partial = true; remaining = 0; break; }
+            sheet(source, 0, mirror);
+          }
         }
-      }
+      };
+      asked = new Map();
+      walk();
+      if (asked.size) ask();
+      asked = null;
+      remaining = 200000;
+      until = performance.now() + 600;
+      walk();
       if (claims.length) {
         try {
           document.adoptedStyleSheets = [...original, mirror];

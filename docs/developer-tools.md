@@ -165,6 +165,10 @@ Reload to discard style edits.
 
 ## Compare CSS rules
 
+**Rules** lists every rule that is for the selected element now, the ones
+that win first. That includes rules in `@media`, `@supports`, `@layer`,
+`@container` and `@scope` whose conditions hold.
+
 Clear the checkbox beside a declaration in **Rules** to disable it in
 the live stylesheet. This affects every element matching that rule.
 Check it again to restore the original value and `!important` priority.
@@ -272,8 +276,19 @@ part of the browser, not an element inserted into the page.
 messages have a count. A source is the file, the line and the column; hover
 over it for the whole address, and over a message for its time. The format
 marks of `console.log` (`%s`, `%d`, `%i`, `%f`, `%o`, `%O` and `%c`) are
-applied; the styles of `%c` are left out. Expand a long message to read it
-in full. To check
+applied. Of the styles of `%c`, the colors, bold, italic and lines are
+shown; a color that could not be read on the panel is left out. Expand a
+long message to read it in full.
+
+`console.group` starts a group: its messages are indented below its title,
+and the arrow beside the title hides and shows them. A search also finds
+messages in a closed group. `console.table` shows an array or an object in
+columns, up to 200 rows and 20 columns. A failed `console.assert` is an
+error. `console.count`, `console.time`, `console.dir` and `console.trace`
+are listed as messages. `console.clear` does not empty the panel; use
+**Clear**.
+
+To check
 the selected example from the page itself, enter
 `document.querySelector('#go')?.offsetWidth`. In this example it returns
 `62`. The Console runs JavaScript in the page, so only run code you trust.

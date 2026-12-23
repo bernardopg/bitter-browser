@@ -377,7 +377,7 @@ mode includes the isolated test in the workspace report.
 
 P1 · M6 (DEV-08.1), M7 (the rest) · Depends: DEV-03 · Both
 
-**Status:** In progress. DEV-08.1, DEV-08.2, DEV-08.6 and DEV-08.7 have
+**Status:** In progress. DEV-08.1, DEV-08.2 and DEV-08.6 to DEV-08.8 have
 browser tests.
 On 2026-12-18 the native dock replaced the WebKit frontend on F12,
 Ctrl+Shift+I, the page context menu and the element picker shortcut.
@@ -438,12 +438,17 @@ showed a logged error. Keyboard, screen reader and density audits remain.
   `a_message_places_its_values_and_leaves_its_styles_out`,
   `each_storage_area_says_how_much_it_holds` and
   `the_panel_header_and_request_split_fit_both_dock_positions`.
-- [ ] **DEV-08.8 — What the review of the panels left.** The Console records
+- [x] **DEV-08.8 — What the review of the panels left.** The Console records
   `console.table`, `console.group`, `console.groupCollapsed`,
   `console.groupEnd` and `console.assert`, and shows the styles of `%c`.
   *Rules* reads the rules inside `@container` and `@scope`. *Done when*
   browser tests of loopback pages show each of them in its panel, and the
-  guide describes them.
+  guide describes them. Done on 2026-12-22:
+  `groups_tables_assertions_and_styles_are_shown`,
+  `a_style_of_the_page_is_used_where_it_can_be_read` and
+  `rules_in_container_queries_and_scopes_are_read`. On GitHub, The Verge,
+  Apple, MDN and Tailwind CSS no rule of twelve elements each is reported
+  as missing.
 
 ### DEV-04 — Console panel
 

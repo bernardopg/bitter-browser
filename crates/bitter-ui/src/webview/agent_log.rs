@@ -92,13 +92,94 @@ impl<T: Clone> Buffer<T> {
     }
 }
 
+/// What a line of the console is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConsoleKind {
+    #[default]
+    Message,
+    /// `console.table`: the text is rows of columns, the names first.
+    Table,
+    /// The title of a group (`console.group`), and the group's number.
+    Group { id: u64, collapsed: bool },
+}
+
+/// How the page wants a part of a message to look (`%c`). The colors are
+/// CSS, as the page wrote them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsoleStyle {
+    /// The part of the text, in UTF-16 units, as scripts count.
+    pub from: usize,
+    pub to: usize,
+    pub color: String,
+    pub background: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+}
+
 /// One line of the page's console, or an error no script caught.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConsoleMessage {
     pub level: String,
     pub text: String,
     /// Where the page's code wrote it: address, line and column.
     pub source: String,
+    pub kind: ConsoleKind,
+    /// The numbers of the groups the line is in, outermost first.
+    pub groups: Vec<u64>,
+    pub styles: Vec<ConsoleStyle>,
+}
+
+impl ConsoleMessage {
+    /// A message as the page's script reports it (`automation/console.js`).
+    /// The page can write anything there, so every part has a limit.
+    pub fn reported(message: &serde_json::Value) -> Self {
+        let word = |value: &serde_json::Value| value.as_str().unwrap_or("").to_owned();
+        let kind = match message["kind"].as_str() {
+            Some("table") => ConsoleKind::Table,
+            Some(kind @ ("group" | "collapsed")) => ConsoleKind::Group {
+                id: message["group"].as_u64().unwrap_or(0),
+                collapsed: kind == "collapsed",
+            },
+            _ => ConsoleKind::Message,
+        };
+        let text = message["text"].as_str().unwrap_or("");
+        let list = |name: &str| message[name].as_array().map_or(&[][..], Vec::as_slice);
+        Self {
+            level: message["level"]
+                .as_str()
+                .filter(|level| ["log", "info", "warn", "error", "debug"].contains(level))
+                .unwrap_or("log")
+                .to_owned(),
+            text: if kind == ConsoleKind::Table {
+                clip_to(text, 2 * TEXT_LIMIT)
+            } else {
+                clip(text)
+            },
+            source: clip(message["source"].as_str().unwrap_or("")),
+            kind,
+            groups: list("groups")
+                .iter()
+                .take(32)
+                .filter_map(serde_json::Value::as_u64)
+                .collect(),
+            styles: list("styles")
+                .iter()
+                .take(100)
+                .map(|style| ConsoleStyle {
+                    from: style["from"].as_u64().unwrap_or(0) as usize,
+                    to: style["to"].as_u64().unwrap_or(0) as usize,
+                    color: clip_to(&word(&style["color"]), 100),
+                    background: clip_to(&word(&style["background"]), 100),
+                    bold: style["weight"] == "bold",
+                    italic: style["slant"] == "italic",
+                    underline: style["line"] == "underline",
+                    strikethrough: style["line"] == "line-through",
+                })
+                .collect(),
+        }
+    }
 }
 
 /// One request of the page.
@@ -351,7 +432,11 @@ impl AgentLog {
 
 /// `text` cut to `TEXT_LIMIT` characters.
 pub fn clip(text: &str) -> String {
-    match text.char_indices().nth(TEXT_LIMIT) {
+    clip_to(text, TEXT_LIMIT)
+}
+
+fn clip_to(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
     }
