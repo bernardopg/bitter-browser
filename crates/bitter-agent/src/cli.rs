@@ -2340,7 +2340,9 @@ mod tests {
         let (status, _, errors) = run_in(Some(&control), &program, "mcp --headless --prewarm", "");
         assert_eq!(status, 0, "{errors}");
         let began = std::time::Instant::now();
-        while !started.exists() && began.elapsed() < Duration::from_secs(5) {
+        // The shell makes the file before `echo` writes the line.
+        let noted = || std::fs::read_to_string(&started).is_ok_and(|text| text.ends_with('\n'));
+        while !noted() && began.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(20));
         }
         let arguments = std::fs::read_to_string(&started).unwrap();
