@@ -10,15 +10,12 @@ use std::sync::MutexGuard;
 
 pub(super) const HISTORY: &str = "bitter://history";
 pub(super) const BOOKMARKS: &str = "bitter://bookmarks";
-/// The discard port refuses connections at once.
 /// A loopback page that cannot load: nothing listens on its port.
 ///
-/// The port is one the system just handed out and took back, so a
-/// connection is refused at once. A fixed low port is not safe: on a CI
-/// runner the load to port 9 never failed (found on 2026-11-29).
+/// A fixed low port is not safe: on a CI runner the load to port 9 never
+/// failed (found on 2026-11-29).
 pub(super) static WEB: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("its address").port();
+    let port = crate::test_support::refused_port();
     format!("http://127.0.0.1:{port}/page")
 });
 pub(super) const WAIT: Duration = Duration::from_secs(20);

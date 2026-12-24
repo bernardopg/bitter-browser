@@ -3060,11 +3060,7 @@ document.getElementById("slow").addEventListener("click", (event) => {
         );
 
         // A page that does not load is an error, and the tab stays usable.
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = crate::test_support::refused_port();
         let dead = format!("http://127.0.0.1:{port}/");
         assert_eq!(
             kind(&f, "page.navigate", json!({ "url": dead })),
