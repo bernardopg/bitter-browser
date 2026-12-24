@@ -1,7 +1,9 @@
 //! Opens the window, its panels, popovers and dialogs one after another.
 //! One walk reads the accessibility tree and fails on a control without a
 //! name or a role (UI-06.5); another one fails on text that did not go
-//! through the catalog (UI-06.2).
+//! through the catalog (UI-06.2); a third one fails on a control that does not
+//! fit into a small window, and takes the screenshots of
+//! `scripts/scale-and-contrast.sh` (UI-06.4).
 
 use super::browser_tests::*;
 use super::*;
@@ -19,7 +21,7 @@ const CHILD: &str = "BITTER_TEST_ACCESSIBILITY_TREE";
 /// itself again in a process that talks to the accessibility bus. That one
 /// gets a headless session of its own: the windows of the other tests would
 /// cover its window, and Weston does not draw what is covered.
-fn in_a_process_of_its_own(walk: &str) {
+fn in_a_process_of_its_own(walk: &str, settings: &[(&str, &str)], screen: &str) {
     let session = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../scripts/headless-session.sh"
@@ -27,6 +29,7 @@ fn in_a_process_of_its_own(walk: &str) {
     let on_wayland = std::env::var("GDK_BACKEND").is_ok_and(|backend| backend == "wayland");
     let output = std::process::Command::new(session)
         .args(on_wayland.then_some("--wayland"))
+        .args(["--screen", screen])
         .arg("--")
         .arg(std::env::current_exe().unwrap())
         .args([
@@ -40,6 +43,7 @@ fn in_a_process_of_its_own(walk: &str) {
         .env("GTK_A11Y", "atspi")
         // GTK and libadwaita take their own text from gettext.
         .env("LANGUAGE", "en")
+        .envs(settings.iter().copied())
         .output()
         .unwrap();
     let said = format!(
@@ -52,7 +56,7 @@ fn in_a_process_of_its_own(walk: &str) {
 
 #[test]
 fn every_control_has_a_name_and_a_role() {
-    in_a_process_of_its_own("the_accessibility_tree");
+    in_a_process_of_its_own("the_accessibility_tree", &[], "1440x1000x24");
 }
 
 /// `scripts/check-locales.py` finds text that is not in the catalog. This
@@ -60,14 +64,40 @@ fn every_control_has_a_name_and_a_role() {
 /// catalog marks what it returns, and the rest has to be data.
 #[test]
 fn every_text_comes_from_the_catalog() {
-    in_a_process_of_its_own("the_text_on_the_screen");
+    in_a_process_of_its_own("the_text_on_the_screen", &[], "1440x1000x24");
+}
+
+/// Everything fits on a Full HD screen at 200%, which leaves 960 by 540, with
+/// high contrast on: its borders and focus rings take room, too.
+#[test]
+fn every_control_fits_a_small_window_with_high_contrast() {
+    // Weston takes the scale from its own settings; the room is the same.
+    let on_wayland = std::env::var("GDK_BACKEND").is_ok_and(|backend| backend == "wayland");
+    in_a_process_of_its_own(
+        "the_room_on_the_screen",
+        &[("GDK_SCALE", "2"), ("ADW_DEBUG_HIGH_CONTRAST", "1")],
+        if on_wayland {
+            "960x540x24"
+        } else {
+            "1920x1080x24"
+        },
+    );
+}
+
+/// What a walk looks for.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// Controls without a name or a role.
+    Names,
+    /// Text without the catalog's marks.
+    Text,
+    /// Controls outside the window.
+    Room,
 }
 
 /// What the walk found, by the part of the interface it was found in.
 struct Audit {
-    /// Looks for text without the catalog's marks instead of for controls
-    /// without a name.
-    text: bool,
+    look: Look,
     tree: Tree,
     seen: BTreeMap<String, usize>,
     found: Vec<String>,
@@ -93,14 +123,25 @@ impl Audit {
             self.found
                 .push(format!("{part}: {shows:?} is not on the screen"));
         }
-        if self.text {
-            self.check_text(
+        match self.look {
+            Look::Text => self.check_text(
                 part,
                 nodes.iter().map(|node| node.name.clone()).chain(texts()),
-            );
-        } else {
-            for (problem, count) in problems(&nodes) {
-                self.found.push(format!("{part}: {problem} ({count})"));
+            ),
+            Look::Names => {
+                for (problem, count) in problems(&nodes) {
+                    self.found.push(format!("{part}: {problem} ({count})"));
+                }
+            }
+            Look::Room => {
+                // What opened has slid into its place.
+                wait_until(Duration::from_millis(400), || false);
+                self.found.extend(
+                    outside()
+                        .into_iter()
+                        .map(|widget| format!("{part}: {widget}")),
+                );
+                take_screenshot(part);
             }
         }
         // Says how far a run came that does not end.
@@ -119,6 +160,18 @@ impl Audit {
         }
     }
 
+    /// A page that a person would have to scroll sideways.
+    fn width_of(&mut self, part: &str, web: &webkit6::WebView) {
+        let beside = evaluated(
+            web,
+            "String(document.documentElement.scrollWidth - innerWidth)",
+        );
+        if beside.parse::<i32>().unwrap() > 0 {
+            self.found
+                .push(format!("{part}: {beside} pixels wider than its place"));
+        }
+    }
+
     /// The same for the page of the active tab.
     fn page(&mut self, browser: &Browser, part: &str) {
         let view = browser.active().unwrap().view().unwrap();
@@ -127,11 +180,18 @@ impl Audit {
         assert!(
             wait_until(WAIT, || {
                 said = evaluated(&view.web, PAGE_TEXT);
-                said.contains(marks::OPEN)
+                !said.is_empty()
             }),
-            "{part}: {said:?}"
+            "{part} did not load"
         );
-        self.check_text(part, said.lines().map(str::to_owned));
+        if self.look == Look::Room {
+            self.width_of(part, &view.web);
+            // The page is there before it is drawn, and it fades in.
+            wait_until(Duration::from_millis(1200), || false);
+            take_screenshot(part);
+        } else {
+            self.check_text(part, said.lines().map(str::to_owned));
+        }
         self.seen.insert(part.to_owned(), said.lines().count());
     }
 }
@@ -176,6 +236,96 @@ fn widgets(root: &gtk4::Widget) -> Vec<gtk4::Widget> {
         child = widget.next_sibling();
     }
     all
+}
+
+/// The room that a window has: 960 by 540, or `BITTER_TEST_ROOM` (`1440x900`).
+fn room() -> (i32, i32) {
+    let size = std::env::var("BITTER_TEST_ROOM").unwrap_or_else(|_| "960x540".to_owned());
+    let (width, height) = size.split_once('x').unwrap();
+    (width.parse().unwrap(), height.parse().unwrap())
+}
+
+/// The shown controls that reach outside their window, and the windows and
+/// popovers that are larger than the screen. What scrolls can be reached.
+fn outside() -> Vec<String> {
+    let (width, height) = room();
+    let mut found = Vec::new();
+    for root in gtk4::Window::list_toplevels() {
+        for widget in widgets(&root).into_iter().filter(|w| w.is_mapped()) {
+            let what = || {
+                let label = widget
+                    .downcast_ref::<gtk4::Button>()
+                    .and_then(|button| button.label())
+                    .or_else(|| widget.tooltip_text())
+                    .unwrap_or_default();
+                format!("{} {label:?}", widget.type_().name())
+            };
+            if widget.is::<gtk4::Native>() {
+                if widget.width() > width || widget.height() > height {
+                    found.push(format!(
+                        "{} is {} by {}",
+                        what(),
+                        widget.width(),
+                        widget.height()
+                    ));
+                }
+                continue;
+            }
+            let scrolls = widget
+                .ancestor(gtk4::ScrolledWindow::static_type())
+                .is_some_and(|scroll| scroll != widget);
+            if !widget.is_focusable() || scrolls || widget.is::<webkit6::WebView>() {
+                continue;
+            }
+            let native = widget.native().unwrap();
+            let Some(bounds) = widget.compute_bounds(&native) else {
+                continue;
+            };
+            let native = native.upcast::<gtk4::Widget>();
+            if bounds.x() < -1.0
+                || bounds.y() < -1.0
+                || bounds.x() + bounds.width() > native.width() as f32 + 1.0
+                || bounds.y() + bounds.height() > native.height() as f32 + 1.0
+            {
+                found.push(format!(
+                    "{} is at {:.0}, {:.0} with {:.0} by {:.0}, in {} by {}",
+                    what(),
+                    bounds.x(),
+                    bounds.y(),
+                    bounds.width(),
+                    bounds.height(),
+                    native.width(),
+                    native.height()
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Keeps the screen as a picture in `BITTER_TEST_SCREENSHOTS`, if set. The
+/// picture is of the X screen: popovers are windows of their own.
+fn take_screenshot(part: &str) {
+    let Some(folder) = std::env::var_os("BITTER_TEST_SCREENSHOTS") else {
+        return;
+    };
+    let name: String = part
+        .chars()
+        .map(|letter| {
+            if letter.is_alphanumeric() {
+                letter
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let path = std::path::Path::new(&folder).join(format!("{name}.png"));
+    let status = std::process::Command::new("import")
+        .args(["-window", "root"])
+        .arg(path)
+        .status()
+        .expect("import (ImageMagick)");
+    assert!(status.success());
 }
 
 /// The text of a page: what it shows and what its elements are called.
@@ -386,24 +536,30 @@ fn right_click(widget: &gtk4::Widget) {
 #[gtk4::test]
 #[ignore = "started by every_control_has_a_name_and_a_role in a process of its own"]
 fn the_accessibility_tree() {
-    walk(false);
+    walk(Look::Names);
 }
 
 #[gtk4::test]
 #[ignore = "started by every_text_comes_from_the_catalog in a process of its own"]
 fn the_text_on_the_screen() {
     marks::start();
-    walk(true);
+    walk(Look::Text);
 }
 
-fn walk(text: bool) {
+#[gtk4::test]
+#[ignore = "started by every_control_fits_a_small_window_with_high_contrast in a process of its own"]
+fn the_room_on_the_screen() {
+    walk(Look::Room);
+}
+
+fn walk(look: Look) {
     if std::env::var_os(CHILD).is_none() {
         return;
     }
     // A popover does not open on a headless Weston without a seat.
     let popovers = !skipped_on_wayland("the popovers of the accessibility check");
     let mut audit = Audit {
-        text,
+        look,
         tree: Tree::start(),
         seen: BTreeMap::new(),
         found: Vec::new(),
@@ -419,6 +575,21 @@ fn walk(text: bool) {
     let browser = &f.browser;
     let window = &f.window.window;
     let main = WorkspaceId::Main;
+
+    if look == Look::Room {
+        let (width, height) = room();
+        window.set_size_request(width, height);
+        // GTK draws a border of 5 pixels where no compositor runs.
+        assert!(
+            wait_until(WAIT, || {
+                (width - 10..=width).contains(&window.width())
+                    && (height - 10..=height).contains(&window.height())
+            }),
+            "the window is {} by {}",
+            window.width(),
+            window.height()
+        );
+    }
 
     // The window: tabs, a folder, pins, a private tab and a split.
     let server = Server::start(|_| page("Fixture", &[], "<h1>Fixture</h1>"));
@@ -442,6 +613,14 @@ fn walk(text: bool) {
     browser.command("split_view");
     settle();
     audit.check("split view", "Fixture");
+    if look == Look::Room {
+        for tab in browser.loaded_tabs() {
+            let web = tab.view().unwrap().web.clone();
+            if web.is_mapped() {
+                audit.width_of("split view", &web);
+            }
+        }
+    }
     browser.command("split_view");
 
     // Bitter DevTools, each panel with something in it.
@@ -564,6 +743,19 @@ fn walk(text: bool) {
     browser.command("shortcuts");
     let shortcuts = dialogs(window, 1);
     audit.check("shortcuts", "Keyboard Shortcuts");
+    if look == Look::Room && adw::StyleManager::default().is_high_contrast() {
+        // WCAG 2.2, 1.4.6, the enhanced contrast: what the style sheet's
+        // `prefers-contrast` rule is for. One label stands for all of them.
+        let label = shown::<gtk4::Label>(&shortcuts, "a fixed shortcut", |label| {
+            label.has_css_class("secondary-text")
+        });
+        for measure in crate::contrast::secondary_text(&label) {
+            println!("contrast | high contrast | {measure}");
+            if measure.ratio < 7.0 {
+                audit.found.push(format!("shortcuts: {measure}"));
+            }
+        }
+    }
     press(&shortcuts, "Restore All");
     dialogs(window, 2);
     audit.check("restore shortcuts", "Restore Every Shortcut?");
@@ -629,23 +821,14 @@ fn walk(text: bool) {
 
     // The windows before a profile is open.
     let app = crate::test_support::app();
-    for (part, shows, gate) in [
-        (
-            "password",
-            "Unlock “Work”",
-            crate::profile_gate::ask_password(&app, "Work", |_| Ok(()), || {}),
-        ),
-        (
-            "protection",
-            "Protect “Work”",
-            crate::profile_gate::choose_protection(&app, "Work", |_| Ok(()), || {}),
-        ),
-    ] {
-        audit.check(part, shows);
-        gate.window.destroy();
-    }
+    let gate = crate::profile_gate::ask_password(&app, "Work", |_| Ok(()), || {});
+    audit.check("password", "Unlock “Work”");
+    gate.window.destroy();
+    let gate = crate::profile_gate::choose_protection(&app, "Work", |_| Ok(()), || {});
+    audit.check("protection", "Protect “Work”");
+    gate.window.destroy();
 
-    if text {
+    if look != Look::Names {
         for address in ["bitter://newtab", HISTORY, BOOKMARKS] {
             browser.new_tab(main, address, true);
             audit.page(browser, address);

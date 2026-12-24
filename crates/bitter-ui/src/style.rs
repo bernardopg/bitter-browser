@@ -1,3 +1,6 @@
+use gtk4::{glib, prelude::*};
+use libadwaita as adw;
+
 const APP_CSS: &str = r#"
 /* Motion: short, eased transitions; GTK disables them when animations are off. */
 
@@ -715,6 +718,8 @@ window.automated {
 .devtools .heading { font-weight: 600; }
 .devtools statuspage.compact .title { font-size: 1.25em; }
 .devtools statuspage.compact .icon { -gtk-icon-size: 48px; }
+.devtools statuspage.low > scrolledwindow > viewport > box { margin: 6px 12px; border-spacing: 8px; }
+.devtools statuspage.low > scrolledwindow > viewport > box > clamp > box { border-spacing: 6px; }
 .devtools checkbutton { min-height: 20px; padding: 0 3px; border-spacing: 4px; }
 .devtools checkbutton > check {
   min-height: 12px;
@@ -895,6 +900,7 @@ pub fn load() {
 
     let provider = gtk4::CssProvider::new();
     provider.load_from_string(APP_CSS);
+    follow_contrast(&provider);
     gtk4::style_context_add_provider_for_display(
         &display,
         &provider,
@@ -902,10 +908,35 @@ pub fn load() {
     );
 }
 
+/// Keeps the `prefers-contrast` rules of `provider` in step with the
+/// desktop. Each provider answers that media query for itself, and
+/// libadwaita only tells its own ones. GTK before 4.20 has no such query.
+fn follow_contrast(provider: &gtk4::CssProvider) {
+    let Some(property) = provider.find_property("prefers-contrast") else {
+        return;
+    };
+    let Some(values) = glib::EnumClass::with_type(property.value_type()) else {
+        return;
+    };
+    let provider = provider.downgrade();
+    let apply = move |style: &adw::StyleManager| {
+        let name = if style.is_high_contrast() {
+            "more"
+        } else {
+            "no-preference"
+        };
+        if let (Some(provider), Some(value)) = (provider.upgrade(), values.to_value_by_nick(name)) {
+            provider.set_property_from_value("prefers-contrast", &value);
+        }
+    };
+    let style = adw::StyleManager::default();
+    apply(&style);
+    style.connect_high_contrast_notify(apply);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gtk4::prelude::*;
 
     /// GTK's GPU renderers cut the top row of pixels off the letters at
     /// some fractional sizes (13.5 px of Adwaita Sans, 12.1 px of Adwaita
