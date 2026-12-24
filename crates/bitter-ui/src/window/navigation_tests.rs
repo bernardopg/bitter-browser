@@ -112,6 +112,25 @@ impl Fixture {
         assert_eq!(view.problem_title(), None);
     }
 
+    pub(super) fn focus(&self) -> Option<gtk4::Widget> {
+        gtk4::prelude::RootExt::focus(&self.window.window)
+    }
+
+    fn has_focus_inside(&self, widget: &impl IsA<gtk4::Widget>) -> bool {
+        self.focus().is_some_and(|focus| {
+            focus == *widget.upcast_ref::<gtk4::Widget>() || focus.is_ancestor(widget)
+        })
+    }
+
+    /// Whether keys go to the page of the active tab.
+    pub(super) fn page_has_focus(&self) -> bool {
+        self.has_focus_inside(&self.active().view().unwrap().web)
+    }
+
+    pub(super) fn address_has_focus(&self) -> bool {
+        self.has_focus_inside(&self.entry())
+    }
+
     fn can_go(&self) -> (bool, bool) {
         let web = &self.active().view().unwrap().web;
         (web.can_go_back(), web.can_go_forward())
@@ -389,4 +408,44 @@ fn a_question_belongs_to_the_page_that_asks_and_not_to_where_it_goes() {
     f.load(&slow, "Slow map");
     assert!(!view.permissions.revealer.reveals_child());
     assert_eq!(decision(&page_site.base), None);
+}
+
+#[gtk4::test]
+fn the_keyboard_moves_between_the_address_bar_and_the_page() {
+    let f = Fixture::new();
+    let server = site(&Gate::default());
+    let uri = format!("{}/page/one", server.base);
+    f.load(&uri, "Page one");
+    assert!(f.page_has_focus());
+
+    // Ctrl+L selects the whole address, so that typing replaces it.
+    f.browser.command("focus_omnibar");
+    assert!(f.address_has_focus());
+    let whole = Some((0, i32::try_from(uri.len()).unwrap()));
+    assert_eq!(f.entry().selection_bounds(), whole);
+
+    // Escape gives the address back and does not reach the page.
+    f.entry().set_text("half an addre");
+    let keys = f
+        .entry()
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .filter_map(|controller| controller.ok()?.downcast::<gtk4::EventControllerKey>().ok())
+        .collect::<Vec<_>>();
+    let escape = glib::translate::IntoGlib::into_glib(gtk4::gdk::Key::Escape);
+    let taken = keys.iter().any(|keys| {
+        keys.emit_by_name::<bool>(
+            "key-pressed",
+            &[&escape, &0u32, &gtk4::gdk::ModifierType::empty()],
+        )
+    });
+    assert!(taken);
+    assert_eq!(f.entry().text(), uri);
+    assert_eq!(f.active().uri(), uri);
+
+    // Enter opens the address and gives the keyboard to its page.
+    let next = format!("{}/page/two", server.base);
+    f.type_address(&next);
+    assert!(f.page_has_focus());
+    f.at(&next, "Page two");
 }
