@@ -2098,10 +2098,15 @@ fn a_bookmark_address_can_be_edited_without_taking_another_bookmark() {
 
 /// The HTML of the page in `web`.
 fn page_text(web: &webkit6::WebView) -> String {
+    evaluated(web, "document.documentElement.outerHTML")
+}
+
+/// What `script` gives in the page, as text.
+pub(super) fn evaluated(web: &webkit6::WebView, script: &str) -> String {
     let text: Rc<RefCell<Option<String>>> = Rc::default();
     let slot = text.clone();
     web.evaluate_javascript(
-        "document.documentElement.outerHTML",
+        script,
         None,
         None,
         gtk4::gio::Cancellable::NONE,

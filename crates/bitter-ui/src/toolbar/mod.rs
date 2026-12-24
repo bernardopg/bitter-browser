@@ -149,7 +149,7 @@ fn main_menu() -> gtk4::gio::Menu {
         item.set_attribute_value("verb-icon", Some(&icon.to_variant()));
         zoom.append_item(&item);
     }
-    let zoom_section = MenuItem::new_section(Some("Zoom"), &zoom);
+    let zoom_section = MenuItem::new_section(Some(crate::i18n::tr("Zoom")), &zoom);
     zoom_section.set_attribute_value("display-hint", Some(&"inline-buttons".to_variant()));
     menu.append_item(&zoom_section);
     menu.append_section(

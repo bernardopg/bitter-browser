@@ -216,10 +216,12 @@ impl FindBar {
 
 fn match_label(count: u32) -> String {
     match count {
-        0 => "No matches".to_owned(),
-        1 => "1 match".to_owned(),
-        MAX_MATCHES.. => format!("{MAX_MATCHES}+ matches"),
-        count => format!("{count} matches"),
+        0 => crate::i18n::tr("No matches").to_owned(),
+        1 => crate::i18n::tr("1 match").to_owned(),
+        MAX_MATCHES.. => {
+            crate::i18n::tr("{count} matches").replace("{count}", &format!("{MAX_MATCHES}+"))
+        }
+        count => crate::i18n::tr("{count} matches").replace("{count}", &count.to_string()),
     }
 }
 

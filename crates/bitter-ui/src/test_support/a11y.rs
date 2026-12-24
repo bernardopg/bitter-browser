@@ -43,7 +43,7 @@ pub struct Node {
     /// Something in it is a control. A scrolled window or the handle of a
     /// split takes the focus only to move what it holds.
     pub holds_controls: bool,
-    /// It is a list in a group that has a name.
+    /// It is a list in a group or a table that has a name.
     pub named_group: bool,
 }
 
@@ -304,7 +304,9 @@ impl Reader {
         if children == 0 || role == ROLE_COMBO_BOX {
             return;
         }
-        let in_group = in_group || (role == ROLE_GROUP && !nodes[at].name.trim().is_empty());
+        // GTK keeps the rows of a table in a list of its own in the table.
+        let gives_name = role == ROLE_GROUP || LISTS.contains(&role);
+        let in_group = in_group || (gives_name && !nodes[at].name.trim().is_empty());
         for (child_owner, child) in self.children(owner, path).unwrap_or_default() {
             if child_owner == owner {
                 self.walk(owner, &child, &place, in_group, nodes);

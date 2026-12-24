@@ -1,10 +1,11 @@
+use crate::i18n::tr;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::path::{Path, PathBuf};
 
 const SCHEMA_VERSION: i64 = 1;
 
 #[derive(Debug, thiserror::Error)]
-#[error("Could not open database {path}: {source}")]
+#[error("{}", tr("Could not open database {path}: {error}").replace("{error}", &.source.to_string()).replace("{path}", &.path.to_string_lossy()))]
 pub struct DatabaseError {
     path: PathBuf,
     source: SchemaError,
@@ -14,9 +15,9 @@ pub struct DatabaseError {
 enum SchemaError {
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
-    #[error("schema version {0} is unsupported by this version of Bitter Browser")]
+    #[error("{}", tr("schema version {version} is unsupported by this version of Bitter Browser").replace("{version}", &.0.to_string()))]
     Version(i64),
-    #[error("the profile's key or password does not open it")]
+    #[error("{}", tr("the profile's key or password does not open it"))]
     WrongKey,
 }
 

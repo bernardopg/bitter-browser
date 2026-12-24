@@ -800,7 +800,7 @@ fn fill_exceptions(context: &Rc<Context>, expander: &adw::ExpanderRow) {
         0 => crate::i18n::tr("None. Turn blocking off for a site from its address bar icon")
             .to_owned(),
         1 => crate::i18n::tr("1 site").to_owned(),
-        count => format!("{count} sites"),
+        count => crate::i18n::tr("{count} sites").replace("{count}", &count.to_string()),
     });
     expander.set_enable_expansion(!sites.is_empty());
     for host in sites {
@@ -824,9 +824,11 @@ fn fill_exceptions(context: &Rc<Context>, expander: &adw::ExpanderRow) {
                 expander.remove(&row);
                 let remaining = context.hooks.unblocked_sites().len();
                 expander.set_subtitle(&match remaining {
-                    0 => "None".to_owned(),
+                    0 => crate::i18n::tr("None").to_owned(),
                     1 => crate::i18n::tr("1 site").to_owned(),
-                    count => format!("{count} sites"),
+                    count => {
+                        crate::i18n::tr("{count} sites").replace("{count}", &count.to_string())
+                    }
                 });
             }
         });
@@ -1108,9 +1110,9 @@ fn apply_proxy_rows(
     }
     // Choosing "Manual" before typing an address is not a mistake yet.
     if address.text().trim().is_empty() && previous.proxy != ProxyMode::Manual {
-        context
-            .feedback
-            .show("Enter the proxy address, then press Enter to use it.");
+        context.feedback.show(crate::i18n::tr(
+            "Enter the proxy address, then press Enter to use it.",
+        ));
         address.grab_focus();
         return;
     }
@@ -1133,7 +1135,7 @@ fn apply_proxy_rows(
                 address
             };
             row.add_css_class("error");
-            context.feedback.show(message);
+            context.feedback.show(crate::i18n::tr(message));
         }
     }
 }
@@ -1147,7 +1149,7 @@ fn backup_group(context: &Rc<Context>, page: &adw::PreferencesPage) {
     );
     let row = |title: &str, subtitle: &str, label: &str| {
         let button = gtk4::Button::builder()
-            .label(label)
+            .label(crate::i18n::tr(label))
             .valign(gtk4::Align::Center)
             .build();
         let row = adw::ActionRow::builder()
@@ -1271,7 +1273,7 @@ fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog>
     let preview = match context.hooks.preview_backup(path) {
         Ok(preview) => preview,
         Err(error) => {
-            context.report("Could not read the file", &error);
+            context.report(crate::i18n::tr("Could not read the file"), &error);
             return None;
         }
     };

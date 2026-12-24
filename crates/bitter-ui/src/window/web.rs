@@ -262,7 +262,9 @@ impl Browser {
             kind,
         });
         if !self.is_active(tab) {
-            self.toast(&format!("{} is asking for permission", tab.title()));
+            self.toast(
+                &crate::i18n::tr("{page} is asking for permission").replace("{page}", &tab.title()),
+            );
         }
     }
 
@@ -419,9 +421,10 @@ impl Browser {
         tab.update(original, original);
         view.show_problem(
             crate::i18n::tr("Secure connection unavailable"),
-            &format!(
+            &crate::i18n::tr(
                 "{host} does not support a secure connection. Others on your network could see or change what you send and receive on this site."
-            ),
+            )
+            .replace("{host}", &host),
             "channel-insecure-symbolic",
         );
         let weak = Rc::downgrade(self);

@@ -7,8 +7,16 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- With the interface in Portuguese, about 160 texts that were still in
+  English are translated: error messages of the profile, the passwords and
+  the settings, the menus of the Network panel, names of keys, tooltips,
+  notes in dialogs, and the help and the errors of `bitter-cli`.
+
 ### Fixed
 
+- `bitter-cli --help` lines up the options again.
 - Screen readers say what every list, field and button is for. The tab
   lists, the search of the command palette, the close button of *Find in
   Page*, the address suggestions, several lists in Preferences and dialogs,

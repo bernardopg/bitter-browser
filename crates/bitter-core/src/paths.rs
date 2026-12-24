@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -21,15 +22,13 @@ const WEBKIT_DIR: &str = "bitter-ui";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
-    #[error("Could not find an absolute {0} directory. Check HOME and your XDG settings.")]
+    #[error("{}", tr("Could not find an absolute {label} directory. Check HOME and your XDG settings.").replace("{label}", &tr(.0)))]
     MissingBase(&'static str),
-    #[error("Could not access {path}: {source}")]
+    #[error("{}", tr("Could not access {path}: {error}").replace("{error}", &.source.to_string()).replace("{path}", &.path.to_string_lossy()))]
     Access { path: PathBuf, source: io::Error },
-    #[error(
-        "This profile is already open. Close the other Bitter Browser instance and try again. Profile: {0}"
-    )]
+    #[error("{}", tr("This profile is already open. Close the other Bitter Browser instance and try again. Profile: {path}").replace("{path}", &.0.to_string_lossy()))]
     InUse(PathBuf),
-    #[error("WebKit requires a UTF-8 profile path. Check your XDG settings: {0}")]
+    #[error("{}", tr("WebKit requires a UTF-8 profile path. Check your XDG settings: {path}").replace("{path}", &.0.to_string_lossy()))]
     UnsupportedPath(PathBuf),
 }
 
@@ -86,7 +85,7 @@ impl Profile {
         if !valid_profile_id(id) {
             return Err(access(
                 &config.join(PROFILE_DIR).join("profiles").join(id),
-                io::Error::new(io::ErrorKind::InvalidInput, "invalid profile id"),
+                io::Error::new(io::ErrorKind::InvalidInput, tr("invalid profile id")),
             ));
         }
         let data_dir = data.join(PROFILE_DIR);
@@ -166,7 +165,7 @@ impl Profile {
                 &config.join(PROFILE_DIR).join("profiles").join(id),
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "this profile cannot be removed",
+                    tr("this profile cannot be removed"),
                 ),
             ));
         }
@@ -455,7 +454,7 @@ fn lock_directory(path: &Path) -> Result<File, ProfileError> {
     if !info.is_file() || !owned_by_user(&info) || info.nlink() != 1 {
         return Err(access(
             &lock_path,
-            io::Error::other("expected a private lock file"),
+            io::Error::other(tr("expected a private lock file")),
         ));
     }
     match lock.try_lock() {
@@ -481,7 +480,7 @@ fn private_directory(path: &Path) -> Result<(u64, u64), ProfileError> {
         if !owned_by_user(&info) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "directory belongs to another user",
+                tr("directory belongs to another user"),
             ));
         }
         if info.mode() & 0o7777 != 0o700 {

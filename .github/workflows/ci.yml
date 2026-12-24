@@ -44,10 +44,18 @@ jobs:
         run: |
           rustup component add rustfmt
           cargo fmt --all -- --check
-          python3 scripts/check-locales.py
+          python3 scripts/check-locales.py --self-test
+          python3 scripts/check-locales.py --template "$RUNNER_TEMP/bitter-browser.pot"
           python3 scripts/check-flatpak-sources.py
           python3 scripts/check-version.py
           python3 scripts/check-coverage.py --self-test
+      - name: Keep the gettext template
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gettext-template
+          path: ${{ runner.temp }}/bitter-browser.pot
+          if-no-files-found: error
+          retention-days: 14
 
   test:
     name: Lint, audit and coverage

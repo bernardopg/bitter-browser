@@ -43,16 +43,15 @@ pub enum KeyringError {
 impl std::fmt::Display for KeyringError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable(detail) => {
-                write!(formatter, "the system keyring is not available ({detail})")
-            }
-            Self::Locked => formatter.write_str("the system keyring is locked"),
-            Self::Protocol(detail) => {
-                write!(
-                    formatter,
-                    "the system keyring gave an unexpected answer ({detail})"
-                )
-            }
+            Self::Unavailable(detail) => formatter.write_str(
+                &crate::i18n::tr("the system keyring is not available ({detail})")
+                    .replace("{detail}", detail),
+            ),
+            Self::Locked => formatter.write_str(crate::i18n::tr("the system keyring is locked")),
+            Self::Protocol(detail) => formatter.write_str(
+                &crate::i18n::tr("the system keyring gave an unexpected answer ({detail})")
+                    .replace("{detail}", detail),
+            ),
         }
     }
 }

@@ -717,14 +717,16 @@ impl ContentBlocker {
             .map_err(|error| error.to_string())?
             .len();
         if size > MAX_FILTER_LIST_BYTES {
-            return Err(format!(
-                "{} exceeded the {MAX_FILTER_LIST_BYTES} byte filter list limit",
-                list.url
-            ));
+            return Err(crate::i18n::tr(
+                "{address} exceeded the limit of {bytes} bytes for a filter list",
+            )
+            .replace("{address}", list.url)
+            .replace("{bytes}", &MAX_FILTER_LIST_BYTES.to_string()));
         }
         let text = std::fs::read_to_string(partial).map_err(|error| error.to_string())?;
         if !bitter_adblock::looks_like_filter_list(&text) {
-            return Err(format!("{} did not return a filter list", list.url));
+            return Err(crate::i18n::tr("{address} did not return a filter list")
+                .replace("{address}", list.url));
         }
         std::fs::rename(partial, self.source_path(list)).map_err(|error| error.to_string())?;
         if matches!(*self.status.borrow(), Status::Failed(_)) {
@@ -942,7 +944,7 @@ mod tests {
         let file = std::fs::File::create(&partial).unwrap();
         file.set_len(MAX_FILTER_LIST_BYTES + 1).unwrap();
         let error = blocker.accept_download(list, &partial).unwrap_err();
-        assert!(error.contains("filter list limit"));
+        assert!(error.contains("exceeded the limit of"));
         assert!(!blocker.source_path(list).exists());
     }
 
@@ -1189,7 +1191,7 @@ mod tests {
                     &[],
                     &filter_list(&"!".repeat(MAX_FILTER_LIST_BYTES as usize)),
                 ),
-                "byte filter list limit",
+                "bytes for a filter list",
             ),
         ];
         for (body, error) in attempts {

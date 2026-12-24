@@ -63,8 +63,11 @@ impl Editor {
             } else {
                 labels(&accels)
             };
-            row.keys
-                .set_label(if shown.is_empty() { "None" } else { &shown });
+            row.keys.set_label(if shown.is_empty() {
+                crate::i18n::tr("None")
+            } else {
+                &shown
+            });
             // "None" is a word, not a key.
             if shown.is_empty() {
                 row.keys.add_css_class("secondary-text");
@@ -268,7 +271,7 @@ impl Editor {
             .build();
         question.add_responses(&[
             ("cancel", crate::i18n::tr("Cancel")),
-            ("restore", "Restore"),
+            ("restore", crate::i18n::tr("Restore")),
         ]);
         question.set_close_response("cancel");
         question.set_response_appearance("restore", adw::ResponseAppearance::Destructive);
@@ -307,7 +310,7 @@ fn labels(accels: &[String]) -> String {
             shown.push(label);
         }
     }
-    shown.join(" or ")
+    shown.join(crate::i18n::tr(" or "))
 }
 
 /// The dialog. `changed` runs after every change, to apply the shortcuts.
@@ -368,7 +371,7 @@ pub fn dialog(bindings: Rc<dyn Bindings>, changed: impl Fn() + 'static) -> adw::
             .build();
         row.add_suffix(
             &gtk4::Label::builder()
-                .label(*keys)
+                .label(crate::i18n::tr(keys))
                 .css_classes(["shortcut-keys", "secondary-text"])
                 .valign(gtk4::Align::Center)
                 .build(),

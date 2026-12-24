@@ -148,17 +148,13 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
         .build();
     content.append(&options);
     row.set_child(Some(&content));
-    let state = if collapsed { "collapsed" } else { "expanded" };
+    let state = crate::i18n::tr(if collapsed { "collapsed" } else { "expanded" });
     let tabs = if count == 1 {
-        "1 tab".to_owned()
+        crate::i18n::tr("1 tab").to_owned()
     } else {
-        format!("{count} tabs")
+        crate::i18n::tr("{count} tabs").replace("{count}", &count.to_string())
     };
-    let kind = if pinned {
-        "Pinned folder"
-    } else {
-        crate::i18n::tr("Folder")
-    };
+    let kind = crate::i18n::tr(if pinned { "Pinned folder" } else { "Folder" });
     let label = format!("{kind} {name}, {tabs}, {state}");
     row.set_tooltip_text(Some(&format!("{name} · {tabs}")));
     row.update_property(&[gtk4::accessible::Property::Label(&label)]);

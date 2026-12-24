@@ -1,11 +1,14 @@
-//! Walks the accessibility tree of the window, its panels, popovers and
-//! dialogs and fails on a control without a name or a role (UI-06.5).
+//! Opens the window, its panels, popovers and dialogs one after another.
+//! One walk reads the accessibility tree and fails on a control without a
+//! name or a role (UI-06.5); another one fails on text that did not go
+//! through the catalog (UI-06.2).
 
 use super::browser_tests::*;
 use super::*;
 use crate::profile_session::testing::entry;
 use crate::test_support::a11y::{Tree, problems};
 use crate::test_support::{Server, page, settle, skipped_on_wayland, wait_until};
+use bitter_core::i18n::marks;
 use bitter_core::profiles::Protection;
 use std::collections::BTreeMap;
 
@@ -14,18 +17,19 @@ const CHILD: &str = "BITTER_TEST_ACCESSIBILITY_TREE";
 /// GTK takes its accessibility backend once, when it opens the display, and
 /// the suite runs without one (`GTK_A11Y=none`). The test therefore runs
 /// itself again in a process that talks to the accessibility bus.
-#[test]
-fn every_control_has_a_name_and_a_role() {
+fn in_a_process_of_its_own(walk: &str) {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "window::a11y_tests::the_accessibility_tree",
+            &format!("window::a11y_tests::{walk}"),
             "--ignored",
             "--nocapture",
             "--test-threads=1",
         ])
         .env(CHILD, "1")
         .env("GTK_A11Y", "atspi")
+        // GTK and libadwaita take their own text from gettext.
+        .env("LANGUAGE", "en")
         .output()
         .unwrap();
     let said = format!(
@@ -36,8 +40,24 @@ fn every_control_has_a_name_and_a_role() {
     assert!(said.contains("1 passed"), "{said}");
 }
 
+#[test]
+fn every_control_has_a_name_and_a_role() {
+    in_a_process_of_its_own("the_accessibility_tree");
+}
+
+/// `scripts/check-locales.py` finds text that is not in the catalog. This
+/// finds text that is there and is shown without being looked up: the
+/// catalog marks what it returns, and the rest has to be data.
+#[test]
+fn every_text_comes_from_the_catalog() {
+    in_a_process_of_its_own("the_text_on_the_screen");
+}
+
 /// What the walk found, by the part of the interface it was found in.
 struct Audit {
+    /// Looks for text without the catalog's marks instead of for controls
+    /// without a name.
+    text: bool,
     tree: Tree,
     seen: BTreeMap<String, usize>,
     found: Vec<String>,
@@ -63,12 +83,46 @@ impl Audit {
             self.found
                 .push(format!("{part}: {shows:?} is not on the screen"));
         }
-        for (problem, count) in problems(&nodes) {
-            self.found.push(format!("{part}: {problem} ({count})"));
+        if self.text {
+            self.check_text(
+                part,
+                nodes.iter().map(|node| node.name.clone()).chain(texts()),
+            );
+        } else {
+            for (problem, count) in problems(&nodes) {
+                self.found.push(format!("{part}: {problem} ({count})"));
+            }
         }
         // Says how far a run came that does not end.
         eprintln!("{part}: {} objects, {:?}", nodes.len(), began.elapsed());
         self.seen.insert(part.to_owned(), nodes.len());
+    }
+
+    /// Notes each text that is not from the catalog once, with the first part
+    /// that shows it.
+    fn check_text(&mut self, part: &str, said: impl Iterator<Item = String>) {
+        for text in said.filter(|text| !unmarked(text).is_empty()) {
+            let text = format!("{text:?}");
+            if !self.found.iter().any(|known| known.ends_with(&text)) {
+                self.found.push(format!("{part}: {text}"));
+            }
+        }
+    }
+
+    /// The same for the page of the active tab.
+    fn page(&mut self, browser: &Browser, part: &str) {
+        let view = browser.active().unwrap().view().unwrap();
+        let mut said = String::new();
+        // A page has a heading once it is there.
+        assert!(
+            wait_until(WAIT, || {
+                said = evaluated(&view.web, PAGE_TEXT);
+                said.contains(marks::OPEN)
+            }),
+            "{part}: {said:?}"
+        );
+        self.check_text(part, said.lines().map(str::to_owned));
+        self.seen.insert(part.to_owned(), said.lines().count());
     }
 }
 
@@ -114,6 +168,149 @@ fn widgets(root: &gtk4::Widget) -> Vec<gtk4::Widget> {
     all
 }
 
+/// The text of a page: what it shows and what its elements are called.
+const PAGE_TEXT: &str = r#"
+(() => {
+  if (document.readyState !== "complete" || !document.querySelector("h1")) return "";
+  const said = [document.title];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest("script, style"))
+      said.push(walker.currentNode.data);
+  }
+  for (const element of document.querySelectorAll("[title], [aria-label], [placeholder]"))
+    for (const name of ["title", "aria-label", "placeholder"])
+      said.push(element.getAttribute(name) ?? "");
+  return said.map(text => text.trim()).filter(Boolean).join("\n");
+})()"#;
+
+/// The text of the shown widgets that the accessibility tree may leave out.
+fn texts() -> Vec<String> {
+    let mut all = Vec::new();
+    for window in gtk4::Window::list_toplevels() {
+        all.extend(
+            window
+                .downcast_ref::<gtk4::Window>()
+                .and_then(|window| window.title()),
+        );
+        for widget in widgets(&window) {
+            if !widget.is_mapped() {
+                continue;
+            }
+            all.extend(widget.tooltip_text());
+            if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
+                all.push(label.text());
+            }
+            if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
+                all.extend(entry.placeholder_text());
+            }
+            if let Some(entry) = widget.downcast_ref::<gtk4::SearchEntry>() {
+                all.extend(entry.placeholder_text());
+            }
+        }
+    }
+    all.into_iter().map(String::from).collect()
+}
+
+/// Text that does not come from the catalog.
+const DATA: &[&str] = &[
+    // Names, the same in every language.
+    "Bitter Browser",
+    "WebKit",
+    "WebKitGTK",
+    "JavaScript",
+    "DOM",
+    "DuckDuckGo",
+    "Brave Search",
+    "Google",
+    "English (US)",
+    "Português (Brasil)",
+    // Keys, after the one they are pressed with, and units.
+    "Ctrl",
+    "Shift",
+    "Down",
+    "bytes",
+    // A request: its method and what kind the engine says it is.
+    "GET",
+    "document",
+    // What the web platform calls an entry of a page's timing.
+    "navigation",
+    "paint",
+    "first-contentful-paint",
+    "resource",
+    // What GTK and libadwaita say themselves.
+    "About",
+    "Avatar of Default",
+    "Avatar of Work",
+    "Close",
+    "Details",
+    "Dismiss",
+    "Legal",
+    "Maximize",
+    "Minimize",
+    "Report an Issue",
+    "Search",
+    "Show Password",
+    "Troubleshooting",
+    // What this walk put on the screen.
+    "Fixture",
+    "Reading",
+    "Default",
+    "Work",
+    "Full",
+    "fixt",
+    "meet.example.test",
+    "example.test",
+    "favicon.ico",
+    "page",
+];
+
+/// The words of `text` that are not between the catalog's marks and are not
+/// data. A text put into another one has marks inside marks.
+fn unmarked(text: &str) -> Vec<String> {
+    let mut depth = 0;
+    let outside: String = text
+        .chars()
+        .map(|character| match character {
+            marks::OPEN => {
+                depth += 1;
+                ' '
+            }
+            marks::CLOSE => {
+                depth -= 1;
+                ' '
+            }
+            other if depth == 0 => other,
+            _ => ' ',
+        })
+        .collect();
+    // Addresses, tags, shortcuts and numbers go first. Between separators,
+    // the rest may be a name of its own.
+    outside
+        .replace('\n', " · ")
+        .split_whitespace()
+        .filter(|word| !word.contains(['/', '@', '<', '>', '+']))
+        .filter(|word| {
+            *word == "·" || word.contains(|letter: char| !letter.is_numeric() && letter != '.')
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split(['·', ':', ',', '“', '”'])
+        .map(str::trim)
+        .filter(|part| !DATA.contains(part))
+        .flat_map(str::split_whitespace)
+        .filter(|word| word.chars().filter(|letter| letter.is_alphabetic()).count() > 2)
+        .filter(|word| !DATA.contains(word))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn only_words_outside_the_marks_count() {
+    assert!(unmarked("⟦Zoom ⟦in⟧ here⟧, 12 ms · http://127.0.0.1:9/page").is_empty());
+    assert_eq!(unmarked("⟦Folder⟧ Reading, collapsed"), ["collapsed"]);
+}
+
 /// The first shown widget of a type for which `wanted` holds.
 fn shown<T: IsA<gtk4::Widget>>(
     root: &impl IsA<gtk4::Widget>,
@@ -131,7 +328,10 @@ fn shown<T: IsA<gtk4::Widget>>(
 /// Presses the button with this label or tooltip.
 fn press(root: &impl IsA<gtk4::Widget>, text: &str) {
     shown::<gtk4::Button>(root, text, |button| {
-        button.label().as_deref() == Some(text) || button.tooltip_text().as_deref() == Some(text)
+        [button.label(), button.tooltip_text()]
+            .into_iter()
+            .flatten()
+            .any(|shown| shown.trim_matches([marks::OPEN, marks::CLOSE]) == text)
     })
     .emit_clicked();
     settle();
@@ -176,12 +376,24 @@ fn right_click(widget: &gtk4::Widget) {
 #[gtk4::test]
 #[ignore = "started by every_control_has_a_name_and_a_role in a process of its own"]
 fn the_accessibility_tree() {
+    walk(false);
+}
+
+#[gtk4::test]
+#[ignore = "started by every_text_comes_from_the_catalog in a process of its own"]
+fn the_text_on_the_screen() {
+    marks::start();
+    walk(true);
+}
+
+fn walk(text: bool) {
     if std::env::var_os(CHILD).is_none() {
         return;
     }
     // A popover does not open on a headless Weston without a seat.
     let popovers = !skipped_on_wayland("the popovers of the accessibility check");
     let mut audit = Audit {
+        text,
         tree: Tree::start(),
         seen: BTreeMap::new(),
         found: Vec::new(),
@@ -236,6 +448,28 @@ fn the_accessibility_tree() {
         settle();
         wait_until(Duration::from_millis(500), || false);
         audit.check(&format!("{panel} panel"), shows);
+        if panel == "network" && popovers {
+            let export = shown::<gtk4::MenuButton>(window, "the export menu", |button| {
+                button.widget_name() == "network-export"
+            });
+            export.popup();
+            audit.check("network export", "Copy as HAR");
+            export.popdown();
+            browser.command("reload");
+            // The list takes the place of the empty panel with the first request.
+            let requests = || {
+                widgets(window.upcast_ref()).into_iter().find_map(|widget| {
+                    let list = widget.downcast::<gtk4::ColumnView>().ok()?;
+                    (list.is_mapped() && list.model()?.n_items() > 0).then_some(list)
+                })
+            };
+            assert!(wait_until(WAIT, || requests().is_some()), "no request");
+            let list = requests().unwrap();
+            list.model().unwrap().select_item(0, true);
+            list.activate_action("network.menu", None).unwrap();
+            audit.check("request menu", "Block Request Address");
+            close_popovers(window);
+        }
         if panel == "storage" {
             press(window, "Clear Site Data…");
             dialogs(window, 1);
@@ -371,8 +605,11 @@ fn the_accessibility_tree() {
             "sign-ins",
             crate::app::sign_ins_question(&["example.test".into()], "Default"),
         ),
-        ("import", preferences::import_alert("3 bookmarks")),
-        ("failure", preferences::message("Could not export", "Full")),
+        ("import", preferences::import_alert("127.0.0.1")),
+        (
+            "failure",
+            preferences::message(crate::i18n::tr("Could not export"), "Full"),
+        ),
     ] {
         f.window.ask(&question);
         dialogs(window, 1);
@@ -396,6 +633,15 @@ fn the_accessibility_tree() {
     ] {
         audit.check(part, shows);
         gate.window.destroy();
+    }
+
+    if text {
+        for address in ["bitter://newtab", HISTORY, BOOKMARKS] {
+            browser.new_tab(main, address, true);
+            audit.page(browser, address);
+        }
+        browser.command("new_private_tab");
+        audit.page(browser, "private tab");
     }
 
     println!("{:?}", audit.seen);

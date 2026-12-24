@@ -458,10 +458,10 @@ impl BitterWindow {
         self.window
             .set_title(Some(crate::i18n::tr("Bitter Browser (automation)")));
         self.window.add_css_class("automated");
-        self.notify(
+        self.notify(crate::i18n::tr(
             "Automation is on: a program can see and use the tabs of this window, with your \
              profile, until you close the window or the program ends it.",
-        );
+        ));
         self.browser.agent.grants.replace(Vec::new());
         self.browser.begin_automation();
     }
@@ -1374,13 +1374,13 @@ impl Browser {
             self.refresh_audio(&tab, &view);
         }
         self.select(target, index);
-        self.toast(match target {
+        self.toast(crate::i18n::tr(match target {
             WorkspaceId::Main => "Tab moved to Workspace 1",
             WorkspaceId::Second => "Tab moved to Workspace 2",
             WorkspaceId::Third => "Tab moved to Workspace 3",
             WorkspaceId::Fourth => "Tab moved to Workspace 4",
             WorkspaceId::Fifth => "Tab moved to Workspace 5",
-        });
+        }));
     }
 
     /// Follows the system's connection state. When the connection returns,
@@ -1732,7 +1732,8 @@ impl Browser {
                 Some(host) => crate::i18n::tr("Zoom {percent}% for {host}")
                     .replace("{percent}", &format!("{:.0}", level * 100.0))
                     .replace("{host}", host),
-                None => format!("Zoom {:.0}%", level * 100.0),
+                None => crate::i18n::tr("Zoom {percent}%")
+                    .replace("{percent}", &format!("{:.0}", level * 100.0)),
             };
             let toast = adw::Toast::builder().title(title).timeout(2).build();
             if let Some(previous) = self.zoom_toast.replace(Some(toast.clone())) {
@@ -1784,12 +1785,12 @@ impl Browser {
                 "Zen Mode is on. Point at the left or top edge to show the sidebar or toolbar.",
             ),
             (false, true) => crate::i18n::tr("Zen Mode is off"),
-            (true, false) => {
-                "Zen Mode is on until the browser closes. Preferences could not be saved."
-            }
-            (false, false) => {
-                "Zen Mode is off until the browser closes. Preferences could not be saved."
-            }
+            (true, false) => crate::i18n::tr(
+                "Zen Mode is on until the browser closes. Preferences could not be saved.",
+            ),
+            (false, false) => crate::i18n::tr(
+                "Zen Mode is off until the browser closes. Preferences could not be saved.",
+            ),
         });
     }
 

@@ -1,55 +1,27 @@
 //! Application-wide language, selected before GTK initializes gettext.
-use std::{collections::BTreeMap, sync::OnceLock};
+pub use bitter_core::i18n::{LANGUAGES, selected, start, tr};
 
-pub const LANGUAGES: [&str; 2] = ["en-US", "pt-BR"];
-static LANGUAGE: OnceLock<usize> = OnceLock::new();
-
-fn path() -> std::io::Result<std::path::PathBuf> {
-    bitter_core::paths::Profile::config_root()
-        .map(|dir| dir.join("language"))
-        .map_err(std::io::Error::other)
-}
-
-pub fn selected() -> usize {
-    *LANGUAGE.get_or_init(configured)
-}
-
+/// The language that the next start uses. Tests do not read the user's.
 pub fn configured() -> usize {
     if cfg!(test) {
         return 0;
     }
-    path()
-        .and_then(std::fs::read_to_string)
-        .ok()
-        .and_then(|language| LANGUAGES.iter().position(|id| *id == language.trim()))
-        .unwrap_or(0)
+    bitter_core::i18n::configured()
 }
 
 pub fn save(index: usize) -> Result<(), gtk4::glib::Error> {
-    let path = path().map_err(|_| {
+    let path = bitter_core::i18n::path().map_err(|_| {
         gtk4::glib::Error::new(
             gtk4::gio::IOErrorEnum::Failed,
-            "Configuration directory unavailable",
+            tr("Configuration directory unavailable"),
         )
     })?;
     gtk4::glib::file_set_contents(path, LANGUAGES[index].as_bytes())
 }
 
-pub fn tr(source: &str) -> &str {
-    if selected() == 0 {
-        return source;
-    }
-    static PT: OnceLock<BTreeMap<String, String>> = OnceLock::new();
-    PT.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../locales/pt-BR.json")).unwrap_or_default()
-    })
-    .get(source)
-    .filter(|s| !s.is_empty())
-    .map_or(source, String::as_str)
-}
-
 #[test]
 fn catalogs_have_the_same_keys_and_all_commands() {
+    use std::collections::BTreeMap;
     let source: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../locales/en-US.json")).unwrap();
     let pt: BTreeMap<String, String> =

@@ -82,7 +82,10 @@ sidebar, commands, profiles, settings, internal pages and startup errors.
 On 2026-12-18 the Crowdin API returned all 953 pt-BR translations approved,
 identical to the local catalog, with no per-string failures. The project
 dictionary covers technical words. The catalog test checks placeholders,
-and `scripts/check-locales.py` checks direct GTK labels and literal lookups.
+and `scripts/check-locales.py` checks every literal that reads like text.
+About 160 keys are newer than that (UI-06.2): their Portuguese is not
+reviewed by the owner and they are not on Crowdin yet, which is part of
+UI-06.3.
 The installed Debian package check in the Packages workflow uses
 `scripts/check-installed-locale.py` to read the GTK sidebar and WebKit
 Bookmarks page through AT-SPI, then checks the desktop entry and AppStream
@@ -115,11 +118,21 @@ still to do.
   page of the installed `.deb`, then the English text, and checked the
   desktop entry and the AppStream summary
   ([job](https://github.com/bernardopg/bitter-browser/actions/runs/50383318780/job/155445277292)).
-- [ ] **UI-06.2 — Externalize strings.** Every user-visible string goes
+- [x] **UI-06.2 — Externalize strings.** Every user-visible string goes
   through the catalog: one crate or one area of the window per pull
   request. A test fails on a new literal in a widget label, tooltip or
   dialog. *Done when* the template (`.pot`) is generated in CI and the
   test passes.
+
+  *Done on 2026-12-24*, in one pull request (decision log of `ROADMAP.md`).
+  The catalog moved to `bitter-core` and has 1,101 keys, with the errors of
+  the profile and the help of the launcher among them.
+  `scripts/check-locales.py` fails in CI on a literal that reads like text
+  and is not in the catalog, and writes the template (artifact
+  `gettext-template`). `window::a11y_tests::every_text_comes_from_the_catalog`
+  opens the window, its panels, menus and dialogs with the catalog's text
+  marked and fails on text without a mark. What stays in English, and why,
+  is in [ADR 0003](docs/adr/0003-interface-language.md).
 - [ ] **UI-06.3 — Brazilian Portuguese.** A complete `pt_BR` catalog,
   reviewed by the owner, and a browser test that starts the browser in
   that locale. *Done when* the catalog is complete and shipped in every

@@ -11,7 +11,7 @@ pub fn about() -> adw::AboutDialog {
         .application_name("Bitter Browser")
         .application_icon("br.com.bebitterbebetter.browser.Bitter")
         .version(env!("CARGO_PKG_VERSION"))
-        .developer_name("Bitter Browser contributors")
+        .developer_name(crate::i18n::tr("Bitter Browser contributors"))
         .comments(crate::i18n::tr(
             "A calm web browser for Linux, with tabs in a sidebar and five workspaces.",
         ))

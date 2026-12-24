@@ -371,8 +371,10 @@ impl Row {
     /// The row's name for a screen reader: it says the status in words.
     fn accessible(&self) -> String {
         let status = match self.status {
-            Status::Done(0) => "done".to_owned(),
-            Status::Done(code) => format!("status {code}"),
+            Status::Done(0) => crate::i18n::tr("done").to_owned(),
+            Status::Done(code) => {
+                crate::i18n::tr("status {code}").replace("{code}", &code.to_string())
+            }
             other => other.text().to_lowercase(),
         };
         format!(
@@ -405,6 +407,13 @@ fn duration(ms: u64) -> String {
     } else {
         format!("{:.2} s", ms as f64 / 1000.0)
     }
+}
+
+/// What came over the network, and how large it is without compression.
+fn transferred(row: &Row) -> String {
+    crate::i18n::tr("{sent} transferred, {size} resource")
+        .replace("{sent}", &size(row.transferred))
+        .replace("{size}", &size(row.size))
 }
 
 fn size(bytes: u64) -> String {
@@ -734,12 +743,15 @@ impl Network {
         self.dropped.set_visible(lost > 0);
         if lost > 0 {
             let lost = usize::try_from(lost).unwrap_or(usize::MAX);
-            self.dropped_text.set_text(&format!(
-                "{} older {} dropped. The panel keeps the newest {}.",
-                grouped(lost),
-                if lost == 1 { "request" } else { "requests" },
-                crate::webview::agent_log::CAPACITY
-            ));
+            self.dropped_text.set_text(
+                &crate::i18n::tr(if lost == 1 {
+                    "{count} older request dropped. The panel keeps the newest {limit}."
+                } else {
+                    "{count} older requests dropped. The panel keeps the newest {limit}."
+                })
+                .replace("{count}", &grouped(lost))
+                .replace("{limit}", &crate::webview::agent_log::CAPACITY.to_string()),
+            );
         }
         let now = self.log.created.elapsed().as_millis() as u64;
         let scale = (
@@ -881,14 +893,21 @@ impl Network {
         let menu = gio::Menu::new();
         let copy = gio::Menu::new();
         copy.append(
-            Some("Copy as cURL Without Cookies or Authorization"),
+            Some(crate::i18n::tr(
+                "Copy as cURL Without Cookies or Authorization",
+            )),
             Some("network.copy-curl"),
         );
         copy.append(
-            Some("Copy as cURL With Cookies and Authorization"),
+            Some(crate::i18n::tr(
+                "Copy as cURL With Cookies and Authorization",
+            )),
             Some("network.copy-curl-secrets"),
         );
-        copy.append(Some("Copy Address"), Some("network.copy-address"));
+        copy.append(
+            Some(crate::i18n::tr("Copy Address")),
+            Some("network.copy-address"),
+        );
         menu.append_section(None, &copy);
         let blocked =
             self.selected()
@@ -898,9 +917,15 @@ impl Network {
                 });
         let block = gio::Menu::new();
         if blocked {
-            block.append(Some("Unblock Request Address"), Some("network.unblock"));
+            block.append(
+                Some(crate::i18n::tr("Unblock Request Address")),
+                Some("network.unblock"),
+            );
         } else {
-            block.append(Some("Block Request Address"), Some("network.block"));
+            block.append(
+                Some(crate::i18n::tr("Block Request Address")),
+                Some("network.block"),
+            );
         }
         menu.append_section(None, &block);
         menu
@@ -1131,30 +1156,30 @@ fn actions(network: &Rc<Network>, page: &gtk4::Box) {
         if let Some(text) = text {
             page.clipboard().set_text(&text);
             if let Some(browser) = network.browser.upgrade() {
-                browser.toast(&crate::i18n::tr("Copied {what}").replace("{what}", what));
+                browser.toast(crate::i18n::tr(what));
             }
         }
     }
     add("copy-curl", |network, page| {
-        copied(network, page, network.curl(false), "as cURL");
+        copied(network, page, network.curl(false), "Copied as cURL");
     });
     add("copy-curl-secrets", |network, page| {
         copied(
             network,
             page,
             network.curl(true),
-            "as cURL, with cookies and authorization",
+            "Copied as cURL, with cookies and authorization",
         );
     });
     add("copy-address", |network, page| {
         let url = network.selected().map(|entry| entry.borrow().url.clone());
-        copied(network, page, url, "the address");
+        copied(network, page, url, "Copied the address");
     });
     add("menu", |network, _| network.popup_menu(None));
     add("block", |network, _| network.block_selected(true));
     add("unblock", |network, _| network.block_selected(false));
     add("copy-har", |network, page| {
-        copied(network, page, Some(network.har()), "as HAR");
+        copied(network, page, Some(network.har()), "Copied as HAR");
     });
     add("save-har", |network, page| {
         let host = network
@@ -1232,8 +1257,14 @@ pub(super) fn panel(
     copy.set_widget_name("network-copy");
     row.append(&copy);
     let exports = gio::Menu::new();
-    exports.append(Some("Save as HAR…"), Some("network.save-har"));
-    exports.append(Some("Copy as HAR"), Some("network.copy-har"));
+    exports.append(
+        Some(crate::i18n::tr("Save as HAR…")),
+        Some("network.save-har"),
+    );
+    exports.append(
+        Some(crate::i18n::tr("Copy as HAR")),
+        Some("network.copy-har"),
+    );
     let export = gtk4::MenuButton::builder()
         .icon_name("document-save-symbolic")
         .tooltip_text(crate::i18n::tr("Export"))
@@ -1254,7 +1285,7 @@ pub(super) fn panel(
         "Cut every tab of this window off from the network",
     )));
     row.append(&offline);
-    let mut names = vec!["No throttling"];
+    let mut names = vec![crate::i18n::tr("No throttling")];
     names.extend(PROFILES.iter().map(|(name, _, _)| crate::i18n::tr(name)));
     let throttling = gtk4::DropDown::from_strings(&names);
     throttling.set_widget_name("network-throttling");
@@ -1265,7 +1296,7 @@ pub(super) fn panel(
         "Throttling",
     ))]);
     row.append(&throttling);
-    let unblock = gtk4::Button::with_label("0 blocked");
+    let unblock = gtk4::Button::new();
     unblock.add_css_class("flat");
     unblock.set_widget_name("network-unblock");
     unblock.set_tooltip_text(Some(crate::i18n::tr(
@@ -1478,16 +1509,7 @@ pub(super) fn panel(
         "Size",
         &["caption", "numeric"],
         true,
-        |row| {
-            (
-                size(row.size),
-                format!(
-                    "{} transferred, {} resource",
-                    size(row.transferred),
-                    size(row.size)
-                ),
-            )
-        },
+        |row| (size(row.size), transferred(row)),
     ));
     list.append_column(&text_column(
         &network,

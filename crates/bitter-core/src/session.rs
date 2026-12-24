@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::vault::Store;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -255,12 +256,14 @@ fn read_workspaces<'de, D: serde::Deserializer<'de>>(
 ) -> Result<[SavedWorkspace; 5], D::Error> {
     let mut slots = Vec::<SavedWorkspace>::deserialize(input)?;
     if !matches!(slots.len(), 2 | 5) {
-        return Err(serde::de::Error::custom("expected two or five workspaces"));
+        return Err(serde::de::Error::custom(tr(
+            "expected two or five workspaces",
+        )));
     }
     slots.resize_with(5, SavedWorkspace::default);
     slots
         .try_into()
-        .map_err(|_| serde::de::Error::custom("invalid workspace count"))
+        .map_err(|_| serde::de::Error::custom(tr("invalid workspace count")))
 }
 
 impl Session {
@@ -325,14 +328,14 @@ pub fn load_from(store: &Store) -> io::Result<Session> {
     if version != VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "unsupported session version",
+            tr("unsupported session version"),
         ));
     }
     for workspace in &mut session.workspaces {
         if workspace.tabs.len() > MAX_TABS {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "too many tabs in the session",
+                tr("too many tabs in the session"),
             ));
         }
         workspace.selected = workspace
@@ -390,7 +393,7 @@ pub fn save_to(store: &Store, session: Session) -> io::Result<()> {
     if bytes.len() > MAX_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "session file is too large",
+            tr("session file is too large"),
         ));
     }
     store.write_durably(&bytes)

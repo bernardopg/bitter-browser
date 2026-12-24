@@ -7,6 +7,7 @@
 //! download list. A [`Store`] says where one document lives, in the vault
 //! or, for tests and the files of earlier versions, in a plain file.
 
+use crate::i18n::tr;
 use rusqlite::{Connection, OptionalExtension};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -241,7 +242,7 @@ impl Vault {
         if body.len() > MAX_DOCUMENT_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "document is too large",
+                tr("document is too large"),
             ));
         }
         self.with(|conn| {
@@ -326,7 +327,7 @@ impl Store {
     /// Reads the document, or `None` when it does not exist. A document
     /// larger than `limit` bytes is an error.
     pub fn read(&self, limit: usize) -> io::Result<Option<Vec<u8>>> {
-        let too_large = || io::Error::new(io::ErrorKind::InvalidData, "file is too large");
+        let too_large = || io::Error::new(io::ErrorKind::InvalidData, tr("file is too large"));
         match self {
             Self::File(path) => {
                 let file = match OpenOptions::new()
@@ -341,7 +342,7 @@ impl Store {
                 if !file.metadata()?.is_file() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "expected a regular file",
+                        tr("expected a regular file"),
                     ));
                 }
                 let mut bytes = Vec::new();
@@ -365,7 +366,7 @@ impl Store {
             Self::File(path) => {
                 let parent = path
                     .parent()
-                    .ok_or_else(|| io::Error::other("missing parent directory"))?;
+                    .ok_or_else(|| io::Error::other(tr("missing parent directory")))?;
                 let directory = File::open(parent)?;
                 crate::config::stage(parent, ".store-", bytes)?
                     .persist(path)

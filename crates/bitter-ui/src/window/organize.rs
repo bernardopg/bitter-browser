@@ -401,7 +401,7 @@ impl Browser {
             return;
         };
         self.ask_appearance(
-            "New Folder",
+            crate::i18n::tr("New Folder"),
             crate::i18n::tr("New folder"),
             None,
             Some(FolderColor::Neutral),

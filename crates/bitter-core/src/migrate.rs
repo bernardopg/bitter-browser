@@ -10,6 +10,7 @@
 
 use crate::bookmarks::Bookmarks;
 use crate::history::History;
+use crate::i18n::tr;
 use crate::vault::{Key, MAX_DOCUMENT_BYTES, Store, Vault};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -110,7 +111,7 @@ fn move_history(legacy: &Legacy, target: &Target) -> Result<Option<usize>, Strin
     encrypted.import(&records).map_err(|error| fail(&error))?;
     let copied = encrypted.count().map_err(|error| fail(&error))?;
     if copied < records.len() as i64 {
-        return Err(fail(&"the encrypted copy is incomplete"));
+        return Err(fail(&tr("the encrypted copy is incomplete")));
     }
     drop(plain);
     remove_database(&source).map_err(|error| fail(&error))?;
@@ -131,7 +132,7 @@ fn move_bookmarks(legacy: &Legacy, target: &Target) -> Result<Option<usize>, Str
     encrypted.import(&records).map_err(|error| fail(&error))?;
     let copied = encrypted.count().map_err(|error| fail(&error))?;
     if copied < records.len() as i64 {
-        return Err(fail(&"the encrypted copy is incomplete"));
+        return Err(fail(&tr("the encrypted copy is incomplete")));
     }
     drop(plain);
     remove_database(&source).map_err(|error| fail(&error))?;
@@ -151,7 +152,7 @@ fn move_document(path: &Path, vault: &Vault, name: &str) -> Result<bool, String>
     if vault.read(name).map_err(|error| fail(&error))?.is_none() {
         vault.write(name, &bytes).map_err(|error| fail(&error))?;
         if vault.read(name).map_err(|error| fail(&error))?.as_deref() != Some(&bytes[..]) {
-            return Err(fail(&"the encrypted copy differs"));
+            return Err(fail(&tr("the encrypted copy differs")));
         }
     }
     std::fs::remove_file(path).map_err(|error| fail(&error))?;
