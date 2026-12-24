@@ -2028,6 +2028,28 @@ def run_flow(browser, base, launcher=None):
     expect("/external")
     eventually(lambda: tab_paths(browser.current(), 0)[-1] == f"{base}/external",
                "Address from another application did not open in the running window")
+    # Without an address a second start only brings the window to the front.
+    def main_windows():
+        # The tooltip of a tab under the pointer is a window too, a low one.
+        def height(window):
+            shown = subprocess.run(["xdotool", "getwindowgeometry", "--shell", window],
+                                   text=True, capture_output=True).stdout
+            return int(re.search(r"^HEIGHT=(\d+)$", shown, re.M)[1]) if shown else 0
+        return [window for window in browser.windows() if height(window) > 300]
+
+    def tabs():
+        # Without the titles: the page that opened last may still get its own.
+        session = browser.current()
+        return session["workspace"], [(tab_paths(session, index), workspace["selected"])
+                                      for index, workspace in enumerate(session["workspaces"])]
+
+    before = tabs()
+    again = subprocess.run([launcher or browser.binary], env=launch_env,
+                           capture_output=True, text=True, timeout=20)
+    assert again.returncode == 0, again.stderr
+    time.sleep(0.5)
+    assert main_windows() == [browser.window], "A second start opened another window"
+    assert tabs() == before, f"A second start changed the tabs: {before} to {tabs()}"
 
     def downloaded(*names):
         def check():

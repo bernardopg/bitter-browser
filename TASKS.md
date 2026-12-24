@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
-| [UI-02](#ui-02--tabs-and-workspaces) | Tabs and workspaces | P0 | M4 | Agent | In progress |
 | [SEC-08](#sec-08--secrets-telemetry-and-logging) | Secrets, telemetry and logging | P0 | M5 | Agent | In progress |
 | [SEC-09](#sec-09--security-verification-and-response) | Security verification and response | P0 | M5 | Both | In progress |
 | [OPS-03](#ops-03--updates-and-vulnerability-monitoring) | Updates and vulnerability monitoring | P0 | M5 | Both | In progress |
@@ -170,49 +169,6 @@ least 5.04:1 in the light and the dark style (#179); tests in
 - [ ] **UI-06.6 — Orca review (owner).** The main flows with the screen
   reader on Wayland and X11, from a checklist an agent writes. *Done
   when* the result is recorded here with the date and environment.
-
-### UI-02 — Tabs and workspaces
-
-P0 · M4 · Depends: none · Agent
-
-**Status:** In progress. Workspaces, reorder, background tabs,
-close-last-tab, reopen, pop-ups as related tabs, duplicate, mute, move,
-bulk close, folders, pins, unloading, split view, layout densities and Zen
-Mode are implemented with browser tests and smoke scenarios (see
-[Daily browsing](docs/daily-browsing.md)). The browser has one window per
-profile, which is now the product's contract (roadmap, 2026-12-12).
-
-- [ ] **UI-02.1 — Contract and closing audit.** Write "one window per
-  profile" into `docs/support.md`, and what a second launch and a link
-  from another program do. Then the same audit as UI-01.1 for the task's
-  list: close-last-tab, reorder, background tabs, pop-ups, workspace
-  switch and keyboard behavior. *Done when* the table of behavior and
-  test is in the pull request.
-
-- [x] **UI-02.2 — Compact sidebar and dialogs.** Verified on
-  `ui/ui-02-sidebar` (2026-12-18). Keep workspace names available as
-  tooltips, group split tabs without losing either tab's controls, and put
-  the current avatar and Preferences in the footer. Store the optional
-  picture in the profile vault. Keep the palette inside the main window,
-  window controls on the right and external links legible in About.
-  *Done when* the desktop checks cover a restored pair, switching panes,
-  setting and removing a photo and opening the palette on Hyprland.
-
-  *Evidence (2026-12-18).* X11 sessions with temporary profiles covered
-  a restored split, PNG selection and persistence after restart, and the
-  change from Portuguese to English after restart. The vault test also
-  checks removal. The About link was checked with the Dux icon theme.
-  The palette tests checked the parent window on X11 and headless Weston.
-  On the owner's Hyprland session with Dux icons, an isolated profile
-  migrated from two workspaces to five. Alt+1 through Alt+5 selected the
-  corresponding workspace. The palette, About, Profiles and Preferences
-  stayed in the same window on the same compositor workspace. Checked the
-  private tab, History, Bookmarks and Downloads actions, changed pins with
-  the context menu, restarted to check persistence and restored defaults.
-  Daily smoke passed. The final workspace run passed 639 tests, skipped
-  two and found one assertion expecting a raw internal URI. Updated that
-  expectation to the localized title and reran all seven suggestion tests
-  successfully. The regression test also checks that saved data is unchanged.
 
 ---
 

@@ -361,9 +361,9 @@ fn stopping_a_load_keeps_the_page_and_its_address() {
 fn a_question_belongs_to_the_page_that_asks_and_not_to_where_it_goes() {
     let f = Fixture::new();
     let gate = Gate::default();
-    let (page_site, trusted) = (site(&gate), site(&gate));
+    let (page_site, allowed) = (site(&gate), site(&gate));
     f.browser
-        .set_site_permission(&trusted.base, Permission::Location, Some(true));
+        .set_site_permission(&allowed.base, Permission::Location, Some(true));
     let tab = f.load(&format!("{}/page/asks", page_site.base), "Page asks");
     let view = tab.view().unwrap();
     let decision = |origin: &str| {
@@ -373,7 +373,7 @@ fn a_question_belongs_to_the_page_that_asks_and_not_to_where_it_goes() {
     let ask = "navigator.geolocation.getCurrentPosition(() => {}, () => {}); ''";
 
     // The person is on the way to a site that may know the location.
-    let slow = format!("{}/slow/map", trusted.base);
+    let slow = format!("{}/slow/map", allowed.base);
     f.browser.navigate_active(&slow);
     // Until the engine began: that withdraws an open question.
     assert!(wait_until(WAIT, || !view.arrived.get()));
@@ -385,7 +385,7 @@ fn a_question_belongs_to_the_page_that_asks_and_not_to_where_it_goes() {
     );
     view.permissions.answer(false);
     assert_eq!(decision(&page_site.base), Some(false));
-    assert_eq!(decision(&trusted.base), Some(true));
+    assert_eq!(decision(&allowed.base), Some(true));
 
     // The same after a load was stopped, on a new page: the engine keeps
     // an answer for as long as the page lives.

@@ -101,7 +101,7 @@ runs web processes without a sandbox of their own; see
 | Display | State | Checked by | Not covered |
 | --- | --- | --- | --- |
 | X11 | Supported | *CI*: `test` runs the test suite, the smoke test and the sandbox probe on Xvfb. Every *Packages* `sandbox` job and the `smoke` job run the installed browser on Xvfb | A desktop session (see below) |
-| Wayland | Supported | *CI*: `wayland` runs the whole test suite, `scripts/wayland-check.sh` (a page loads on Wayland) and the sandbox probe on a headless Weston compositor | The smoke test, which needs X11 input (TEST-02.1). Installed packages run under X11 only. Three test parts that need a seat return early and say so in the job summary |
+| Wayland | Supported | *CI*: `wayland` runs the whole test suite, `scripts/wayland-check.sh` (a page loads on Wayland) and the sandbox probe on a headless Weston compositor. The smoke test runs there too | The steps of the smoke test that need real input, which it lists. Installed packages run under X11 only. Three test parts that need a seat return early and say so in the job summary |
 | Broadway | Headless mode only | *CI*: `wayland` runs the sandbox probe on `gtk4-broadwayd` | Not a display for a person: headless mode uses it where Xvfb is missing, such as inside the Flatpak ([Automation](agents.md#headless-mode)) |
 
 CI uses headless display servers only. The browser on a desktop session
@@ -136,14 +136,30 @@ Browser-specific fixes go to the latest release only
 
 - Included: profiles with encrypted local data, private tabs, automation
   that is off by default ([Automation](agents.md)).
+- One window per profile, and one profile open at a time in a desktop
+  session. A page that asks for a window gets a tab, and a split view shows
+  two tabs side by side. What starting the browser again does:
+  - *Without an address*, the open window comes to the front. No second
+    window and no second process stays. `--profile` does not change the
+    profile of a browser that is running; the profile menu does.
+  - *With an address*, such as a link clicked in another program, the
+    address opens in a new, selected tab of the workspace on the screen. If
+    the browser is asking for the profile's password, the address waits and
+    opens after it.
+  - *In another desktop session* with the same directories, the profile is
+    in use and the browser says so
+    ([Permissions and locks](profile.md#permissions-and-locks)).
+  - A browser started for automation is always a separate one. It takes no
+    link from other programs.
 - Not included: browser extensions, account sync and a password manager
   (EXT-01 waits for the owner's decision), and private windows (decision
   log of the [roadmap](../ROADMAP.md), 2026-12-12).
 - Website data kept by the engine (cookies, site storage, cache) is
   separate for each profile and is not encrypted by the browser
   ([Profiles and local data](profile.md#what-is-not-encrypted)).
-- The interface is in English only: no string goes through a translation
-  catalog yet (UI-06). Web pages use the languages they provide.
+- The interface is in English and Brazilian Portuguese
+  ([interface language](adr/0003-interface-language.md)); the review of the Portuguese text is
+  open (UI-06.3). Web pages use the languages they provide.
 
 ## Default privacy behavior
 

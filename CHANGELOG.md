@@ -43,6 +43,10 @@ All notable changes to Bitter Browser are documented here. The format follows
   session and the bookmark star used the address before.
 - Stopping a page right after opening it returns to the page on the screen
   and its address. The tab could keep loading for good.
+- A link that you open from another program while the browser asks for the
+  profile's password opens after it. It was lost before.
+- The arrow keys walk the whole tab list. The first one moved the keyboard
+  to the page. Enter, or a click on a tab, goes to its page.
 
 ## [0.9.5] - 2026-12-23
 

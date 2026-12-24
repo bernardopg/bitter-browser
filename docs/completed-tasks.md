@@ -455,6 +455,58 @@ and cancellation.
   that uses the history API left the tab with the wrong address, and a load
   stopped in its first moment never ended.
 
+### UI-02 — Tabs and workspaces
+
+P0 · M4 · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-24. Workspaces, reorder, background
+tabs, close-last-tab, reopen, pop-ups as related tabs, duplicate, mute,
+move, bulk close, folders, pins, unloading, split view, layout densities
+and Zen Mode are implemented with browser tests and smoke scenarios (see
+[Daily browsing](daily-browsing.md)). The browser has one window per
+profile ([support contract](support.md#product-scope)).
+
+- [x] **UI-02.1 — Contract and closing audit.** Write "one window per
+  profile" into `docs/support.md`, and what a second launch and a link
+  from another program do. Then the same audit as UI-01.1 for the task's
+  list: close-last-tab, reorder, background tabs, pop-ups, workspace
+  switch and keyboard behavior. *Done when* the table of behavior and
+  test is in the pull request.
+
+  *Done on 2026-12-24.* The contract is in [the support
+  contract](support.md#product-scope) and the table is in the pull
+  request. The tests that were missing are in
+  `crates/bitter-ui/src/window/tab_tests.rs`, and the smoke test starts the
+  browser a second time with and without an address. The audit found two
+  defects, fixed in the same pull request: a link from another program was
+  lost while the browser asked for the profile's password, and an arrow key
+  in the tab list moved the keyboard to the page after one step.
+
+- [x] **UI-02.2 — Compact sidebar and dialogs.** Verified on
+  `ui/ui-02-sidebar` (2026-12-18). Keep workspace names available as
+  tooltips, group split tabs without losing either tab's controls, and put
+  the current avatar and Preferences in the footer. Store the optional
+  picture in the profile vault. Keep the palette inside the main window,
+  window controls on the right and external links legible in About.
+  *Done when* the desktop checks cover a restored pair, switching panes,
+  setting and removing a photo and opening the palette on Hyprland.
+
+  *Evidence (2026-12-18).* X11 sessions with temporary profiles covered
+  a restored split, PNG selection and persistence after restart, and the
+  change from Portuguese to English after restart. The vault test also
+  checks removal. The About link was checked with the Dux icon theme.
+  The palette tests checked the parent window on X11 and headless Weston.
+  On the owner's Hyprland session with Dux icons, an isolated profile
+  migrated from two workspaces to five. Alt+1 through Alt+5 selected the
+  corresponding workspace. The palette, About, Profiles and Preferences
+  stayed in the same window on the same compositor workspace. Checked the
+  private tab, History, Bookmarks and Downloads actions, changed pins with
+  the context menu, restarted to check persistence and restored defaults.
+  Daily smoke passed. The final workspace run passed 639 tests, skipped
+  two and found one assertion expecting a raw internal URI. Updated that
+  expectation to the localized title and reran all seven suggestion tests
+  successfully. The regression test also checks that saved data is unchanged.
+
 ## M5 — Operations
 
 ### OPS-06 — Faster checks

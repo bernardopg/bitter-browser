@@ -425,13 +425,34 @@ impl TabList {
         }
     }
 
+    /// Reports a tab selected in the list. The callback may move the
+    /// keyboard to the tab's page; when an arrow key selected the tab, the
+    /// keyboard comes back to its row, for the next arrow key.
     pub fn connect_selected(&self, callback: impl Fn(&str) + 'static) {
         let callback = Rc::new(callback);
         for list in &self.lists {
             let callback = callback.clone();
             list.connect_row_selected(move |_, row| {
                 if let Some(row) = row {
+                    let walking = row.is_focus();
                     callback(&row.widget_name());
+                    if walking {
+                        row.grab_focus();
+                    }
+                }
+            });
+        }
+    }
+
+    /// Reports a click or Enter on a tab.
+    pub fn connect_activated(&self, callback: impl Fn(&str) + 'static) {
+        let callback = Rc::new(callback);
+        for list in &self.lists {
+            let callback = callback.clone();
+            list.connect_row_activated(move |_, row| {
+                let name = row.widget_name();
+                if !name.starts_with(FOLDER_PREFIX) {
+                    callback(&name);
                 }
             });
         }
@@ -448,6 +469,11 @@ impl TabList {
                 }
             });
         }
+    }
+
+    #[cfg(test)]
+    pub fn row(&self, id: &str) -> Option<gtk4::ListBoxRow> {
+        self.items.borrow().get(id).map(|item| item.row().clone())
     }
 
     /// The names of the rows of a workspace, top to bottom; folder headers
