@@ -2028,6 +2028,14 @@ def run_flow(browser, base, launcher=None):
     expect("/external")
     eventually(lambda: tab_paths(browser.current(), 0)[-1] == f"{base}/external",
                "Address from another application did not open in the running window")
+    # Without an address a second start only brings the window to the front.
+    windows, session = browser.windows(), browser.current()
+    again = subprocess.run([launcher or browser.binary], env=launch_env,
+                           capture_output=True, text=True, timeout=20)
+    assert again.returncode == 0, again.stderr
+    time.sleep(0.5)
+    assert browser.windows() == windows, "A second start opened another window"
+    assert browser.current() == session, "A second start changed the tabs"
 
     def downloaded(*names):
         def check():

@@ -261,6 +261,9 @@ pub struct Session {
     attach_question: RefCell<Option<adw::AlertDialog>>,
     /// The open question about sharing sign-ins with the Agent profile.
     sign_ins_question: RefCell<Option<adw::AlertDialog>>,
+    /// The addresses other programs handed over while no profile was
+    /// open, for the window that opens next.
+    waiting: RefCell<Vec<String>>,
     failed: Rc<Cell<bool>>,
     /// The window that asks for a password or a protection, for tests.
     #[cfg(test)]
@@ -336,6 +339,7 @@ impl Session {
             attached: Cell::new(false),
             attach_question: RefCell::new(None),
             sign_ins_question: RefCell::new(None),
+            waiting: RefCell::default(),
             failed,
             #[cfg(test)]
             gate: RefCell::new(None),
@@ -1032,7 +1036,20 @@ impl Session {
             window,
             paths,
         }));
+        for address in self.waiting.take() {
+            self.open_address(&address);
+        }
         Ok(())
+    }
+
+    /// Opens an address from another program in the window of the profile.
+    /// While the browser asks for a password, or shows why a profile does
+    /// not open, the address waits for the window that comes after it.
+    fn open_address(&self, uri: &str) {
+        match self.current.borrow().as_ref() {
+            Some(current) => open_external(current.window.widget(), uri),
+            None => self.waiting.borrow_mut().push(uri.to_owned()),
+        }
     }
 
     /// Whether a control socket is open, for tests.
@@ -1599,6 +1616,7 @@ impl BitterApp {
                 session.end_automation();
             }
         });
+        let opening = session.clone();
         app.connect_activate(move |app| {
             if let Some(window) = app.active_window() {
                 window.present();
@@ -1651,13 +1669,14 @@ impl BitterApp {
             running.start();
         });
 
-        app.connect_open(|app, files, _| {
+        app.connect_open(move |app, files, _| {
             app.activate();
-            let Some(window) = app.active_window() else {
+            // Without a session the profiles could not be read at all.
+            let Some(session) = opening.borrow().clone() else {
                 return;
             };
             for file in files {
-                open_external(&window, &file.uri());
+                session.open_address(&file.uri());
             }
         });
 
@@ -3040,6 +3059,63 @@ mod tests {
             "no password is asked any more"
         );
         assert_eq!(current_id(&session).as_deref(), Some(DEFAULT_PROFILE));
+        quit(session);
+    }
+
+    /// Until this test, a link clicked in another program while the
+    /// browser asked for the password went to the password window, which
+    /// cannot open it, and was lost.
+    #[gtk4::test]
+    fn an_address_that_arrives_before_the_password_opens_after_it() {
+        let _guard = gtk_lock();
+        let setup = Setup::new(MemoryKeys::working());
+        let session = setup.session();
+        session.start();
+        settle();
+        session.open_address("http://127.0.0.1:9/at-once");
+        let addresses = |session: &Session| {
+            session
+                .current
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .window
+                .open_addresses()
+        };
+        assert_eq!(
+            addresses(&session),
+            ["bitter://newtab", "http://127.0.0.1:9/at-once"]
+        );
+        assert!(session.waiting.borrow().is_empty());
+        host(&session)
+            .set_password(Some("correct horse battery"))
+            .unwrap();
+        settle();
+        quit(session);
+
+        let session = setup.session();
+        session.start();
+        settle();
+        assert!(session.current.borrow().is_none());
+        session.open_address("http://127.0.0.1:9/first");
+        session.open_address("http://127.0.0.1:9/second");
+        {
+            let gate = session.gate.borrow();
+            let gate = gate.as_ref().expect("a password window");
+            // A wrong password keeps them waiting.
+            gate.password.set_text("wrong password");
+            gate.submit.emit_clicked();
+            assert_eq!(session.waiting.borrow().len(), 2);
+            gate.password.set_text("correct horse battery");
+            gate.submit.emit_clicked();
+        }
+        settle();
+        let shown = addresses(&session);
+        assert_eq!(
+            shown[shown.len() - 2..],
+            ["http://127.0.0.1:9/first", "http://127.0.0.1:9/second"]
+        );
+        assert!(session.waiting.borrow().is_empty());
         quit(session);
     }
 

@@ -2603,7 +2603,7 @@ impl Fixture {
     }
 
     /// Types a name into the open naming dialog and saves it.
-    fn answer_name(&self, name: &str) {
+    pub(super) fn answer_name(&self, name: &str) {
         self.answer_appearance(name, None, None);
     }
 

@@ -510,6 +510,11 @@ impl BitterWindow {
         self.window.present();
     }
 
+    /// The window itself, for its actions.
+    pub fn widget(&self) -> &adw::ApplicationWindow {
+        &self.window
+    }
+
     /// Saves the session and closes the window for good.
     pub fn close(&self) {
         self.window.close();
@@ -553,6 +558,17 @@ impl BitterWindow {
         self.browser.bookmarks.count().unwrap()
     }
 
+    /// The addresses of the tabs of the workspace on the screen.
+    #[cfg(test)]
+    pub fn open_addresses(&self) -> Vec<String> {
+        let workspaces = self.browser.workspaces.borrow();
+        workspaces[self.browser.workspace.get().index()]
+            .tabs
+            .iter()
+            .map(|tab| tab.uri())
+            .collect()
+    }
+
     #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.window.is_visible()
@@ -573,6 +589,18 @@ impl Browser {
                 && !browser.selecting.get()
             {
                 browser.select_id(id);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.sidebar.tab_list().connect_activated(move |id| {
+            // The list keeps the keyboard after a click on a row.
+            if let Some(browser) = weak.upgrade()
+                && let Some(view) = browser
+                    .active()
+                    .filter(|tab| tab.id == id)
+                    .and_then(|tab| tab.view())
+            {
+                view.web.grab_focus();
             }
         });
         let weak = Rc::downgrade(self);
@@ -3248,6 +3276,8 @@ mod navigation_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod select_tests;
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tls_tests;
 #[cfg(test)]

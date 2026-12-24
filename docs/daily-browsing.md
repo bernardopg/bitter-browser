@@ -159,7 +159,9 @@ saved folder.
 
 ## Tabs in the sidebar
 
-Middle-click a tab to close it. The secondary mouse button, the Menu key or
+Click a tab, or press Enter on it, to go to its page. With the keyboard in
+the list, the arrow keys select the tab above or below and stay in the
+list. Middle-click a tab to close it. The secondary mouse button, the Menu key or
 Shift+F10 on a tab opens its menu: **Reload**, **Duplicate**, **Mute or
 Unmute**, **Unload Tab**, **Open in Split View**, **Copy Address**, **Pin to Quick Access**,
 **Move to Workspace**, **Move to Other Workspace**, **Move to Folder**, **Close** and **Close Other Tabs**. A duplicate opens right after the original. A tab
@@ -195,7 +197,8 @@ the address bar restores the active tab's address and dismisses suggestions,
 including when no suggestions are shown. Escape outside an address edit
 can stop a pending load.
 Links opened from other applications open in a new tab of the running
-window. Only `http`, `https` and `file` addresses are accepted. A web page
+window, in the workspace on the screen. A link that arrives while the
+browser asks for the profile's password opens after it. Only `http`, `https` and `file` addresses are accepted. A web page
 cannot open files on your computer or the browser's own pages, and a link
 for another application, such as `mailto:`, asks first. The
 [navigation policy](navigation-policy.md) lists every rule.
