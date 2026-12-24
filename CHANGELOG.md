@@ -12,7 +12,8 @@ All notable changes to Bitter Browser are documented here. The format follows
 - Screen readers say what every list, field and button is for. The tab
   lists, the search of the command palette, the close button of *Find in
   Page*, the address suggestions, several lists in Preferences and dialogs,
-  and the filters and outputs of Bitter DevTools had no name.
+  and the filters and outputs of Bitter DevTools had no name. On systems
+  with GTK 4.22, such as Ubuntu 26.04, neither did the items of the menus.
 
 ## [0.9.5] - 2026-12-23
 
