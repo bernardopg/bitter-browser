@@ -4,9 +4,9 @@
   "crates": {
     "bitter-adblock": 99.8,
     "bitter-agent": 98.6,
-    "bitter-cli": 96.0,
+    "bitter-cli": 96.4,
     "bitter-core": 99.5,
-    "bitter-ui": 89.6
+    "bitter-ui": 90.0
   },
   "exclude": {
     "crates/bitter-ui/src/contrast.rs": "Test helper, not product code: the contrast measure of the secondary text checks.",
