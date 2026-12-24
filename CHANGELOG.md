@@ -22,6 +22,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   Page*, the address suggestions, several lists in Preferences and dialogs,
   and the filters and outputs of Bitter DevTools had no name. On systems
   with GTK 4.22, such as Ubuntu 26.04, neither did the items of the menus.
+- With the desktop's high contrast on, the pages of the browser (New Tab,
+  *Bookmarks*, *History*, private tabs and problem pages) and the secondary
+  text of the window follow it.
+- In a small window, or on a screen at 200%: the rules of the *Elements*
+  panel stay inside the window, an empty panel of Bitter DevTools shows its
+  text instead of only an icon, and the notes of a private tab fit in split
+  view.
 
 ## [0.9.5] - 2026-12-23
 

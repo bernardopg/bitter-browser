@@ -196,8 +196,32 @@ pub(super) fn empty_state(icon: &str, title: &str, description: &str) -> adw::St
         .vexpand(true)
         .build();
     page.add_css_class("compact");
+    // The dock is low in a small window. The words matter there, not the icon.
+    if let Some(scroll) = page.first_child().and_downcast::<gtk4::ScrolledWindow>() {
+        let icon = icon.to_owned();
+        let weak = page.downgrade();
+        scroll.vadjustment().connect_page_size_notify(move |room| {
+            let Some(page) = weak.upgrade() else { return };
+            let low = room.page_size() > 1. && room.page_size() < LOW_PANEL;
+            if page.has_css_class("low") != low {
+                let icon = icon.clone();
+                // Not while the widget is given its size.
+                glib::idle_add_local_once(move || {
+                    page.set_icon_name((!low).then_some(icon.as_str()));
+                    if low {
+                        page.add_css_class("low");
+                    } else {
+                        page.remove_css_class("low");
+                    }
+                });
+            }
+        });
+    }
     page
 }
+
+/// Below this height, in pixels, an empty state shows no icon.
+const LOW_PANEL: f64 = 180.;
 
 /// A button of an empty state.
 pub(super) fn empty_action(page: &adw::StatusPage, label: &str) -> gtk4::Button {
@@ -599,6 +623,8 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
                 content.set_orientation(orientation);
                 // Lines of HTML need more room than the rules beside them.
                 let wide = orientation == gtk4::Orientation::Horizontal;
+                // Side by side, the rules keep the width they need.
+                content.set_shrink_end_child(!wide);
                 let share = if panel == "Elements" { 0.58 } else { 0.66 };
                 content.set_position(if wide && a.page_size() > 1. {
                     (a.page_size() * share) as i32

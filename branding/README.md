@@ -175,8 +175,12 @@ The address under a suggestion was dimmed with its own 70% opacity, and the
 name of a failed download with 55%; both use `.secondary-text` now.
 libadwaita still dims the subtitles of its own rows and the placeholder of
 an entry; those are not the browser's classes and are not measured here.
-High contrast is not measured either: libadwaita's style manager decides
-`prefers-contrast`, and the test session cannot turn it on.
+With high contrast, `ADW_DEBUG_HIGH_CONTRAST=1` turns it on for the test
+`every_control_fits_a_small_window_with_high_contrast`, which measures a
+fixed key of the *Keyboard Shortcuts* dialog in both styles and fails below
+7:1 (WCAG 2.2, 1.4.6). `scripts/scale-and-contrast.sh FOLDER` takes
+screenshots of every panel, dialog and internal page at 100% and 200%, light
+and dark, with and without high contrast.
 
 ## Bitter DevTools
 

@@ -95,12 +95,11 @@ The check first passed in CI on 2026-12-18, in the *Smoke test the
 installed .deb (Ubuntu 26.04)* job of pull request #202. Engine-supplied
 text is outside the catalog. The suite walks the accessibility tree of the
 window, its panels, menus and dialogs and fails on a control without a name
-or a role (UI-06.5). UI-06.4, secondary
-text uses the `.secondary-text` class instead of libadwaita's
-`.dim-label` and measures at least 5.04:1 in the light and the dark style
-(#179); tests in `crates/bitter-ui/src/contrast.rs`
-fail below 4.5:1. The screenshots at 200% and with high contrast are
-still to do.
+or a role (UI-06.5), and once more at 200% with high contrast, where it
+fails on a control outside the window (UI-06.4). Secondary text uses the
+`.secondary-text` class instead of libadwaita's `.dim-label` and measures at
+least 5.04:1 in the light and the dark style (#179); tests in
+`crates/bitter-ui/src/contrast.rs` fail below 4.5:1.
 
 - [x] **UI-06.1 — Localization design.** Choose the mechanism for Rust
   code, the internal pages (`bitter://`), the desktop file and the
@@ -137,11 +136,23 @@ still to do.
   reviewed by the owner, and a browser test that starts the browser in
   that locale. *Done when* the catalog is complete and shipped in every
   package.
-- [ ] **UI-06.4 — High contrast and scale.** Screenshots of the main
+- [x] **UI-06.4 — High contrast and scale.** Screenshots of the main
   window, Preferences, the dialogs and the internal pages at 100% and
   200%, light and dark, with and without high contrast; fix what breaks.
   *Done when* the screenshots are reviewed in the pull request and the
   capture script can repeat them.
+
+  *Done on 2026-12-24.* `scripts/scale-and-contrast.sh FOLDER` takes 49
+  screenshots of each of the eight looks, and the pull request has the
+  review. The test `every_control_fits_a_small_window_with_high_contrast`
+  repeats the walk in CI, on X11 and Wayland, at 200% with high contrast in
+  the 960 by 540 that a Full HD screen has left. It fails on a control
+  outside the window, on an internal page wider than its view and on
+  secondary text below 7:1. Fixed on the way: the rules of the *Elements*
+  panel lay outside the window, a low dock showed only the icon of an empty
+  panel, the internal pages ignored high contrast, the cards of a private
+  tab were cut off in split view, and secondary text did not get stronger
+  with high contrast.
 - [x] **UI-06.5 — Accessibility tree check.** A test that walks the
   accessibility tree of the main window, Preferences and each dialog and
   fails on a control without a name or a role. *Done when* it runs in the

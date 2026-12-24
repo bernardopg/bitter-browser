@@ -41,7 +41,7 @@ Wayland and the localization design.**
   `bitter-core` and the launcher; the window and the sidebar; Preferences
   and dialogs; internal pages; automation messages a person sees.
   Done early, on 2026-12-24, in one pull request.
-- [ ] UI-06.4 — High contrast and scale.
+- [x] UI-06.4 — High contrast and scale. Done early, on 2026-12-24.
 
 **Sprint 7 — 2027-01-25 to 2027-01-31 — M4: second language and audits.**
 

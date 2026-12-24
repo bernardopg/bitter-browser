@@ -10,6 +10,7 @@ use std::fmt::Write;
 /// Color scheme and accent of the browser chrome, applied to the pages.
 pub struct Look {
     pub dark: bool,
+    pub high_contrast: bool,
     pub accent: String,
 }
 
@@ -17,6 +18,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             dark: false,
+            high_contrast: false,
             accent: "rgb(53 132 228)".into(),
         }
     }
@@ -28,6 +30,7 @@ impl Look {
         let accent = style.accent_color_rgba();
         Self {
             dark: style.is_dark(),
+            high_contrast: style.is_high_contrast(),
             accent: format!(
                 "rgb({} {} {})",
                 (accent.red() * 255.0).round(),
@@ -524,9 +527,10 @@ fn page(look: &Look, title: &str, class: &str, body: &str, filter: bool) -> Stri
 fn page_with(look: &Look, title: &str, class: &str, body: &str, script: &str) -> String {
     let accent = &look.accent;
     let theme = if look.dark { "dark" } else { "light" };
+    let contrast = if look.high_contrast { " contrast" } else { "" };
     format!(
         r#"<!doctype html>
-<html class="{theme}" lang="{language}">
+<html class="{theme}{contrast}" lang="{language}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
@@ -581,6 +585,14 @@ const STYLE: &str = r#"
   --shadow-hover: 0 4px 18px rgb(0 0 0 / 40%);
   --mark-a: #8f82ff;
   --mark-b: #4a3fb0;
+}
+/* High contrast: secondary text almost as strong as the text, and lines in
+   place of shadows, as libadwaita draws its own widgets. */
+:root.contrast {
+  --muted: color-mix(in srgb, var(--fg) 90%, var(--bg));
+  --line: color-mix(in srgb, var(--fg) 50%, transparent);
+  --shadow: 0 0 0 1px var(--line);
+  --shadow-hover: 0 0 0 2px var(--fg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; }
@@ -672,7 +684,7 @@ a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline
 .empty-mark { opacity: .85; }
 .empty.error .detail { font-size: 12.5px; word-break: break-word; }
 .page-private { --mark-a: #7c4ddb; --mark-b: #4a2a9a; }
-.private-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; max-width: 720px; margin: 36px auto 0; animation: rise .5s ease both; }
+.private-notes { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; max-width: 720px; margin: 36px auto 0; animation: rise .5s ease both; }
 .private-notes > div { background: var(--card); border-radius: 16px; padding: 18px 22px; box-shadow: var(--shadow); }
 .private-notes h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 .private-notes ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14.5px; }
@@ -958,6 +970,7 @@ mod tests {
         let page = private_tab(&Look {
             dark: true,
             accent: "rgb(1 2 3)".into(),
+            ..Look::default()
         });
         assert!(page.contains("<title>Private Tab</title>"));
         assert!(page.contains(r#"class="dark""#));
@@ -971,5 +984,19 @@ mod tests {
             assert!(page.contains(text), "{text}");
         }
         assert!(!page.contains("Frequently visited"));
+    }
+
+    #[test]
+    fn high_contrast_reaches_the_pages() {
+        let page = |dark, high_contrast| {
+            private_tab(&Look {
+                dark,
+                high_contrast,
+                ..Look::default()
+            })
+        };
+        assert!(page(false, true).contains(r#"class="light contrast""#));
+        assert!(page(true, true).contains(r#"class="dark contrast""#));
+        assert!(page(false, false).contains(r#"class="light""#));
     }
 }
