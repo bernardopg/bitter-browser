@@ -34,7 +34,6 @@ Status: one of the five words below, then what exists and what is missing.
 | Task | Title | Priority | Milestone | Who | Status |
 | --- | --- | --- | --- | --- | --- |
 | [UI-06](#ui-06--accessibility-and-localization) | Accessibility and localization | P0 | M4 | Both | In progress |
-| [UI-01](#ui-01--navigation-correctness) | Navigation correctness | P0 | M4 | Agent | In progress |
 | [UI-02](#ui-02--tabs-and-workspaces) | Tabs and workspaces | P0 | M4 | Agent | In progress |
 | [SEC-08](#sec-08--secrets-telemetry-and-logging) | Secrets, telemetry and logging | P0 | M5 | Agent | In progress |
 | [SEC-09](#sec-09--security-verification-and-response) | Security verification and response | P0 | M5 | Both | In progress |
@@ -171,23 +170,6 @@ least 5.04:1 in the light and the dark style (#179); tests in
 - [ ] **UI-06.6 — Orca review (owner).** The main flows with the screen
   reader on Wayland and X11, from a checklist an agent writes. *Done
   when* the result is recorded here with the date and environment.
-
-### UI-01 — Navigation correctness
-
-P0 · M4 · Depends: none · Agent
-
-**Status:** In progress. Address and search interpretation, back, forward,
-reload, stop, redirects, error pages and focus are implemented and covered
-by unit and smoke tests (#8, #10). [Daily browsing](docs/daily-browsing.md)
-specifies focus and cancellation. The status never said what is missing.
-
-- [ ] **UI-01.1 — Closing audit.** Go through the task's list (address and
-  search interpretation, back, forward, reload, redirects, title and
-  address updates, loading errors, HTTP error pages, focus, cancellation)
-  and name the test for each, on loopback pages. Add the tests that are
-  missing; HTTP error pages (4xx and 5xx with and without a body) and a
-  navigation cancelled by another are the likely gaps. *Done when* a table
-  of behavior and test is in the pull request and the suite passes.
 
 ### UI-02 — Tabs and workspaces
 

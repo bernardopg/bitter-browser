@@ -213,7 +213,9 @@ open it again the same way.
 The toolbar shows loading progress with a Stop button while a page loads.
 Connection and certificate failures show explanatory native pages with
 retry; a refused certificate page says why, such as an expired certificate
-or one issued for another site, and cannot be bypassed. HTTP error responses still display the page sent by the server.
+or one issued for another site, and cannot be bypassed. HTTP error
+responses still display the page sent by the server. When the server sends
+none, the browser says what the error means and shows its number.
 When the computer is offline the page says so, and it loads again by itself
 when the connection returns: at once for the tab in view, and when you
 select them for the others. A tab whose page crashed shows a recovery page;

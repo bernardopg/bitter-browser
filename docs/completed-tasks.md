@@ -427,6 +427,34 @@ release with them. An AppImage is not part of this task (roadmap,
   installs the published package and the repository in the job *Install the
   published release on Arch Linux ARM*; its first run is the next release.
 
+## M4 — Daily browsing
+
+### UI-01 — Navigation correctness
+
+P0 · M4 · Depends: none · Agent
+
+**Status:** Done; closed on 2026-12-24. Address and search interpretation, back, forward,
+reload, stop, redirects, titles and addresses set by scripts, error pages,
+focus and cancellation are implemented, and each has a test (#8, #10 and
+the audit below). [Daily browsing](daily-browsing.md) specifies focus
+and cancellation.
+
+- [x] **UI-01.1 — Closing audit.** Go through the task's list (address and
+  search interpretation, back, forward, reload, redirects, title and
+  address updates, loading errors, HTTP error pages, focus, cancellation)
+  and name the test for each, on loopback pages. Add the tests that are
+  missing; HTTP error pages (4xx and 5xx with and without a body) and a
+  navigation cancelled by another are the likely gaps. *Done when* a table
+  of behavior and test is in the pull request and the suite passes.
+
+  *Done on 2026-12-24.* The table is in the pull request, and the tests that
+  were missing are in `crates/bitter-ui/src/window/navigation_tests.rs`.
+  They found four defects, fixed in the same pull request: a page could ask
+  for a permission in the name of the site the person was on the way to, an
+  error answer without a body left the window blank, *Back* inside a page
+  that uses the history API left the tab with the wrong address, and a load
+  stopped in its first moment never ended.
+
 ## M5 — Operations
 
 ### OPS-06 — Faster checks

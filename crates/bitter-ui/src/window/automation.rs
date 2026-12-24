@@ -1454,7 +1454,7 @@ impl Browser {
 
     /// The tab after its page loaded, or why the page did not load.
     pub(super) fn landed(&self, tab: &Tab, view: &TabView) -> Result<Value, RpcError> {
-        if view.failed.get() {
+        if view.failed.get() && !view.empty_error.get() {
             return Err(failed(
                 ErrorKind::NavigationFailed,
                 format!("The page at {} did not load.", view.requested.borrow()),
@@ -1603,7 +1603,7 @@ impl Browser {
                 let tab = self.agent_tab(tab.as_deref())?;
                 let loading = tab.view().is_some_and(|view| view.web.is_loading());
                 if let Some(view) = tab.view() {
-                    view.web.stop_loading();
+                    self.stop_loading(&view);
                 }
                 Ok(json!({
                     "message": if loading { "Stopped the load." } else { "Nothing was loading." },
@@ -5834,7 +5834,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
             "page.navigate",
             json!({ "url": format!("file://{}", file.display()) }),
         );
-        assert_eq!(opened["title"], "Note");
+        // The title of a page can arrive just after the end of its load
+        // (seen in CI on 2026-12-24).
+        assert_eq!(opened["url"], format!("file://{}", file.display()));
+        assert!(wait_until(Duration::from_secs(20), || f.active().title() == "Note"));
         assert_eq!(ok(&f, "page.read", json!({}))["content"], "local text");
         // Any file may be uploaded, without an upload folder.
         load(
