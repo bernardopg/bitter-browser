@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.9.5
+Version:        0.9.6
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -104,6 +104,9 @@ if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Thu Dec 24 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.6-1
+- Permission requests stay with their page; high contrast, names for screen readers and the whole interface in Portuguese
+
 * Wed Dec 23 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.5-1
 - Flatpak bundles install on a system without the browser; internal pages no longer stay blank
 
