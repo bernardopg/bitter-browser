@@ -241,6 +241,17 @@ mod tests {
         assert!(help.contains("--version"));
         assert!(help.contains("--profile NAME"));
         assert!(help.contains("--inspect-profile WHAT"));
+        // A line that continues a Rust literal loses its leading spaces.
+        for option in [
+            "  -h, --help  ",
+            "  -v, --version  ",
+            "  -p, --profile NAME  ",
+        ] {
+            assert!(
+                help.lines().any(|line| line.starts_with(option)),
+                "{option:?} is not in its column:\n{help}"
+            );
+        }
         assert_eq!(version_text(), format!("Bitter Browser {VERSION}"));
     }
 
