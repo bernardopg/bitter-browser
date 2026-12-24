@@ -21,7 +21,7 @@ struct Envelope<T> {
 }
 
 pub(crate) fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
+    io::Error::new(io::ErrorKind::InvalidData, crate::i18n::tr(message))
 }
 
 pub(crate) fn load<T: DeserializeOwned + Default>(store: &Store, version: u32) -> io::Result<T> {

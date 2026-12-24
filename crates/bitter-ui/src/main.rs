@@ -57,6 +57,7 @@ fn main() -> gtk4::glib::ExitCode {
     // it may only be changed while the process has one thread.
     // SAFETY: nothing has started a thread yet.
     let dropped = unsafe { sandbox::prepare_environment() };
+    i18n::start();
     // SAFETY: still single threaded, before WebKit initializes.
     let _inspector_resources = unsafe { local_inspector::prepare() };
     // SAFETY: still single-threaded, before GTK or WebKit reads LANGUAGE.

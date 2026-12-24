@@ -1,3 +1,4 @@
+use bitter_core::i18n::tr;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
@@ -49,7 +50,7 @@ where
             "-p" | "--profile" | "--inspect-profile" => {
                 let Some(value) = args.next() else {
                     return Err(ParseError {
-                        message: format!("{text} needs a value"),
+                        message: tr("{option} needs a value").replace("{option}", &text),
                     });
                 };
                 passthrough.push(arg.clone());
@@ -60,7 +61,7 @@ where
             }
             value if value.starts_with('-') && value != "-" => {
                 return Err(ParseError {
-                    message: format!("unknown option: {value}"),
+                    message: tr("unknown option: {option}").replace("{option}", value),
                 });
             }
             _ => passthrough.push(arg),
@@ -77,21 +78,20 @@ where
 }
 
 pub fn help_text(program: &str) -> String {
-    format!(
-        "Usage: {program} [OPTION] [URL...]\n\n\
+    tr("Usage: {program} [OPTION] [URL...]\n\n\
 Open web addresses in Bitter Browser.\n\n\
 Options:\n\
-  -h, --help                Show this help and exit\n\
-  -v, --version             Show the version and exit\n\
-  -p, --profile NAME        Start with this profile instead of the last one\n\
-                            used (when no window is open yet)\n\
-      --inspect-profile WHAT  Print part of a profile as JSON and exit\n\n\
+\x20 -h, --help                Show this help and exit\n\
+\x20 -v, --version             Show the version and exit\n\
+\x20 -p, --profile NAME        Start with this profile instead of the last one\n\
+\x20                           used (when no window is open yet)\n\
+\x20     --inspect-profile WHAT  Print part of a profile as JSON and exit\n\n\
 bitter-cli passes these to bitter-ui, which keeps the profiles.\n\n\
 Automation:\n\
-  {program} agent COMMAND   Drive the browser from scripts and AI agents:\n\
-                            tabs, pages, input, screenshots and an MCP server.\n\
-                            See '{program} agent help'.\n"
-    )
+\x20 {program} agent COMMAND   Drive the browser from scripts and AI agents:\n\
+\x20                           tabs, pages, input, screenshots and an MCP server.\n\
+\x20                           See '{program} agent help'.\n")
+    .replace("{program}", program)
 }
 
 pub fn version_text() -> String {
@@ -152,7 +152,10 @@ where
         Ok(action) => action,
         Err(error) => {
             eprintln!("{error}");
-            eprintln!("Try '{program} --help' for more information.");
+            eprintln!(
+                "{}",
+                tr("Try '{program} --help' for more information.").replace("{program}", &program)
+            );
             return 2;
         }
     };
@@ -171,7 +174,12 @@ where
             match Command::new(&binary).args(&args).status() {
                 Ok(status) => status.code().unwrap_or(1),
                 Err(error) => {
-                    eprintln!("Could not launch {}: {error}", binary.display());
+                    eprintln!(
+                        "{}",
+                        tr("Could not launch {path}: {error}")
+                            .replace("{error}", &error.to_string())
+                            .replace("{path}", &binary.to_string_lossy())
+                    );
                     1
                 }
             }
@@ -233,6 +241,17 @@ mod tests {
         assert!(help.contains("--version"));
         assert!(help.contains("--profile NAME"));
         assert!(help.contains("--inspect-profile WHAT"));
+        // A line that continues a Rust literal loses its leading spaces.
+        for option in [
+            "  -h, --help  ",
+            "  -v, --version  ",
+            "  -p, --profile NAME  ",
+        ] {
+            assert!(
+                help.lines().any(|line| line.starts_with(option)),
+                "{option:?} is not in its column:\n{help}"
+            );
+        }
         assert_eq!(version_text(), format!("Bitter Browser {VERSION}"));
     }
 

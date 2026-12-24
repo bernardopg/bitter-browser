@@ -3,6 +3,7 @@ pub mod bookmarks;
 pub mod config;
 pub mod downloads;
 pub mod history;
+pub mod i18n;
 pub mod inspector_layout;
 pub mod keybindings;
 pub mod migrate;

@@ -37,9 +37,10 @@ Wayland and the localization design.**
 
 **Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**
 
-- [ ] UI-06.2 — Externalize strings, one area per pull request:
+- [x] UI-06.2 — Externalize strings, one area per pull request:
   `bitter-core` and the launcher; the window and the sidebar; Preferences
   and dialogs; internal pages; automation messages a person sees.
+  Done early, on 2026-12-24, in one pull request.
 - [ ] UI-06.4 — High contrast and scale.
 
 **Sprint 7 — 2027-01-25 to 2027-01-31 — M4: second language and audits.**

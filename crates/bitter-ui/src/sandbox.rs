@@ -122,14 +122,20 @@ fn check(bubblewrap: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|error| format!("{} could not be started: {error}", bubblewrap.display()))?;
+        .map_err(|error| {
+            crate::i18n::tr("{program} could not be started: {error}")
+                .replace("{program}", &bubblewrap.to_string_lossy())
+                .replace("{error}", &error.to_string())
+        })?;
     if output.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let said = said.trim();
     Err(if said.is_empty() {
-        format!("{} ended with {}", bubblewrap.display(), output.status)
+        crate::i18n::tr("{program} ended with {status}")
+            .replace("{program}", &bubblewrap.to_string_lossy())
+            .replace("{status}", &output.status.to_string())
     } else {
         said.to_owned()
     })

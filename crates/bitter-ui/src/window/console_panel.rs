@@ -503,7 +503,13 @@ impl Console {
                 }
                 let more = answer.as_ref().and_then(|answer| answer["more"].as_u64());
                 if let Some(more) = more.filter(|more| *more > 0) {
-                    lines.push(property(format!("… {} more", thousands(more)), None));
+                    lines.push(property(
+                        format!(
+                            "… {}",
+                            crate::i18n::tr("{count} more").replace("{count}", &thousands(more))
+                        ),
+                        None,
+                    ));
                 }
                 if lines.is_empty() {
                     lines.push(property(crate::i18n::tr("No properties").into(), None));
@@ -544,12 +550,15 @@ impl Console {
         let dropped = self.dropped();
         self.notice.set_visible(dropped > 0);
         if dropped > 0 {
-            self.notice_label.set_label(&format!(
-                "{} older {} dropped. The panel keeps the newest {}.",
-                thousands(dropped),
-                if dropped == 1 { "message" } else { "messages" },
-                thousands(CAPACITY as u64)
-            ));
+            self.notice_label.set_label(
+                &crate::i18n::tr(if dropped == 1 {
+                    "{count} older message dropped. The panel keeps the newest {limit}."
+                } else {
+                    "{count} older messages dropped. The panel keeps the newest {limit}."
+                })
+                .replace("{count}", &thousands(dropped))
+                .replace("{limit}", &thousands(CAPACITY as u64)),
+            );
         }
         let state = if self.list.store.n_items() == 0 {
             "empty"
@@ -775,17 +784,21 @@ fn row_bind(item: &gtk4::ListItem, line: &Line) {
     source.update_property(&[gtk4::accessible::Property::Label(&source_tip(&line.source))]);
     let mut name = format!("{word}: {first_line}");
     if line.count > 1 {
-        name.push_str(&format!(", {} times", line.count));
+        name.push_str(&format!(
+            ", {}",
+            crate::i18n::tr("{count} times").replace("{count}", &line.count.to_string())
+        ));
     }
     if !line.source.is_empty() {
         name.push_str(&format!(", {}", line.source));
     }
     if line.expandable() {
-        name.push_str(if line.expanded {
-            ", expanded"
+        name.push_str(", ");
+        name.push_str(crate::i18n::tr(if line.expanded {
+            "expanded"
         } else {
-            ", collapsed"
-        });
+            "collapsed"
+        }));
     }
     item.set_accessible_label(&name);
 }
@@ -1220,10 +1233,10 @@ fn input_line(console: &Rc<Console>) -> gtk4::Box {
         .wrap_mode(gtk4::WrapMode::WordChar)
         .accepts_tab(false)
         .hexpand(true)
-        .tooltip_text(
+        .tooltip_text(crate::i18n::tr(
             "Enter runs the JavaScript in this tab. Shift+Enter starts a new line. \
              Up and Down go through earlier commands.",
-        )
+        ))
         .build();
     input.set_widget_name("console-input");
     input.add_css_class("monospace");

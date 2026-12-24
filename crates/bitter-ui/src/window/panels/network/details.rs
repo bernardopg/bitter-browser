@@ -188,9 +188,10 @@ pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
         && let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from(bytes))
     {
         let caption = format!(
-            "{} × {} pixels, {}{}",
-            texture.width(),
-            texture.height(),
+            "{}, {}{}",
+            crate::i18n::tr("{width} × {height} pixels")
+                .replace("{width}", &texture.width().to_string())
+                .replace("{height}", &texture.height().to_string()),
             size(bytes.len() as u64),
             if essence.is_empty() {
                 String::new()
@@ -241,12 +242,12 @@ pub(super) fn body_view(bytes: &[u8], mime: &str, url: &str) -> Body {
 }
 
 fn too_large(bytes: u64) -> String {
-    format!(
-        "The body is {}. The panel shows bodies of up to {}; read larger ones with \
+    crate::i18n::tr(
+        "The body is {size}. The panel shows bodies of up to {limit}; read larger ones with \
          `bitter-cli agent body` while the page is shown.",
-        size(bytes),
-        size(KEPT_BODY_BYTES as u64)
     )
+    .replace("{size}", &size(bytes))
+    .replace("{limit}", &size(KEPT_BODY_BYTES as u64))
 }
 
 impl Pane {
@@ -518,14 +519,19 @@ impl Pane {
 fn headers_doc(request: &Request, row: &Row) -> Doc {
     let mut doc = Doc::default();
     doc.heading(crate::i18n::tr("General"));
-    doc.pair("Address", &row.url);
+    doc.pair(crate::i18n::tr("Address"), &row.url);
     doc.pair(crate::i18n::tr("Method"), &row.method);
-    doc.pair("Status", &row.status.text());
+    doc.pair(crate::i18n::tr("Status"), &row.status.text());
     for (status, to) in &request.redirects {
-        doc.pair(crate::i18n::tr("Redirected"), &format!("{status} to {to}"));
+        doc.pair(
+            crate::i18n::tr("Redirected"),
+            &crate::i18n::tr("{status} to {address}")
+                .replace("{status}", &status.to_string())
+                .replace("{address}", to),
+        );
     }
     doc.pair(
-        "Type",
+        crate::i18n::tr("Type"),
         &if row.mime.is_empty() {
             row.kind.label().to_owned()
         } else {
@@ -540,17 +546,10 @@ fn headers_doc(request: &Request, row: &Row) -> Doc {
             &row.referrer
         },
     );
-    doc.pair(
-        crate::i18n::tr("Size"),
-        &format!(
-            "{} transferred, {} resource",
-            size(row.transferred),
-            size(row.size)
-        ),
-    );
+    doc.pair(crate::i18n::tr("Size"), &transferred(row));
     doc.pair(crate::i18n::tr("Time"), &row.time());
     if let Some(error) = &row.error {
-        doc.pair(crate::i18n::tr("Error"), error);
+        doc.pair(crate::i18n::tr("Error"), crate::i18n::tr(error));
     }
     for (title, list) in [
         (crate::i18n::tr("Request headers"), &request.request_headers),
@@ -621,21 +620,22 @@ fn timing_doc(row: &Row, phase: Option<&Value>) -> Doc {
     doc.heading(crate::i18n::tr("Request"));
     doc.pair(
         crate::i18n::tr("Started"),
-        &format!("{} after the tab began recording", duration(row.started_ms)),
+        &crate::i18n::tr("{time} after the tab began recording")
+            .replace("{time}", &duration(row.started_ms)),
     );
     doc.pair(crate::i18n::tr("Total"), &row.time());
     doc.heading(crate::i18n::tr("Phases"));
     let Some(phase) = phase.filter(|phase| phase.get("wait_ms").is_some()) else {
-        doc.line(
+        doc.line(crate::i18n::tr(
             "The page reports no phases for this request: it belongs to a frame or an earlier \
              page, or its site does not allow its timing to be read.",
-        );
+        ));
         return doc;
     };
     let ms = |name: &str| phase[name].as_u64().map_or("—".to_owned(), duration);
     doc.pair(crate::i18n::tr("DNS lookup"), &ms("dns_ms"));
     doc.pair(crate::i18n::tr("Connection"), &ms("connect_ms"));
-    doc.pair("Secure connection", &ms("tls_ms"));
+    doc.pair(crate::i18n::tr("Secure connection"), &ms("tls_ms"));
     doc.pair(crate::i18n::tr("Waiting for the server"), &ms("wait_ms"));
     doc.pair(crate::i18n::tr("Download"), &ms("receive_ms"));
     if let Some(protocol) = phase["protocol"].as_str() {

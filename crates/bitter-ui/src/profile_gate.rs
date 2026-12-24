@@ -186,7 +186,9 @@ pub fn choose_protection(
         app,
         "channel-secure-symbolic",
         &crate::i18n::tr("Protect “{profile}”").replace("{profile}", profile),
-        "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
+        crate::i18n::tr(
+            "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
+        ),
     );
     let fields = adw::PreferencesGroup::new();
     crate::a11y::name_rows(&fields, crate::i18n::tr("Password"));

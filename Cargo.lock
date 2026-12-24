@@ -43,6 +43,7 @@ name = "bitter-cli"
 version = "0.9.5"
 dependencies = [
  "bitter-agent",
+ "bitter-core",
 ]
 
 [[package]]

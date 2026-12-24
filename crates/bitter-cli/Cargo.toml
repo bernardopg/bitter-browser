@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 bitter-agent = { path = "../bitter-agent" }
+bitter-core = { path = "../bitter-core" }

@@ -75,7 +75,8 @@ pub fn keyring_id(config_root: &Path, create: bool) -> io::Result<Option<String>
         } else {
             Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("{} holds no identifier", path.display()),
+                crate::i18n::tr("{path} holds no identifier")
+                    .replace("{path}", &path.to_string_lossy()),
             ))
         }
     };
@@ -122,9 +123,7 @@ impl SystemKeys {
 
     fn keyring(&self, create: bool) -> Result<Option<crate::keyring::Keyring>, String> {
         let id = keyring_id(&self.config_root, create).map_err(|error| {
-            format!(
-                "the keyring identifier of this configuration directory could not be read ({error})"
-            )
+            crate::i18n::tr("the keyring identifier of this configuration directory could not be read ({error})").replace("{error}", &error.to_string())
         })?;
         id.map(|id| crate::keyring::Keyring::session(&id).map_err(|error| error.to_string()))
             .transpose()
@@ -147,7 +146,7 @@ impl KeySources for SystemKeys {
 
     fn keyring_store(&self, profile: &str, name: &str, key: &Key) -> Result<(), String> {
         self.keyring(true)?
-            .ok_or_else(|| "no keyring identifier".to_owned())?
+            .ok_or_else(|| crate::i18n::tr("no keyring identifier").to_owned())?
             .store(profile, name, key)
             .map_err(|error| error.to_string())
     }
@@ -180,23 +179,30 @@ pub fn read_key_file(path: &Path) -> io::Result<Key> {
     if !std::fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "the key file is not a regular file",
+            crate::i18n::tr("the key file is not a regular file"),
         ));
     }
     let mut text = String::new();
     std::fs::File::open(path)?
         .take(256)
         .read_to_string(&mut text)?;
-    Key::from_hex(&text)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the key file holds no key"))
+    Key::from_hex(&text).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            crate::i18n::tr("the key file holds no key"),
+        )
+    })
 }
 
 /// Writes a key file readable only by the user. An existing file is kept:
 /// replacing it would lose the profile it opens.
 pub fn write_key_file(path: &Path, key: &Key) -> io::Result<()> {
-    let hex = key
-        .to_hex()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a random key"))?;
+    let hex = key.to_hex().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::i18n::tr("not a random key"),
+        )
+    })?;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

@@ -82,7 +82,10 @@ impl ShortcutHooks {
         &self,
         change: impl FnOnce(&mut KeyBindings) -> std::io::Result<()>,
     ) -> Result<(), String> {
-        let browser = self.0.upgrade().ok_or("the window is closed")?;
+        let browser = self
+            .0
+            .upgrade()
+            .ok_or_else(|| crate::i18n::tr("the window is closed"))?;
         let result = change(&mut browser.key_bindings.borrow_mut());
         // What the table shows follows what is saved, also after a failure.
         commands::set_changed(changed_shortcuts(&browser.key_bindings.borrow()));
@@ -264,7 +267,10 @@ impl Browser {
         list.append(&name);
         list.append(&address);
         dialog.set_extra_child(Some(&list));
-        dialog.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
+        dialog.add_responses(&[
+            ("cancel", crate::i18n::tr("Cancel")),
+            ("save", crate::i18n::tr("Save")),
+        ]);
         dialog.set_close_response("cancel");
         dialog.set_default_response(Some("save"));
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);

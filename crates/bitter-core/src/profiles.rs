@@ -5,6 +5,7 @@
 //! id, name, color and how its key is protected. Everything else a profile
 //! owns is inside its encrypted databases.
 
+use crate::i18n::tr;
 use crate::paths::{DEFAULT_PROFILE, valid_profile_id};
 use crate::vault::Store;
 use serde::{Deserialize, Serialize};
@@ -69,13 +70,13 @@ impl ProfileEntry {
 pub enum RegistryError {
     #[error(transparent)]
     Io(#[from] io::Error),
-    #[error("{0}")]
+    #[error("{}", tr(.0))]
     Name(&'static str),
-    #[error("This profile does not exist.")]
+    #[error("{}", tr("This profile does not exist."))]
     Unknown,
-    #[error("The default profile cannot be removed.")]
+    #[error("{}", tr("The default profile cannot be removed."))]
     Default,
-    #[error("There can be at most 16 profiles.")]
+    #[error("{}", tr("There can be at most 16 profiles."))]
     TooMany,
 }
 
@@ -144,7 +145,7 @@ impl Registry {
                 if document.version != VERSION {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "unsupported profile list version",
+                        tr("unsupported profile list version"),
                     ));
                 }
                 document

@@ -15,6 +15,7 @@
 
 use crate::bookmarks::BookmarkRecord;
 use crate::history::HistoryRecord;
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::File;
@@ -36,15 +37,18 @@ const VERSION: u32 = 1;
 pub enum BackupError {
     #[error(transparent)]
     Io(#[from] io::Error),
-    #[error("the file is larger than 32 MiB")]
+    #[error("{}", tr("the file is larger than 32 MiB"))]
     TooLarge,
-    #[error("the file is not text in UTF-8")]
+    #[error("{}", tr("the file is not text in UTF-8"))]
     NotText,
-    #[error("the file is not a bookmark file or a Bitter Browser backup")]
+    #[error("{}", tr("the file is not a bookmark file or a Bitter Browser backup"))]
     UnknownFormat,
-    #[error("the backup could not be read: {0}")]
+    #[error("{}", tr("the backup could not be read: {error}").replace("{error}", &.0))]
     Json(String),
-    #[error("the backup was written by a newer version of Bitter Browser")]
+    #[error(
+        "{}",
+        tr("the backup was written by a newer version of Bitter Browser")
+    )]
     NewerVersion,
 }
 
@@ -405,7 +409,7 @@ pub fn parse(bytes: &[u8]) -> Result<Backup, BackupError> {
 pub fn read(path: &Path) -> Result<Backup, BackupError> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file").into());
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("not a regular file")).into());
     }
     let mut bytes = Vec::new();
     file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;

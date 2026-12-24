@@ -59,11 +59,7 @@ impl Actions {
             "view-refresh-symbolic"
         });
         self.loading.set(loading);
-        let label = if loading {
-            crate::i18n::tr("Stop loading")
-        } else {
-            "Reload"
-        };
+        let label = crate::i18n::tr(if loading { "Stop loading" } else { "Reload" });
         let tooltip = if loading {
             crate::i18n::tr("Stop loading (Escape)").to_owned()
         } else {
@@ -90,10 +86,10 @@ impl Actions {
 fn button(icon: &str, title: &str, action: &str) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .icon_name(icon)
-        .tooltip_text(title)
+        .tooltip_text(crate::i18n::tr(title))
         .action_name(action)
         .build();
-    button.update_property(&[gtk4::accessible::Property::Label(title)]);
+    button.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(title))]);
     button
 }
 

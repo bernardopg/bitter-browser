@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::vault::{Durability, Store};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -361,17 +362,20 @@ pub struct ConfigError {
 enum ConfigFailure {
     #[error(transparent)]
     Io(#[from] io::Error),
-    #[error("could not read TOML at line {0}")]
+    #[error("{}", tr("could not read TOML at line {line}").replace("{line}", &.0.to_string()))]
     Syntax(usize),
-    #[error("{0} must be a table")]
+    #[error("{}", tr("{table} must be a table").replace("{table}", &.0))]
     InvalidTable(&'static str),
-    #[error("{0}.{1} has an invalid or unsupported value")]
+    #[error("{}", tr("{setting} has an invalid or unsupported value").replace("{setting}", &format!("{}.{}", .0, .1)))]
     InvalidValue(&'static str, &'static str),
-    #[error("configuration version is invalid or unsupported")]
+    #[error("{}", tr("configuration version is invalid or unsupported"))]
     Version,
-    #[error("configuration exceeds 256 KiB")]
+    #[error("{}", tr("configuration exceeds 256 KiB"))]
     TooLarge,
-    #[error("configuration changed outside the browser. Restart to reload it before saving")]
+    #[error(
+        "{}",
+        tr("configuration changed outside the browser. Restart to reload it before saving")
+    )]
     Changed,
 }
 
@@ -522,7 +526,7 @@ fn read_config(store: &Store) -> Result<Option<Vec<u8>>, ConfigFailure> {
         Ok(bytes) => Ok(bytes),
         Err(error)
             if error.kind() == io::ErrorKind::InvalidData
-                && error.to_string().contains("too large") =>
+                && error.to_string() == tr("file is too large") =>
         {
             Err(ConfigFailure::TooLarge)
         }

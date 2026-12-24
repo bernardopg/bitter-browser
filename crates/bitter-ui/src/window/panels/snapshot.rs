@@ -121,20 +121,23 @@ fn layout_map(layout: &Value, bounds: &Value) -> Option<gtk4::Box> {
         })
         .collect();
     let group = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
-    let kind = if string(&layout["display"]).contains("flex") {
+    let kind = crate::i18n::tr(if string(&layout["display"]).contains("flex") {
         "Flexbox"
     } else {
         "Grid"
-    };
+    });
     let limit = if layout["limited"] == true {
-        " · first 100 children"
+        format!(" · {}", crate::i18n::tr("first 100 children"))
     } else {
-        ""
+        String::new()
+    };
+    let count = match items.len() {
+        1 => crate::i18n::tr("1 item").to_owned(),
+        count => crate::i18n::tr("{count} items").replace("{count}", &count.to_string()),
     };
     let heading = format!(
-        "{kind}   ·   {}   ·   {} items{limit}",
-        string(&layout["flow"]),
-        items.len()
+        "{kind}   ·   {}   ·   {count}{limit}",
+        string(&layout["flow"])
     );
     let summary = label(&heading, "caption");
     summary.set_widget_name("layout-readout");
@@ -234,7 +237,10 @@ fn box_model(data: &Value, selector: &str, editor: &Editor<'_>) -> gtk4::Box {
         gtk4::prelude::EntryExt::set_alignment(&entry, 0.5);
         entry.add_css_class("box-number");
         entry.set_widget_name(&format!("box-{name}"));
-        let caption = format!("{name}: {raw} · Enter applies an inline style");
+        let caption = format!(
+            "{name}: {raw} · {}",
+            crate::i18n::tr("Enter applies an inline style")
+        );
         entry.set_tooltip_text(Some(&caption));
         entry.update_property(&[gtk4::accessible::Property::Label(&caption)]);
         let focus = gtk4::EventControllerFocus::new();

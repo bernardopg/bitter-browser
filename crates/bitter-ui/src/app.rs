@@ -55,7 +55,7 @@ impl Roots {
     pub fn system() -> Result<Self, String> {
         let directory = |path: Option<PathBuf>, label: &str| {
             path.filter(|path| path.is_absolute()).ok_or_else(|| {
-                format!("Could not find an absolute {label} directory. Check HOME and your XDG settings.")
+                crate::i18n::tr("Could not find an absolute {label} directory. Check HOME and your XDG settings.").replace("{label}", crate::i18n::tr(label))
             })
         };
         Ok(Self::at(
@@ -376,9 +376,17 @@ impl Session {
                 Err(error) => {
                     return self.fail(
                         crate::i18n::tr("The list of profiles could not be read"),
-                        &format!(
-                            "{error}\n\nCorrect or move {}, then start Bitter Browser again.",
-                            self.roots.config_root().join("profiles.json").display()
+                        &crate::i18n::tr(
+                            "{error}\n\nCorrect or move {path}, then start Bitter Browser again.",
+                        )
+                        .replace("{error}", &error.to_string())
+                        .replace(
+                            "{path}",
+                            &self
+                                .roots
+                                .config_root()
+                                .join("profiles.json")
+                                .to_string_lossy(),
                         ),
                     );
                 }
@@ -451,10 +459,11 @@ impl Session {
                             .collect();
                         return self.fail(
                             crate::i18n::tr("No such profile"),
-                            &format!(
-                                "There is no profile named “{name}”. The profiles are: {}.",
-                                known.join(", ")
-                            ),
+                            &crate::i18n::tr(
+                                "There is no profile named “{name}”. The profiles are: {profiles}.",
+                            )
+                            .replace("{name}", &name)
+                            .replace("{profiles}", &known.join(", ")),
                         );
                     }
                 },
@@ -765,7 +774,10 @@ impl Session {
             }
             KeyPlan::Failed(reason) => {
                 drop(paths);
-                self.fail(&format!("“{}” cannot be opened", entry.name), &reason);
+                self.fail(
+                    &crate::i18n::tr("“{name}” cannot be opened").replace("{name}", &entry.name),
+                    &reason,
+                );
                 // The profile before stays usable from the error window's
                 // close: reopen it so the user is not left without one.
                 if let Some(fallback) = fallback.filter(|fallback| fallback != id) {
@@ -780,7 +792,9 @@ impl Session {
                     &self.app,
                     &entry.name,
                     move |text| {
-                        let session = session.upgrade().ok_or("The browser is closing.")?;
+                        let session = session
+                            .upgrade()
+                            .ok_or_else(|| crate::i18n::tr("The browser is closing."))?;
                         session.show_pending(
                             &pending,
                             &asked,
@@ -801,7 +815,9 @@ impl Session {
                     &self.app,
                     &entry.name,
                     move |choice| {
-                        let session = session.upgrade().ok_or("The browser is closing.")?;
+                        let session = session
+                            .upgrade()
+                            .ok_or_else(|| crate::i18n::tr("The browser is closing."))?;
                         let (key, protection) = match choice {
                             Choice::Password(text) => (
                                 Key::password(&text).map_err(str::to_owned)?,
@@ -813,7 +829,9 @@ impl Session {
                                     .borrow()
                                     .as_ref()
                                     .map(Profile::key_file)
-                                    .ok_or("The profile is no longer open.")?;
+                                    .ok_or_else(|| {
+                                        crate::i18n::tr("The profile is no longer open.")
+                                    })?;
                                 write_key_file(&file, &key).map_err(|error| {
                                     crate::i18n::tr("The key file could not be written: {error}")
                                         .replace("{error}", &error.to_string())
@@ -860,7 +878,7 @@ impl Session {
         let paths = pending
             .borrow_mut()
             .take()
-            .ok_or("The profile is no longer open.")?;
+            .ok_or_else(|| crate::i18n::tr("The profile is no longer open."))?;
         // Check the key before the paths move into the window.
         if let Err(error) = unlock(&paths, entry, key.clone()) {
             pending.replace(Some(paths));
@@ -1147,22 +1165,22 @@ impl ProfileHost for Host {
     }
 
     fn create(&self, name: &str) -> Result<ProfileEntry, String> {
-        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let session = self.0.upgrade().ok_or_else(|| crate::i18n::tr(CLOSING))?;
         let mut registry = session.registry.borrow_mut();
         registry
             .as_mut()
-            .ok_or(CLOSING)?
+            .ok_or_else(|| crate::i18n::tr(CLOSING))?
             .create(name)
             .map_err(|error| error.to_string())
     }
 
     fn rename(&self, id: &str, name: &str) -> Result<(), String> {
-        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let session = self.0.upgrade().ok_or_else(|| crate::i18n::tr(CLOSING))?;
         session
             .registry
             .borrow_mut()
             .as_mut()
-            .ok_or(CLOSING)?
+            .ok_or_else(|| crate::i18n::tr(CLOSING))?
             .rename(id, name)
             .map_err(|error| error.to_string())?;
         let renamed = session.entry(id);
@@ -1176,7 +1194,7 @@ impl ProfileHost for Host {
     }
 
     fn remove(&self, id: &str) -> Result<(), String> {
-        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let session = self.0.upgrade().ok_or_else(|| crate::i18n::tr(CLOSING))?;
         if self.current() == id {
             return Err(
                 crate::i18n::tr("Switch to another profile before removing this one.").to_owned(),
@@ -1201,7 +1219,7 @@ impl ProfileHost for Host {
             .registry
             .borrow_mut()
             .as_mut()
-            .ok_or(CLOSING)?
+            .ok_or_else(|| crate::i18n::tr(CLOSING))?
             .remove(id)
             .map_err(|error| error.to_string())?;
         // The engine can write to the directory of a closed window for a
@@ -1226,10 +1244,10 @@ impl ProfileHost for Host {
     }
 
     fn set_password(&self, password: Option<&str>) -> Result<(), String> {
-        let session = self.0.upgrade().ok_or(CLOSING)?;
+        let session = self.0.upgrade().ok_or_else(|| crate::i18n::tr(CLOSING))?;
         let (id, name) = {
             let current = session.current.borrow();
-            let current = current.as_ref().ok_or(CLOSING)?;
+            let current = current.as_ref().ok_or_else(|| crate::i18n::tr(CLOSING))?;
             (current.entry.id.clone(), current.entry.name.clone())
         };
         let (key, protection) = match password {
@@ -1271,7 +1289,7 @@ impl BitterApp {
             glib::Char::from(b'v'),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "Show the version and exit",
+            crate::i18n::tr("Show the version and exit"),
             None,
         );
         app.add_main_option(
@@ -1279,7 +1297,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "Show the versions of the browser, WebKitGTK, GTK and libadwaita and exit",
+            crate::i18n::tr(
+                "Show the versions of the browser, WebKitGTK, GTK and libadwaita and exit",
+            ),
             None,
         );
         app.add_main_option(
@@ -1287,7 +1307,7 @@ impl BitterApp {
             glib::Char::from(b'p'),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "Start with this profile instead of the last one used",
+            crate::i18n::tr("Start with this profile instead of the last one used"),
             Some("NAME"),
         );
         app.add_main_option(
@@ -1295,7 +1315,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "Print part of a profile as JSON and exit (session, history, bookmarks, zoom, downloads, site-settings, config, profiles)",
+            crate::i18n::tr("Print part of a profile as JSON and exit (session, history, bookmarks, zoom, downloads, site-settings, config, profiles)"),
             Some("WHAT"),
         );
         app.add_main_option(
@@ -1303,7 +1323,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "Accept commands from bitter-cli agent and its MCP server, in the profile Agent",
+            crate::i18n::tr(
+                "Accept commands from bitter-cli agent and its MCP server, in the profile Agent",
+            ),
             None,
         );
         app.add_main_option(
@@ -1311,7 +1333,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "With --automation: run without a window on this screen (needs Xvfb)",
+            crate::i18n::tr("With --automation: run without a window on this screen (needs Xvfb)"),
             None,
         );
         app.add_main_option(
@@ -1319,7 +1341,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: load pages from these hosts and their subdomains only",
+            crate::i18n::tr(
+                "With --automation: load pages from these hosts and their subdomains only",
+            ),
             Some("HOST,HOST"),
         );
         app.add_main_option(
@@ -1327,7 +1351,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: never load pages from these hosts and their subdomains",
+            crate::i18n::tr(
+                "With --automation: never load pages from these hosts and their subdomains",
+            ),
             Some("HOST,HOST"),
         );
         app.add_main_option(
@@ -1335,7 +1361,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: grant the client more (permissions, files, browser-pages, uploads, profile, or all)",
+            crate::i18n::tr("With --automation: grant the client more (permissions, files, browser-pages, uploads, profile, or all)"),
             Some("GRANT,GRANT"),
         );
         app.add_main_option(
@@ -1343,7 +1369,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::Int,
-            "With --headless: device pixels for each CSS pixel, from 1 to 3",
+            crate::i18n::tr("With --headless: device pixels for each CSS pixel, from 1 to 3"),
             Some("N"),
         );
         app.add_main_option(
@@ -1351,7 +1377,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: the time zone pages are told, such as America/Sao_Paulo",
+            crate::i18n::tr(
+                "With --automation: the time zone pages are told, such as America/Sao_Paulo",
+            ),
             Some("ZONE"),
         );
         app.add_main_option(
@@ -1359,7 +1387,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "Ask the person, in the open window, to let a program control it",
+            crate::i18n::tr("Ask the person, in the open window, to let a program control it"),
             None,
         );
         app.add_main_option(
@@ -1367,7 +1395,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "Ask the person, in the open window, to share their sign-ins of these sites with the Agent profile",
+            crate::i18n::tr("Ask the person, in the open window, to share their sign-ins of these sites with the Agent profile"),
             Some("HOSTS"),
         );
         app.add_main_option(
@@ -1375,7 +1403,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: use the profile of this named session",
+            crate::i18n::tr("With --automation: use the profile of this named session"),
             Some("NAME"),
         );
         app.add_main_option(
@@ -1383,7 +1411,9 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::None,
-            "With --automation: use a profile that is removed when the browser ends",
+            crate::i18n::tr(
+                "With --automation: use a profile that is removed when the browser ends",
+            ),
             None,
         );
         app.add_main_option(
@@ -1391,7 +1421,7 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::String,
-            "With --automation: end the browser when this process ends",
+            crate::i18n::tr("With --automation: end the browser when this process ends"),
             Some("PID"),
         );
         app.add_main_option(
@@ -1399,13 +1429,13 @@ impl BitterApp {
             glib::Char::from(0),
             glib::OptionFlags::NONE,
             glib::OptionArg::Filename,
-            "With --automation: let the client give files of this folder to pages",
+            crate::i18n::tr("With --automation: let the client give files of this folder to pages"),
             Some("DIR"),
         );
         app.set_option_context_parameter_string(Some("[URL…]"));
-        app.set_option_context_summary(Some(
+        app.set_option_context_summary(Some(crate::i18n::tr(
             "Open web addresses in Bitter Browser. Addresses go to the running window when there is one.",
-        ));
+        )));
         let requested = Rc::new(RefCell::new(None::<String>));
         let wanted = requested.clone();
         let automation = Rc::new(RefCell::new(None::<Automation>));

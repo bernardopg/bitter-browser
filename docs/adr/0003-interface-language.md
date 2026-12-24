@@ -1,6 +1,7 @@
 # 0003 — Interface language
 
-Proposed on 2026-12-18 for UI-06.1.
+Proposed on 2026-12-18 for UI-06.1. Extended on 2026-12-24 for UI-06.2:
+where the catalog lives, what stays in English and the checks.
 
 Bitter Browser starts in US English. Preferences › Appearance › Language
 writes the locale to the application configuration directory. The next
@@ -12,7 +13,10 @@ This preference does not change the desktop locale or the spelling settings.
 
 Use English source strings as keys. Keep the identifiers for actions,
 shortcuts, internal addresses and stored values independent of translations.
-Pass visible text through `crate::i18n::tr`. Escape translated text at the
+Pass visible text through `tr`. The catalog and the lookup are in
+`bitter_core::i18n`, because the launcher and the messages of the profile
+need them too; `bitter-ui` uses them as `crate::i18n`. A process speaks
+English until it calls `i18n::start`, so every test does. Escape translated text at the
 HTML or markup boundary. Substitute user data after looking up the template.
 Keep the English text when a translation is missing or empty.
 
@@ -20,7 +24,35 @@ The executable embeds the JSON catalog. No network access or credentials
 are needed at runtime. GTK and libadwaita use the gettext catalogs supplied
 by the system or Flatpak runtime. The desktop file and AppStream metadata
 include separate pt_BR entries selected by the desktop locale. Update these
-alongside the application catalog. JSON does not generate a gettext template.
+alongside the application catalog.
+
+## What stays in English
+
+- Answers to programs: the control protocol, the MCP server, JSON output
+  and `bitter-cli agent`. A client compares them.
+- The log, and messages in the terminal of `bitter-ui`, which are for a
+  report. The help and the errors of the `bitter-cli` launcher are
+  translated.
+- Names: of products, protocols, HTTP headers, keys and CSS properties, and
+  the names that a profile stores.
+
+`scripts/check-locales.py` holds the list, with a reason for each entry.
+
+## Checks
+
+- `scripts/check-locales.py` runs in CI. It reads the string literals of
+  `bitter-ui`, `bitter-core` and `bitter-cli` and fails on one that reads
+  like text and is neither a key nor on the list, on a key that goes to a
+  widget without `tr`, and on a key that no code uses. `--template FILE`
+  writes the keys as a gettext template with the places that use them; CI
+  keeps it as the artifact `gettext-template`. The JSON files stay the
+  source: nothing reads the template back.
+- `window::a11y_tests::every_text_comes_from_the_catalog` starts the
+  browser with `i18n::marks`, which puts `⟦` and `⟧` around every answer of
+  the catalog, opens the window, the panels, the menus and the dialogs, and
+  fails on text on the screen outside the marks. It finds what the script
+  cannot follow: a key that reaches a widget through a variable. The marks
+  exist only with the feature `test-support`.
 
 ## Updating translations
 

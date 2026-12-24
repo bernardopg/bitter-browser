@@ -326,7 +326,7 @@ impl StoragePanel {
             self.selection.set_selected(position as u32);
         }
         self.empty
-            .set_description(Some(self.area().nothing_stored()));
+            .set_description(Some(crate::i18n::tr(self.area().nothing_stored())));
         self.content
             .set_visible_child_name(if empty { "empty" } else { "list" });
     }
