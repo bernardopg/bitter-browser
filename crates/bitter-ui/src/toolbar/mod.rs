@@ -44,6 +44,7 @@ impl Toolbar {
         menu.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr(
             "Main menu",
         ))]);
+        crate::a11y::name_menu_of(&menu);
         header.pack_end(&menu);
         header.set_title_widget(Some(omnibar.widget()));
         let progress = gtk4::ProgressBar::builder()

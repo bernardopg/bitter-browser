@@ -146,6 +146,7 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
         .css_classes(["flat", "folder-options"])
         .valign(gtk4::Align::Center)
         .build();
+    crate::a11y::name_menu_of(&options);
     content.append(&options);
     row.set_child(Some(&content));
     let state = crate::i18n::tr(if collapsed { "collapsed" } else { "expanded" });

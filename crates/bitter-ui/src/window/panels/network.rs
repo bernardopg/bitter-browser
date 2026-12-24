@@ -937,6 +937,7 @@ impl Network {
             return;
         }
         let popover = gtk4::PopoverMenu::from_model(Some(&self.row_menu()));
+        crate::a11y::name_menu(&popover);
         popover.set_parent(&self.list);
         popover.set_has_arrow(false);
         popover.set_halign(gtk4::Align::Start);
@@ -1273,6 +1274,7 @@ pub(super) fn panel(
     export.add_css_class("flat");
     export.set_widget_name("network-export");
     export.update_property(&[gtk4::accessible::Property::Label(crate::i18n::tr("Export"))]);
+    crate::a11y::name_menu_of(&export);
     row.append(&export);
     let clear = icon_button("edit-clear-all-symbolic", "Clear");
     clear.set_widget_name("network-clear");

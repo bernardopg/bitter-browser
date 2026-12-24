@@ -16,9 +16,19 @@ const CHILD: &str = "BITTER_TEST_ACCESSIBILITY_TREE";
 
 /// GTK takes its accessibility backend once, when it opens the display, and
 /// the suite runs without one (`GTK_A11Y=none`). The test therefore runs
-/// itself again in a process that talks to the accessibility bus.
+/// itself again in a process that talks to the accessibility bus. That one
+/// gets a headless session of its own: the windows of the other tests would
+/// cover its window, and Weston does not draw what is covered.
 fn in_a_process_of_its_own(walk: &str) {
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
+    let session = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/headless-session.sh"
+    );
+    let on_wayland = std::env::var("GDK_BACKEND").is_ok_and(|backend| backend == "wayland");
+    let output = std::process::Command::new(session)
+        .args(on_wayland.then_some("--wayland"))
+        .arg("--")
+        .arg(std::env::current_exe().unwrap())
         .args([
             "--exact",
             &format!("window::a11y_tests::{walk}"),
