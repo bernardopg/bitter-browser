@@ -14,6 +14,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   the settings, the menus of the Network panel, names of keys, tooltips,
   notes in dialogs, and the help and the errors of `bitter-cli`.
 
+### Security
+
+- A page asks for permissions, such as location or notifications, in its own
+  name while another one is on its way. For a moment after you opened a new
+  address, a request of the old page counted as one of the new site and used
+  the answers you gave to that.
+
 ### Fixed
 
 - `bitter-cli --help` lines up the options again.
@@ -29,6 +36,13 @@ All notable changes to Bitter Browser are documented here. The format follows
   panel stay inside the window, an empty panel of Bitter DevTools shows its
   text instead of only an icon, and the notes of a private tab fit in split
   view.
+- A web page that answers with an error and sends no page, such as a *404*
+  or a *500*, says so instead of leaving the window blank.
+- Going back inside a site that changes its address without loading, as
+  many web applications do, updates the address of the tab. The saved
+  session and the bookmark star used the address before.
+- Stopping a page right after opening it returns to the page on the screen
+  and its address. The tab could keep loading for good.
 
 ## [0.9.5] - 2026-12-23
 

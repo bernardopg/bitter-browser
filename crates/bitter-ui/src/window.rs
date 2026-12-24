@@ -715,7 +715,7 @@ impl Browser {
                 && let Some(view) = tab.view()
                 && view.web.is_loading()
             {
-                view.web.stop_loading();
+                browser.stop_loading(&view);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -907,7 +907,7 @@ impl Browser {
             "focus_omnibar" => self.focus_address(),
             "reload" => self.with_view(|tab, view| {
                 if view.web.is_loading() && !view.failed.get() {
-                    view.web.stop_loading();
+                    self.stop_loading(view);
                 } else {
                     self.retry(tab, view);
                 }
@@ -1881,6 +1881,8 @@ impl Browser {
             _ => None,
         };
         view.listed_sites.replace(listed);
+        view.begun.set(false);
+        view.stop_due.set(false);
         let title = Tab::internal_title(uri, tab.private).unwrap_or(uri);
         *view.requested.borrow_mut() = uri.to_owned();
         // Internal pages have fixed titles, also when restored or reopened.
@@ -1904,6 +1906,94 @@ impl Browser {
                 }
             }
             view.web.load_request(&request);
+        }
+    }
+
+    /// The server answered the page's address with an error. Its own page
+    /// about that is shown and kept in the history like any other; without
+    /// one the window would stay blank, so the browser says what happened.
+    fn explain_empty_error(self: &Rc<Self>, tab: &Rc<Tab>, view: &TabView, status: u32) {
+        let Some(resource) = view.web.main_resource() else {
+            return;
+        };
+        let (weak, weak_tab, web) = (
+            Rc::downgrade(self),
+            Rc::downgrade(tab),
+            view.web.downgrade(),
+        );
+        let asked = resource.clone();
+        resource.data(gio::Cancellable::NONE, move |body| {
+            let (Some((browser, tab)), Some(web)) = (upgrade(&weak, &weak_tab), web.upgrade())
+            else {
+                return;
+            };
+            // Another load may have begun meanwhile.
+            let Some(view) = tab.view_for(&web).filter(|view| {
+                !web.is_loading() && !view.failed.get() && web.main_resource() == Some(asked)
+            }) else {
+                return;
+            };
+            // The engine gives an empty body as one zero byte.
+            let blank = |byte: &u8| *byte == 0 || byte.is_ascii_whitespace();
+            if body.is_ok_and(|body| !body.iter().all(blank)) {
+                if !tab.private {
+                    let title = web.title().filter(|title| !title.trim().is_empty());
+                    browser.record_history(&view.page_address(), title.as_deref());
+                }
+                return;
+            }
+            let (title, text) = match status {
+                404 | 410 => (
+                    crate::i18n::tr("This page was not found"),
+                    crate::i18n::tr("The site has no page at this address (error {status})."),
+                ),
+                400..500 => (
+                    crate::i18n::tr("The site refused to show this page"),
+                    crate::i18n::tr("It answered with error {status} and gave no reason."),
+                ),
+                _ => (
+                    crate::i18n::tr("The site has a problem"),
+                    crate::i18n::tr("It answered with error {status}. Try again later."),
+                ),
+            };
+            view.show_problem(
+                title,
+                &text.replace("{status}", &status.to_string()),
+                "dialog-error-symbolic",
+            );
+            view.empty_error.set(true);
+            browser.display_active_address(&tab);
+            browser.refresh_view(&tab, &view);
+        });
+    }
+
+    /// Stops the load of the tab, as the person or a program asked. A load
+    /// that is stopped before the engine began it never ends for the engine
+    /// (WebKitGTK 2.54): the tab would keep loading, under an address that
+    /// never answered. That one is stopped as soon as it begins.
+    fn stop_loading(&self, view: &TabView) {
+        if view.web.is_loading() && !view.begun.get() {
+            view.stop_due.set(true);
+        } else {
+            view.web.stop_loading();
+        }
+    }
+
+    /// Takes over the address that the page on the screen gave itself with a
+    /// fragment or the history API. The engine reports no load for those.
+    fn follow_page_address(&self, tab: &Tab, view: &TabView) {
+        if view.failed.get() || !view.visited.get() {
+            return;
+        }
+        if let Some(uri) = view
+            .web
+            .uri()
+            .filter(|uri| !uri.is_empty() && tab.uri() != *uri)
+        {
+            tab.update(&uri, &tab.title());
+            view.page_moved(&uri);
+            self.display_active_address(tab);
+            self.save_snapshot();
         }
     }
 
@@ -1976,6 +2066,11 @@ impl Browser {
                     if event == webkit6::LoadEvent::Started {
                         view.loading_started();
                         view.permissions.dismiss();
+                        if view.stop_due.take() {
+                            let web = web.clone();
+                            // Not from inside the engine's own notice.
+                            glib::idle_add_local_once(move || web.stop_loading());
+                        }
                     }
                     // A redirect away from the web fails next: the tab keeps
                     // the address of the page that redirected.
@@ -2006,7 +2101,10 @@ impl Browser {
                     }
                 }
                 webkit6::LoadEvent::Committed => {
+                    // What the page before asked goes away with it.
+                    view.permissions.dismiss();
                     if let Some(uri) = web.uri() {
+                        view.page_arrived(&uri);
                         tab.update(&uri, &uri);
                         web.set_zoom_level(browser.saved_zoom(&uri));
                     }
@@ -2016,8 +2114,15 @@ impl Browser {
                     if !view.cancelled.get() {
                         view.upgrades.borrow_mut().clear();
                     }
+                    let stays = view.cancelled.get() && !view.arrived.get();
+                    if stays {
+                        view.page_stays();
+                    }
                     if let Some(uri) = web.uri() {
                         let title = web.title().filter(|title| !title.trim().is_empty());
+                        if !stays {
+                            view.page_moved(&uri);
+                        }
                         tab.update(&uri, title.as_deref().unwrap_or(&uri));
                         browser.display_active_address(&tab);
                         let listed = view.listed_sites.take();
@@ -2026,7 +2131,9 @@ impl Browser {
                         }
                         if !view.cancelled.get() {
                             view.visited.set(true);
-                            if !tab.private {
+                            if let Some(status) = error_status(web) {
+                                browser.explain_empty_error(&tab, view, status);
+                            } else if !tab.private {
                                 browser.record_history(&uri, title.as_deref());
                             }
                         }
@@ -2050,11 +2157,12 @@ impl Browser {
                 let Some((browser, tab)) = upgrade(&weak, &weak_tab) else {
                     return;
                 };
-                if let Some(view) = tab.view_for(&web)
-                    && !web.is_loading()
-                    && view.refresh_due.take()
-                    && !view.failed.get()
-                {
+                let Some(view) = tab.view_for(&web).filter(|_| !web.is_loading()) else {
+                    return;
+                };
+                // Going back within a page counts as loading until here.
+                browser.follow_page_address(&tab, &view);
+                if view.refresh_due.take() && !view.failed.get() {
                     browser.reload_internal_page(&tab, &view);
                 }
             });
@@ -2197,14 +2305,8 @@ impl Browser {
                         if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
                             && let Some(view) = tab.view()
                             && !view.web.is_loading()
-                            && !view.failed.get()
-                            && view.visited.get()
-                            && view.web.uri().as_deref() == Some(uri.as_str())
-                            && tab.uri() != uri
                         {
-                            tab.update(&uri, &tab.title());
-                            *view.requested.borrow_mut() = uri.to_string();
-                            browser.save_snapshot();
+                            browser.follow_page_address(&tab, &view);
                         }
                     });
                 }
@@ -2217,7 +2319,7 @@ impl Browser {
             if let Some((browser, tab)) = upgrade(&weak, &weak_tab)
                 && let Some(view) = tab.view()
                 && !view.failed.get()
-                && let Some(uri) = web.uri()
+                && let uri = view.page_address()
                 && let Some(title) = web.title().filter(|title| !title.trim().is_empty())
                 && tab.uri() == uri
             {
@@ -2407,7 +2509,7 @@ impl Browser {
                 let source = if action.is_redirect() {
                     view.requested.borrow().clone()
                 } else {
-                    web.uri().map(|uri| uri.to_string()).unwrap_or_default()
+                    view.page_address()
                 };
                 let gesture = action.is_user_gesture();
                 let verdict = if action.is_redirect() {
@@ -3124,6 +3226,12 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
     }
 }
 
+/// The status of the page's answer, when it is an error.
+fn error_status(web: &webkit6::WebView) -> Option<u32> {
+    let status = web.main_resource()?.response()?.status_code();
+    (400..600).contains(&status).then_some(status)
+}
+
 #[cfg(test)]
 mod a11y_tests;
 #[cfg(test)]
@@ -3134,6 +3242,8 @@ mod clearing_tests;
 mod content_blocking_tests;
 #[cfg(test)]
 mod https_only_tests;
+#[cfg(test)]
+mod navigation_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

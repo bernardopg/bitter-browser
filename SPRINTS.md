@@ -46,7 +46,7 @@ Wayland and the localization design.**
 **Sprint 7 — 2027-01-25 to 2027-01-31 — M4: second language and audits.**
 
 - [ ] UI-06.3 — Brazilian Portuguese.
-- [ ] UI-01.1 — Closing audit of navigation.
+- [x] UI-01.1 — Closing audit of navigation. Done early, on 2026-12-24.
 - [ ] UI-02.1 — Window contract and closing audit of tabs.
 - [x] TEST-01.1 — Audit of bug-fix pull requests. Done early, on
   2026-12-16.

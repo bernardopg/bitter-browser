@@ -88,7 +88,22 @@ pub struct TabView {
     /// The navigation policy refused where the loading page redirected to.
     pub redirect_refused: Cell<bool>,
     pub certificate_failed: Cell<bool>,
+    /// The problem page stands in for an error answer without a body: the
+    /// load itself did not fail.
+    pub empty_error: Cell<bool>,
     pub visited: Cell<bool>,
+    /// The address of the page on the screen, which stays while the next
+    /// one is on its way. The engine's own address is already the next.
+    page: RefCell<String>,
+    /// The page of the load under way took the place of the one before.
+    pub arrived: Cell<bool>,
+    /// `visited` of the page on the screen, for a load that ends before
+    /// its page arrives.
+    visited_before: Cell<bool>,
+    /// The engine began the load that was asked for last.
+    pub begun: Cell<bool>,
+    /// The load was stopped before the engine began it.
+    pub stop_due: Cell<bool>,
     /// The load failed while the computer was offline; it is tried again
     /// when the connection returns.
     pub retry_online: Cell<bool>,
@@ -339,7 +354,13 @@ impl TabView {
             cancelled: Cell::new(false),
             redirect_refused: Cell::new(false),
             certificate_failed: Cell::new(false),
+            empty_error: Cell::new(false),
             visited: Cell::new(false),
+            page: RefCell::default(),
+            arrived: Cell::new(false),
+            visited_before: Cell::new(false),
+            begun: Cell::new(true),
+            stop_due: Cell::new(false),
             retry_online: Cell::new(false),
             requested: RefCell::new(String::new()),
             listed_sites: RefCell::default(),
@@ -375,11 +396,46 @@ impl TabView {
         self.cancelled.set(false);
         self.redirect_refused.set(false);
         self.certificate_failed.set(false);
+        self.empty_error.set(false);
+        if self.arrived.replace(false) {
+            self.visited_before.set(self.visited.get());
+        }
         self.visited.set(false);
+        self.begun.set(true);
         self.retry_online.set(false);
         self.clear_alternative();
         self.show_link(None);
         self.pages.set_visible_child_name("website");
+    }
+
+    /// The page at `uri` is on the screen now, in place of the one before.
+    pub fn page_arrived(&self, uri: &str) {
+        self.arrived.set(true);
+        self.page_moved(uri);
+    }
+
+    /// The load ended before its page arrived: the one before stays.
+    pub fn page_stays(&self) {
+        self.arrived.set(true);
+        self.visited.set(self.visited_before.get());
+        *self.requested.borrow_mut() = self.page.borrow().clone();
+    }
+
+    /// The page on the screen changed its own address.
+    pub fn page_moved(&self, uri: &str) {
+        *self.page.borrow_mut() = uri.to_owned();
+        *self.requested.borrow_mut() = uri.to_owned();
+    }
+
+    /// The address of the page on the screen, or what the engine names when
+    /// no page arrived yet.
+    pub fn page_address(&self) -> String {
+        let page = self.page.borrow();
+        if page.is_empty() {
+            self.web.uri().map(Into::into).unwrap_or_default()
+        } else {
+            page.clone()
+        }
     }
 
     fn clear_alternative(&self) {

@@ -204,7 +204,12 @@ impl Browser {
         web: &webkit6::WebView,
         request: &webkit6::PermissionRequest,
     ) {
-        let Some(origin) = web.uri().and_then(|uri| site_origin(&uri)) else {
+        // Not the engine's address: during a load that is already the next
+        // page's, and the one on the screen could ask in its name.
+        let Some(origin) = tab
+            .view_for(web)
+            .and_then(|view| site_origin(&view.page_address()))
+        else {
             request.deny();
             return;
         };
