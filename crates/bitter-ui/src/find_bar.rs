@@ -7,6 +7,18 @@ use webkit6::{FindController, FindOptions};
 
 const MAX_MATCHES: u32 = 1000;
 
+/// GTK builds the close button of a search bar without a name.
+fn name_close_button(widget: &gtk4::Widget) {
+    if widget.is::<gtk4::Button>() && widget.has_css_class("close") {
+        crate::a11y::name(widget, crate::i18n::tr("Close"));
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        name_close_button(&current);
+        child = current.next_sibling();
+    }
+}
+
 pub struct FindBar {
     bar: gtk4::SearchBar,
     entry: gtk4::SearchEntry,
@@ -56,6 +68,7 @@ impl FindBar {
             .css_classes(["find-bar"])
             .build();
         bar.connect_entry(&entry);
+        name_close_button(bar.upcast_ref());
 
         let find = Rc::new(Self {
             bar,

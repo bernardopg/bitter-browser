@@ -31,7 +31,7 @@ Wayland and the localization design.**
   the smoke test stays on X11 (finding in the task).
 - [x] UI-06.1 — Localization design, one string of each kind end to end.
   Done early, on 2026-12-18 (#202).
-- [ ] UI-06.5 — Accessibility tree check.
+- [x] UI-06.5 — Accessibility tree check. Done on 2026-12-24.
 
 ## Planned
 

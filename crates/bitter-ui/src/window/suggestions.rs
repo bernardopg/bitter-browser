@@ -41,6 +41,7 @@ pub(super) fn connect(browser: &Rc<Browser>) {
         .activate_on_single_click(true)
         .focusable(false)
         .build();
+    crate::a11y::name(&list, crate::i18n::tr("Suggestions"));
     let popover = gtk4::Popover::builder()
         .autohide(false)
         .has_arrow(false)
@@ -440,6 +441,13 @@ fn build_row(suggestion: &Suggestion) -> gtk4::ListBoxRow {
     container.append(&icon);
     container.append(&text);
     row.set_child(Some(&container));
+    let said = [&suggestion.title, &suggestion.detail]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::a11y::name(&row, &said);
     row
 }
 

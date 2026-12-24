@@ -202,14 +202,7 @@ impl Context {
             .borrow_mut()
             .push(format!("{heading}: {detail}"));
         if let Some(dialog) = self.dialog.upgrade() {
-            let alert = adw::AlertDialog::builder()
-                .heading(heading)
-                .body(detail)
-                .build();
-            alert.add_response("close", crate::i18n::tr("Close"));
-            alert.set_close_response("close");
-            alert.set_default_response(Some("close"));
-            alert.present(Some(&dialog));
+            message(heading, detail).present(Some(&dialog));
         }
     }
 }
@@ -748,6 +741,7 @@ fn privacy_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
             "Turn blocking off for a site from its address bar icon",
         ))
         .build();
+    crate::a11y::name(&exceptions, &exceptions.title());
     blocking.add(&exceptions);
     fill_exceptions(context, &exceptions);
 
@@ -893,6 +887,7 @@ fn permissions_page(context: &Rc<Context>, page: &adw::PreferencesPage) {
                     .title(display_origin(&origin))
                     .subtitle(&origin)
                     .build();
+                crate::a11y::name(&site, &site.title());
                 for entry in entries.iter().filter(|entry| entry.origin == origin) {
                     site.add_row(&permission_row(&context, entry, refill.clone()));
                 }
@@ -1287,15 +1282,7 @@ fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog>
         );
         return None;
     };
-    let alert = adw::AlertDialog::builder()
-        .heading(crate::i18n::tr("Import this file?"))
-        .body(question)
-        .build();
-    alert.add_response("cancel", crate::i18n::tr("Cancel"));
-    alert.add_response("import", crate::i18n::tr("Import"));
-    alert.set_close_response("cancel");
-    alert.set_default_response(Some("import"));
-    alert.set_response_appearance("import", adw::ResponseAppearance::Suggested);
+    let alert = import_alert(&question);
     let weak = Rc::downgrade(context);
     let path = path.to_owned();
     alert.connect_response(Some("import"), move |_, _| {
@@ -1307,6 +1294,19 @@ fn import_dialog(context: &Rc<Context>, path: &Path) -> Option<adw::AlertDialog>
         }
     });
     Some(alert)
+}
+
+pub(crate) fn import_alert(question: &str) -> adw::AlertDialog {
+    let alert = adw::AlertDialog::builder()
+        .heading(crate::i18n::tr("Import this file?"))
+        .body(question)
+        .build();
+    alert.add_response("cancel", crate::i18n::tr("Cancel"));
+    alert.add_response("import", crate::i18n::tr("Import"));
+    alert.set_close_response("cancel");
+    alert.set_default_response(Some("import"));
+    alert.set_response_appearance("import", adw::ResponseAppearance::Suggested);
+    alert
 }
 
 fn save(context: &Context, next: Preferences) -> bool {
@@ -1354,14 +1354,19 @@ fn save_with_proxy(context: &Context, next: Preferences, proxy: Option<ManualPro
 }
 
 fn show_error(dialog: &adw::PreferencesDialog, error: &str) {
+    message(crate::i18n::tr("Preferences could not be saved"), error).present(Some(dialog));
+}
+
+/// A failure the person has to read, with a button that closes it.
+pub(crate) fn message(heading: &str, detail: &str) -> adw::AlertDialog {
     let alert = adw::AlertDialog::builder()
-        .heading(crate::i18n::tr("Preferences could not be saved"))
-        .body(error)
+        .heading(heading)
+        .body(detail)
         .build();
     alert.add_response("close", crate::i18n::tr("Close"));
     alert.set_close_response("close");
     alert.set_default_response(Some("close"));
-    alert.present(Some(dialog));
+    alert
 }
 
 /// Time ranges offered when clearing data, in seconds back from now.

@@ -35,6 +35,7 @@ impl CommandPalette {
             .placeholder_text(crate::i18n::tr("Search browser commands"))
             .hexpand(true)
             .build();
+        crate::a11y::name(&search_entry, crate::i18n::tr("Search browser commands"));
 
         let list_box = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::Single)

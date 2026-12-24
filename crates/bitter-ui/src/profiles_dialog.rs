@@ -401,6 +401,7 @@ fn password_group(context: &Rc<Context>, entry: &ProfileEntry) {
 
 fn rename_dialog(context: &Rc<Context>, id: &str, name: &str) {
     let fields = adw::PreferencesGroup::new();
+    crate::a11y::name_rows(&fields, crate::i18n::tr("Rename Profile"));
     let entry = adw::EntryRow::builder()
         .title(crate::i18n::tr("Name"))
         .text(name)

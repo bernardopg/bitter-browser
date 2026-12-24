@@ -57,6 +57,7 @@ fn show_pin_menu(container: &gtk4::Box, button: &gtk4::Button, index: usize) {
         return;
     };
     let popover = gtk4::PopoverMenu::from_model(Some(&pin_menu(index)));
+    crate::a11y::name_menu(&popover);
     // Reordering or removing a pin rebuilds the grid. Anchor the menu to
     // the enclosing widget, which stays alive while the action runs.
     popover.set_parent(container);

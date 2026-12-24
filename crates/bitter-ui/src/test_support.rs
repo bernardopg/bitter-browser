@@ -327,6 +327,7 @@ pub fn page(title: &str, extra_headers: &[&str], body: &str) -> Vec<u8> {
     )
 }
 
+pub mod a11y;
 pub mod tls;
 
 /// Writes `text` to `path` as a program that can be run at once.

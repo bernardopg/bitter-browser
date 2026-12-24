@@ -124,6 +124,7 @@ fn show_context_menu(row: &gtk4::ListBoxRow, folders: &FolderNames, at: Option<(
     let split = row.has_css_class("split");
     let model = context_menu(&row.widget_name(), &folders.borrow(), nested, split);
     let popover = gtk4::PopoverMenu::from_model(Some(&model));
+    crate::a11y::name_menu(&popover);
     popover.set_parent(row);
     popover.set_has_arrow(false);
     popover.set_halign(gtk4::Align::Start);

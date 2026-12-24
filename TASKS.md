@@ -90,7 +90,9 @@ summary. On 2026-12-18 both languages passed locally on Debian 13 and Ubuntu
 26.04 after upgrading the installed 0.9.0 package to the 0.9.3 candidate.
 The check first passed in CI on 2026-12-18, in the *Smoke test the
 installed .deb (Ubuntu 26.04)* job of pull request #202. Engine-supplied
-text is outside the catalog. UI-06.4, secondary
+text is outside the catalog. The suite walks the accessibility tree of the
+window, its panels, menus and dialogs and fails on a control without a name
+or a role (UI-06.5). UI-06.4, secondary
 text uses the `.secondary-text` class instead of libadwaita's
 `.dim-label` and measures at least 5.04:1 in the light and the dark style
 (#179); tests in `crates/bitter-ui/src/contrast.rs`
@@ -127,10 +129,21 @@ still to do.
   200%, light and dark, with and without high contrast; fix what breaks.
   *Done when* the screenshots are reviewed in the pull request and the
   capture script can repeat them.
-- [ ] **UI-06.5 — Accessibility tree check.** A test that walks the
+- [x] **UI-06.5 — Accessibility tree check.** A test that walks the
   accessibility tree of the main window, Preferences and each dialog and
   fails on a control without a name or a role. *Done when* it runs in the
   suite and the gaps it finds are fixed.
+
+  *Done on 2026-12-24.* `window::a11y_tests::every_control_has_a_name_and_a_role`
+  reads the tree over AT-SPI, as a screen reader does, in 43 scenes: the
+  window, the find bar, split view, the six panels of Bitter DevTools, the
+  menus and popovers, every page of Preferences and each dialog. On Wayland
+  it leaves out the menus and popovers, which do not open on a headless
+  Weston. The gaps it found are fixed: tab lists, the palette's search, the
+  close button of the find bar, address suggestions, the DevTools filters and
+  outputs, and the lists in Preferences, the downloads and the dialogs had no
+  name. What the libraries leave without a name is in *Engine limits* of
+  `BACKLOG.md`.
 - [ ] **UI-06.6 — Orca review (owner).** The main flows with the screen
   reader on Wayland and X11, from a checklist an agent writes. *Done
   when* the result is recorded here with the date and environment.

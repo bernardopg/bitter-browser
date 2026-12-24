@@ -146,6 +146,7 @@ fn folder_row(folder: &SavedFolder, count: usize) -> gtk4::ListBoxRow {
         .css_classes(["flat", "folder-options"])
         .valign(gtk4::Align::Center)
         .build();
+    crate::a11y::name_menu_of(&options);
     content.append(&options);
     row.set_child(Some(&content));
     let state = if collapsed { "collapsed" } else { "expanded" };
@@ -200,6 +201,7 @@ impl TabList {
             .build();
         let lists = WorkspaceId::ALL.map(|workspace| {
             let list = gtk4::ListBox::builder().css_classes(["tab-list"]).build();
+            crate::a11y::name(&list, crate::i18n::tr("Tabs"));
             stack.add_named(&list, Some(Self::name(workspace)));
             list
         });
@@ -341,6 +343,7 @@ impl TabList {
             .selectable(false)
             .child(&content)
             .build();
+        crate::a11y::name(&wrapper, crate::i18n::tr("Split view"));
         let cells = [(a, indices[0]), (b, indices[1])].map(|(row, index)| {
             let selected = row.is_selected();
             if selected {
@@ -348,6 +351,7 @@ impl TabList {
             }
             list.remove(row);
             let cell = gtk4::ListBox::builder().css_classes(["tab-list"]).build();
+            crate::a11y::name(&cell, crate::i18n::tr("Split view"));
             cell.append(row);
             if selected {
                 cell.select_row(Some(row));

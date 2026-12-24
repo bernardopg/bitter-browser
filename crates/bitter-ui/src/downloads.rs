@@ -76,6 +76,7 @@ impl Downloads {
             .selection_mode(gtk4::SelectionMode::None)
             .css_classes(["boxed-list", "download-list"])
             .build();
+        crate::a11y::name(&list, crate::i18n::tr("Downloads"));
         let empty = adw::StatusPage::builder()
             .icon_name("folder-download-symbolic")
             .title(crate::i18n::tr("No downloads"))
@@ -87,6 +88,8 @@ impl Downloads {
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .propagate_natural_height(true)
             .max_content_height(420)
+            // The rows take the focus and scroll it.
+            .focusable(false)
             .child(&list)
             .build();
         let heading = gtk4::Label::builder()

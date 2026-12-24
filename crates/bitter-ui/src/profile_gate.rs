@@ -112,6 +112,7 @@ pub fn ask_password(
         ),
     );
     let fields = adw::PreferencesGroup::new();
+    crate::a11y::name_rows(&fields, crate::i18n::tr("Password"));
     let password = adw::PasswordEntryRow::builder()
         .title(crate::i18n::tr("Password"))
         .build();
@@ -188,6 +189,7 @@ pub fn choose_protection(
         "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
     );
     let fields = adw::PreferencesGroup::new();
+    crate::a11y::name_rows(&fields, crate::i18n::tr("Password"));
     let password = adw::PasswordEntryRow::builder()
         .title(crate::i18n::tr("Password"))
         .build();

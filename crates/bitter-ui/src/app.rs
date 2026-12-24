@@ -270,6 +270,51 @@ pub struct Session {
     failures: RefCell<Vec<(String, String)>>,
 }
 
+/// Asks whether a program may control the open window.
+pub(crate) fn attach_question() -> adw::AlertDialog {
+    let question = adw::AlertDialog::builder()
+        .heading(crate::i18n::tr("Let a program control this window?"))
+        .body(crate::i18n::tr(
+            "A program on this computer asks to control this window. It could see and use \
+             every tab, with your profile: your sign-ins, your history and the sites you \
+             have open.\n\nAllow this only if you started that program yourself. It lasts \
+             until you close the window or the program ends it.",
+        ))
+        .build();
+    question.add_response("refuse", crate::i18n::tr("Refuse"));
+    question.add_response("allow", crate::i18n::tr("Allow"));
+    question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
+    question.set_close_response("refuse");
+    question.set_default_response(Some("refuse"));
+    question
+}
+
+/// Asks whether the sign-ins of `hosts` go to the `Agent` profile.
+pub(crate) fn sign_ins_question(hosts: &[String], profile: &str) -> adw::AlertDialog {
+    let question = adw::AlertDialog::builder()
+        .heading(crate::i18n::tr(
+            "Share your sign-ins with the Agent profile?",
+        ))
+        .body(
+            crate::i18n::tr(
+                "A program on this computer asks for your sign-ins of {hosts} from the profile \
+             “{profile}”. They are copied into the Agent profile, which scripts and AI \
+             agents use: anything that drives the Agent profile can then act as you on \
+             these sites, until you sign out there.\n\nAllow this only if you started that \
+             program yourself.",
+            )
+            .replace("{hosts}", &hosts.join(", "))
+            .replace("{profile}", profile),
+        )
+        .build();
+    question.add_response("refuse", crate::i18n::tr("Refuse"));
+    question.add_response("allow", crate::i18n::tr("Share"));
+    question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
+    question.set_close_response("refuse");
+    question.set_default_response(Some("refuse"));
+    question
+}
+
 impl Session {
     pub fn new(
         app: &adw::Application,
@@ -449,20 +494,7 @@ impl Session {
         if let Some(directory) = Self::attached_dir() {
             let _ = std::fs::remove_file(directory.join(bitter_agent::paths::REFUSED_NAME));
         }
-        let question = adw::AlertDialog::builder()
-            .heading(crate::i18n::tr("Let a program control this window?"))
-            .body(crate::i18n::tr(
-                "A program on this computer asks to control this window. It could see and use \
-                 every tab, with your profile: your sign-ins, your history and the sites you \
-                 have open.\n\nAllow this only if you started that program yourself. It lasts \
-                 until you close the window or the program ends it.",
-            ))
-            .build();
-        question.add_response("refuse", crate::i18n::tr("Refuse"));
-        question.add_response("allow", crate::i18n::tr("Allow"));
-        question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
-        question.set_close_response("refuse");
-        question.set_default_response(Some("refuse"));
+        let question = attach_question();
         let session = Rc::downgrade(self);
         question.connect_response(None, move |_, response| {
             if let Some(session) = session.upgrade() {
@@ -507,27 +539,7 @@ impl Session {
             Some(current) => current.entry.name.clone(),
             None => return,
         };
-        let question = adw::AlertDialog::builder()
-            .heading(crate::i18n::tr(
-                "Share your sign-ins with the Agent profile?",
-            ))
-            .body(
-                crate::i18n::tr(
-                    "A program on this computer asks for your sign-ins of {hosts} from the profile \
-                 “{profile}”. They are copied into the Agent profile, which scripts and AI \
-                 agents use: anything that drives the Agent profile can then act as you on \
-                 these sites, until you sign out there.\n\nAllow this only if you started that \
-                 program yourself.",
-                )
-                .replace("{hosts}", &hosts.join(", "))
-                .replace("{profile}", &profile),
-            )
-            .build();
-        question.add_response("refuse", crate::i18n::tr("Refuse"));
-        question.add_response("allow", crate::i18n::tr("Share"));
-        question.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
-        question.set_close_response("refuse");
-        question.set_default_response(Some("refuse"));
+        let question = sign_ins_question(&hosts, &profile);
         let session = Rc::downgrade(self);
         question.connect_response(None, move |_, response| {
             if let Some(session) = session.upgrade() {

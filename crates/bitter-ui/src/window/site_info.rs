@@ -72,6 +72,7 @@ impl Browser {
             .selection_mode(gtk4::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
+        crate::a11y::name(&list, crate::i18n::tr("Settings for this site"));
         if self.blocker.is_enabled() {
             let row = adw::SwitchRow::builder()
                 .title(crate::i18n::tr("Block ads and trackers"))
