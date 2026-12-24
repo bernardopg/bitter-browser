@@ -145,7 +145,7 @@ pub(super) fn install(view: &Rc<TabView>, storage: &StoragePage) {
     storage
         .bar
         .insert_child_after(&controls, storage.areas.next_sibling().as_ref());
-    let (scroll, text) = output();
+    let (scroll, text) = output("Records");
     text.set_widget_name("indexed-records");
     let state = Rc::new(BrowserState {
         web: view.web.downgrade(),

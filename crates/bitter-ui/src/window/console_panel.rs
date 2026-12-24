@@ -966,6 +966,7 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
         .placeholder_text(crate::i18n::tr("Filter by message or source"))
         .hexpand(true)
         .build();
+    crate::a11y::name(&search, crate::i18n::tr("Filter by message or source"));
     row.append(&search);
 
     let notice = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);

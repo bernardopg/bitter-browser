@@ -493,7 +493,7 @@ fn pane(page: &gtk4::Box, title: &str) -> (gtk4::Box, gtk4::TextView) {
     row.append(&switch);
     let controls = toolbar();
     row.append(&controls);
-    let (scroll, text) = output();
+    let (scroll, text) = output(title);
     page.append(&scrolling(&row));
     page.append(&scroll);
     page.append(&original);

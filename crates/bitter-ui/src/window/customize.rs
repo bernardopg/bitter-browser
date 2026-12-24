@@ -260,6 +260,7 @@ impl Browser {
             .selection_mode(gtk4::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
+        crate::a11y::name(&list, crate::i18n::tr("Site"));
         list.append(&name);
         list.append(&address);
         dialog.set_extra_child(Some(&list));

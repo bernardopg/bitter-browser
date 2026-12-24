@@ -2633,6 +2633,7 @@ impl Browser {
             }
         };
         let fields = adw::PreferencesGroup::new();
+        crate::a11y::name_rows(&fields, crate::i18n::tr("Edit Bookmark"));
         let title_row = adw::EntryRow::builder()
             .name("bookmark-title")
             .title(crate::i18n::tr("Title"))
@@ -3122,6 +3123,8 @@ fn position_index(position: i32, count: usize) -> Option<usize> {
     }
 }
 
+#[cfg(test)]
+mod a11y_tests;
 #[cfg(test)]
 mod browser_tests;
 #[cfg(test)]

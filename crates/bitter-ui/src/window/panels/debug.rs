@@ -44,6 +44,7 @@ pub(super) fn panel(log: &Rc<AgentLog>) -> gtk4::Box {
         .placeholder_text(tr("Filter by source or message"))
         .build();
     filter.set_widget_name("debug-filter");
+    crate::a11y::name(&filter, tr("Filter by source or message"));
     let refresh = icon_button("view-refresh-symbolic", "Refresh");
     let errors = gtk4::CheckButton::with_label(tr("Errors only"));
     messages.append(&filter);
@@ -51,7 +52,7 @@ pub(super) fn panel(log: &Rc<AgentLog>) -> gtk4::Box {
     messages.append(&refresh);
     bar.append(&messages);
     page.append(&bar);
-    let (scroll, text) = output();
+    let (scroll, text) = output("Messages");
     text.set_widget_name("debug-output");
     page.append(&scroll);
     let log = log.clone();

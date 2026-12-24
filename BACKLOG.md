@@ -211,6 +211,12 @@ What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
 engine's minor version changes.
 
 - No CPU profile, flame chart, CPU throttling or heap snapshot.
+- Two things in the accessibility tree that the browser cannot name. Each
+  `WebKitWebView` holds an empty text view of the engine without a name. The
+  scrolled windows inside libadwaita's `AdwAlertDialog` and `AdwStatusPage`
+  take the focus with the role `generic`, for which GTK gives no name. The
+  accessibility check sets both aside (WebKitGTK 2.54, GTK 4.24.2,
+  2026-12-24).
 - A request a content filter blocks before it starts is never reported
   (no `resource-load-started`), so the Network panel and automation cannot
   list it; a block after a redirect fails with `WebKitPolicyError` and is

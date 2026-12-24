@@ -87,7 +87,7 @@ impl Doc {
 
 /// A text view of the details, with the tags a `Doc` names.
 fn text_view(name: &str) -> (gtk4::ScrolledWindow, gtk4::TextView) {
-    let (scroll, view) = output();
+    let (scroll, view) = output("Details");
     view.set_widget_name(name);
     let buffer = view.buffer();
     let table = buffer.tag_table();

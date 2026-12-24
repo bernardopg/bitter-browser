@@ -303,6 +303,7 @@ impl Browser {
             return;
         }
         let fields = adw::PreferencesGroup::new();
+        crate::a11y::name_rows(&fields, heading);
         let name = adw::EntryRow::builder()
             .name("name-field")
             .title(crate::i18n::tr("Name"))

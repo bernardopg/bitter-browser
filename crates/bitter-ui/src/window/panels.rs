@@ -24,7 +24,7 @@ mod sheets;
 mod snapshot;
 mod tree;
 
-fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
+fn output(name: &str) -> (gtk4::ScrolledWindow, gtk4::TextView) {
     let text = gtk4::TextView::builder()
         .editable(false)
         .monospace(true)
@@ -34,6 +34,7 @@ fn output() -> (gtk4::ScrolledWindow, gtk4::TextView) {
         .bottom_margin(10)
         .wrap_mode(gtk4::WrapMode::WordChar)
         .build();
+    crate::a11y::name(&text, crate::i18n::tr(name));
     let scroll = gtk4::ScrolledWindow::builder()
         .vexpand(true)
         .child(&text)
@@ -327,7 +328,7 @@ fn inspection_panel(view: &Rc<TabView>, panel: &'static str) -> gtk4::Box {
         controls.append(&overlay::toggle(view, &selector));
         controls.append(&selector);
     }
-    let (scroll, text) = output();
+    let (scroll, text) = output(panel);
     let properties = gtk4::Stack::builder()
         .vhomogeneous(false)
         .hhomogeneous(false)
