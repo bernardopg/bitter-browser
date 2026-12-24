@@ -434,7 +434,7 @@ impl TabList {
             let callback = callback.clone();
             list.connect_row_selected(move |_, row| {
                 if let Some(row) = row {
-                    let walking = row.has_focus();
+                    let walking = row.is_focus();
                     callback(&row.widget_name());
                     if walking {
                         row.grab_focus();
