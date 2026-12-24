@@ -209,6 +209,30 @@ pub fn app() -> libadwaita::Application {
     APP.with(Clone::clone)
 }
 
+/// A loopback port that refuses connections at once, for as long as the
+/// test process runs. The port is taken but nobody listens on it. One that
+/// is given back to the system can go to the server of a test in another
+/// process, which then answers (found on a CI runner on 2026-12-24).
+pub fn refused_port() -> u16 {
+    use gtk4::gio::{self, prelude::*};
+    let socket = gio::Socket::new(
+        gio::SocketFamily::Ipv4,
+        gio::SocketType::Stream,
+        gio::SocketProtocol::Tcp,
+    )
+    .expect("a socket");
+    let any = gio::InetSocketAddress::from_string("127.0.0.1", 0).expect("the loopback address");
+    socket.bind(&any, false).expect("a loopback port");
+    let port = socket
+        .local_address()
+        .ok()
+        .and_downcast::<gio::InetSocketAddress>()
+        .expect("its address")
+        .port();
+    std::mem::forget(socket);
+    port
+}
+
 /// A loopback HTTP server for tests. Nothing it serves leaves the machine.
 pub struct Server {
     /// `http://127.0.0.1:<port>`, without a trailing slash.
