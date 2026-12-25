@@ -7,12 +7,7 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- With the interface in Portuguese, about 160 texts that were still in
-  English are translated: error messages of the profile, the passwords and
-  the settings, the menus of the Network panel, names of keys, tooltips,
-  notes in dialogs, and the help and the errors of `bitter-cli`.
+## [0.9.6] - 2026-12-24
 
 ### Security
 
@@ -20,6 +15,15 @@ All notable changes to Bitter Browser are documented here. The format follows
   name while another one is on its way. For a moment after you opened a new
   address, a request of the old page counted as one of the new site and used
   the answers you gave to that.
+
+### Changed
+
+- With the interface in Portuguese, about 160 texts that were still in
+  English are translated: error messages of the profile, the passwords and
+  the settings, the menus of the Network panel, names of keys, tooltips,
+  notes in dialogs, and the help and the errors of `bitter-cli`.
+- The encryption of the profiles uses OpenSSL 4.1.0 instead of 3.6.3, whose
+  series is out of support. Profiles stay as they are.
 
 ### Fixed
 
@@ -1193,3 +1197,4 @@ but its release workflow could not start, so 0.6.1 was never published.
 [0.1.1]: https://github.com/bernardopg/bitter-browser/releases/tag/v0.1.1
 [0.9.4]: https://github.com/bernardopg/bitter-browser/compare/v0.9.3...v0.9.4
 [0.9.5]: https://github.com/bernardopg/bitter-browser/compare/v0.9.4...v0.9.5
+[0.9.6]: https://github.com/bernardopg/bitter-browser/compare/v0.9.5...v0.9.6

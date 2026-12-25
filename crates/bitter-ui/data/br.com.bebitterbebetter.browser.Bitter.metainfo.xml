@@ -110,6 +110,25 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.6" date="2026-12-24">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.6</url>
+      <description>
+        <p>A page can no longer ask for a permission in the name of the site you are going to, and the whole browser works better with screen readers, high contrast and the keyboard.</p>
+        <p xml:lang="pt-BR">Uma página não consegue mais pedir uma permissão em nome do site que você está abrindo, e o navegador inteiro funciona melhor com leitores de tela, alto contraste e teclado.</p>
+        <ul>
+          <li>Screen readers say what every list, field and button is for</li>
+          <li xml:lang="pt-BR">Leitores de tela dizem para que serve cada lista, campo e botão</li>
+          <li>The pages of the browser follow the high contrast of the desktop, and small windows and 200% scale fit</li>
+          <li xml:lang="pt-BR">As páginas do navegador seguem o alto contraste do sistema, e janelas pequenas e a escala de 200% cabem na tela</li>
+          <li>A site that answers with an error and no page no longer leaves the window blank</li>
+          <li xml:lang="pt-BR">Um site que responde com um erro e nenhuma página não deixa mais a janela em branco</li>
+          <li>A link opened from another program while the browser asks for the password is no longer lost</li>
+          <li xml:lang="pt-BR">Um link aberto em outro programa enquanto o navegador pede a senha não se perde mais</li>
+          <li>About 160 texts that were still in English are translated into Portuguese</li>
+          <li xml:lang="pt-BR">Cerca de 160 textos que ainda estavam em inglês foram traduzidos para o português</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.5" date="2026-12-23">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.5</url>
       <description>

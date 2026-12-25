@@ -39,6 +39,10 @@ It is the policy for TEST-04.
 On 2026-12-17 the DEV-11.2 run covered 89.64% of `bitter-ui` lines,
 raising its floor from 88.2% to 89.6%. The workspace measured 92.58%.
 
+On 2026-12-24 the tests of UI-01.1 and UI-02.1 brought `bitter-ui` to
+90.09%, raising its floor to 90.0%, and the floor of `bitter-cli` rose to
+96.4%. The workspace measured 92.66%.
+
 `scripts/coverage-floors.json` records a floor for the workspace and for
 each crate. CI runs `scripts/check-coverage.py lcov.info` after the tests,
 and the job fails when a measurement is below its floor.
@@ -78,8 +82,8 @@ coverage is available on stable, the floors are line coverage only.
 
 - The Xvfb smoke test is not instrumented. It drives the installed binary
   with real pointer and keyboard events, which the coverage run does not.
-- The largest gaps left are in `bitter-ui`: pop-up windows and device
-  permission requests (`window/web.rs`), the page context menu
+- The largest gaps left are in `bitter-ui`: device permission requests
+  (`window/web.rs`), the page context menu
   (`webview/context_menu.rs`), filter list downloads
   (`content_blocking.rs`), file choosers and application startup
   (`app.rs`). They need a click inside a page, a system dialog or network
