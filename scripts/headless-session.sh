@@ -95,6 +95,10 @@ cleanup() {
     if command -v fusermount3 >/dev/null 2>&1; then
         fusermount3 -u -z "$runtime/doc" 2>/dev/null || true
     fi
+    # A program that the session's bus started can leave directories without
+    # write permission, such as a desktop shell's unpacked files. rm cannot
+    # empty those, and the whole directory stayed behind (2026-12-24).
+    find "$runtime" -xdev -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null || true
     rm -rf --one-file-system "$runtime" 2>/dev/null || true
 }
 trap cleanup EXIT
