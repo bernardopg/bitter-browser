@@ -189,7 +189,8 @@ a browser bug and is not one (`portal_file_chooser` in
   the socket of a display that has no abstract socket, such as
   Hyprland's Xwayland on `:0`, and deletes it at exit.
   `python3 scripts/headless-session-check.py` starts 8 sessions at once,
-  3 times, and fails if two share a display; CI runs it.
+  3 times, and fails if two share a display or if one leaves its runtime
+  directory behind; CI runs it.
 
 CI runners have no desktop session and run Debian's `xvfb-run`, which
 retries a taken number, so CI never showed these problems. CI uses the

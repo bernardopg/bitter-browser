@@ -12,7 +12,9 @@ sessions do the same, and reads the property back. A session whose display
 another session shares reads a foreign token (or cannot connect, because the
 other server has another cookie). The check fails if any session failed,
 two sessions used the same display number at the same time, or a
-display's lock file outlived its session. --script runs another session script, such as an older
+display's lock file or a session's runtime directory outlived its session.
+Each client leaves directories without write permission in its runtime
+directory, as some programs on the session bus do. --script runs another session script, such as an older
 version, to compare.
 """
 
@@ -30,8 +32,25 @@ XA_STRING = 31
 PROP_MODE_REPLACE = 0
 
 
+def leave_read_only_files(runtime: str) -> None:
+    """Leave what `rm -rf` alone cannot remove: a file in a directory
+    without write permission, and a directory that cannot be read."""
+    shell = os.path.join(runtime, "read-only", "shell")
+    os.makedirs(shell)
+    with open(os.path.join(shell, "file"), "w", encoding="ascii") as file:
+        file.write("left behind")
+    closed = os.path.join(runtime, "closed")
+    os.makedirs(os.path.join(closed, "inside"))
+    os.chmod(shell, 0o555)
+    os.chmod(os.path.dirname(shell), 0o555)
+    os.chmod(closed, 0)
+
+
 def client(token: str, hold: float) -> int:
     """Run inside a session: prove the display belongs to this session."""
+    runtime = os.environ["XDG_RUNTIME_DIR"]
+    print(f"RUNTIME={runtime}", flush=True)
+    leave_read_only_files(runtime)
     display_name = os.environ.get("DISPLAY", "")
     library = ctypes.util.find_library("X11") or "libX11.so.6"
     x11 = ctypes.CDLL(library)
@@ -103,6 +122,11 @@ def round_of_sessions(script: str, sessions: int, hold: float) -> tuple[list[str
         output, _ = process.communicate(timeout=120)
         lines = [line for line in output.splitlines() if line.startswith("DISPLAY=")]
         fields = lines[-1].split() if lines else ["no-report"]
+        runtimes = [line.removeprefix("RUNTIME=") for line in output.splitlines()
+                    if line.startswith("RUNTIME=")]
+        if not runtimes:
+            problems.append("a session did not name its runtime directory")
+        problems.extend(f"{path} was left behind" for path in runtimes if os.path.lexists(path))
         reports.append(" ".join(fields[:2]))
         if process.returncode != 0 or fields[1:2] != ["own"]:
             problems.append(f"session failed ({process.returncode}): {output.strip()}")

@@ -2211,8 +2211,9 @@ def untrusted_certificate(browser, base, directory):
                         except Empty:
                             raise AssertionError(f"No TLS handshake after the {attempt}") from None
                 # TLS backends can send a certificate alert or reset the
-                # socket when cancelling a failed certificate handshake.
-                assert isinstance(error, ConnectionResetError) or (
+                # socket when cancelling a failed certificate handshake, or
+                # close it without a word (CI on Wayland, 2026-12-24).
+                assert isinstance(error, (ConnectionResetError, ssl.SSLEOFError)) or (
                     isinstance(error, ssl.SSLError)
                     and error.reason in {"TLSV1_ALERT_UNKNOWN_CA", "SSLV3_ALERT_BAD_CERTIFICATE"}
                 ), (attempt, error)
