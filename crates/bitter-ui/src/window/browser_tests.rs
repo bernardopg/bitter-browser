@@ -3290,3 +3290,91 @@ fn pinned_folders_keep_their_tabs_when_ordinary_restore_is_off() {
     assert_eq!(stored.workspaces[0].folders.len(), 1);
     assert_eq!(stored.pins.len(), 1);
 }
+
+/// Of two internal pages written one right after the other in a new tab,
+/// the engine could cancel both: the tab stayed blank, without an address.
+#[gtk4::test]
+fn an_internal_page_asked_for_while_another_is_written_opens_after_it() {
+    let shows = |tab: &Tab, view: &TabView, uri: &str, title: &str| {
+        wait_until(WAIT, || {
+            !view.web.is_loading()
+                && view.web.uri().as_deref() == Some(uri)
+                && view.web.title().as_deref() == Some(title)
+                && tab.uri() == uri
+                && tab.title() == title
+        })
+    };
+    // At the start of the New Tab page, and at later moments of it.
+    for gap in [0, 5, 10, 20, 40, 80, 160] {
+        let f = Fixture::new();
+        let tab = f.active();
+        let view = tab.view().unwrap();
+        wait_until(Duration::from_millis(gap), || false);
+        f.browser.command("history");
+        f.browser.command("bookmarks");
+        assert_eq!(
+            (tab.uri(), tab.title()),
+            (BOOKMARKS.into(), "Bookmarks".into())
+        );
+        assert_eq!(view.next_page.borrow().as_deref(), Some(BOOKMARKS));
+        assert_eq!(f.browser.toolbar.omnibar().text(), BOOKMARKS);
+        // Asking for it again changes nothing.
+        f.browser.command("refresh");
+        assert_eq!(tab.uri(), BOOKMARKS);
+        assert!(
+            shows(&tab, &view, BOOKMARKS, "Bookmarks"),
+            "after {gap} ms: tab {:?}, page {:?}",
+            tab.uri(),
+            view.web.uri()
+        );
+        assert!(view.next_page.borrow().is_none() && !view.failed.get());
+        assert!(page_text(&view.web).contains("<title>Bookmarks</title>"));
+    }
+
+    // A web address takes the place of the page that waits.
+    let server = cookie_site();
+    let site = format!("{}/next", server.base);
+    let f = Fixture::new();
+    let tab = f.active();
+    let view = tab.view().unwrap();
+    f.browser.command("history");
+    f.browser.command("bookmarks");
+    f.browser.navigate_active(&site);
+    assert!(view.next_page.borrow().is_none());
+    assert!(shows(&tab, &view, &site, "Site /next"));
+}
+
+/// Stopping the first load of a new tab leaves the engine without an
+/// address. The tab keeps its own, so Reload opens the page.
+#[gtk4::test]
+fn a_new_tab_stopped_before_its_page_arrives_keeps_its_address() {
+    let f = Fixture::new();
+    let tab = f.active();
+    let view = tab.view().unwrap();
+    f.browser.command("history");
+    assert!(view.web.is_loading());
+    f.browser.command("bookmarks");
+    assert!(view.next_page.borrow().is_some());
+    // Reload stops a load that is under way.
+    f.browser.command("reload");
+    assert!(
+        view.next_page.borrow().is_none(),
+        "nothing opens after a stop"
+    );
+    assert!(wait_until(WAIT, || !view.web.is_loading()));
+    settle();
+    assert!(
+        tab.uri().starts_with("bitter://"),
+        "address {:?}",
+        tab.uri()
+    );
+    f.browser.command("reload");
+    let title = Tab::internal_title(&tab.uri(), false).unwrap();
+    assert!(
+        wait_until(WAIT, || !view.web.is_loading()
+            && view.web.title().as_deref() == Some(title)),
+        "the page did not open: tab {:?}, page {:?}",
+        tab.uri(),
+        view.web.uri()
+    );
+}

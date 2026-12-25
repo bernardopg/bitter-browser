@@ -1874,6 +1874,20 @@ impl Browser {
             .then(|| self.start_address())
             .flatten();
         let uri = start.as_deref().unwrap_or(uri);
+        view.next_page.take();
+        // Of two internal pages written one right after the other in a new
+        // tab, the engine can cancel the second as well: the tab stayed
+        // blank (WebKitGTK 2.52, 2026-12-24). The first one ends within
+        // moments, so the second waits for that.
+        if let Some(title) = Tab::internal_title(uri, tab.private)
+            && view.writing.get()
+            && view.web.is_loading()
+        {
+            tab.update(uri, title);
+            view.next_page.replace(Some(uri.to_owned()));
+            self.display_active_address(tab);
+            return;
+        }
         let mut listed = Vec::new();
         let html = match uri {
             HOME_URI if tab.private => Some(internal_pages::private_tab(&Look::current())),
@@ -1922,6 +1936,7 @@ impl Browser {
         if view.web.uri().is_none() {
             view.web.set_zoom_level(self.saved_zoom(uri));
         }
+        view.writing.set(html.is_some());
         if let Some(html) = html {
             view.web.load_html(&html, Some(uri));
         } else if headers.is_empty() {
@@ -2000,6 +2015,7 @@ impl Browser {
     /// (WebKitGTK 2.54): the tab would keep loading, under an address that
     /// never answered. That one is stopped as soon as it begins.
     fn stop_loading(&self, view: &TabView) {
+        view.next_page.take();
         if view.web.is_loading() && !view.begun.get() {
             view.stop_due.set(true);
         } else {
@@ -2026,9 +2042,14 @@ impl Browser {
     }
 
     fn retry(&self, tab: &Tab, view: &TabView) {
-        if view.failed.get() || tab.uri().starts_with("bitter://") {
+        let internal = tab.uri().starts_with("bitter://");
+        if internal && view.next_page.borrow().is_some() {
+            // It is on its way and will be written then.
+        } else if view.failed.get() {
             let uri = view.requested.borrow().clone();
             self.navigate(tab, view, &uri);
+        } else if internal {
+            self.navigate(tab, view, &tab.uri());
         } else {
             view.web.reload();
         }
@@ -2133,7 +2154,9 @@ impl Browser {
                     view.permissions.dismiss();
                     if let Some(uri) = web.uri() {
                         view.page_arrived(&uri);
-                        tab.update(&uri, &uri);
+                        if view.next_page.borrow().is_none() {
+                            tab.update(&uri, &uri);
+                        }
                         web.set_zoom_level(browser.saved_zoom(&uri));
                     }
                 }
@@ -2146,12 +2169,16 @@ impl Browser {
                     if stays {
                         view.page_stays();
                     }
-                    if let Some(uri) = web.uri() {
+                    // A load that was stopped in a new tab leaves the
+                    // engine without an address: the tab keeps its own.
+                    if let Some(uri) = web.uri().filter(|uri| !uri.is_empty()) {
                         let title = web.title().filter(|title| !title.trim().is_empty());
                         if !stays {
                             view.page_moved(&uri);
                         }
-                        tab.update(&uri, title.as_deref().unwrap_or(&uri));
+                        if view.next_page.borrow().is_none() {
+                            tab.update(&uri, title.as_deref().unwrap_or(&uri));
+                        }
                         browser.display_active_address(&tab);
                         let listed = view.listed_sites.take();
                         if !listed.is_empty() && uri.starts_with("bitter://") {
@@ -2179,6 +2206,9 @@ impl Browser {
             if web.is_loading() {
                 return;
             }
+            if let Some(view) = weak_tab.upgrade().and_then(|tab| tab.view_for(web)) {
+                view.writing.set(false);
+            }
             let (weak, weak_tab, web) = (weak.clone(), weak_tab.clone(), web.clone());
             // Not from inside the engine's own notice of the end.
             glib::idle_add_local_once(move || {
@@ -2188,6 +2218,12 @@ impl Browser {
                 let Some(view) = tab.view_for(&web).filter(|_| !web.is_loading()) else {
                     return;
                 };
+                let next = view.next_page.take();
+                if let Some(uri) = next {
+                    view.refresh_due.set(false);
+                    browser.navigate(&tab, &view, &uri);
+                    return;
+                }
                 // Going back within a page counts as loading until here.
                 browser.follow_page_address(&tab, &view);
                 if view.refresh_due.take() && !view.failed.get() {
@@ -2322,7 +2358,12 @@ impl Browser {
                 if let Some(view) = tab.view_for(web) {
                     browser.apply_filters(&view, &uri);
                 }
-                if browser.is_active(&tab) && !browser.toolbar.omnibar().editing() {
+                if browser.is_active(&tab)
+                    && !browser.toolbar.omnibar().editing()
+                    && tab
+                        .view_for(web)
+                        .is_none_or(|view| view.next_page.borrow().is_none())
+                {
                     browser.toolbar.omnibar().set_text(address_text(&uri));
                 }
                 // Same-document changes have no load-changed signal.
