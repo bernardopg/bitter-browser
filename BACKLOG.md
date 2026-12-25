@@ -118,6 +118,10 @@ Left out of M6 and M7 on 2026-12-12, or never scheduled:
 - Network: blocking rules kept per site. Editing and resending moved to DEV-14.
 - Frame and CPU profiling feasibility moved to DEV-17.2.
 - Remote inspection of a page in another profile or a headless session.
+- The test `statuses_rows_and_the_summary_read_the_recorder` formats sizes
+  twice and compares them. It failed once on a desktop in Portuguese
+  (2026-12-24, "1.5 kB" and "1,5 kB"), probably because GTK set the locale
+  on another thread in between. CI runs in English and does not show it.
 - Adopting the upstream API proposals of DEV-02.11 when they land (a
   setter for the docked height, a call that starts the element picker).
 

@@ -113,6 +113,10 @@ pub struct TabView {
     /// The internal page shown is out of date and is written again when the
     /// load under way ends.
     pub refresh_due: Cell<bool>,
+    /// The load under way writes an internal page.
+    pub writing: Cell<bool>,
+    /// The internal page that opens when the one being written has ended.
+    pub next_page: RefCell<Option<String>>,
     /// What the page did under automation; set when a program first works
     /// with this page.
     pub diagnostics: std::cell::OnceCell<(Rc<super::agent_log::AgentLog>, webkit6::UserScript)>,
@@ -365,6 +369,8 @@ impl TabView {
             requested: RefCell::new(String::new()),
             listed_sites: RefCell::default(),
             refresh_due: Cell::new(false),
+            writing: Cell::new(false),
+            next_page: RefCell::default(),
             diagnostics: Default::default(),
             recording: Default::default(),
             panels: Default::default(),
@@ -418,7 +424,11 @@ impl TabView {
     pub fn page_stays(&self) {
         self.arrived.set(true);
         self.visited.set(self.visited_before.get());
-        *self.requested.borrow_mut() = self.page.borrow().clone();
+        // Without a page before, Reload asks for the stopped one again.
+        let page = self.page.borrow();
+        if !page.is_empty() {
+            *self.requested.borrow_mut() = page.clone();
+        }
     }
 
     /// The page on the screen changed its own address.
