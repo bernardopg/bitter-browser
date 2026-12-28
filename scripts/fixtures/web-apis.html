@@ -1,0 +1,18 @@
+<body>
+<script>
+const checks = {
+  CacheStorage: "caches" in window, IndexedDB: "indexedDB" in window,
+  ServiceWorker: "serviceWorker" in navigator, WebSocket: "WebSocket" in window,
+  Clipboard: "clipboard" in navigator, MediaSource: "MediaSource" in window,
+  WebAssembly: "WebAssembly" in window, WebGPU: "gpu" in navigator,
+  WebUSB: "usb" in navigator, WebSerial: "serial" in navigator,
+  WebHID: "hid" in navigator, WebBluetooth: "bluetooth" in navigator,
+  WebTransport: "WebTransport" in window, WebRTC: "RTCPeerConnection" in window,
+  FileSystemAccess: "showOpenFilePicker" in window,
+  ViewTransitions: "startViewTransition" in document,
+  SharedWorker: "SharedWorker" in window, WebCodecs: "VideoDecoder" in window,
+  Canvas: !!document.createElement("canvas").getContext("2d")
+};
+document.body.textContent = JSON.stringify(checks);
+fetch("/event?" + encodeURIComponent("apis=" + JSON.stringify(checks)));
+</script>

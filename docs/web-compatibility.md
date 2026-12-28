@@ -21,3 +21,21 @@ version or check date. Mark an unrun or unsupported scenario explicitly.
 Keep personal browsing profiles, accounts and credentials out of release
 evidence. Use the [issue reporting guidance](../CONTRIBUTING.md) to file a
 reproducible result.
+
+## API availability
+
+Measured on 2026-12-28 on native Arch Linux, X11, WebKitGTK 2.54.6,
+using a fresh automated profile at an HTTP loopback origin. The
+`web_apis` object in the daily smoke output comes from
+[the fixture](../scripts/fixtures/web-apis.html). This checks interface
+presence and a 2D context. It does not grant device access or establish
+that every method works.
+
+| Result | Interfaces |
+| --- | --- |
+| Exposed | Cache Storage, IndexedDB, service workers, WebSocket, Clipboard, Media Source, WebAssembly, WebRTC, View Transitions, SharedWorker, WebCodecs, Canvas 2D |
+| Absent | WebGPU, WebUSB, Web Serial, WebHID, Web Bluetooth, WebTransport, File System Access picker |
+
+WebAssembly may be absent on x86-64 processors without SSE4.1 (#247).
+Retest on the target package. Engine options and the origin can affect
+the result.

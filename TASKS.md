@@ -292,9 +292,11 @@ scenarios. The smoke test exercises form submission and a 303 redirect.
   seek and full screen from local files, a sign-in pop-up flow with
   `postMessage`, storage, service workers, clipboard, WebSocket. *Done
   when* each has a browser test and a row in the matrix.
-- [ ] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
+- [x] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
   web APIs and a table of those WebKitGTK does not have. *Done when* the
   table is in the matrix with the engine version.
+  *Verified 2026-12-28.* The web_apis fixture reports 19 capabilities. See docs/web-compatibility.md for the WebKitGTK 2.54.6 matrix.
+
 - [ ] **UI-07.3 — Real-site run (owner).** The manual column of the
   matrix, with test accounts, once per candidate. *Done when* every row
   has a dated result.

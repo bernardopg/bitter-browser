@@ -74,7 +74,7 @@ candidate.**
 - [ ] OPS-05.2 — Support and triage policy.
 - [ ] SEC-09.2 — Drill of the vulnerability procedure.
 - [ ] UI-07.1 — Local compatibility fixtures.
-- [ ] UI-07.2 — Unsupported APIs.
+- [x] UI-07.2 —  Unsupported APIs. Verified locally 2026-12-28.
 - [x] SEC-05.1 —  Device permission checklist. Verified locally 2026-12-28.
 - [ ] DIST-04.1 — Per-desktop test.
 - [ ] PRD-04.1 — Gates up to date.

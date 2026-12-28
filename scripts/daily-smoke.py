@@ -388,6 +388,8 @@ class Fixture(BaseHTTPRequestHandler):
             body = UPLOAD_PAGE
         elif self.path == "/probe":
             body = PROBE_PAGE
+        elif self.path == "/web-apis":
+            body = (Path(__file__).parent / "fixtures/web-apis.html").read_text()
         elif self.path == "/compat-form":
             body = FORM_PAGE
         elif self.path == "/platform":
@@ -1485,6 +1487,12 @@ def agent_automation(binary, directory, base, launcher):
             return answer["result"]
 
         session_secret = (control / "agent.token").read_text().strip()
+        since = Fixture.event_mark()
+        result("page.navigate", url=f"{base}/web-apis")
+        apis = json.loads(eventually(lambda: Fixture.event("apis", since), "API probe did not finish"))
+        assert len(apis) == 19 and all(isinstance(value, bool) for value in apis.values()), apis
+        assert all(apis[key] for key in ("Canvas", "IndexedDB", "WebSocket")), apis
+        results["web_apis"] = apis
         landed = result("page.navigate", url=page)
         assert (landed["url"], landed["title"]) == (page, "Agent-Page"), landed
         snapshot = result("page.snapshot")["snapshot"]
