@@ -297,7 +297,7 @@ impl ContentBlocker {
     }
 
     fn load_all(self: &Rc<Self>) {
-        tracing::debug!("Filter lists in {}", self.lists.display());
+        tracing::debug!("Loading filter lists");
         let generation = self.generation.get();
         for (id, source) in self.sources() {
             self.load_or_compile(id.clone(), source.clone(), generation);
@@ -321,14 +321,14 @@ impl ContentBlocker {
                 }
                 match result {
                     Ok(filter) => blocker.install(id, filter),
-                    Err(error) => match source {
+                    Err(_error) => match source {
                         None => {
-                            tracing::debug!("No compiled filter {id}: {error}");
+                            tracing::debug!("No compiled filter");
                             blocker.compile(id, BUILTIN_LIST.to_owned(), generation)
                         }
                         Some(path) => match std::fs::read_to_string(&path) {
                             Ok(text) => {
-                                tracing::debug!("No compiled filter {id}: {error}");
+                                tracing::debug!("No compiled filter");
                                 blocker.compile(id, text, generation)
                             }
                             // Not downloaded yet; the refresh fetches it.
@@ -397,7 +397,7 @@ impl ContentBlocker {
                 match result {
                     Ok(filter) => blocker.install(id, filter),
                     Err(error) => {
-                        tracing::warn!("Could not compile {id}: {error}");
+                        tracing::warn!("Could not compile a content filter");
                         blocker.set_status(Status::Failed(error.to_string()));
                     }
                 }
@@ -506,7 +506,7 @@ impl ContentBlocker {
                     }
                     Ok(_) => {}
                     // The network rules still block; only hiding is missing.
-                    Err(error) => tracing::warn!("Could not compile {hiding_id}: {error}"),
+                    Err(_error) => tracing::warn!("Could not compile a hiding filter"),
                 }
                 blocker.hiding_ended();
             });
@@ -631,7 +631,7 @@ impl ContentBlocker {
                 .and_then(|time| time.elapsed().ok())
                 .is_some_and(|age| age < REFRESH_AFTER);
             if !fresh {
-                tracing::debug!("Filter list {} is missing or stale", list.id);
+                tracing::debug!("A filter list is missing or stale");
                 self.download(list);
             }
         }
@@ -701,7 +701,7 @@ impl ContentBlocker {
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    tracing::warn!("Could not update {}: {error}", list.name);
+                    tracing::warn!("Could not update a filter list");
                     blocker.set_status(Status::Failed(error));
                     if blocker.downloads_pending.get() == 0 {
                         blocker.notify();
@@ -752,9 +752,9 @@ impl ContentBlocker {
             stale.push(previous.trim().to_owned());
         }
         if std::fs::create_dir_all(&self.lists).is_ok()
-            && let Err(error) = std::fs::write(&marker, &current)
+            && let Err(_error) = std::fs::write(&marker, &current)
         {
-            tracing::warn!("Could not record the built-in filter version: {error}");
+            tracing::warn!("Could not record the built-in filter version");
         }
         // With the hiding filters made from those lists.
         let hiding: Vec<String> = self

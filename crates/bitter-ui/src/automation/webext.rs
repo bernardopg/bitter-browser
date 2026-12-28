@@ -124,9 +124,9 @@ pub fn rules_text(
 /// `Authorization` header, and inside Flatpak their file is on the disk.
 pub fn forget_rules() {
     if let Some(installed) = INSTALLED.with(|installed| installed.borrow().clone())
-        && let Err(reason) = installed.set_rules(&[], &[], &[])
+        && let Err(_reason) = installed.set_rules(&[], &[], &[])
     {
-        tracing::warn!("{reason}");
+        tracing::warn!("Could not reset network rules");
     }
 }
 

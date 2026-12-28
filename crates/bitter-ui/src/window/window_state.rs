@@ -33,8 +33,8 @@ pub fn save(window: &adw::ApplicationWindow, settings: &gio::Settings) {
         }
         settings.set_boolean("is-maximized", maximized)
     })();
-    if let Err(error) = result {
-        tracing::warn!("Could not save the window size: {error}");
+    if let Err(_error) = result {
+        tracing::warn!("Could not save the window size");
     }
     gio::Settings::sync();
 }

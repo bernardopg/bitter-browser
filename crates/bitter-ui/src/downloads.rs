@@ -146,8 +146,8 @@ impl Downloads {
         ))]);
 
         let (history, error) = DownloadList::open(saved);
-        if let Some(error) = error {
-            tracing::warn!("Could not read the download list: {error}");
+        if let Some(_error) = error {
+            tracing::warn!("Could not read the download list");
         }
         let downloads = Rc::new(Self {
             button,
@@ -370,8 +370,8 @@ impl Downloads {
                 return false;
             };
             let directory = downloads.destination();
-            if let Err(error) = std::fs::create_dir_all(&directory) {
-                tracing::warn!("Could not create the download directory: {error}");
+            if let Err(_error) = std::fs::create_dir_all(&directory) {
+                tracing::warn!("Could not create the download directory");
             }
             // A client that named a directory gets no question: nobody
             // may be there to answer it.
@@ -517,8 +517,8 @@ impl Downloads {
             finished: glib::real_time() / 1_000_000,
             outcome,
         };
-        if let Err(error) = self.history.borrow_mut().push(record) {
-            tracing::warn!("Could not save the download list: {error}");
+        if let Err(_error) = self.history.borrow_mut().push(record) {
+            tracing::warn!("Could not save the download list");
         }
     }
 
@@ -532,8 +532,8 @@ impl Downloads {
                 true
             }
         });
-        if let Err(error) = self.history.borrow_mut().clear() {
-            tracing::warn!("Could not clear the download list: {error}");
+        if let Err(_error) = self.history.borrow_mut().clear() {
+            tracing::warn!("Could not clear the download list");
         }
         drop(rows);
         self.refresh_button();

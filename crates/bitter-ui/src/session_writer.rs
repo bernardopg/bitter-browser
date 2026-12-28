@@ -64,8 +64,8 @@ impl SessionWriter {
         {
             tracing::error!("Session writer stopped unexpectedly");
         }
-        if let Some(Err(error)) = self.newest_result() {
-            tracing::warn!("Could not save session: {error}");
+        if let Some(Err(_error)) = self.newest_result() {
+            tracing::warn!("Could not save session");
         }
     }
 }
