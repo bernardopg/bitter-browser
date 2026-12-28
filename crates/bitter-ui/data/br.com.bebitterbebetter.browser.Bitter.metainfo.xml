@@ -110,6 +110,23 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.7" date="2026-12-28">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.7</url>
+      <description>
+        <p>On older x86-64 processors without SSE4.1, the browser prevents a WebKit crash by turning off WebAssembly and the DFG JIT by default. Sites that require WebAssembly may not work.</p>
+        <p xml:lang="pt-BR">Em processadores x86-64 sem SSE4.1, o navegador evita uma falha do WebKit desativando por padrão o WebAssembly e o compilador DFG JIT. Sites que exigem WebAssembly podem não funcionar.</p>
+        <ul>
+          <li>Both profile protection choices and the password length rule are visible on first launch</li>
+          <li xml:lang="pt-BR">As duas opções de proteção do perfil e o tamanho mínimo da senha aparecem na primeira abertura</li>
+          <li>Inspect caches and service workers for the current site in Bitter DevTools</li>
+          <li xml:lang="pt-BR">Inspecione caches e service workers do site atual no Bitter DevTools</li>
+          <li>Browser diagnostics omit file paths and automation logs use connection numbers</li>
+          <li xml:lang="pt-BR">Os diagnósticos omitem caminhos de arquivos e os registros de automação usam números de conexão</li>
+          <li>Minimal Debian installations include the certificate bundle needed for HTTPS</li>
+          <li xml:lang="pt-BR">Instalações mínimas do Debian incluem os certificados necessários para HTTPS</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.6" date="2026-12-24">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.6</url>
       <description>
