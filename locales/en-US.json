@@ -947,6 +947,7 @@
   "Web pages cannot be confined on this system": "Web pages cannot be confined on this system",
   "Web pages cannot open browser pages.": "Web pages cannot open browser pages.",
   "Web pages cannot open files on this computer.": "Web pages cannot open files on this computer.",
+  "WebAssembly is off because this processor lacks SSE4.1. Some sites may not work.": "WebAssembly is off because this processor lacks SSE4.1. Some sites may not work.",
   "WebKit requires a UTF-8 profile path. Check your XDG settings: {path}": "WebKit requires a UTF-8 profile path. Check your XDG settings: {path}",
   "Website data is unavailable": "Website data is unavailable",
   "Websites, your network and your internet provider can still see what you visit.": "Websites, your network and your internet provider can still see what you visit.",

@@ -947,6 +947,7 @@
   "Web pages cannot be confined on this system": "Não é possível isolar páginas da web neste sistema",
   "Web pages cannot open browser pages.": "Páginas da web não podem abrir páginas do navegador.",
   "Web pages cannot open files on this computer.": "Páginas da web não podem abrir arquivos neste computador.",
+  "WebAssembly is off because this processor lacks SSE4.1. Some sites may not work.": "O WebAssembly está desativado porque este processador não tem SSE4.1. Alguns sites podem não funcionar.",
   "WebKit requires a UTF-8 profile path. Check your XDG settings: {path}": "O WebKit exige um caminho de perfil em UTF-8. Verifique suas configurações XDG: {path}",
   "Website data is unavailable": "Dados do site indisponíveis",
   "Websites, your network and your internet provider can still see what you visit.": "Os sites, sua rede e seu provedor de internet ainda podem ver o que você visita.",

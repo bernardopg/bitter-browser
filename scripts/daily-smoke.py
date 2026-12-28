@@ -1489,6 +1489,14 @@ def agent_automation(binary, directory, base, launcher):
         assert snapshot == "- paragraph: Local browsing fixture", snapshot
         assert result("page.read")["content"] == "Local browsing fixture"
         assert result("page.evaluate", script="document.title")["value"] == "Agent-Page"
+        # Issue 247. Exercise the hot clamped store in a real web process.
+        pixels = result("page.evaluate", script="""(() => {
+            const a = new Uint8ClampedArray(64);
+            function put(x, i) { a[i & 63] = x; }
+            for (let i = 0; i < 3000000; i++) put(i * 0.37 % 300 - 20, i);
+            return a[63];
+        })()""")["value"]
+        assert pixels == 255, pixels
         picture = base64.b64decode(result("page.screenshot")["png_base64"])
         assert picture.startswith(b"\x89PNG\r\n\x1a\n"), picture[:16]
         # What the page did is recorded, and its dialogs are answered.

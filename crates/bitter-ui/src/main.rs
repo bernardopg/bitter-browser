@@ -17,6 +17,7 @@ mod i18n;
 mod inspect;
 mod internal_pages;
 mod keyring;
+mod legacy_cpu;
 mod local_inspector;
 mod navigation;
 mod preferences;
@@ -57,6 +58,8 @@ fn main() -> gtk4::glib::ExitCode {
     // it may only be changed while the process has one thread.
     // SAFETY: nothing has started a thread yet.
     let dropped = unsafe { sandbox::prepare_environment() };
+    // SAFETY: no threads have started or read the WebKit options.
+    unsafe { legacy_cpu::prepare() };
     i18n::start();
     // SAFETY: still single threaded, before WebKit initializes.
     let _inspector_resources = unsafe { local_inspector::prepare() };

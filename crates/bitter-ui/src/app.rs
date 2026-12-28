@@ -970,6 +970,11 @@ impl Session {
         crate::startup_step("window built");
         window.present();
         crate::startup_step("window presented");
+        if self.automation.borrow().is_none() && crate::legacy_cpu::take_notice() {
+            window.notify(crate::i18n::tr(
+                "WebAssembly is off because this processor lacks SSE4.1. Some sites may not work.",
+            ));
+        }
         let report = &unlocked.migration;
         if report.moved_anything() {
             window.notify(crate::i18n::tr(

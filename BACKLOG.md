@@ -340,3 +340,7 @@ engine's minor version changes.
 - Inside Flatpak, WebKitGTK cannot be told to fail when Flatpak's portal
   cannot sandbox a web process: it starts the process without a sandbox
   and prints a warning (`isFlatpakSpawnUsable` in `ProcessLauncherGLib.cpp`).
+
+- Retest [WebKit 280885](https://bugs.webkit.org/show_bug.cgi?id=280885)
+  on a processor without SSE4.1 after an engine fix. Remove the defaults
+  for #247 only after clamped stores and WebAssembly rounding both pass.
