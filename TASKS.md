@@ -206,8 +206,7 @@ P0 · M5 · Depends: none · Agent
 
 P0 · M5 · Depends: SEC-01, SEC-04, SEC-08 · Both
 
-**Status:** In progress. Private vulnerability reporting, `cargo audit`,
-CodeQL and dependency review run in CI (#5).
+**Status:** In progress. CI compares the threat model to compiled test names and smoke scenarios. Response targets, the drill and independent review remain open.
 
 - [ ] **SEC-09.1 — Procedure.** In `SECURITY.md` and
   `docs/ci-release.md`: supported versions, how a report is acknowledged
@@ -218,10 +217,12 @@ CodeQL and dependency review run in CI (#5).
   from a private report to a patch release on a fork or a draft release.
   *Done when* the record of the drill, with the time each step took, is
   in `release-checks/`.
-- [ ] **SEC-09.3 — Threat-model regression.** One table that maps every
+- [x] **SEC-09.3 — Threat-model regression.** One table that maps every
   row of the threat model to the tests that hold it, checked in CI so a
   renamed test breaks it. *Done when* no row is without a test or a named
   manual check.
+  *Verified 2026-12-28.* The compiled test list and smoke scenarios cover all 17 boundaries, including the manual network-process review. Removing the audit test from the list fails the check.
+
 - [ ] **SEC-09.4 — Independent review (owner).** A reviewer who did not
   write the code reviews the security-relevant parts. *Done when* the
   findings are tracked to closure.

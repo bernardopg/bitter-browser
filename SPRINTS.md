@@ -60,7 +60,7 @@ Wayland and the localization design.**
 - [x] SEC-08.1 —  Log audit. Verified locally 2026-12-28.
 - [ ] SEC-08.2 — Logging policy.
 - [ ] SEC-09.1 — Vulnerability procedure.
-- [ ] SEC-09.3 — Threat-model regression table.
+- [x] SEC-09.3 —  Threat-model regression table. Verified locally 2026-12-28.
 - [ ] OPS-03.1 — Watch the runtime and the engine.
 - [ ] OPS-03.2 — Update cadence.
 - [ ] OPS-05.1 — Link and command check.
