@@ -687,3 +687,13 @@ says what each kind of change runs.
 
 - [x] **OPS-02 — Release pipeline and provenance.** Automate version consistency, clean build, SBOM, checksums and provenance/attestation; publish artifacts only from a protected reviewed tag with minimal permissions. Verify downloads and rollback procedure. Depends: OPS-01, TEST-05.
   *Status:* Signed protected tags, version checks, SBOM, checksums, provenance attestations and post-publish verification (#11, #12).
+
+### DEV-16 — Advanced storage
+
+P1 · M8 · Depends: DEV-06 · Agent
+
+**Status:** Done. The Storage panel reads IndexedDB, Cache Storage and service workers in the top frame. The guide covers limits and clearing.
+
+- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
+- [x] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
+  *Verified 2026-12-28.* cache_entries_and_workers_refresh_and_clear_only_for_this_site checks two hosts, redaction, refresh, confirmed clearing and revisiting both origins.

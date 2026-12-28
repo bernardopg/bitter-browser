@@ -7,6 +7,11 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- View cache entries and service worker registrations for the current
+  site in the Storage panel. Refresh the list or clear the site's data.
+
 ### Fixed
 
 - On first launch without a keyring, both profile protection choices

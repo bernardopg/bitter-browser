@@ -51,7 +51,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-13](#dev-13--device-mode) | Device mode | P0 | M8 | Agent | Not started |
 | [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
 | [DEV-15](#dev-15--changes-and-overrides) | Changes and overrides | P1 | M8 | Agent | Not started |
-| [DEV-16](#dev-16--advanced-storage) | Advanced storage | P1 | M8 | Agent | Not started |
 | [DEV-17](#dev-17--performance-recording) | Performance recording | P1 | M8 | Agent | In progress |
 | [DEV-18](#dev-18--trace-viewer) | Trace viewer | P1 | M8 | Agent | Not started |
 | [DEV-19](#dev-19--test-recorder) | Test recorder | P2 | M8 | Agent | Not started |
@@ -666,17 +665,6 @@ P1 · M8 · Depends: DEV-12.1 · Agent
 
 - [ ] **DEV-15.1 — Changes.** Compare, copy and revert CSS edits, including shorthand and important declarations. Verify a clean diff after revert.
 - [ ] **DEV-15.2 — Overrides.** Opt-in local CSS and script replacements survive reload only for the chosen origin. Test disable, removal and private mode isolation.
-
-### DEV-16 — Advanced storage
-
-P1 · M8 · Depends: DEV-06 · Agent
-
-**Status:** In progress. On 2026-12-18 the WebKit test
-`indexed_pages_are_bounded_and_reset_on_navigation` verified 26 large
-records, paging and navigation to an empty origin.
-
-- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
-- [ ] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
 
 ### DEV-17 — Performance recording
 

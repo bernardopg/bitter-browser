@@ -196,6 +196,7 @@ fn storage_entries(reply: &str) -> Result<Vec<Entry>, String> {
 
 /// The panel's widgets and what it reads now.
 struct StoragePanel {
+    offline_refresh: gtk4::Button,
     web: glib::WeakRef<webkit6::WebView>,
     page: gtk4::Box,
     areas: [gtk4::ToggleButton; AREAS.len()],
@@ -612,9 +613,12 @@ impl StoragePanel {
                 let Some(panel) = after.into_inner().upgrade() else {
                     return;
                 };
-                tracing::info!("Site data cleared");
                 match result {
-                    Ok(()) => panel.read(),
+                    Ok(()) => {
+                        tracing::info!("Site data cleared");
+                        panel.read();
+                        panel.offline_refresh.emit_clicked();
+                    }
                     Err(error) => panel.show(Err(error.message().to_owned())),
                 }
             });
@@ -827,6 +831,7 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> StoragePage {
     };
 
     let panel = Rc::new(StoragePanel {
+        offline_refresh: super::panels::offline::install(view, &parts),
         web: view.web.downgrade(),
         page: page.clone(),
         areas: areas.clone(),
@@ -1069,6 +1074,91 @@ mod tests {
         web.reload();
         assert!(wait_until(WAIT, || loads.get() > 0 && tab.title() == title));
         web.disconnect(id);
+    }
+
+    #[gtk4::test]
+    fn cache_entries_and_workers_refresh_and_clear_only_for_this_site() {
+        let f = Fixture::new();
+        let server = Server::start(|head| {
+            if head.starts_with("GET /worker.js ") {
+                response(
+                    "application/javascript",
+                    &[],
+                    "self.addEventListener('fetch', () => {});",
+                )
+            } else {
+                page("Site", &[], "")
+            }
+        });
+        let other = format!("http://localhost:{}/", server.port());
+        let here = format!("{}/", server.base);
+        for address in [&other, &here] {
+            f.load(address, "Site");
+            js(
+                &f,
+                r#"void (async () => {
+                const c = await caches.open("assets");
+                await c.put("/asset?secret=hidden", new Response("private body"));
+                await navigator.serviceWorker.register("/worker.js");
+                await navigator.serviceWorker.ready;
+                document.title = "Ready";
+            })()"#,
+            );
+            assert!(wait_until(WAIT, || f.active().title() == "Ready"));
+        }
+        let panel = open(&f, Area::Cookies);
+        let toggle = named::<gtk4::ToggleButton>(&panel, "offline-toggle");
+        toggle.set_active(true);
+        let buffer = named::<gtk4::TextView>(&panel, "offline-records").buffer();
+        let read = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        let ready = || read().contains("/asset") && read().contains("/worker.js");
+        assert!(wait_until(WAIT, ready), "{}", read());
+        assert!(!read().contains("hidden") && !read().contains("private body"));
+        screenshot("offline");
+        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
+            let view = f.active().view().unwrap();
+            f.browser.command("inspector_side");
+            assert!(wait_until(WAIT, || view.dock.orientation()
+                == gtk4::Orientation::Horizontal));
+            view.dock.set_position(view.dock.width() - 460);
+            screenshot("offline-side");
+        }
+        js(
+            &f,
+            r#"void caches.open("assets").then(c => c.put("/extra", new Response("")))
+            .then(() => document.title = "Added")"#,
+        );
+        assert!(wait_until(WAIT, || f.active().title() == "Added"));
+        click(&panel, "offline-refresh");
+        assert!(wait_until(WAIT, || read().contains("/extra")));
+        click(&panel, "storage-clear-site");
+        let window = &f.window.window;
+        assert!(wait_until(WAIT, || window.visible_dialog().is_some()));
+        let dialog = window
+            .visible_dialog()
+            .unwrap()
+            .downcast::<adw::AlertDialog>()
+            .unwrap();
+        respond(&dialog, "clear");
+        dialog.force_close();
+        assert!(
+            wait_until(WAIT, || read().matches("No records").count() == 2),
+            "{}",
+            read()
+        );
+        f.load(&other, "Site");
+        assert!(wait_until(WAIT, ready), "{}", read());
+        assert!(!read().contains("/extra"));
+        f.load(&here, "Site");
+        assert!(
+            wait_until(WAIT, || read().matches("No records").count() == 2),
+            "{}",
+            read()
+        );
+        named::<gtk4::ToggleButton>(&panel, "indexed-toggle").set_active(true);
+        assert!(!toggle.is_active());
+        assert!(!named::<gtk4::Entry>(&panel, "storage-name").is_mapped());
+        super::super::panels::close_panels(&f.active().view().unwrap());
     }
 
     fn screenshot(label: &str) {

@@ -19,6 +19,7 @@ mod local;
 mod profile;
 pub(super) use debug::pick_element;
 mod network;
+pub(super) mod offline;
 mod overlay;
 mod sheets;
 mod snapshot;
