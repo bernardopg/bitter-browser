@@ -146,7 +146,7 @@ candidate.**
 - [ ] DEV-12.3, DEV-13, DEV-14 — States, devices and requests.
 - [x] DEV-16.1 — IndexedDB. 2026-12-18, `indexed_pages_are_bounded_and_reset_on_navigation`.
 - [x] DEV-16.2 —  Cache and worker inspection. Verified locally 2026-12-28.
-- [ ] DEV-17.2 — Engine capabilities.
+- [x] DEV-17.2 —  Engine capabilities. Verified locally 2026-12-28.
 - [ ] DEV-15, DEV-17.1 and DEV-18 — Changes, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 

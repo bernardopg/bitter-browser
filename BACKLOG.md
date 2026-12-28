@@ -214,7 +214,9 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
 What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
 engine's minor version changes.
 
-- No CPU profile, flame chart, CPU throttling or heap snapshot.
+- The dock has no flame chart, CPU throttling or compositor frame trace.
+  CPU samples and heap summaries are documented in
+  [the profiler guide](docs/developer-tools.md#what-the-profiler-measures).
 - Two things in the accessibility tree that the browser cannot name. Each
   `WebKitWebView` holds an empty text view of the engine without a name. The
   scrolled windows inside libadwaita's `AdwAlertDialog` and `AdwStatusPage`

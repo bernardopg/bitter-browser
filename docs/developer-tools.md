@@ -88,6 +88,26 @@ Toggle **Sources** or **CPU and memory** off to see the log or timeline.
 The debugger attaches to the selected entry URL. Use one tab for it.
 The source view displays up to 50,000 lines or two million characters.
 
+### What the profiler measures
+
+On 2026-12-28, WebKitGTK 2.54.6 on Arch Linux under X11 returned the
+following results. Repeat the isolated debugger test with
+`scripts/devtools-engine-check.sh` and check the daily smoke output for
+`frame_timing`.
+
+| Question | Instrument and observed result |
+| --- | --- |
+| Is the process busy? | CPUProfiler provided two utilization samples in a short capture. Mean 19.3%, peak 38.5%. These numbers describe the test run only. |
+| Which JavaScript ran? | ScriptProfiler recorded the busy function `hot` in sampled stacks. Resource bars measure requests separately. |
+| What occupies memory? | Memory events returned category totals and a heap snapshot included Object instances. The summary ranks shallow sizes. |
+| Did a display frame arrive late? | Two requestAnimationFrame callbacks supplied increasing timestamps. PerformanceObserver exposed neither `frame` nor `long-animation-frame`. Callback spacing cannot establish delivery to the screen. |
+
+For a rendering investigation, reproduce the page in a WebKit Web
+Inspector build with the Rendering Frames timeline available. Record the
+interaction under Timelines, select its interval and inspect layout and
+paint work. If the target lacks that instrument, report frame delivery
+as unavailable. The native dock has no compositor presentation trace.
+
 ### Long CPU and memory recordings
 
 Both profiling modes collect CPU and memory measurements continuously.

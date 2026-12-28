@@ -1556,6 +1556,16 @@ def agent_automation(binary, directory, base, launcher):
         assert len(apis) == 19 and all(isinstance(value, bool) for value in apis.values()), apis
         assert all(apis[key] for key in ("Canvas", "IndexedDB", "WebSocket")), apis
         results["web_apis"] = apis
+        # A callback timestamp measures scheduling, never presented frames.
+        if not FLATPAK and not WAYLAND:
+            frames = result("page.evaluate", script="""new Promise(resolve => {
+                const types = PerformanceObserver.supportedEntryTypes;
+                requestAnimationFrame(first => requestAnimationFrame(second =>
+                    resolve({ordered: second > first, frame: types.includes("frame"),
+                             longFrame: types.includes("long-animation-frame")})));
+            })""")["value"]
+            assert frames["ordered"], frames
+            results["frame_timing"] = frames
         landed = result("page.navigate", url=page)
         assert (landed["url"], landed["title"]) == (page, "Agent-Page"), landed
         snapshot = result("page.snapshot")["snapshot"]

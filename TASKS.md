@@ -675,7 +675,7 @@ P1 · M8 · Depends: DEV-08.1 · Agent
 in that document interval, relative to its start. The dock shows the last
 100 retained entries. `native_picker_and_performance_range_share_the_dock`
 checks marks before and during the interval. Browser buffer limits and
-frame measurements remain to be verified. CPU and memory recording
+long capture bounds remain to be verified. CPU and memory recording
 continues until stopped. Both frontends aggregate five-second JavaScript
 batches across the whole recording. The 2026-12-18 memory run below
 covers the profiler, separately from the document timeline.
@@ -712,7 +712,9 @@ scripts/devtools-engine-check.sh`. The test checks that the recording is
 still active and that JavaScript samples arrived before stopping.
 
 - [ ] **DEV-17.1 — Capture.** Reuse start/stop measurements for a selectable time range, requests and paint markers. Verify timestamps and bounded memory on a long recording.
-- [ ] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.
+- [x] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.
+  *Verified 2026-12-28.* The profiler guide maps CPU, sampled JavaScript, heap and frame timing to the isolated engine test and the daily smoke probe on WebKitGTK 2.54.6.
+
 
 ### DEV-18 — Trace viewer
 
