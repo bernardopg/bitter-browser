@@ -134,7 +134,13 @@ PLATFORM_PAGE = """<style>body{margin:0;font:16px sans-serif}button,a{position:a
 <ins class="adsbygoogle" style="display:block;position:absolute;top:200px;width:60px;height:60px">Ad</ins>
 <script>
 const ev = (name, value) => fetch("/event?" + encodeURIComponent(name + "=" + value)).catch(() => {});
-addEventListener("message", event => ev("message", event.data));
+addEventListener("message", event => {
+  if (event.origin === location.origin && event.data.state === "fixture-state"
+      && event.data.code === "fixture-code") {
+    sessionStorage.setItem("account", "fixture-user");
+    ev("message", sessionStorage.getItem("account"));
+  }
+});
 ev("notification", Notification.permission);
 ev("cookie", document.cookie.includes("visited=1") ? "kept" : "none");
 document.cookie = "visited=1; max-age=86400; path=/";
@@ -149,7 +155,7 @@ setTimeout(() => ev("ad", getComputedStyle(document.querySelector(".adsbygoogle"
 </script>"""
 POPUP_CHILD = """<p>Pop-up</p><script>
 fetch("/event?" + encodeURIComponent("opener=" + !!window.opener));
-if (window.opener) window.opener.postMessage("hello from the pop-up", "*");
+if (window.opener) window.opener.postMessage({state:"fixture-state", code:"fixture-code"}, location.origin);
 setTimeout(() => window.close(), 1200);
 </script>"""
 
@@ -321,6 +327,57 @@ class Fixture(BaseHTTPRequestHandler):
         with cls.lock:
             return cls.paths[path]
 
+    def echo(self):
+        """One small, masked text frame from the local compatibility page."""
+        key = self.headers["Sec-WebSocket-Key"]
+        if not key or self.headers.get("Upgrade", "").lower() != "websocket":
+            self.send_error(400)
+            return
+        accept = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(accept).decode())
+        self.end_headers()
+        self.close_connection = True
+        self.connection.settimeout(5)
+        header = self.rfile.read(2)
+        if header != bytes((0x81, 0x88)):
+            return
+        mask = self.rfile.read(4)
+        if len(mask) != 4:
+            return
+        data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(8)))
+        if data == b"loopback":
+            # Wait for the browser's close after it receives the message.
+            # Closing TCP immediately can discard a queued message in WebKit.
+            self.wfile.write(bytes((0x81, len(data))) + data)
+            if self.rfile.read(1) == b"\x88":
+                length = self.rfile.read(1)
+                if length:
+                    self.rfile.read(4 + (length[0] & 127))
+                self.wfile.write(bytes((0x88, 0)))
+
+    def media(self):
+        body = (Path(__file__).parent / "fixtures/seek.webm").read_bytes()
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        start, end = 0, len(body) - 1
+        if match:
+            start = int(match[1])
+            end = min(end, int(match[2] or end))
+            if start > end:
+                self.send_error(416)
+                return
+        self.send_response(206 if match else 200)
+        if match:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
+        self.send_header("Content-Type", "video/webm")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        self.wfile.write(body[start:end + 1])
+
     def do_GET(self):
         with self.lock:
             self.paths[self.path] += 1
@@ -384,7 +441,13 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        if self.path == "/upload":
+        if self.path == "/echo":
+            return self.echo()
+        if self.path == "/seek.webm":
+            return self.media()
+        if self.path == "/compatibility":
+            body = (Path(__file__).parent / "fixtures/compatibility.html").read_text()
+        elif self.path == "/upload":
             body = UPLOAD_PAGE
         elif self.path == "/probe":
             body = PROBE_PAGE
@@ -2539,6 +2602,38 @@ def sandbox_refusal(binary, directory):
     return {"sandbox_refusal_explained": True}
 
 
+def compatibility(binary, directory, base):
+    """Native media, clipboard and WebSocket checks on the private X display."""
+    browser = Browser(binary, directory, None)
+    since = Fixture.event_mark()
+
+    def expect(name, value):
+        eventually(lambda: Fixture.event(name, since) == value,
+                   f"Missing {name}={value}", timeout=20)
+
+    try:
+        browser.start()
+        browser.enter(f"{base}/compatibility")
+        expect("compat-ready", "ready")
+        expect("echo", "loopback")
+        browser.click(270, 180)
+        browser.key("ctrl+a", "ctrl+c")
+        browser.click(270, 230)
+        browser.key("ctrl+v")
+        expect("paste", "clipboard-check")
+        browser.click(270, 80)
+        expect("movie", "seeked")
+        expect("sound", "seeked")
+        browser.click(270, 130)
+        expect("media-full", "true")
+        browser.key("Escape")
+        expect("media-full", "false")
+        return {"websocket_echo": True, "clipboard_round_trip": True,
+                "media_seek": ["audio", "video"], "video_fullscreen": True}
+    finally:
+        browser.stop()
+
+
 def web_platform(binary, directory, base, screenshots):
     """Pop-ups, permission prompts, the context menu, developer tools,
     content blocking and the site and privacy panels."""
@@ -2579,7 +2674,7 @@ def web_platform(binary, directory, base, screenshots):
         since = Fixture.event_mark()
         browser.click(left + 40, top + 25)
         event("opener", since, "true", "The pop-up did not keep window.opener")
-        event("message", since, "hello from the pop-up", "The opener did not receive postMessage")
+        event("message", since, "fixture-user", "The opener did not accept the sign-in response")
         eventually(lambda: len(main_tabs()) == 2 and "popup-child" in main_tabs()[1],
                    f"The pop-up did not open as the next tab: {main_tabs()}")
         browser.frame("popup")
@@ -2992,6 +3087,9 @@ def main():
         browser = Browser(args.binary, directory / "flow", args.screenshots)
         try:
             print(json.dumps({"engine": engine_versions(browser)}), flush=True)
+            print(json.dumps(x11_only(
+                "compatibility", "clipboard and fullscreen require real input",
+                lambda: compatibility(args.binary, directory / "compatibility", base))), flush=True)
             print(json.dumps(x11_only(
                 "run_flow", "the daily flow types into the address bar, pages and dialogs, and clicks",
                 lambda: run_flow(browser, base, launcher))), flush=True)

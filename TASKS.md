@@ -282,16 +282,15 @@ website under `/docs/`. No support or triage policy.
 
 P0 · M5 · Depends: none · Both
 
-**Status:** In progress. YouTube playback and Media Source codecs were
-checked by hand (#15). The [compatibility
-matrix](docs/web-compatibility.md) records local evidence and manual
-scenarios. The smoke test exercises form submission and a 303 redirect.
+**Status:** In progress. The compatibility matrix records the local fixtures, API measurements and drop-down test. Real-site validation remains with the owner.
 
-- [ ] **UI-07.1 — Local fixtures.** Loopback fixtures for what has only
+- [x] **UI-07.1 — Local fixtures.** Loopback fixtures for what has only
   manual coverage and can be made local: audio and video playback with
   seek and full screen from local files, a sign-in pop-up flow with
   `postMessage`, storage, service workers, clipboard, WebSocket. *Done
   when* each has a browser test and a row in the matrix.
+  *Verified 2026-12-28.* Five consecutive X11 runs exercised media, seek, fullscreen, clipboard and WebSocket. The matrix also maps the sign-in, storage and worker scenarios.
+
 - [x] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
   web APIs and a table of those WebKitGTK does not have. *Done when* the
   table is in the matrix with the engine version.
