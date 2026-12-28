@@ -813,7 +813,8 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> StoragePage {
     let failed = empty_state("dialog-warning-symbolic", "Storage not read", "");
     content.add_named(&failed, Some("failed"));
     let retry = empty_action(&failed, "Try Again");
-    page.append(&scrolling(&bar));
+    let strip = scrolling(&bar);
+    page.append(&strip);
     page.append(&content);
     let editor = scrolling(&editor);
     editor.add_css_class("devtools-footer");
@@ -831,7 +832,7 @@ pub(super) fn storage_panel(view: &Rc<TabView>) -> StoragePage {
     };
 
     let panel = Rc::new(StoragePanel {
-        offline_refresh: super::panels::offline::install(view, &parts),
+        offline_refresh: super::panels::offline::install(view, &parts, &strip.hadjustment()),
         web: view.web.downgrade(),
         page: page.clone(),
         areas: areas.clone(),
@@ -1115,14 +1116,31 @@ mod tests {
         assert!(wait_until(WAIT, ready), "{}", read());
         assert!(!read().contains("hidden") && !read().contains("private body"));
         screenshot("offline");
-        if std::env::var_os("BITTER_PANEL_SHOTS").is_some() {
-            let view = f.active().view().unwrap();
-            f.browser.command("inspector_side");
-            assert!(wait_until(WAIT, || view.dock.orientation()
-                == gtk4::Orientation::Horizontal));
-            view.dock.set_position(view.dock.width() - 460);
-            screenshot("offline-side");
-        }
+        let view = f.active().view().unwrap();
+        f.browser.command("inspector_side");
+        assert!(wait_until(WAIT, || view.dock.orientation()
+            == gtk4::Orientation::Horizontal));
+        view.dock.set_position(view.dock.width() - 460);
+        let refresh = named::<gtk4::Button>(&panel, "offline-refresh");
+        assert!(
+            wait_until(WAIT, || {
+                let Some(button) = refresh.compute_bounds(&panel) else {
+                    return false;
+                };
+                let Some(label) = toggle.compute_bounds(&panel) else {
+                    return false;
+                };
+                panel.width() > 0
+                    && panel.width() <= 480
+                    && label.x() >= 0.0
+                    && button.x() + button.width() <= panel.width() as f32
+            }),
+            "active area and refresh should fit the side dock (width {}, label {:?}, refresh {:?})",
+            panel.width(),
+            toggle.compute_bounds(&panel),
+            refresh.compute_bounds(&panel)
+        );
+        screenshot("offline-side");
         js(
             &f,
             r#"void caches.open("assets").then(c => c.put("/extra", new Response("")))

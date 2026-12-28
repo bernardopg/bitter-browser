@@ -16,7 +16,11 @@ fn rows(value: &Value) -> String {
     }
 }
 
-pub(in crate::window) fn install(view: &Rc<TabView>, storage: &StoragePage) -> gtk4::Button {
+pub(in crate::window) fn install(
+    view: &Rc<TabView>,
+    storage: &StoragePage,
+    position: &gtk4::Adjustment,
+) -> gtk4::Button {
     let toggle = gtk4::ToggleButton::with_label(tr("Caches and workers"));
     toggle.add_css_class("flat");
     toggle.set_widget_name("offline-toggle");
@@ -38,6 +42,43 @@ pub(in crate::window) fn install(view: &Rc<TabView>, storage: &StoragePage) -> g
     storage.page.append(&scroll);
     scroll.set_visible(false);
     refresh.set_visible(false);
+
+    // Reveal both controls after layout, even if the dock changed sides.
+    // Only react to geometry changes and activation, so scrolling stays free.
+    let area = toggle.downgrade();
+    let button = refresh.downgrade();
+    let bar = storage.bar.downgrade();
+    let reveal = move |position: &gtk4::Adjustment| {
+        let (Some(area), Some(button), Some(bar)) =
+            (area.upgrade(), button.upgrade(), bar.upgrade())
+        else {
+            return;
+        };
+        if !area.is_active() {
+            return;
+        }
+        let position = position.downgrade();
+        let bar = bar.downgrade();
+        let area = area.downgrade();
+        button.add_tick_callback(move |button, _| {
+            if let (Some(position), Some(bar), Some(area)) =
+                (position.upgrade(), bar.upgrade(), area.upgrade())
+                && area.is_active()
+                && let Some(start) = area.compute_bounds(&bar)
+                && let Some(end) = button.compute_bounds(&bar)
+            {
+                position.clamp_page(f64::from(start.x()), f64::from(end.x() + end.width()) + 8.0);
+            }
+            glib::ControlFlow::Break
+        });
+    };
+    position.connect_changed(reveal.clone());
+    let position = position.downgrade();
+    refresh.connect_map(move |_| {
+        if let Some(position) = position.upgrade() {
+            reveal(&position);
+        }
+    });
 
     // Navigation and a later refresh both invalidate replies still in flight.
     let generation = Rc::new(Cell::new(0u64));

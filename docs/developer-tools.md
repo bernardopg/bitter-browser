@@ -129,8 +129,9 @@ Open **Storage → Caches and workers** on a web page. For example, cache
 a local asset in the console with
 `caches.open("demo").then(c => c.put("/example", new Response("test")))`.
 Choose **Refresh** to see its request and the service worker scopes,
-script paths and states for the top document. On a narrow dock scroll
-the toolbar horizontally. A read error and an empty store have different
+script paths and states for the top document. The toolbar scrolls to show
+the selected area and its refresh button in the side dock. Scroll sideways
+to reach the other controls. A read error and an empty store have different
 labels. A snapshot shows at most 100 cache rows from the first 100 caches
 and 100 registrations. Paths omit queries and fragments. Cache names and
 paths can still identify a site. No response bodies or headers are read.
