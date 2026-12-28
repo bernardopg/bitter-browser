@@ -12,6 +12,29 @@ incident program.
 
 ## Diagnostics
 
+Close existing windows before capture so the new process receives the
+logging setting. Use a disposable profile and synthetic page if possible.
+In a POSIX shell, run the following commands together. Reproduce the
+problem, close the browser and review the two files before sharing any
+excerpts. Standard error stays on the terminal.
+
+```sh
+(
+  set -eu
+  umask 077
+  report=$(mktemp -d)
+  printf 'Private report directory %s\n' "$report"
+  RUST_LOG=off bitter-ui --debug-info > "$report/versions.txt"
+  RUST_LOG=bitter_ui=debug bitter-ui > "$report/browser-debug.log"
+)
+```
+
+For Flatpak, replace each `bitter-ui` command with
+`flatpak run br.com.bebitterbebetter.browser.Bitter`. Include the four
+versions and only relevant, reviewed browser events in the bug form.
+Include the selected level. If you cannot reproduce it safely, omit the
+log. Delete the report directory after use. See the [logging policy](security-logging.md).
+
 - Reproducible bug reports should include: Bitter version, package/build type,
   OS/distribution, display server/compositor, WebKitGTK version where relevant,
   steps to reproduce, expected result, actual result, and whether the issue
@@ -47,4 +70,3 @@ incident program.
 - No defined maintainer ownership/rotation for triage or incidents.
 - No documented support SLA or severity/response targets.
 - No tested rollback drill or incident tabletop exercise is recorded.
-- No privacy-reviewed diagnostics bundle format exists.

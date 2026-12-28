@@ -68,7 +68,7 @@ Wayland and the localization design.**
 **Sprint 9 — 2027-02-08 to 2027-02-14 — M5: incidents, compatibility,
 candidate.**
 
-- [ ] OPS-04.1 — Diagnostics bundle.
+- [x] OPS-04.1 —  Diagnostics bundle. Verified locally 2026-12-28.
 - [ ] OPS-04.2 — Rollback, run once.
 - [ ] OPS-04.3 — Ownership.
 - [ ] OPS-05.2 — Support and triage policy.

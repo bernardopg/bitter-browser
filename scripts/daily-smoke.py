@@ -2891,6 +2891,7 @@ def engine_versions(browser):
     info = subprocess.run([*browser.program, "--debug-info"], env=browser.env, capture_output=True,
                           text=True, timeout=10)
     assert info.returncode == 0, info
+    assert len(info.stdout.splitlines()) == 4, "Unexpected diagnostic fields"
     versions = dict(line.rsplit(" ", 1) for line in info.stdout.splitlines())
     assert list(versions) == ["Bitter Browser", "WebKitGTK", "GTK", "libadwaita"], versions
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in versions.values()), versions

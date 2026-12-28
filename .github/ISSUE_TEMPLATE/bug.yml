@@ -24,7 +24,14 @@ body:
     validations:
       required: true
   - type: textarea
+    id: versions
+    attributes:
+      label: Browser and library versions
+      description: Paste the four lines from bitter-ui --debug-info or About → Troubleshooting.
+      render: text
+  - type: textarea
     id: logs
     attributes:
-      label: Relevant logs (remove personal information and secrets)
+      label: Reviewed browser log and chosen level
+      description: Close the browser, reproduce with RUST_LOG=bitter_ui=debug bitter-ui and copy only relevant output. Remove personal data and secrets. Never attach profiles, tokens, cookies or dumps.
       render: shell

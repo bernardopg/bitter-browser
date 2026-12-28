@@ -248,13 +248,14 @@ runtime and WebKitGTK are updated by hand. No cadence or response target.
 
 P0 · M5 · Depends: SEC-08 · Both
 
-**Status:** In progress. `docs/diagnostics-incident.md` is a draft
-grounded in current behavior and `SECURITY.md`.
+**Status:** In progress. The diagnostics guide covers private capture and deletion. Rollback and owner response commitments remain open.
 
-- [ ] **OPS-04.1 — Diagnostics bundle.** What a person attaches to a bug
+- [x] **OPS-04.1 — Diagnostics bundle.** What a person attaches to a bug
   report: `bitter-ui --debug-info` plus a log at a chosen level, checked
   by SEC-08.1 to hold no browsing data. *Done when* the bug template asks
   for it and a test checks its content.
+  *Verified 2026-12-28.* The bug form asks for the four version lines and a reviewed log with level. See engine_versions and private_diagnostics in daily-smoke.py.
+
 - [ ] **OPS-04.2 — Rollback.** Go back from a release to the previous one
   on each channel with a profile that the newer version migrated: what
   works, what needs the backup. *Done when* the steps are in the document
