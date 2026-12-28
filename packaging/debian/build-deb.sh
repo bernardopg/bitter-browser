@@ -52,7 +52,7 @@ Version: $version-1
 Architecture: $arch
 Maintainer: Bitter Browser Contributors <bernardopg@users.noreply.github.com>
 Installed-Size: $size
-Depends: $depends
+Depends: ca-certificates, $depends
 Recommends: gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, xdg-desktop-portal, xdg-utils
 Suggests: hunspell-en-us, xvfb, libxtst6
 Provides: www-browser, gnome-www-browser
@@ -72,6 +72,8 @@ mkdir -p "$out"
 deb="$out/bitter-browser_${version}-1_${arch}.deb"
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb"
 dpkg-deb --info "$deb"
+# The repository and HTTPS pages need roots even without recommendations.
+dpkg-deb --field "$deb" Depends | tr ',' '\n' | grep -Eq '^[[:space:]]*ca-certificates$'
 if command -v lintian >/dev/null 2>&1; then
     # Tags that do not apply to a package built outside the Debian archive.
     lintian --fail-on error --suppress-tags \

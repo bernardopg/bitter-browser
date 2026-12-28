@@ -65,12 +65,6 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   (OPS-01.3, 2026-12-22). `cargo fetch --locked` before the build and
   `CARGO_NET_OFFLINE` after it would match the Arch recipes; a build in
   `mock` or COPR also needs the crates in the source package.
-- The `.deb` does not depend on `ca-certificates`. Installed without
-  recommended packages on a minimal Debian 13, no certificate authority is
-  there and the update repository fails with "certificate verify failed"
-  (found on 2026-12-22; it works once the package is installed). Websites
-  probably fail there the same way. An installation with recommended
-  packages was not checked.
 - The Flatpak in a locale its runtime lacks: `flatpak-spawn` reads its
   arguments as ASCII, refuses the `PS1` that Flatpak sets (it holds a
   character outside ASCII and WebKit passes the environment on), and no

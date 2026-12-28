@@ -130,6 +130,9 @@ the key.
 
 ### Debian, Ubuntu and Linux Mint
 
+The native package depends on `ca-certificates` so a minimal installation
+with `--no-install-recommends` has a trust store for HTTPS and APT.
+
 The signed APT repository has the latest release for `amd64` and `arm64`:
 
 ```sh

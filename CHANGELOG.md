@@ -14,6 +14,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- Minimal Debian and Ubuntu installations now pull in the certificate
+  bundle required for HTTPS and repository updates.
+
 - On first launch without a keyring, both profile protection choices
   stay visible. The password length rule appears before submission (#248).
 

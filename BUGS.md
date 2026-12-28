@@ -32,3 +32,12 @@ and temporary profile paths, along with arbitrary error text. Session-local
 connection numbers now replace names. Browser traces use fixed descriptions
 for failures. The daily smoke scenario checks both streams and the audit
 file with synthetic data. Prior logs are unchanged.
+
+## DIST-CA · Missing HTTPS trust store on minimal Debian installations
+
+The original package could be installed without a certificate bundle.
+APT then failed to verify the update repository. The generated package
+now declares `ca-certificates` and installation checks the nonempty bundle.
+On 2026-12-28 a clean Debian 13 container installed the amd64 package
+without recommendations with `ca-certificates 20250419+deb13u1`. The
+uninstall check passed and preserved the disposable profile.
