@@ -41,3 +41,12 @@ now declares `ca-certificates` and installation checks the nonempty bundle.
 On 2026-12-28 a clean Debian 13 container installed the amd64 package
 without recommendations with `ca-certificates 20250419+deb13u1`. The
 uninstall check passed and preserved the disposable profile.
+
+## Upload test shared a parent directory with other applications
+
+On 2026-12-28 the upload regression expected a missing file one level
+above its temporary directory. A file with the same name already existed
+there, so the browser correctly reported a forbidden path. The test now
+owns both directories and exercises both cases in
+`typing_dragging_forms_and_uploads_work_by_script`. Browser behavior is
+unchanged.
