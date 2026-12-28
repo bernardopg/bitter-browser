@@ -43,7 +43,6 @@ fn shell(
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     let page = adw::StatusPage::builder()
-        .icon_name(icon)
         .title(gtk4::glib::markup_escape_text(title))
         .description(gtk4::glib::markup_escape_text(description))
         .css_classes(["compact"])
@@ -54,6 +53,9 @@ fn shell(
         .halign(gtk4::Align::Center)
         .width_request(320)
         .build();
+    if !icon.is_empty() {
+        page.set_icon_name(Some(icon));
+    }
     page.set_child(Some(&content));
     let scroll = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -185,7 +187,7 @@ pub fn choose_protection(
 ) -> Gate {
     let (window, content, view) = shell(
         app,
-        "channel-secure-symbolic",
+        "",
         &crate::i18n::tr("Protect “{profile}”").replace("{profile}", profile),
         crate::i18n::tr(
             "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
@@ -218,7 +220,6 @@ pub fn choose_protection(
     content.append(&fields);
     let hint = gtk4::Label::new(Some(crate::i18n::tr("Use at least 8 characters.")));
     hint.add_css_class("caption");
-    content.append(&hint);
     content.append(&error);
     // Keep both choices reachable even when an error or a large font
     // makes the form scroll. The unlock window keeps its original size.
@@ -226,6 +227,7 @@ pub fn choose_protection(
     let actions = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     actions.set_margin_top(6);
     actions.set_margin_bottom(12);
+    actions.append(&hint);
     actions.append(&submit);
     actions.append(&key_file);
     view.add_bottom_bar(&actions);
