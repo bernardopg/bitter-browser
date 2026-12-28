@@ -75,7 +75,7 @@ candidate.**
 - [ ] SEC-09.2 — Drill of the vulnerability procedure.
 - [ ] UI-07.1 — Local compatibility fixtures.
 - [ ] UI-07.2 — Unsupported APIs.
-- [ ] SEC-05.1 — Device permission checklist.
+- [x] SEC-05.1 —  Device permission checklist. Verified locally 2026-12-28.
 - [ ] DIST-04.1 — Per-desktop test.
 - [ ] PRD-04.1 — Gates up to date.
 - [ ] Release 0.11.0 as the candidate; PRD-04.2 — candidate run. M5

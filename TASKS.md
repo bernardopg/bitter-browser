@@ -798,10 +798,12 @@ decisions across ports. An unused "Allow" for location, camera, microphone
 or the clipboard is forgotten after 90 days, each use renews it, and
 Preferences shows the days left.
 
-- [ ] **SEC-05.1 — Checklist (agent).** Steps for camera, microphone and
+- [x] **SEC-05.1 — Checklist (agent).** Steps for camera, microphone and
   screen sharing on a real device, native and Flatpak, Wayland and X11:
   ask, allow, deny, revoke, unplug during a call. *Done when* the
   checklist is in the release record template.
+  *Verified 2026-12-28.* The release record template and docs/device-checklist.md cover three sources on all four package/display combinations.
+
 - [ ] **SEC-05.2 — Run it (owner).** *Done when* the result is recorded
   here with the date and environment.
 
