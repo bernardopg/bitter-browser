@@ -9,6 +9,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- On first launch without a keyring, both profile protection choices
+  stay visible. The password length rule appears before submission (#248).
+
 - On x86-64 processors without SSE4.1, avoid a WebKit crash in canvas
   and WebAssembly code by disabling the DFG JIT and WebAssembly unless
   explicitly configured. A notice explains the limitation (#247).

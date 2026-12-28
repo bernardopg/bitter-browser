@@ -12,3 +12,14 @@ the first interactive window's notice. Other processors keep engine defaults.
 preserved an explicit DFG value and returned the notice only once. Native
 x86-64 with SSE4.1 kept both options unset. The daily smoke scenario exercises
 three million clamped stores. Physical Phenom hardware remains unverified.
+
+## [#248](https://github.com/bernardopg/bitter-browser/issues/248) · First-run protection
+
+With no keyring the password form hid the key-file choice below the
+scroll boundary. The two actions now live in the fixed bottom bar. The
+length hint uses the existing English and Brazilian Portuguese catalog entry.
+The button counts Unicode characters, and Enter checks the same minimum.
+
+2026-12-28 · The regression failed on the original enabled button and
+passed at 1366×768 with the change. The GTK test also checks the position
+of both actions after an error, a mismatched confirmation and each choice.
