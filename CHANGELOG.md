@@ -12,6 +12,13 @@ All notable changes to Bitter Browser are documented here. The format follows
 - View cache entries and service worker registrations for the current
   site in the Storage panel. Refresh the list or clear the site's data.
 
+### Changed
+
+- Browser diagnostics omit raw errors and paths. Automation audit logs
+  identify connections by local numbers. Older log files remain unchanged.
+- Debian, RPM and portable builds fetch locked crates before compiling
+  with Cargo offline.
+
 ### Fixed
 
 - Minimal Debian and Ubuntu installations now pull in the certificate

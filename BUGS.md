@@ -33,7 +33,7 @@ connection numbers now replace names. Browser traces use fixed descriptions
 for failures. The daily smoke scenario checks both streams and the audit
 file with synthetic data. Prior logs are unchanged.
 
-## DIST-CA · Missing HTTPS trust store on minimal Debian installations
+## DIST-09 · Missing HTTPS trust store on minimal Debian installations
 
 The original package could be installed without a certificate bundle.
 APT then failed to verify the update repository. The generated package

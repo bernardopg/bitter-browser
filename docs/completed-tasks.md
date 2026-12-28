@@ -627,6 +627,17 @@ says what each kind of change runs.
   - DEV-11.2: Named grid areas and flex axes on scroll, resize and cleanup verified 2026-12-17 by `overlay_follows_layout_without_touching_the_document` (#197).
   - DEV-11.3: Create, edit, move, delete and undo with a valid selection verified 2026-12-17 by `dom_edits_keep_selection_and_undo_the_same_nodes`.
 
+### DEV-16 — Advanced storage
+
+P1 · M8 · Depends: DEV-06 · Agent
+
+**Status:** Done. The Storage panel reads IndexedDB, Cache Storage and service workers in the top frame. The guide covers limits and clearing.
+
+- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
+  On 2026-12-18, `indexed_pages_are_bounded_and_reset_on_navigation` verified 26 large records, paging and navigation to an empty origin.
+- [x] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
+  *Verified 2026-12-28.* `cache_entries_and_workers_refresh_and_clear_only_for_this_site` checks two hosts, redaction, refresh, confirmed clearing and revisiting both origins. It also checks the selected control and refresh button in the side dock.
+
 ## P1 — Agent automation: MCP, CLI and headless
 
 - [x] **AGT-01 — Scope, consent and threat model.** Decide which profiles an agent may drive (default: a separate, ephemeral agent profile; the daily profile only after explicit consent in the window, per session), what an agent may never do (read saved keys, open `bitter://` pages with actions, read `file:` addresses outside granted roots, answer permission questions for the person), and how the window shows that an agent is in control. Extend [the threat model](threat-model.md) with the agent as an actor, prompt injection from page content, and a local process that connects to the control interface. Depends: PRD-02.
@@ -688,12 +699,15 @@ says what each kind of change runs.
 - [x] **OPS-02 — Release pipeline and provenance.** Automate version consistency, clean build, SBOM, checksums and provenance/attestation; publish artifacts only from a protected reviewed tag with minimal permissions. Verify downloads and rollback procedure. Depends: OPS-01, TEST-05.
   *Status:* Signed protected tags, version checks, SBOM, checksums, provenance attestations and post-publish verification (#11, #12).
 
-### DEV-16 — Advanced storage
-
-P1 · M8 · Depends: DEV-06 · Agent
-
-**Status:** Done. The Storage panel reads IndexedDB, Cache Storage and service workers in the top frame. The guide covers limits and clearing.
-
-- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
-- [x] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
-  *Verified 2026-12-28.* cache_entries_and_workers_refresh_and_clear_only_for_this_site checks two hosts, redaction, refresh, confirmed clearing and revisiting both origins.
+- [x] **DIST-09 — Trust store on minimal Debian systems.** The package must
+  require `ca-certificates`, and the installed bundle must be nonempty
+  even with `--no-install-recommends`. On 2026-12-28, Debian 13 amd64
+  installed the package and trust store together. The uninstall check
+  preserved a disposable profile. See [the regression](../BUGS.md).
+- [x] **DIST-10 — Cargo offline during native builds.** Fetch the locked
+  dependency set before compiling. From compilation through installation
+  and validation, keep Cargo offline. On 2026-12-28 Debian 13 built the
+  portable archive and Debian package. Fedora 44 built the binary and
+  source RPMs. The RPM log recorded the fetch in preparation and the
+  offline setting in build, installation and checks. Empty caches still
+  need network access during preparation. See [distribution](distribution.md).

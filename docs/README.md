@@ -18,6 +18,8 @@ is kept as written.
 | [SPRINTS.md](../SPRINTS.md) | The weekly plan and its log | Every sprint and every merged task |
 | [TASKS.md](../TASKS.md) | Open tasks: scope, acceptance, status | A status or scope changes |
 | [BACKLOG.md](../BACKLOG.md) | Unscheduled work and engine limits | An idea is recorded, promoted or dropped |
+| [.tasks](../.tasks/README.md) | Work index and local verification commands | A verification record is added |
+| [BUGS.md](../BUGS.md) | Reproductions, fixes and remaining limits | A regression is confirmed or fixed |
 | [completed-tasks.md](completed-tasks.md) | Closed tasks with their evidence (*Record*) | A task closes |
 | [task-playbook.md](task-playbook.md) | How to take, do and close a task | The way of working changes |
 | [AGENTS.md](../AGENTS.md) | The rules for every coding agent; `CLAUDE.md` only imports it | A rule changes |
@@ -57,7 +59,7 @@ Published on the website.
 | [device-checklist.md](device-checklist.md) | Manual permission checks in release records | No | Owner runs on hardware | Device or portal behavior changes |
 | [release-gates.md](release-gates.md) | What a production release must show | No | Current; to be aligned with the support matrix (PRD-04.1) | A gate changes |
 | [security-logging.md](security-logging.md) | What is logged; no telemetry | Site build | Logging levels, retention and audit | A log line or policy changes |
-| [diagnostics-incident.md](diagnostics-incident.md) | Bug reports, crashes, incidents, rollback | No | Draft until OPS-04 (bundle OPS-04.1, rollback OPS-04.2, ownership OPS-04.3) | The procedure changes |
+| [diagnostics-incident.md](diagnostics-incident.md) | Bug reports, crashes, incidents, rollback | No | Diagnostics capture verified. Rollback and incident ownership remain drafts | The procedure changes |
 | [web-compatibility.md](web-compatibility.md) | What was checked on fixtures and real sites | No | Current; many rows manual only (UI-07) | A scenario is added or run |
 | [performance.md](performance.md) | How startup, navigation, memory and soak are measured; latest results | Yes | Current as of its date | A measurement is run again |
 | [coverage.md](coverage.md) | How coverage is measured, floors, exclusions | No | Current | A floor or exclusion changes |

@@ -36,6 +36,16 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
 
 ## Distribution
 
+- Investigate the Fedora 44 linker diagnostics from DIST-10 on
+  2026-12-28. LTO dropped assembler options and warned about an OpenSSL
+  deallocation during inlining. Both packaged binaries had an RW
+  `GNU_STACK` segment. Check a normal release build before changing flags.
+  The RPM linter also flagged the existing `font(:lang=en)` requirement.
+
+- Review the yanked `field-offset` 0.3.7 pin reported by `cargo audit`
+  on 2026-12-28. Update the lockfile and Flatpak sources together once
+  a compatible replacement has been verified.
+
 - Snap Store: not before Flathub; the GNOME snap extension would need its
   own WebKitGTK 6.0.
 - COPR, openSUSE Build Service, Launchpad PPA: not planned while the

@@ -177,7 +177,7 @@ least 5.04:1 in the light and the dark style (#179); tests in
 
 P0 · M5 · Depends: none · Agent
 
-**Status:** In progress. Browser traces use fixed event descriptions, counts and local connection numbers. The policy still needs publication.
+**Status:** In progress. Browser traces use fixed event descriptions, counts and local connection numbers. The site build includes [the policy](docs/security-logging.md). Publication is pending.
 
 - [x] **SEC-08.1 — Log audit.** Read every log call (`tracing`, standard
   error, the automation audit log) and classify what it can print. Remove
@@ -253,7 +253,7 @@ P0 · M5 · Depends: SEC-08 · Both
   report: `bitter-ui --debug-info` plus a log at a chosen level, checked
   by SEC-08.1 to hold no browsing data. *Done when* the bug template asks
   for it and a test checks its content.
-  *Verified 2026-12-28.* The bug form asks for the four version lines and a reviewed log with level. See engine_versions and private_diagnostics in daily-smoke.py.
+  *Verified 2026-12-28.* The bug form asks for the four version lines and a reviewed log with level. See `engine_versions` and `private_diagnostics` in `scripts/daily-smoke.py`.
 
 - [ ] **OPS-04.2 — Rollback.** Go back from a release to the previous one
   on each channel with a profile that the newer version migrated: what
@@ -282,7 +282,7 @@ website under `/docs/`. No support or triage policy.
 
 P0 · M5 · Depends: none · Both
 
-**Status:** In progress. The compatibility matrix records the local fixtures, API measurements and drop-down test. Real-site validation remains with the owner.
+**Status:** In progress. The [compatibility matrix](docs/web-compatibility.md) records the local fixtures, API measurements and drop-down test. YouTube playback and Media Source codecs were checked by hand (#15). Real-site validation remains with the owner.
 
 - [x] **UI-07.1 — Local fixtures.** Loopback fixtures for what has only
   manual coverage and can be made local: audio and video playback with
@@ -294,7 +294,7 @@ P0 · M5 · Depends: none · Both
 - [x] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
   web APIs and a table of those WebKitGTK does not have. *Done when* the
   table is in the matrix with the engine version.
-  *Verified 2026-12-28.* The web_apis fixture reports 19 capabilities. See docs/web-compatibility.md for the WebKitGTK 2.54.6 matrix.
+  *Verified 2026-12-28.* The `web-apis.html` fixture reports 19 capabilities. See [the matrix](docs/web-compatibility.md) for the WebKitGTK 2.54.6 matrix.
 
 - [ ] **UI-07.3 — Real-site run (owner).** The manual column of the
   matrix, with test accounts, once per candidate. *Done when* every row
@@ -793,7 +793,7 @@ Preferences shows the days left.
   screen sharing on a real device, native and Flatpak, Wayland and X11:
   ask, allow, deny, revoke, unplug during a call. *Done when* the
   checklist is in the release record template.
-  *Verified 2026-12-28.* The release record template and docs/device-checklist.md cover three sources on all four package/display combinations.
+  *Verified 2026-12-28.* The release record template and [the checklist](docs/device-checklist.md) cover three sources on all four package/display combinations.
 
 - [ ] **SEC-05.2 — Run it (owner).** *Done when* the result is recorded
   here with the date and environment.
