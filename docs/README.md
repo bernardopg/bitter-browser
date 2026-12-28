@@ -55,7 +55,7 @@ Published on the website.
 | [threat-model.md](threat-model.md) | Trust boundaries, threats, controls, and the test or task behind each | Yes | Sandbox decision and package evidence updated on 2026-12-18 | A boundary, control or verification changes |
 | [sandbox.md](sandbox.md) | What confines the web processes, what a page and a web process can still reach, the Flatpak's sandboxes and the reason for each permission of its manifest, results per configuration | Yes | Sandbox decision and package evidence updated on 2026-12-18 | The probe is run on a new configuration, or a layer or a finding changes |
 | [release-gates.md](release-gates.md) | What a production release must show | No | Current; to be aligned with the support matrix (PRD-04.1) | A gate changes |
-| [security-logging.md](security-logging.md) | What is logged; no telemetry | No | Draft until SEC-08 (log audit SEC-08.1, policy SEC-08.2) | A log line or policy changes |
+| [security-logging.md](security-logging.md) | What is logged; no telemetry | Site build | Logging levels, retention and audit | A log line or policy changes |
 | [diagnostics-incident.md](diagnostics-incident.md) | Bug reports, crashes, incidents, rollback | No | Draft until OPS-04 (bundle OPS-04.1, rollback OPS-04.2, ownership OPS-04.3) | The procedure changes |
 | [web-compatibility.md](web-compatibility.md) | What was checked on fixtures and real sites | No | Current; many rows manual only (UI-07) | A scenario is added or run |
 | [performance.md](performance.md) | How startup, navigation, memory and soak are measured; latest results | Yes | Current as of its date | A measurement is run again |

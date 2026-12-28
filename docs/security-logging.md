@@ -1,62 +1,56 @@
-# Security, logging, and telemetry posture (draft)
+# Security, logging and telemetry
 
-> **State: draft until SEC-08.** It stays a draft until the log audit
-> (SEC-08.1) and the written policy (SEC-08.2) are done; SEC-08.2 removes
-> "(draft)" from the title. Until then it is not a policy, and the
-> [task list](../TASKS.md) holds what is missing.
+Bitter Browser has no product analytics or automatic crash reporting.
+It sends no logs to the project. Browsing, filter updates and requests
+you make through automation still use the network.
 
-This document describes the current security/logging posture as implemented in
-the codebase. It does not claim an independent security review, audit, or
-production telemetry program.
+## Browser diagnostics
 
-## Telemetry
+Run `RUST_LOG=bitter_ui=debug bitter-ui` in a terminal. The browser accepts
+a single level, with or without the `bitter_ui=` prefix. The default is
+`info`. Each level includes the ones above it in this table.
 
-- No product telemetry, analytics, crash reporting service, or remote browsing
-  data collection is implemented in the application code.
-- The repository contains CI and release automation metadata, but no
-  user-facing telemetry policy or opt-in/opt-out telemetry flow.
-- Before adding any production telemetry, define a user-facing policy, data
-  minimization, retention, access control, and explicit consent/expectations.
+| Level | Browser events |
+| --- | --- |
+| error | Startup, persistence and filtering failures |
+| warn | Failed operations, policy refusals, unavailable features |
+| info | Lifecycle, aggregate counts, completed actions and parsed automation method names |
+| debug | Startup timings, filter preparation and idle tab events |
+| trace | All browser events. There are currently no additional trace-only events. |
 
-## Logging
+Use `off` to disable browser traces. They go to standard output, with
+no file or expiry managed by the browser. A terminal, journal, launcher
+or redirected file can keep them under its own retention rules.
+The subscriber excludes dependency targets. GTK, WebKit, drivers and the
+sandbox can write their own diagnostics directly to standard error.
+Command errors, requested CLI output, developer tools and explicit
+exports can contain private data. Review every attachment before sharing.
+Never attach an entire terminal session, profile, token file or crash dump.
 
-- The GUI uses `tracing` and `tracing-subscriber` for runtime diagnostics.
-- The CLI prints user-facing errors/help/version text to stdout/stderr.
-- Logs are intended for operational/debug diagnostics, not as a data collection
-  channel.
+## Automation record
 
-Download completion, destination validation, failure and launch diagnostics
-emit fixed event messages. External address dispatch failures also use a fixed
-message. The download UI still identifies the file and shows WebKit failure
-details to the user. The loopback smoke test checks that completed filenames
-are absent from the browser log.
+The [control directory](agents.md) holds an owner-only `agent-audit.log`.
+Each row contains Unix seconds, a local connection number (zero for
+context cleanup), a method and an outcome. Connection numbers restart
+with the server. A refused client cannot write a chosen name there.
+The next entry after 4 MiB rotates the file to `agent-audit.log.1`,
+replacing the previous copy. Stopping the browser leaves the record.
+Runtime directories normally disappear at logout. In a persistent control
+directory, remove old logs yourself with the browser stopped.
 
-## Sensitive data handling expectations
+## Review rules
 
-- Do not log credentials, passwords, form data, cookies, session tokens, or
-  full browsing history.
-- Avoid logging raw URLs when they may contain secrets; prefer origins, page
-  classes, or redacted identifiers where practical.
-- Treat download paths, file names, and site identifiers as potentially
-  sensitive; include them only when needed for actionable diagnostics.
-- Crash reports or future diagnostics bundles should be privacy-preserving and
-  explicitly reviewed for browsing-data leakage before being enabled.
+Never log URLs, titles, typed text, headers, cookies, local paths,
+client labels, credentials, profile keys, parameters, results or raw
+errors. Use fixed event names, counts and durations. Show actionable
+profile errors in the local dialog. See [profile protection](profile.md)
+for key storage. Diagnostic logs from older releases can contain paths
+and names. Updating leaves those files untouched.
 
-## Secrets
-
-- No browser password manager or credential sync is implemented.
-- The key of each profile is a secret the browser stores: in the Secret
-  Service, derived from a password, or, by explicit choice, in a key file
-  for the owner only ([Encryption](profile.md#encryption)). Keys never
-  reach the log (`keys_round_trip_as_hex_and_never_print_their_value` in
-  `crates/bitter-core/src/vault.rs`).
-- Under automation, the control socket's token is a file for its owner
-  only, and the browser's log of automation calls names each call without
-  its parameters ([Automation](agents.md#safety-model)).
-
-## Current gaps
-
-- There is no formal log redaction/audit pass over all `tracing` call sites.
-- There is no user-facing diagnostics bundle or crash-report policy.
-- Security-sensitive logging expectations are not yet enforced by automated
-  checks.
+The 2026-12-28 audit covered browser tracing sites, startup and command
+errors, the launcher, test-only output and automation records. The
+`agent_automation` scenario of `scripts/daily-smoke.py` runs a real
+loopback session at trace level. It checks the captured streams and audit
+record for private markers. The test
+`what_clients_do_is_recorded_without_what_they_send` covers accepted and
+refused clients, the file mode and the fields of each line.
