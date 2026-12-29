@@ -30,6 +30,7 @@ case $format in
         apt-get update || echo "Some repositories could not be updated; continuing"
         arch=$(dpkg --print-architecture)
         apt-get install -y --no-install-recommends "$pkgs/bitter-browser_${version}-1_${arch}.deb"
+        test -s /etc/ssl/certs/ca-certificates.crt
         update-alternatives --query x-www-browser | grep -Fx 'Value: /usr/bin/bitter-ui'
         # The package adds its signed update repository for this architecture.
         grep -Fx "URIs: https://browser.bebitterbebetter.com.br/packages/apt/$arch/" \

@@ -19,6 +19,7 @@ mod local;
 mod profile;
 pub(super) use debug::pick_element;
 mod network;
+pub(super) mod offline;
 mod overlay;
 mod sheets;
 mod snapshot;
@@ -835,6 +836,10 @@ pub(super) fn clear_panel_data(view: &TabView) {
     for kept in &panels.keep {
         if let Ok(console) = kept.clone().downcast::<Console>() {
             console.clear();
+        } else if let Some(network) = kept.downcast_ref::<network::Network>() {
+            // The periodic refresh skips hidden panels. Drop their cached
+            // rows now, before the clear operation reports completion.
+            network.recorder_cleared();
         }
     }
 }
@@ -861,6 +866,7 @@ impl Browser {
         let preserve = gtk4::CheckButton::with_label(crate::i18n::tr("Preserve log"));
         preserve.set_widget_name("devtools-preserve");
         let mut console = None;
+        let mut network = None;
         for (name, title) in PANELS {
             let page = match name {
                 "console" => {
@@ -868,7 +874,11 @@ impl Browser {
                     console = Some(panel);
                     page
                 }
-                "network" => network::panel(self, view, &log, &preserve),
+                "network" => {
+                    let (page, panel) = network::panel(self, view, &log, &preserve);
+                    network = Some(panel);
+                    page
+                }
                 "debug" => debug::panel(&log),
                 "storage" => {
                     let storage = super::storage_panel::storage_panel(view);
@@ -880,6 +890,7 @@ impl Browser {
             stack.add_titled(&page, Some(name), crate::i18n::tr(title));
         }
         let console = console.expect("the console is one of the panels");
+        let network = network.expect("the network monitor is one of the panels");
         engine::install(view, &stack);
         let local = local::install(view, &stack);
         let saved = self.inspector_layout.borrow().panel().to_owned();
@@ -1051,7 +1062,7 @@ impl Browser {
             frame,
             stack: stack.clone(),
             handlers,
-            keep: vec![console, local],
+            keep: vec![console, local, network],
         }));
         let side = self.inspector_layout.borrow().side();
         let share = self.inspector_layout.borrow().share(side);

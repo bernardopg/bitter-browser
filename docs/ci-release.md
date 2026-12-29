@@ -124,6 +124,10 @@ signature check. A job that still fails on a mirror is rerun with
 
 ## Releases
 
+Include the [device permission checklist](device-checklist.md) in each
+release record under manual checks. Start with every result blank, even
+when copying the preceding release. Record blocked devices explicitly.
+
 1. Update the version in `Cargo.toml` (then `cargo update --workspace`),
    `meson.build`, `packaging/arch/PKGBUILD`, `packaging/arch-bin/PKGBUILD`,
    `packaging/rpm/bitter-browser.spec` (`Version` and a `%changelog` entry),

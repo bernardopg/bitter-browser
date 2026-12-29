@@ -36,6 +36,16 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
 
 ## Distribution
 
+- Investigate the Fedora 44 linker diagnostics from DIST-10 on
+  2026-12-28. LTO dropped assembler options and warned about an OpenSSL
+  deallocation during inlining. Both packaged binaries had an RW
+  `GNU_STACK` segment. Check a normal release build before changing flags.
+  The RPM linter also flagged the existing `font(:lang=en)` requirement.
+
+- Review the yanked `field-offset` 0.3.7 pin reported by `cargo audit`
+  on 2026-12-28. Update the lockfile and Flatpak sources together once
+  a compatible replacement has been verified.
+
 - Snap Store: not before Flathub; the GNOME snap extension would need its
   own WebKitGTK 6.0.
 - COPR, openSUSE Build Service, Launchpad PPA: not planned while the
@@ -60,17 +70,9 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
   manifest can drop `--talk-name=org.freedesktop.secrets`, which reaches
   every item of an unlocked keyring. Found in SEC-01.4 on 2026-12-16; it
   changes where existing Flatpak profiles keep their key.
-- The `.deb`, `.rpm` and portable builds download the crates of `Cargo.lock`
-  while they build, so only the Flatpak is built with the network off
-  (OPS-01.3, 2026-12-22). `cargo fetch --locked` before the build and
-  `CARGO_NET_OFFLINE` after it would match the Arch recipes; a build in
-  `mock` or COPR also needs the crates in the source package.
-- The `.deb` does not depend on `ca-certificates`. Installed without
-  recommended packages on a minimal Debian 13, no certificate authority is
-  there and the update repository fails with "certificate verify failed"
-  (found on 2026-12-22; it works once the package is installed). Websites
-  probably fail there the same way. An installation with recommended
-  packages was not checked.
+- Vendor locked Rust crates in the RPM source package for builders
+  without network access during preparation (mock and COPR). The build
+  phase now runs Cargo offline.
 - The Flatpak in a locale its runtime lacks: `flatpak-spawn` reads its
   arguments as ASCII, refuses the `PS1` that Flatpak sets (it holds a
   character outside ASCII and WebKit passes the environment on), and no
@@ -214,7 +216,9 @@ Follow-ups after AGT-01 to AGT-19. Each is described under
 What WebKitGTK 2.54 gives no way to do. Not tasks; check again when the
 engine's minor version changes.
 
-- No CPU profile, flame chart, CPU throttling or heap snapshot.
+- The dock has no flame chart, CPU throttling or compositor frame trace.
+  CPU samples and heap summaries are documented in
+  [the profiler guide](docs/developer-tools.md#what-the-profiler-measures).
 - Two things in the accessibility tree that the browser cannot name. Each
   `WebKitWebView` holds an empty text view of the engine without a name. The
   scrolled windows inside libadwaita's `AdwAlertDialog` and `AdwStatusPage`

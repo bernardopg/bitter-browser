@@ -1,12 +1,12 @@
 # Fedora package recipe. Builds the release source archive with Meson.
-# The build downloads the Rust crates pinned in Cargo.lock (cargo --locked),
-# so mock and COPR builds need network access enabled.
+# Only preparation fetches the locked crates. For an empty Cargo cache,
+# mock and COPR builds need network access enabled.
 %global app_id br.com.bebitterbebetter.browser.Bitter
 # The release profile builds without debug information.
 %global debug_package %{nil}
 
 Name:           bitter-browser
-Version:        0.9.6
+Version:        0.9.7
 Release:        1%{?dist}
 Summary:        Focused, native web browser for the Linux desktop
 License:        MPL-2.0
@@ -49,12 +49,15 @@ restores sessions, and blocks ads and trackers.
 
 %prep
 %autosetup
+cargo fetch --locked
 
 %build
+export CARGO_NET_OFFLINE=true
 %meson
 %meson_build
 
 %install
+export CARGO_NET_OFFLINE=true
 %meson_install
 strip --strip-unneeded %{buildroot}%{_bindir}/bitter-ui %{buildroot}%{_bindir}/bitter-cli
 # Updates through the signed RPM repository. DNF asks to trust the key on
@@ -64,6 +67,7 @@ install -Dpm644 packaging/linux/bitter-browser-repositories.asc \
     %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-bitter-browser
 
 %check
+export CARGO_NET_OFFLINE=true
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 appstreamcli validate --no-net %{buildroot}%{_metainfodir}/%{app_id}.metainfo.xml
 %{buildroot}%{_bindir}/bitter-cli --version
@@ -104,6 +108,9 @@ if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
+* Tue Dec 29 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.7-1
+- Support older x86-64 CPUs, keep both profile choices visible and inspect offline site data
+
 * Thu Dec 24 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.6-1
 - Permission requests stay with their page; high contrast, names for screen readers and the whole interface in Portuguese
 

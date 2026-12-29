@@ -62,6 +62,8 @@ GUIDES = [
      "What is supported, with the CI job behind each system, runtime policy and defaults.", "Project"),
     ("sandbox", "docs/sandbox.md", "Sandbox and page boundaries",
      "Sandbox layers, permissions and measurements by package and architecture.", "Project"),
+    ("security-logging", "docs/security-logging.md", "Logging and privacy",
+     "Diagnostic levels, automation records and retention.", "Project"),
     ("threat-model", "docs/threat-model.md", "Threat model",
      "Trust boundaries, threats and what is verified.", "Project"),
     ("changelog", "CHANGELOG.md", "Changelog",

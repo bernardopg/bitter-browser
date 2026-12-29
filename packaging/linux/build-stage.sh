@@ -15,6 +15,9 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 build=${BUILD_DIR:-$root/build-dist}
 
 rm -rf "$build" "$stage"
+# Resolve exactly the locked sources before compiling either native format.
+cargo fetch --locked --manifest-path "$root/Cargo.toml"
+export CARGO_NET_OFFLINE=true
 meson setup "$build" "$root" --prefix=/usr --buildtype=release
 meson compile -C "$build"
 DESTDIR=$(realpath -m "$stage") meson install -C "$build" --no-rebuild

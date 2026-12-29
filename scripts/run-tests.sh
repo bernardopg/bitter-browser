@@ -40,6 +40,7 @@ fi
 # Build once, before the parts would wait for each other's build. Listing the
 # tests runs none.
 $run -- --list > "$logs/list.log"
+python3 scripts/check-threat-model.py "$logs/list.log"
 listed=$(grep -c ': test$' "$logs/list.log")
 
 # About the same time each, from 40 to 50 seconds one after another on the CI

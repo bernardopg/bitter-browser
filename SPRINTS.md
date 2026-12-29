@@ -33,6 +33,12 @@ Wayland and the localization design.**
   Done early, on 2026-12-18 (#202).
 - [x] UI-06.5 — Accessibility tree check. Done on 2026-12-24.
 
+Additional distribution work from the backlog on 2026-12-28.
+See the [verification record](.tasks/README.md).
+
+- [x] DIST-09 — Certificate bundle on minimal Debian installations.
+- [x] DIST-10 — Fetch locked crates before native builds.
+
 ## Planned
 
 **Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**
@@ -57,10 +63,10 @@ Wayland and the localization design.**
 
 **Sprint 8 — 2027-02-01 to 2027-02-07 — M5: logs, response, updates.**
 
-- [x] SEC-08.1 —  Log audit. Verified locally 2026-12-28.
+- [x] SEC-08.1 — Log audit. Verified locally 2026-12-28.
 - [ ] SEC-08.2 — Logging policy.
 - [ ] SEC-09.1 — Vulnerability procedure.
-- [ ] SEC-09.3 — Threat-model regression table.
+- [x] SEC-09.3 — Threat-model regression table. Verified locally 2026-12-28.
 - [ ] OPS-03.1 — Watch the runtime and the engine.
 - [ ] OPS-03.2 — Update cadence.
 - [ ] OPS-05.1 — Link and command check.
@@ -68,14 +74,14 @@ Wayland and the localization design.**
 **Sprint 9 — 2027-02-08 to 2027-02-14 — M5: incidents, compatibility,
 candidate.**
 
-- [ ] OPS-04.1 — Diagnostics bundle.
+- [x] OPS-04.1 — Diagnostics bundle. Verified locally 2026-12-28.
 - [ ] OPS-04.2 — Rollback, run once.
 - [ ] OPS-04.3 — Ownership.
 - [ ] OPS-05.2 — Support and triage policy.
 - [ ] SEC-09.2 — Drill of the vulnerability procedure.
-- [ ] UI-07.1 — Local compatibility fixtures.
-- [ ] UI-07.2 — Unsupported APIs.
-- [ ] SEC-05.1 — Device permission checklist.
+- [x] UI-07.1 — Local compatibility fixtures. Verified locally 2026-12-28.
+- [x] UI-07.2 — Unsupported APIs. Verified locally 2026-12-28.
+- [x] SEC-05.1 — Device permission checklist. Verified locally 2026-12-28.
 - [ ] DIST-04.1 — Per-desktop test.
 - [ ] PRD-04.1 — Gates up to date.
 - [ ] Release 0.11.0 as the candidate; PRD-04.2 — candidate run. M5
@@ -145,8 +151,8 @@ candidate.**
 - [x] DEV-12.2 — Color editor. 2026-12-17: `color_editor_samples_visible_page_and_keeps_alpha`.
 - [ ] DEV-12.3, DEV-13, DEV-14 — States, devices and requests.
 - [x] DEV-16.1 — IndexedDB. 2026-12-18, `indexed_pages_are_bounded_and_reset_on_navigation`.
-- [ ] DEV-16.2 — Cache and worker inspection.
-- [ ] DEV-17.2 — Engine capabilities.
+- [x] DEV-16.2 — Cache and worker inspection. Verified locally 2026-12-28.
+- [x] DEV-17.2 — Engine capabilities. Verified locally 2026-12-28.
 - [ ] DEV-15, DEV-17.1 and DEV-18 — Changes, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 
