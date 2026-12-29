@@ -60,3 +60,18 @@ first seek, while GStreamer scanned plugins in the fresh profile.
 The smoke test allows 60 seconds for that seek and still requires the
 WebSocket echo, clipboard round trip, both seeks and fullscreen transitions.
 The X11 smoke run passed all five checks.
+
+## DEV-04.6 · Hidden Network panel retained cleared requests
+
+On 2026-12-29 [CI on #249](https://github.com/bernardopg/bitter-browser/actions/runs/52602657421/job/162772429830)
+timed out waiting for an empty Network panel after clearing history.
+The original scenario passed five times locally on `e4c61c5`. The CI
+trace did not establish whether the panel was visible.
+
+Switching to Console before clearing history reproduced stale Network
+rows deterministically. The recorder was empty, but the 300 ms refresh
+only ran while Network was visible. A second regression exposed retained
+response text when the details pane was closed. The dock now refreshes
+Network immediately on clear, discards hidden response data and rejects
+late callbacks for the previous selection. The two enhanced tests failed
+before their respective fixes and passed on both X11 and Wayland.

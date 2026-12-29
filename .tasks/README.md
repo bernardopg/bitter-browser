@@ -5,6 +5,13 @@ See [open tasks](../TASKS.md) for acceptance and current status,
 for closed work, [regressions](../BUGS.md) for causes and checks, and
 [the backlog](../BACKLOG.md) for unscheduled work.
 
+## Release regression on 2026-12-29
+
+DEV-04.6 · [Hidden Network panel](../BUGS.md#dev-046--hidden-network-panel-retained-cleared-requests).
+Both `clearing_browsing_data_empties_the_open_panels` and
+`details_show_headers_parameters_bodies_and_timing` reproduced stale
+data before the fixes and passed with the fixes on X11 and Wayland.
+
 ## Local verification on 2026-12-28
 
 The two user reports are separate from the ten items below.

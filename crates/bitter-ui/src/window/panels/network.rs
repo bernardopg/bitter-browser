@@ -493,7 +493,7 @@ struct Bar {
     status: Status,
 }
 
-struct Network {
+pub(super) struct Network {
     log: Rc<AgentLog>,
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
@@ -734,6 +734,11 @@ impl Network {
             .filter(|row| row.matches(&filter))
             .collect();
         (rows, total, lost)
+    }
+
+    pub(super) fn recorder_cleared(&self) {
+        self.pane.clear();
+        self.refresh();
     }
 
     /// Brings the list up to date with the recorder.
@@ -1225,7 +1230,7 @@ pub(super) fn panel(
     view: &Rc<TabView>,
     log: &Rc<AgentLog>,
     preserve: &gtk4::CheckButton,
-) -> gtk4::Box {
+) -> (gtk4::Box, Rc<Network>) {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let row = toolbar();
     let filter = gtk4::SearchEntry::builder()
@@ -1745,11 +1750,11 @@ pub(super) fn panel(
         }
     });
 
-    // The list follows the recorder while it is on screen. The timer
-    // holds the panel's state and ends with the page.
+    // The dock owns the state. Stop polling when it releases the panel.
     let weak = page.downgrade();
+    let panel = Rc::downgrade(&network);
     glib::timeout_add_local(Duration::from_millis(300), move || {
-        let Some(page) = weak.upgrade() else {
+        let (Some(page), Some(network)) = (weak.upgrade(), panel.upgrade()) else {
             return glib::ControlFlow::Break;
         };
         if page.is_mapped() {
@@ -1757,7 +1762,7 @@ pub(super) fn panel(
         }
         glib::ControlFlow::Continue
     });
-    page
+    (page, network)
 }
 
 #[cfg(test)]
@@ -3004,6 +3009,22 @@ Promise.allSettled([
             entry("/hop")["response"]["redirectURL"],
             format!("{}/api2", site.base)
         );
+        // Hidden detail widgets also retain response data between selections.
+        named::<gtk4::CheckButton>(&page, "network-details").set_active(false);
+        super::super::clear_panel_data(&view);
+        assert!(listed(&page).is_empty());
+        assert!(read(&page, "network-body-text").is_empty());
+        assert!(
+            named::<gtk4::Picture>(&page, "network-body-picture")
+                .paintable()
+                .is_none()
+        );
+        assert!(
+            named::<gtk4::Label>(&page, "network-body-caption")
+                .text()
+                .is_empty()
+        );
+        assert!(!read(&page, "network-headers").contains("/app.js"));
         close_panels(&view);
     }
 

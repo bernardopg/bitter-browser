@@ -23,6 +23,9 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ### Fixed
 
+- Clearing browsing data now empties the DevTools Network panel
+  immediately, including hidden requests and response details.
+
 - Minimal Debian and Ubuntu installations now pull in the certificate
   bundle required for HTTPS and repository updates.
 
