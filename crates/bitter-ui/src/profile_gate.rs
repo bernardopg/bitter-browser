@@ -409,13 +409,25 @@ mod tests {
         repeat.emit_by_name::<()>("entry-activated", &[]);
         assert!(choices.borrow().is_empty());
         assert_eq!(gate.error.label(), "Use at least 8 characters.");
-        crate::test_support::settle();
-        for button in [&gate.submit, gate.key_file.as_ref().unwrap()] {
-            let bounds = button.compute_bounds(&gate.window).unwrap();
-            assert!(
-                bounds.y() >= 0.0 && bounds.y() + bounds.height() <= gate.window.height() as f32
-            );
-        }
+        // Wayland can deliver the initial configure after the main context
+        // first goes idle. Require real allocations for both choices together.
+        let buttons = [&gate.submit, gate.key_file.as_ref().unwrap()];
+        let fits = || {
+            buttons.iter().all(|button| {
+                button.is_mapped()
+                    && button.compute_bounds(&gate.window).is_some_and(|bounds| {
+                        bounds.height() > 0.0
+                            && bounds.y() >= 0.0
+                            && bounds.y() + bounds.height() <= gate.window.height() as f32
+                    })
+            })
+        };
+        assert!(
+            crate::test_support::wait_until(std::time::Duration::from_secs(5), fits),
+            "window height {}, protection choices {:?}",
+            gate.window.height(),
+            buttons.map(|button| button.compute_bounds(&gate.window))
+        );
         assert!(gate.window.is_visible());
 
         gate.password.set_text("a long password");
