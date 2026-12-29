@@ -88,6 +88,26 @@ Toggle **Sources** or **CPU and memory** off to see the log or timeline.
 The debugger attaches to the selected entry URL. Use one tab for it.
 The source view displays up to 50,000 lines or two million characters.
 
+### What the profiler measures
+
+On 2026-12-28, WebKitGTK 2.54.6 on Arch Linux under X11 returned the
+following results. Repeat the isolated debugger test with
+`scripts/devtools-engine-check.sh` and check the daily smoke output for
+`frame_timing`.
+
+| Question | Instrument and observed result |
+| --- | --- |
+| Is the process busy? | CPUProfiler provided two utilization samples in a short capture. Mean 19.3%, peak 38.5%. These numbers describe the test run only. |
+| Which JavaScript ran? | ScriptProfiler recorded the busy function `hot` in sampled stacks. Resource bars measure requests separately. |
+| What occupies memory? | Memory events returned category totals and a heap snapshot included Object instances. The summary ranks shallow sizes. |
+| Did a display frame arrive late? | Two requestAnimationFrame callbacks supplied increasing timestamps. PerformanceObserver exposed neither `frame` nor `long-animation-frame`. Callback spacing cannot establish delivery to the screen. |
+
+For a rendering investigation, reproduce the page in a WebKit Web
+Inspector build with the Rendering Frames timeline available. Record the
+interaction under Timelines, select its interval and inspect layout and
+paint work. If the target lacks that instrument, report frame delivery
+as unavailable. The native dock has no compositor presentation trace.
+
 ### Long CPU and memory recordings
 
 Both profiling modes collect CPU and memory measurements continuously.
@@ -102,6 +122,23 @@ labels share the **…** row. The table shows the top 25 by sample count.
 This bounds the retained summary. Page allocations, WebKit buffers and
 explicit heap snapshots can still consume additional memory. The five
 second interval is a scheduling target and can vary under load.
+
+### Inspect offline data
+
+Open **Storage → Caches and workers** on a web page. For example, cache
+a local asset in the console with
+`caches.open("demo").then(c => c.put("/example", new Response("test")))`.
+Choose **Refresh** to see its request and the service worker scopes,
+script paths and states for the top document. The toolbar scrolls to show
+the selected area and its refresh button in the side dock. Scroll sideways
+to reach the other controls. A read error and an empty store have different
+labels. A snapshot shows at most 100 cache rows from the first 100 caches
+and 100 registrations. Paths omit queries and fragments. Cache names and
+paths can still identify a site. No response bodies or headers are read.
+
+**Clear Site Data** asks for confirmation and clears the site's other
+data too. Reload before testing whether an existing worker still controls
+an already open page.
 
 ### Browse IndexedDB
 
@@ -313,7 +350,7 @@ Restore **No throttling**, turn off **Offline** and clear any blocks when done.
 ## Check what the site saved
 
 Press **Shift+F9** for **Storage**. Choose cookies, local storage, session
-storage or IndexedDB at the top; the first three say how many entries they
+storage, caches and workers or IndexedDB at the top; the first three say how many entries they
 hold. Select a row, change its value in the fields below the list and press
 **Save**. To
 verify a local storage edit, read the same key in Console, for example

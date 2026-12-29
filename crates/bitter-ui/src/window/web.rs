@@ -249,8 +249,8 @@ impl Browser {
                     // A grant in regular use does not expire.
                     let mut sites = self.sites.borrow_mut();
                     for permission in wanted {
-                        if let Err(error) = sites.touch(&origin, *permission) {
-                            tracing::warn!("Could not refresh a site permission: {error}");
+                        if let Err(_error) = sites.touch(&origin, *permission) {
+                            tracing::warn!("Could not refresh a site permission");
                         }
                     }
                     return request.allow();
@@ -287,8 +287,8 @@ impl Browser {
                 None => sites.forget(origin, permission),
             }
         };
-        if let Err(error) = result {
-            tracing::warn!("Could not save the site permission: {error}");
+        if let Err(_error) = result {
+            tracing::warn!("Could not save the site permission");
             self.toast(crate::i18n::tr(
                 "Could not save the permission. Check disk space and profile permissions.",
             ));
@@ -301,8 +301,8 @@ impl Browser {
     }
 
     pub(super) fn reset_site_permissions(&self) {
-        if let Err(error) = self.sites.borrow_mut().clear_permissions() {
-            tracing::warn!("Could not reset site permissions: {error}");
+        if let Err(_error) = self.sites.borrow_mut().clear_permissions() {
+            tracing::warn!("Could not reset site permissions");
             self.toast(crate::i18n::tr(
                 "Could not reset permissions. Check disk space and profile permissions.",
             ));
@@ -530,8 +530,8 @@ impl Browser {
 
     /// Without its filter, HTTPS-only mode cannot upgrade a page before it
     /// is asked for: plain pages are refused instead.
-    fn https_filter_failed(&self, error: &str) {
-        tracing::error!("The HTTPS-only filter could not be made: {error}");
+    fn https_filter_failed(&self, _error: &str) {
+        tracing::error!("The HTTPS-only filter could not be made");
         self.https.failed.set(true);
         self.https.after.borrow_mut().clear();
         for decision in self.https.held.take() {
@@ -622,8 +622,8 @@ impl Browser {
 
     /// Turns content blocking off (`true`) or on for a site.
     pub(super) fn set_unblocked(&self, host: &str, unblocked: bool) {
-        if let Err(error) = self.sites.borrow_mut().set_unblocked(host, unblocked) {
-            tracing::warn!("Could not save the blocking exception: {error}");
+        if let Err(_error) = self.sites.borrow_mut().set_unblocked(host, unblocked) {
+            tracing::warn!("Could not save the blocking exception");
             self.toast(crate::i18n::tr(
                 "Could not save the change. Check disk space and profile permissions.",
             ));
@@ -782,36 +782,6 @@ fn spell_languages<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     languages
 }
 
-#[cfg(test)]
-mod tests {
-    use super::spell_languages;
-
-    #[test]
-    fn spell_languages_follow_the_locale_without_duplicates() {
-        assert_eq!(
-            spell_languages(
-                [
-                    "pt_BR.UTF-8",
-                    "pt_BR",
-                    "pt.UTF-8",
-                    "pt",
-                    "en_US",
-                    "C.UTF-8",
-                    "C"
-                ]
-                .into_iter()
-            ),
-            ["pt_BR", "en_US"]
-        );
-        assert_eq!(spell_languages(["de"].into_iter()), ["de"]);
-        assert_eq!(spell_languages(["C", "POSIX"].into_iter()), ["en_US"]);
-        assert_eq!(
-            spell_languages(["sr_RS@latin", "fr_FR", "es_ES", "it_IT"].into_iter()),
-            ["sr_RS", "fr_FR", "es_ES"]
-        );
-    }
-}
-
 /// The content filter of HTTPS-only mode and the navigations waiting for it.
 #[derive(Default)]
 pub(super) struct HttpsFilter {
@@ -858,5 +828,35 @@ impl Drop for HttpsFilter {
         if let Some((_, folder)) = self.store.get_mut().take() {
             let _ = std::fs::remove_dir_all(folder);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spell_languages;
+
+    #[test]
+    fn spell_languages_follow_the_locale_without_duplicates() {
+        assert_eq!(
+            spell_languages(
+                [
+                    "pt_BR.UTF-8",
+                    "pt_BR",
+                    "pt.UTF-8",
+                    "pt",
+                    "en_US",
+                    "C.UTF-8",
+                    "C"
+                ]
+                .into_iter()
+            ),
+            ["pt_BR", "en_US"]
+        );
+        assert_eq!(spell_languages(["de"].into_iter()), ["de"]);
+        assert_eq!(spell_languages(["C", "POSIX"].into_iter()), ["en_US"]);
+        assert_eq!(
+            spell_languages(["sr_RS@latin", "fr_FR", "es_ES", "it_IT"].into_iter()),
+            ["sr_RS", "fr_FR", "es_ES"]
+        );
     }
 }

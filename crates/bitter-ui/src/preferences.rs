@@ -1334,12 +1334,12 @@ fn save_with_proxy(context: &Context, next: Preferences, proxy: Option<ManualPro
             context.hooks.applied(next);
             true
         }
-        Ok(SaveOutcome::DirectorySyncFailed(error)) => {
+        Ok(SaveOutcome::DirectorySyncFailed(_error)) => {
             apply_theme(next.theme);
             context.feedback.show(crate::i18n::tr(
                 "Change applied. The filesystem could not confirm it will survive a crash.",
             ));
-            tracing::warn!("Could not sync configuration directory: {error}");
+            tracing::warn!("Could not sync configuration directory");
             context.hooks.applied(next);
             true
         }

@@ -73,7 +73,29 @@ fn main() -> gtk4::glib::ExitCode {
     // names this class (StartupWMClass).
     gtk4::glib::set_prgname(Some(APP_ID));
     gtk4::glib::set_application_name("Bitter Browser");
-    tracing_subscriber::fmt::init();
+    // Restrict verbose output to audited browser events. Dependency traces
+    // can include complete requests. Never let them enter a support log.
+    use tracing_subscriber::prelude::*;
+    let level = std::env::var("RUST_LOG")
+        .ok()
+        .and_then(|value| {
+            value
+                .strip_prefix("bitter_ui=")
+                .unwrap_or(&value)
+                .parse()
+                .ok()
+        })
+        .unwrap_or(tracing::level_filters::LevelFilter::INFO);
+    // stdout carries machine-readable replies, including --inspect-profile.
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_filter(
+                    tracing_subscriber::filter::Targets::new().with_target("bitter_ui", level),
+                ),
+        )
+        .init();
     for name in dropped {
         tracing::warn!("{name} was set and is ignored: pages always run in the sandbox");
     }

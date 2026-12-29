@@ -370,13 +370,25 @@ impl Pane {
         self.body.set_visible_child_name("message");
     }
 
+    /// Discard hidden bodies too. Invalidate pending body and timing callbacks
+    /// so that they cannot restore a previous selection after a clear.
+    pub(super) fn clear(&self) {
+        self.shown.take();
+        self.generation.set(self.generation.get() + 1);
+        self.body_text.buffer().set_text("");
+        self.body_note.set_text("");
+        self.picture.set_paintable(None::<&gdk::Paintable>);
+        self.picture.reset_property(gtk4::AccessibleProperty::Label);
+        self.picture_caption.set_text("");
+        self.nothing(crate::i18n::tr("Select a request to see its details."));
+    }
+
     /// Shows the request selected in `network`, when it changed.
     pub(super) fn update(self: &Rc<Self>, network: &Network) {
         self.recolor();
         let Some(entry) = network.selected() else {
-            if self.shown.take().is_some() || self.generation.get() == 0 {
-                self.generation.set(self.generation.get() + 1);
-                self.nothing(crate::i18n::tr("Select a request to see its details."));
+            if self.shown.borrow().is_some() || self.generation.get() == 0 {
+                self.clear();
             }
             return;
         };

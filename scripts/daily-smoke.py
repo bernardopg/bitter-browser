@@ -134,7 +134,13 @@ PLATFORM_PAGE = """<style>body{margin:0;font:16px sans-serif}button,a{position:a
 <ins class="adsbygoogle" style="display:block;position:absolute;top:200px;width:60px;height:60px">Ad</ins>
 <script>
 const ev = (name, value) => fetch("/event?" + encodeURIComponent(name + "=" + value)).catch(() => {});
-addEventListener("message", event => ev("message", event.data));
+addEventListener("message", event => {
+  if (event.origin === location.origin && event.data.state === "fixture-state"
+      && event.data.code === "fixture-code") {
+    sessionStorage.setItem("account", "fixture-user");
+    ev("message", sessionStorage.getItem("account"));
+  }
+});
 ev("notification", Notification.permission);
 ev("cookie", document.cookie.includes("visited=1") ? "kept" : "none");
 document.cookie = "visited=1; max-age=86400; path=/";
@@ -149,7 +155,7 @@ setTimeout(() => ev("ad", getComputedStyle(document.querySelector(".adsbygoogle"
 </script>"""
 POPUP_CHILD = """<p>Pop-up</p><script>
 fetch("/event?" + encodeURIComponent("opener=" + !!window.opener));
-if (window.opener) window.opener.postMessage("hello from the pop-up", "*");
+if (window.opener) window.opener.postMessage({state:"fixture-state", code:"fixture-code"}, location.origin);
 setTimeout(() => window.close(), 1200);
 </script>"""
 
@@ -177,6 +183,10 @@ XLIB.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
 XLIB.XKeysymToKeycode.restype = ctypes.c_ubyte
 XLIB.XFlush.argtypes = [ctypes.c_void_p]
 XLIB.XCloseDisplay.argtypes = [ctypes.c_void_p]
+XLIB.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+XLIB.XInternAtom.restype = ctypes.c_ulong
+XLIB.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+XLIB.XGetSelectionOwner.restype = ctypes.c_ulong
 XTST.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
 
 
@@ -321,6 +331,57 @@ class Fixture(BaseHTTPRequestHandler):
         with cls.lock:
             return cls.paths[path]
 
+    def echo(self):
+        """One small, masked text frame from the local compatibility page."""
+        key = self.headers["Sec-WebSocket-Key"]
+        if not key or self.headers.get("Upgrade", "").lower() != "websocket":
+            self.send_error(400)
+            return
+        accept = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(accept).decode())
+        self.end_headers()
+        self.close_connection = True
+        self.connection.settimeout(5)
+        header = self.rfile.read(2)
+        if header != bytes((0x81, 0x88)):
+            return
+        mask = self.rfile.read(4)
+        if len(mask) != 4:
+            return
+        data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(8)))
+        if data == b"loopback":
+            # Wait for the browser's close after it receives the message.
+            # Closing TCP immediately can discard a queued message in WebKit.
+            self.wfile.write(bytes((0x81, len(data))) + data)
+            if self.rfile.read(1) == b"\x88":
+                length = self.rfile.read(1)
+                if length:
+                    self.rfile.read(4 + (length[0] & 127))
+                self.wfile.write(bytes((0x88, 0)))
+
+    def media(self):
+        body = (Path(__file__).parent / "fixtures/seek.webm").read_bytes()
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        start, end = 0, len(body) - 1
+        if match:
+            start = int(match[1])
+            end = min(end, int(match[2] or end))
+            if start > end:
+                self.send_error(416)
+                return
+        self.send_response(206 if match else 200)
+        if match:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
+        self.send_header("Content-Type", "video/webm")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        self.wfile.write(body[start:end + 1])
+
     def do_GET(self):
         with self.lock:
             self.paths[self.path] += 1
@@ -384,10 +445,18 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        if self.path == "/upload":
+        if self.path == "/echo":
+            return self.echo()
+        if self.path == "/seek.webm":
+            return self.media()
+        if self.path == "/compatibility":
+            body = (Path(__file__).parent / "fixtures/compatibility.html").read_text()
+        elif self.path == "/upload":
             body = UPLOAD_PAGE
         elif self.path == "/probe":
             body = PROBE_PAGE
+        elif self.path == "/web-apis":
+            body = (Path(__file__).parent / "fixtures/web-apis.html").read_text()
         elif self.path == "/compat-form":
             body = FORM_PAGE
         elif self.path == "/platform":
@@ -1441,6 +1510,10 @@ def agent_automation(binary, directory, base, launcher):
     # display: input is made by script and GTK chooses the window's size.
     scripted_input = WAYLAND or bool(FLATPAK)
     page = f"{base}/agent-page"
+    # Exercise verbose profile inspection on native runs as well as Flatpak.
+    # Startup diagnostics must leave stdout usable as JSON.
+    browser.env["RUST_LOG"] = "trace"
+    env["RUST_LOG"] = "trace"
     with browser.log.open("ab") as log:
         display = [] if WAYLAND else ["--headless"]
         process = subprocess.Popen([*browser.program, "--automation", *display, "--automation-timezone", "Asia/Tokyo"],
@@ -1465,7 +1538,7 @@ def agent_automation(binary, directory, base, launcher):
             assert line, f"The browser closed the connection during {method}"
             return json.loads(line)
 
-        hello = call("session.hello", token=token, client="smoke", protocol=1)
+        hello = call("session.hello", token=token, client="ClientSecret8472", protocol=1)
         return call, hello
 
     results = {}
@@ -1473,6 +1546,16 @@ def agent_automation(binary, directory, base, launcher):
         eventually(ready, "The browser did not open its control socket", timeout=40)
         assert stat.S_IMODE((control / "agent.token").stat().st_mode) == 0o600
         assert stat.S_IMODE(control.stat().st_mode) == 0o700
+        if not FLATPAK and not WAYLAND:
+            # A fresh control directory still points to the same locked profile.
+            # Keep the retry signal independent of locale and the profile path.
+            busy = subprocess.run([*browser.program, "--automation", "--headless"],
+                                  env=env | {"BITTER_AGENT_DIR": str(directory / "other-control")},
+                                  text=True, capture_output=True, timeout=30)
+            assert busy.returncode == 1
+            assert "bitter-ui: This profile is already open." in busy.stderr.splitlines()
+            assert "automation/default" not in busy.stderr + busy.stdout
+            results["profile_lock_reported"] = True
         _, refused = connect("0" * 64)
         assert refused["error"]["data"]["kind"] == "unauthorized", refused
         call, hello = connect((control / "agent.token").read_text())
@@ -1483,6 +1566,23 @@ def agent_automation(binary, directory, base, launcher):
             assert "result" in answer, (method, answer)
             return answer["result"]
 
+        session_secret = (control / "agent.token").read_text().strip()
+        since = Fixture.event_mark()
+        result("page.navigate", url=f"{base}/web-apis")
+        apis = json.loads(eventually(lambda: Fixture.event("apis", since), "API probe did not finish"))
+        assert len(apis) == 19 and all(isinstance(value, bool) for value in apis.values()), apis
+        assert all(apis[key] for key in ("Canvas", "IndexedDB", "WebSocket")), apis
+        results["web_apis"] = apis
+        # A callback timestamp measures scheduling, never presented frames.
+        if not FLATPAK and not WAYLAND:
+            frames = result("page.evaluate", script="""new Promise(resolve => {
+                const types = PerformanceObserver.supportedEntryTypes;
+                requestAnimationFrame(first => requestAnimationFrame(second =>
+                    resolve({ordered: second > first, frame: types.includes("frame"),
+                             longFrame: types.includes("long-animation-frame")})));
+            })""")["value"]
+            assert frames["ordered"], frames
+            results["frame_timing"] = frames
         landed = result("page.navigate", url=page)
         assert (landed["url"], landed["title"]) == (page, "Agent-Page"), landed
         snapshot = result("page.snapshot")["snapshot"]
@@ -1549,6 +1649,11 @@ def agent_automation(binary, directory, base, launcher):
         assert mocked["reach"] == "every request", mocked
         assert result("page.evaluate", script="fetch('/api/thing').then(r => r.json())")["value"] == {"ok": True}
         result("network.mock", clear=True)
+        result("page.evaluate", script="""(() => {
+            document.cookie = 'privacy=CookieMarker382;path=/';
+            return fetch('/privacy-check', {headers: {'X-Check': 'HeaderMarker629'}})
+                .then(() => {document.cookie = 'privacy=;path=/;max-age=0'; return true;});
+        })()""")
         result("cookies.set", url=page, name="smoke", value="1")
         assert result("page.evaluate", script="document.cookie")["value"] == "smoke=1"
         assert result("cookies.clear")["deleted"] == 1
@@ -1783,6 +1888,14 @@ def agent_automation(binary, directory, base, launcher):
         assert "\tpage.navigate\tok\n" in record and "\tbrowser.quit\tok\n" in record, record[-400:]
         assert base not in record and (control / "agent-audit.log").stat().st_mode & 0o777 == 0o600
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+        if not FLATPAK:
+            output = browser.log.read_text()
+            assert "Startup:" in output, "Verbose logging was not exercised"
+            for marker in (base, "Agent-Page", "ClientSecret8472", session_secret,
+                           "Local browsing fixture", str(control), "careful",
+                           "CookieMarker382", "HeaderMarker629"):
+                assert marker and marker not in output and marker not in record, "Private log content"
+            results["private_diagnostics"] = True
         results["quit_removes_the_socket"] = True
     finally:
         if FLATPAK:
@@ -2516,6 +2629,58 @@ def sandbox_refusal(binary, directory):
     return {"sandbox_refusal_explained": True}
 
 
+def wait_for_clipboard_owner():
+    """WebKit dispatches copy before GTK takes ownership of the X11 clipboard."""
+    display = XLIB.XOpenDisplay(None)
+    assert display, "Cannot open the X display"
+    try:
+        clipboard = XLIB.XInternAtom(display, b"CLIPBOARD", False)
+        eventually(lambda: XLIB.XGetSelectionOwner(display, clipboard),
+                   "Copy did not reach the X11 clipboard")
+    finally:
+        XLIB.XCloseDisplay(display)
+
+
+def compatibility(binary, directory, base):
+    """Native media, clipboard and WebSocket checks on the private X display."""
+    browser = Browser(binary, directory, None)
+    since = Fixture.event_mark()
+
+    def expect(name, value, timeout=20):
+        eventually(lambda: Fixture.event(name, since) == value,
+                   f"Missing {name}={value}", timeout=timeout)
+
+    try:
+        browser.start()
+        browser.enter(f"{base}/compatibility")
+        expect("compat-ready", "ready")
+        expect("echo", "loopback")
+        # Synchronize on the actual WebKit events across process boundaries.
+        browser.click(330, 180)
+        expect("focus", "source")
+        browser.plain_key(ord("a"), CONTROL_L)
+        expect("selection", "all")
+        browser.plain_key(ord("c"), CONTROL_L)
+        expect("copy", "source")
+        wait_for_clipboard_owner()
+        browser.click(330, 230)
+        expect("focus", "destination")
+        browser.plain_key(ord("v"), CONTROL_L)
+        expect("paste", "clipboard-check")
+        browser.click(270, 80)
+        # On a fresh profile the first play can scan every GStreamer plugin.
+        expect("movie", "seeked", timeout=60)
+        expect("sound", "seeked")
+        browser.click(270, 130)
+        expect("media-full", "true")
+        browser.key("Escape")
+        expect("media-full", "false")
+        return {"websocket_echo": True, "clipboard_round_trip": True,
+                "media_seek": ["audio", "video"], "video_fullscreen": True}
+    finally:
+        browser.stop()
+
+
 def web_platform(binary, directory, base, screenshots):
     """Pop-ups, permission prompts, the context menu, developer tools,
     content blocking and the site and privacy panels."""
@@ -2556,7 +2721,7 @@ def web_platform(binary, directory, base, screenshots):
         since = Fixture.event_mark()
         browser.click(left + 40, top + 25)
         event("opener", since, "true", "The pop-up did not keep window.opener")
-        event("message", since, "hello from the pop-up", "The opener did not receive postMessage")
+        event("message", since, "fixture-user", "The opener did not accept the sign-in response")
         eventually(lambda: len(main_tabs()) == 2 and "popup-child" in main_tabs()[1],
                    f"The pop-up did not open as the next tab: {main_tabs()}")
         browser.frame("popup")
@@ -2876,6 +3041,7 @@ def engine_versions(browser):
     info = subprocess.run([*browser.program, "--debug-info"], env=browser.env, capture_output=True,
                           text=True, timeout=10)
     assert info.returncode == 0, info
+    assert len(info.stdout.splitlines()) == 4, "Unexpected diagnostic fields"
     versions = dict(line.rsplit(" ", 1) for line in info.stdout.splitlines())
     assert list(versions) == ["Bitter Browser", "WebKitGTK", "GTK", "libadwaita"], versions
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in versions.values()), versions
@@ -2968,6 +3134,9 @@ def main():
         browser = Browser(args.binary, directory / "flow", args.screenshots)
         try:
             print(json.dumps({"engine": engine_versions(browser)}), flush=True)
+            print(json.dumps(x11_only(
+                "compatibility", "clipboard and fullscreen require real input",
+                lambda: compatibility(args.binary, directory / "compatibility", base))), flush=True)
             print(json.dumps(x11_only(
                 "run_flow", "the daily flow types into the address bar, pages and dialogs, and clicks",
                 lambda: run_flow(browser, base, launcher))), flush=True)

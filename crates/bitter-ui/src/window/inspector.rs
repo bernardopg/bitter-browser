@@ -108,8 +108,8 @@ impl Browser {
                 return;
             };
             browser.inspector_save.take();
-            if let Err(error) = browser.inspector_layout.borrow_mut().set_share(side, share) {
-                tracing::warn!("Could not save the inspector's size: {error}");
+            if let Err(_error) = browser.inspector_layout.borrow_mut().set_share(side, share) {
+                tracing::warn!("Could not save the inspector's size");
             }
         });
         self.inspector_save.set(Some(source));
@@ -127,16 +127,16 @@ impl Browser {
             .is_some_and(|child| super::panels::docked(&view, &child))
         {
             let side = dock_side(&view.dock).other();
-            if let Err(error) = self.inspector_layout.borrow_mut().set_side(side) {
-                tracing::warn!("Could not save where the inspector docks: {error}");
+            if let Err(_error) = self.inspector_layout.borrow_mut().set_side(side) {
+                tracing::warn!("Could not save where the inspector docks");
             }
             let share = self.inspector_layout.borrow().share(side);
             place(&view, side, share);
             return;
         }
         let side = self.inspector_layout.borrow().side().other();
-        if let Err(error) = self.inspector_layout.borrow_mut().set_side(side) {
-            tracing::warn!("Could not save dock side: {error}");
+        if let Err(_error) = self.inspector_layout.borrow_mut().set_side(side) {
+            tracing::warn!("Could not save dock side");
         }
         self.toast(match side {
             Side::Bottom => crate::i18n::tr("The inspector opens at the bottom."),

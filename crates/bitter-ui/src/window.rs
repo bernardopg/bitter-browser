@@ -185,18 +185,18 @@ impl BitterWindow {
         let window_state = window_state::load(&window);
         // The profile's shortcuts, before the widgets that show them.
         let (key_bindings, bindings_error) = KeyBindings::open(profile.store("shortcuts.json"));
-        if let Some(error) = bindings_error {
-            tracing::warn!("Could not read the keyboard shortcuts: {error}");
+        if let Some(_error) = bindings_error {
+            tracing::warn!("Could not read the keyboard shortcuts");
         }
         commands::set_changed(changed_shortcuts(&key_bindings));
         let (new_tab_page, new_tab_error) = NewTabPage::open(profile.store("new-tab.json"));
-        if let Some(error) = new_tab_error {
-            tracing::warn!("Could not read the New Tab settings: {error}");
+        if let Some(_error) = new_tab_error {
+            tracing::warn!("Could not read the New Tab settings");
         }
         let (inspector_layout, layout_error) =
             InspectorLayout::open(profile.store("inspector.json"));
-        if let Some(error) = layout_error {
-            tracing::warn!("Could not read the inspector layout: {error}");
+        if let Some(_error) = layout_error {
+            tracing::warn!("Could not read the inspector layout");
         }
         let sidebar = Sidebar::new(profile.store("quick-access.json"));
         let photo =
@@ -249,16 +249,16 @@ impl BitterWindow {
                         restored.retain_pinned();
                     }
                     writer = SessionWriter::new(store)
-                        .map_err(|error| {
-                            tracing::warn!("Could not start session writer: {error}");
+                        .map_err(|_error| {
+                            tracing::warn!("Could not start session writer");
                             feedback.add_toast(adw::Toast::new(crate::i18n::tr(
                                 "Session changes could not be saved.",
                             )));
                         })
                         .ok();
                 }
-                Err(error) => {
-                    tracing::warn!("Could not restore session: {error}");
+                Err(_error) => {
+                    tracing::warn!("Could not restore session");
                     feedback.add_toast(
                         adw::Toast::builder()
                             .timeout(0)
@@ -271,16 +271,16 @@ impl BitterWindow {
             }
         }
         let (zoom_levels, zoom_error) = ZoomLevels::open(profile.store("zoom.json"));
-        if let Some(error) = zoom_error {
-            tracing::warn!("Could not read saved zoom levels: {error}");
+        if let Some(_error) = zoom_error {
+            tracing::warn!("Could not read saved zoom levels");
         }
         let network = if profile.web_data_in_memory {
             webkit6::NetworkSession::new_ephemeral()
         } else {
-            for error in bitter_core::paths::remove_storage_without_data(std::path::Path::new(
+            for _error in bitter_core::paths::remove_storage_without_data(std::path::Path::new(
                 &profile.web_data_dir,
             )) {
-                tracing::warn!("Could not remove an empty site storage: {error}");
+                tracing::warn!("Could not remove an empty site storage");
             }
             webkit6::NetworkSession::new(Some(&profile.web_data_dir), Some(&profile.web_cache_dir))
         };
@@ -306,15 +306,15 @@ impl BitterWindow {
         web_settings.set_enable_back_forward_navigation_gestures(true);
         web_settings.set_enable_developer_extras(false);
         let (sites, sites_error) = SiteSettings::open(profile.store("site-settings.json"));
-        if let Some(error) = sites_error {
-            tracing::warn!("Could not read site permissions: {error}");
+        if let Some(_error) = sites_error {
+            tracing::warn!("Could not read site permissions");
         }
         // Grants that were not used for 90 days are forgotten.
         let mut sites = sites;
         match sites.prune_expired(glib::real_time() / 1_000_000) {
             Ok(0) => {}
             Ok(expired) => tracing::info!("Forgot {expired} unused site permissions"),
-            Err(error) => tracing::warn!("Could not forget expired site permissions: {error}"),
+            Err(_error) => tracing::warn!("Could not forget expired site permissions"),
         }
         let blocker = ContentBlocker::new(&profile.compiled_filters, profile.filter_lists.clone());
         blocker.set_exceptions(sites.unblocked());
@@ -370,7 +370,7 @@ impl BitterWindow {
                 profile.bookmarks_db.clone(),
                 Some(profile.key.clone()),
             )
-            .map_err(|error| tracing::warn!("Could not start address suggestions: {error}"))
+            .map_err(|_error| tracing::warn!("Could not start address suggestions"))
             .ok(),
             history_failed: Cell::new(false),
             session_failed: Cell::new(false),
@@ -853,8 +853,8 @@ impl Browser {
                 if let Some(result) = result {
                     match result {
                         Ok(()) => browser.session_failed.set(false),
-                        Err(error) if !browser.session_failed.replace(true) => {
-                            tracing::warn!("Could not save session: {error}");
+                        Err(_error) if !browser.session_failed.replace(true) => {
+                            tracing::warn!("Could not save session");
                             browser.toast(
                                 crate::i18n::tr("Session changes could not be saved. Check disk space and profile permissions."),
                             );
@@ -976,9 +976,9 @@ impl Browser {
             "toggle_sidebar" => {
                 if let Some(visible) = self.chrome.toggle_sidebar()
                     && let Some(settings) = &self.window_state
-                    && let Err(error) = settings.set_boolean("sidebar-visible", visible)
+                    && let Err(_error) = settings.set_boolean("sidebar-visible", visible)
                 {
-                    tracing::warn!("Could not save the sidebar state: {error}");
+                    tracing::warn!("Could not save the sidebar state");
                 }
             }
             "zen_mode" => self.toggle_zen_mode(),
@@ -988,7 +988,7 @@ impl Browser {
             "split_swap" => self.swap_split(),
             "print" => self.with_view(|_, view| {
                 let print = webkit6::PrintOperation::new(&view.web);
-                print.connect_failed(|_, error| tracing::warn!("Printing failed: {error}"));
+                print.connect_failed(|_, _error| tracing::warn!("Printing failed"));
                 print.run_dialog(self.window.upgrade().as_ref());
             }),
             "devtools" => self.toggle_inspector(),
@@ -1752,8 +1752,8 @@ impl Browser {
                     Some(_) => levels.set(host, level),
                     None => levels.forget(host),
                 };
-                if let Err(error) = result {
-                    tracing::warn!("Could not save the zoom level: {error}");
+                if let Err(_error) = result {
+                    tracing::warn!("Could not save the zoom level");
                 }
             }
             let title = match &host {
@@ -1804,8 +1804,8 @@ impl Browser {
             Ok(store) => store.save(next).map_err(|error| error.to_string()),
             Err(error) => Err(error.to_string()),
         };
-        if let Err(error) = &saved {
-            tracing::warn!("Could not save Zen Mode: {error}");
+        if let Err(_error) = &saved {
+            tracing::warn!("Could not save Zen Mode");
         }
         self.apply_preferences(next);
         self.toast(match (on, saved.is_ok()) {
@@ -2589,7 +2589,7 @@ impl Browser {
                 match verdict {
                     crate::navigation::Decision::Allow => {}
                     crate::navigation::Decision::Refuse(refusal) => {
-                        tracing::warn!("Refused a page navigation: {refusal:?}");
+                        tracing::warn!("Refused a page navigation");
                         // Only the user's own click is answered; a script
                         // must not be able to fill the window with notices.
                         if gesture {
@@ -2689,8 +2689,8 @@ impl Browser {
         alert.connect_response(Some("open"), move |_, _| {
             let launcher = gtk4::UriLauncher::new(&target);
             launcher.launch(weak.upgrade().as_ref(), gio::Cancellable::NONE, |result| {
-                if let Err(error) = result {
-                    tracing::warn!("No application opened the link: {error}");
+                if let Err(_error) = result {
+                    tracing::warn!("No application opened the link");
                 }
             });
         });
@@ -2774,8 +2774,8 @@ impl Browser {
         self.refresh_bookmark(&uri);
         match result {
             Ok(message) => self.toast(message),
-            Err(error) => {
-                tracing::warn!("Could not change bookmark: {error}");
+            Err(_error) => {
+                tracing::warn!("Could not change bookmark");
                 self.toast(crate::i18n::tr(
                     "Could not change bookmark. Check disk space and profile permissions.",
                 ));
@@ -2798,8 +2798,8 @@ impl Browser {
                 self.toast(crate::i18n::tr("Bookmark this page before editing it."));
                 return;
             }
-            Err(error) => {
-                tracing::warn!("Could not read bookmark: {error}");
+            Err(_error) => {
+                tracing::warn!("Could not read bookmark");
                 self.toast(crate::i18n::tr("The saved bookmark could not be read."));
                 return;
             }
@@ -2878,8 +2878,8 @@ impl Browser {
                 Ok(BookmarkUpdate::AddressTaken) => browser.toast(crate::i18n::tr(
                     "Another bookmark already has this address.",
                 )),
-                Err(error) => {
-                    tracing::warn!("Could not update bookmark: {error}");
+                Err(_error) => {
+                    tracing::warn!("Could not update bookmark");
                     browser.toast(crate::i18n::tr(
                         "Could not update bookmark. Check disk space and profile permissions.",
                     ));
@@ -2910,8 +2910,8 @@ impl Browser {
     fn report_history_write(&self, result: Result<(), impl std::fmt::Display>) {
         match result {
             Ok(()) => self.history_failed.set(false),
-            Err(error) if !self.history_failed.replace(true) => {
-                tracing::warn!("Could not record a history visit: {error}");
+            Err(_error) if !self.history_failed.replace(true) => {
+                tracing::warn!("Could not record a history visit");
                 self.toast(crate::i18n::tr(
                     "History could not be saved. Check disk space and profile permissions.",
                 ));
@@ -2938,8 +2938,8 @@ impl Browser {
         };
         match result {
             Ok(changed) => Some(changed),
-            Err(error) => {
-                tracing::warn!("Could not remove an entry from {list:?}: {error}");
+            Err(_error) => {
+                tracing::warn!("Could not remove an entry from {list:?}");
                 self.toast(match list {
                     InternalList::History => crate::i18n::tr(
                         "Could not remove history entry. Check disk space and profile permissions.",

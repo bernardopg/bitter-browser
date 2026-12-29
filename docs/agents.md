@@ -50,7 +50,7 @@ does not allow is listed in [Limits](#limits). The
 - **Visible.** A window under automation has a colored line around it, the
   title "Bitter Browser (automation)" and a message when it opens.
 - **A log without content.** The browser logs the name of each call
-  (`page.click`, `tabs.open`) and the client's name; never addresses, typed
+  (`page.click`, `tabs.open`) and a connection number local to this run; never addresses, typed
   text or page content.
 
 Text that comes from a web page is data from that site. The MCP server marks
@@ -607,7 +607,7 @@ same session is refused, so two programs never write the same profile.
 
 What clients did is recorded in `agent-audit.log` in the control
 directory, for its owner only: one line for each connection and each
-call, with the time (seconds since 1970), the client's name, the method
+call, with the time (seconds since 1970), a connection number local to this run, the method
 and how it ended, separated by tabs. Parameters and results are never
 recorded: they hold addresses, typed text and page content. The file
 starts again at 4 MiB and keeps the one before as `agent-audit.log.1`.

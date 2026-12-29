@@ -202,10 +202,10 @@ impl Omnibar {
         self.entry.connect_icon_press(move |entry, position| {
             if position == gtk4::EntryIconPosition::Primary {
                 f(entry);
-            } else if let Err(error) =
+            } else if let Err(_error) =
                 gtk4::prelude::WidgetExt::activate_action(entry, "win.bookmark_page", None)
             {
-                tracing::warn!("Could not run the bookmark action: {error}");
+                tracing::warn!("Could not run the bookmark action");
             }
         });
     }

@@ -21,7 +21,7 @@ classify() {
     while IFS= read -r path; do
         # docs/sandbox.md holds the reasons that the sandbox probe checks.
         case $path in
-            docs/sandbox.md) ;;
+            docs/sandbox.md | docs/threat-model.md) ;;
             docs/* | site/* | branding/* | release-checks/* | *.md) continue ;;
         esac
         code=true
@@ -57,6 +57,7 @@ case ${1:-} in
     --all) printf 'code=true\nrust=true\nactions=true\npackages=true\nagents=true\n' ;;
     --self-test)
         none='code=false rust=false actions=false packages=false agents=false'
+        expect docs/threat-model.md 'code=true rust=false actions=false packages=false agents=false'
         expect docs/agents.md "$none"
         expect CHANGELOG.md "$none"
         expect branding/build.py "$none"

@@ -1094,8 +1094,8 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
                 "console.txt",
                 console.written(),
                 |result| match result {
-                    Ok(path) => tracing::info!("Console saved to {}", path.display()),
-                    Err(error) => tracing::warn!("Could not save the console: {error}"),
+                    Ok(_path) => tracing::info!("Console saved"),
+                    Err(_error) => tracing::warn!("Could not save the console"),
                 },
             );
         }
@@ -2680,6 +2680,11 @@ mod tests {
             .unwrap();
         assert!(wait_until(WAIT, || state.visible_child_name().as_deref()
             == Some("list")));
+        // The periodic refresh stops while Network is hidden. Clearing
+        // history must discard its rows before it is shown again.
+        stack.set_visible_child_name("console");
+        assert!(wait_until(WAIT, || !network.is_mapped()));
+        assert_eq!(state.visible_child_name().as_deref(), Some("list"));
 
         let done = Rc::new(RefCell::new(None));
         let seen = done.clone();
@@ -2699,10 +2704,8 @@ mod tests {
         assert!(log.console.list(false).0.is_empty());
         assert!(log.network.list(false).0.is_empty());
         assert!(log.sent.borrow().is_empty());
-        assert!(wait_until(WAIT, || state.visible_child_name().as_deref()
-            == Some("empty")));
+        assert_eq!(state.visible_child_name().as_deref(), Some("empty"));
         // The panels go on recording what the page does next.
-        stack.set_visible_child_name("console");
         evaluate(&view, "console.log('after clearing')");
         assert!(wait_until(WAIT, || texts(&console) == ["after clearing"]));
         super::super::panels::close_panels(&view);

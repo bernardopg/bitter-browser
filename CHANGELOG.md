@@ -7,7 +7,27 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-29
+
+### Added
+
+- View cache entries and service worker registrations for the current
+  site in the Storage panel. Refresh the list or clear the site's data.
+
+### Changed
+
+- Browser diagnostics omit raw errors and paths. Automation audit logs
+  identify connections by local numbers. Older log files remain unchanged.
+- Debian, RPM and portable builds fetch locked crates before compiling
+  with Cargo offline.
+
 ### Fixed
+
+- Clearing browsing data now empties the DevTools Network panel
+  immediately, including hidden requests and response details.
+
+- Minimal Debian and Ubuntu installations now pull in the certificate
+  bundle required for HTTPS and repository updates.
 
 - On first launch without a keyring, both profile protection choices
   stay visible. The password length rule appears before submission (#248).
@@ -1209,4 +1229,5 @@ but its release workflow could not start, so 0.6.1 was never published.
 [0.1.1]: https://github.com/bernardopg/bitter-browser/releases/tag/v0.1.1
 [0.9.4]: https://github.com/bernardopg/bitter-browser/compare/v0.9.3...v0.9.4
 [0.9.5]: https://github.com/bernardopg/bitter-browser/compare/v0.9.4...v0.9.5
+[0.9.7]: https://github.com/bernardopg/bitter-browser/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/bernardopg/bitter-browser/compare/v0.9.5...v0.9.6

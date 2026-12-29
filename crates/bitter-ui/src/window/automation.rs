@@ -5649,11 +5649,13 @@ document.getElementById("slow").addEventListener("click", (event) => {
                 .kind,
             ErrorKind::ForbiddenAddress
         );
-        let folder = tempfile::tempdir().unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        // Own the parent too. A shared temporary directory may already
+        // contain a.txt, which changes a missing path into a forbidden one.
+        let outside = tempfile::tempdir().unwrap();
+        let root = outside.path().canonicalize().unwrap().join("uploads");
+        std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("a.txt"), "hello").unwrap();
         std::fs::write(root.join("b.png"), [0x89, b'P', b'N', b'G']).unwrap();
-        let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
         std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("link.txt"))
             .unwrap();
@@ -5690,6 +5692,10 @@ document.getElementById("slow").addEventListener("click", (event) => {
             ),
             (
                 json!({ "target": "#file", "files": [outside.path().join("secret.txt").to_string_lossy()] }),
+                ErrorKind::ForbiddenAddress,
+            ),
+            (
+                json!({ "target": "#file", "files": ["../secret.txt"] }),
                 ErrorKind::ForbiddenAddress,
             ),
             (

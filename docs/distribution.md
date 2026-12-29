@@ -130,6 +130,9 @@ the key.
 
 ### Debian, Ubuntu and Linux Mint
 
+The native package depends on `ca-certificates` so a minimal installation
+with `--no-install-recommends` has a trust store for HTTPS and APT.
+
 The signed APT repository has the latest release for `amd64` and `arm64`:
 
 ```sh
@@ -192,8 +195,8 @@ the change. The packages in the repository are signed; the ones attached to
 the GitHub release are not, and have a different checksum.
 
 `packaging/rpm/bitter-browser.spec` builds the same package from source with
-`rpmbuild` or in COPR (enable network access for the build: Cargo downloads
-the crates pinned in `Cargo.lock`).
+`rpmbuild`. An empty Cargo cache requires network access during
+`%prep` to fetch the crates pinned in `Cargo.lock`.
 
 ### openSUSE Tumbleweed
 
@@ -592,7 +595,9 @@ updates; the commit in the file is the one the build used.
 
 Only the Flatpak is built this way. The Arch recipes fetch the crates in
 `prepare()` and then tell Cargo to stay offline. The `.deb`, `.rpm` and
-portable builds download the crates of `Cargo.lock` while they build.
+portable recipes also run `cargo fetch --locked` before compilation and
+set `CARGO_NET_OFFLINE=true` from the build phase onward. This controls
+Cargo only. Flatpak additionally restricts the build environment itself.
 
 ### Secrets
 

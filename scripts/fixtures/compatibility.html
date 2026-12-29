@@ -1,0 +1,45 @@
+<style>
+  body { margin: 0; }
+  button, input { position: absolute; left: 10px; width: 200px; height: 40px; }
+</style>
+<button onclick="playBoth()">Play</button>
+<button style="top:50px" onclick="movie.requestFullscreen()">Full screen</button>
+<input style="top:100px" id="source" value="clipboard-check">
+<input style="top:150px" id="destination">
+<video style="position:absolute;top:210px" id="movie" muted playsinline></video>
+<audio id="sound" muted></audio>
+<script>
+const report = (name, value) => fetch("/event?" + encodeURIComponent(name + "=" + value));
+function playBoth() {
+    for (const media of [movie, sound]) {
+        media.addEventListener("seeked", () => {
+            if (media.currentTime >= 2) report(media.id, "seeked");
+        });
+        media.addEventListener("timeupdate", () => {
+            if (!media.paused && media.currentTime > 0 && media.currentTime < 2)
+                media.currentTime = 2.5;
+        });
+        media.src = "/seek.webm";
+        media.play().catch(error => report(media.id, error.name));
+    }
+}
+document.onfullscreenchange = () => report("media-full", document.fullscreenElement === movie);
+const from = document.getElementById("source");
+const to = document.getElementById("destination");
+from.onfocus = () => report("focus", "source");
+from.onselect = () => {
+    if (from.selectionStart === 0 && from.selectionEnd === from.value.length)
+        report("selection", "all");
+};
+from.oncopy = () => report("copy", "source");
+to.onfocus = () => report("focus", "destination");
+to.oninput = () => report("paste", to.value === from.defaultValue ? to.value : "mismatch");
+window.addEventListener("load", () => {
+    const socket = new WebSocket("ws://" + location.host + "/echo");
+    socket.onerror = () => report("error", "ws");
+    socket.onclose = e => report("close", e.code);
+    socket.onopen = () => { report("open", "ws"); socket.send("loopback"); };
+    socket.onmessage = event => { report("echo", event.data); socket.close(); };
+    report("compat-ready", "ready");
+});
+</script>

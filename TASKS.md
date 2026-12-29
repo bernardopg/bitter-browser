@@ -51,7 +51,6 @@ Status: one of the five words below, then what exists and what is missing.
 | [DEV-13](#dev-13--device-mode) | Device mode | P0 | M8 | Agent | Not started |
 | [DEV-14](#dev-14--request-editor) | Request editor | P0 | M8 | Agent | Not started |
 | [DEV-15](#dev-15--changes-and-overrides) | Changes and overrides | P1 | M8 | Agent | Not started |
-| [DEV-16](#dev-16--advanced-storage) | Advanced storage | P1 | M8 | Agent | Not started |
 | [DEV-17](#dev-17--performance-recording) | Performance recording | P1 | M8 | Agent | In progress |
 | [DEV-18](#dev-18--trace-viewer) | Trace viewer | P1 | M8 | Agent | Not started |
 | [DEV-19](#dev-19--test-recorder) | Test recorder | P2 | M8 | Agent | Not started |
@@ -178,19 +177,16 @@ least 5.04:1 in the light and the dark style (#179); tests in
 
 P0 · M5 · Depends: none · Agent
 
-**Status:** In progress. No product telemetry exists.
-`docs/security-logging.md` is a draft grounded in the code. Stored browser
-data is encrypted per profile with SQLCipher; the key is in the Secret
-Service, derived from a password or, by explicit choice, in a key file,
-with the unavailable, locked and lost-key cases tested. Keys never reach
-logs.
+**Status:** In progress. Browser traces use fixed event descriptions, counts and local connection numbers. The site build includes [the policy](docs/security-logging.md). Publication is pending.
 
-- [ ] **SEC-08.1 — Log audit.** Read every log call (`tracing`, standard
+- [x] **SEC-08.1 — Log audit.** Read every log call (`tracing`, standard
   error, the automation audit log) and classify what it can print. Remove
   or redact addresses, titles, cookie values, header values, file paths
   under the home directory and key material. *Done when* a test runs a
   browsing session at the most verbose level and finds none of the
   session's addresses, titles or secrets in the output.
+  *Verified 2026-12-28.* The daily smoke test checks the verbose output and the automation record against private markers. The audit test checks file permissions and refused connections.
+
 - [ ] **SEC-08.2 — Policy.** Finish `docs/security-logging.md`: what is
   logged at each level, where, for how long, and that nothing leaves the
   machine. *Done when* the "(draft)" is gone and the website publishes it.
@@ -209,8 +205,7 @@ logs.
 
 P0 · M5 · Depends: SEC-01, SEC-04, SEC-08 · Both
 
-**Status:** In progress. Private vulnerability reporting, `cargo audit`,
-CodeQL and dependency review run in CI (#5).
+**Status:** In progress. CI compares the threat model to compiled test names and smoke scenarios. Response targets, the drill and independent review remain open.
 
 - [ ] **SEC-09.1 — Procedure.** In `SECURITY.md` and
   `docs/ci-release.md`: supported versions, how a report is acknowledged
@@ -221,10 +216,12 @@ CodeQL and dependency review run in CI (#5).
   from a private report to a patch release on a fork or a draft release.
   *Done when* the record of the drill, with the time each step took, is
   in `release-checks/`.
-- [ ] **SEC-09.3 — Threat-model regression.** One table that maps every
+- [x] **SEC-09.3 — Threat-model regression.** One table that maps every
   row of the threat model to the tests that hold it, checked in CI so a
   renamed test breaks it. *Done when* no row is without a test or a named
   manual check.
+  *Verified 2026-12-28.* The compiled test list and smoke scenarios cover all 17 boundaries, including the manual network-process review. Removing the audit test from the list fails the check.
+
 - [ ] **SEC-09.4 — Independent review (owner).** A reviewer who did not
   write the code reviews the security-relevant parts. *Done when* the
   findings are tracked to closure.
@@ -250,13 +247,14 @@ runtime and WebKitGTK are updated by hand. No cadence or response target.
 
 P0 · M5 · Depends: SEC-08 · Both
 
-**Status:** In progress. `docs/diagnostics-incident.md` is a draft
-grounded in current behavior and `SECURITY.md`.
+**Status:** In progress. The diagnostics guide covers private capture and deletion. Rollback and owner response commitments remain open.
 
-- [ ] **OPS-04.1 — Diagnostics bundle.** What a person attaches to a bug
+- [x] **OPS-04.1 — Diagnostics bundle.** What a person attaches to a bug
   report: `bitter-ui --debug-info` plus a log at a chosen level, checked
   by SEC-08.1 to hold no browsing data. *Done when* the bug template asks
   for it and a test checks its content.
+  *Verified 2026-12-28.* The bug form asks for the four version lines and a reviewed log with level. See `engine_versions` and `private_diagnostics` in `scripts/daily-smoke.py`.
+
 - [ ] **OPS-04.2 — Rollback.** Go back from a release to the previous one
   on each channel with a profile that the newer version migrated: what
   works, what needs the backup. *Done when* the steps are in the document
@@ -284,19 +282,20 @@ website under `/docs/`. No support or triage policy.
 
 P0 · M5 · Depends: none · Both
 
-**Status:** In progress. YouTube playback and Media Source codecs were
-checked by hand (#15). The [compatibility
-matrix](docs/web-compatibility.md) records local evidence and manual
-scenarios. The smoke test exercises form submission and a 303 redirect.
+**Status:** In progress. The [compatibility matrix](docs/web-compatibility.md) records the local fixtures, API measurements and drop-down test. YouTube playback and Media Source codecs were checked by hand (#15). Real-site validation remains with the owner.
 
-- [ ] **UI-07.1 — Local fixtures.** Loopback fixtures for what has only
+- [x] **UI-07.1 — Local fixtures.** Loopback fixtures for what has only
   manual coverage and can be made local: audio and video playback with
   seek and full screen from local files, a sign-in pop-up flow with
   `postMessage`, storage, service workers, clipboard, WebSocket. *Done
   when* each has a browser test and a row in the matrix.
-- [ ] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
+  *Verified 2026-12-28.* Five consecutive X11 runs exercised media, seek, fullscreen, clipboard and WebSocket. The matrix also maps the sign-in, storage and worker scenarios.
+
+- [x] **UI-07.2 — Unsupported APIs.** A fixture page that probes common
   web APIs and a table of those WebKitGTK does not have. *Done when* the
   table is in the matrix with the engine version.
+  *Verified 2026-12-28.* The `web-apis.html` fixture reports 19 capabilities. See [the matrix](docs/web-compatibility.md) for the WebKitGTK 2.54.6 matrix.
+
 - [ ] **UI-07.3 — Real-site run (owner).** The manual column of the
   matrix, with test accounts, once per candidate. *Done when* every row
   has a dated result.
@@ -668,17 +667,6 @@ P1 · M8 · Depends: DEV-12.1 · Agent
 - [ ] **DEV-15.1 — Changes.** Compare, copy and revert CSS edits, including shorthand and important declarations. Verify a clean diff after revert.
 - [ ] **DEV-15.2 — Overrides.** Opt-in local CSS and script replacements survive reload only for the chosen origin. Test disable, removal and private mode isolation.
 
-### DEV-16 — Advanced storage
-
-P1 · M8 · Depends: DEV-06 · Agent
-
-**Status:** In progress. On 2026-12-18 the WebKit test
-`indexed_pages_are_bounded_and_reset_on_navigation` verified 26 large
-records, paging and navigation to an empty origin.
-
-- [x] **DEV-16.1 — IndexedDB.** Browse databases, stores and paged records read-only. Test empty data, large values and origin changes.
-- [ ] **DEV-16.2 — Cache and workers.** List cache entries and worker registrations. Verify refresh and clearing site data against two origins.
-
 ### DEV-17 — Performance recording
 
 P1 · M8 · Depends: DEV-08.1 · Agent
@@ -687,7 +675,7 @@ P1 · M8 · Depends: DEV-08.1 · Agent
 in that document interval, relative to its start. The dock shows the last
 100 retained entries. `native_picker_and_performance_range_share_the_dock`
 checks marks before and during the interval. Browser buffer limits and
-frame measurements remain to be verified. CPU and memory recording
+long capture bounds remain to be verified. CPU and memory recording
 continues until stopped. Both frontends aggregate five-second JavaScript
 batches across the whole recording. The 2026-12-18 memory run below
 covers the profiler, separately from the document timeline.
@@ -724,7 +712,9 @@ scripts/devtools-engine-check.sh`. The test checks that the recording is
 still active and that JavaScript samples arrived before stopping.
 
 - [ ] **DEV-17.1 — Capture.** Reuse start/stop measurements for a selectable time range, requests and paint markers. Verify timestamps and bounded memory on a long recording.
-- [ ] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.
+- [x] **DEV-17.2 — Engine capabilities.** Record which CPU, frame and heap data WebKitGTK exposes. Verify supported views or explicit Inspector fallbacks; never substitute resource bars for CPU samples.
+  *Verified 2026-12-28.* The profiler guide maps CPU, sampled JavaScript, heap and frame timing to the isolated engine test and the daily smoke probe on WebKitGTK 2.54.6.
+
 
 ### DEV-18 — Trace viewer
 
@@ -799,10 +789,12 @@ decisions across ports. An unused "Allow" for location, camera, microphone
 or the clipboard is forgotten after 90 days, each use renews it, and
 Preferences shows the days left.
 
-- [ ] **SEC-05.1 — Checklist (agent).** Steps for camera, microphone and
+- [x] **SEC-05.1 — Checklist (agent).** Steps for camera, microphone and
   screen sharing on a real device, native and Flatpak, Wayland and X11:
   ask, allow, deny, revoke, unplug during a call. *Done when* the
   checklist is in the release record template.
+  *Verified 2026-12-28.* The release record template and [the checklist](docs/device-checklist.md) cover three sources on all four package/display combinations.
+
 - [ ] **SEC-05.2 — Run it (owner).** *Done when* the result is recorded
   here with the date and environment.
 

@@ -1,5 +1,5 @@
 project('bitter-browser', 'rust',
-  version: '0.9.6',
+  version: '0.9.7',
   meson_version: '>= 0.59.0',
 )
 

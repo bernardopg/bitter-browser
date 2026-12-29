@@ -224,8 +224,8 @@ impl Browser {
         };
         match result {
             Ok(()) => Some(true),
-            Err(error) => {
-                tracing::warn!("Could not change the New Tab page: {error}");
+            Err(_error) => {
+                tracing::warn!("Could not change the New Tab page");
                 self.toast(crate::i18n::tr("The New Tab page could not be changed. Check disk space and profile permissions."));
                 Some(false)
             }
