@@ -7,6 +7,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On x86-64 processors without SSE4.1, avoid a WebKit crash in canvas
+  and WebAssembly code by disabling the DFG JIT and WebAssembly unless
+  explicitly configured. A notice explains the limitation (#247).
+
 ## [0.9.6] - 2026-12-24
 
 ### Security
