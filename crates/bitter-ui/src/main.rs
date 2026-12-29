@@ -86,10 +86,15 @@ fn main() -> gtk4::glib::ExitCode {
                 .ok()
         })
         .unwrap_or(tracing::level_filters::LevelFilter::INFO);
+    // stdout carries machine-readable replies, including --inspect-profile.
     tracing_subscriber::registry()
-        .with(tracing_subscriber::fmt::layer().with_filter(
-            tracing_subscriber::filter::Targets::new().with_target("bitter_ui", level),
-        ))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_filter(
+                    tracing_subscriber::filter::Targets::new().with_target("bitter_ui", level),
+                ),
+        )
         .init();
     for name in dropped {
         tracing::warn!("{name} was set and is ignored: pages always run in the sandbox");

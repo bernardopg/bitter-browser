@@ -1441,6 +1441,9 @@ def agent_automation(binary, directory, base, launcher):
     # display: input is made by script and GTK chooses the window's size.
     scripted_input = WAYLAND or bool(FLATPAK)
     page = f"{base}/agent-page"
+    # Exercise verbose profile inspection on native runs as well as Flatpak.
+    # Startup diagnostics must leave stdout usable as JSON.
+    browser.env["RUST_LOG"] = "trace"
     env["RUST_LOG"] = "trace"
     with browser.log.open("ab") as log:
         display = [] if WAYLAND else ["--headless"]
