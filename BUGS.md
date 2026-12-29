@@ -50,3 +50,13 @@ there, so the browser correctly reported a forbidden path. The test now
 owns both directories and exercises both cases in
 `typing_dragging_forms_and_uploads_work_by_script`. Browser behavior is
 unchanged.
+
+## UI-07.1 · Cold media startup delayed the compatibility page
+
+On 2026-12-29 the page rendered but never sent its ready event within
+20 seconds on a busy machine. Deferring only preload still blocked the
+load event. Assigning both sources on Play isolated the delay to the
+first seek, while GStreamer scanned plugins in the fresh profile.
+The smoke test allows 60 seconds for that seek and still requires the
+WebSocket echo, clipboard round trip, both seeks and fullscreen transitions.
+The X11 smoke run passed all five checks.

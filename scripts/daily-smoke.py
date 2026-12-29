@@ -2617,9 +2617,9 @@ def compatibility(binary, directory, base):
     browser = Browser(binary, directory, None)
     since = Fixture.event_mark()
 
-    def expect(name, value):
+    def expect(name, value, timeout=20):
         eventually(lambda: Fixture.event(name, since) == value,
-                   f"Missing {name}={value}", timeout=20)
+                   f"Missing {name}={value}", timeout=timeout)
 
     try:
         browser.start()
@@ -2632,7 +2632,8 @@ def compatibility(binary, directory, base):
         browser.key("ctrl+v")
         expect("paste", "clipboard-check")
         browser.click(270, 80)
-        expect("movie", "seeked")
+        # On a fresh profile the first play can scan every GStreamer plugin.
+        expect("movie", "seeked", timeout=60)
         expect("sound", "seeked")
         browser.click(270, 130)
         expect("media-full", "true")

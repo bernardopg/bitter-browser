@@ -6,8 +6,8 @@
 <button style="top:50px" onclick="movie.requestFullscreen()">Full screen</button>
 <input style="top:100px" id="source" value="clipboard-check">
 <input style="top:150px" id="destination">
-<video style="position:absolute;top:210px" id="movie" muted playsinline src="/seek.webm"></video>
-<audio id="sound" muted src="/seek.webm"></audio>
+<video style="position:absolute;top:210px" id="movie" muted playsinline></video>
+<audio id="sound" muted></audio>
 <script>
 const report = (name, value) => fetch("/event?" + encodeURIComponent(name + "=" + value));
 function playBoth() {
@@ -19,6 +19,7 @@ function playBoth() {
             if (!media.paused && media.currentTime > 0 && media.currentTime < 2)
                 media.currentTime = 2.5;
         });
+        media.src = "/seek.webm";
         media.play().catch(error => report(media.id, error.name));
     }
 }
