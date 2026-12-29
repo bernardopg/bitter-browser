@@ -183,6 +183,10 @@ XLIB.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
 XLIB.XKeysymToKeycode.restype = ctypes.c_ubyte
 XLIB.XFlush.argtypes = [ctypes.c_void_p]
 XLIB.XCloseDisplay.argtypes = [ctypes.c_void_p]
+XLIB.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+XLIB.XInternAtom.restype = ctypes.c_ulong
+XLIB.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+XLIB.XGetSelectionOwner.restype = ctypes.c_ulong
 XTST.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
 
 
@@ -2612,6 +2616,18 @@ def sandbox_refusal(binary, directory):
     return {"sandbox_refusal_explained": True}
 
 
+def wait_for_clipboard_owner():
+    """WebKit dispatches copy before GTK takes ownership of the X11 clipboard."""
+    display = XLIB.XOpenDisplay(None)
+    assert display, "Cannot open the X display"
+    try:
+        clipboard = XLIB.XInternAtom(display, b"CLIPBOARD", False)
+        eventually(lambda: XLIB.XGetSelectionOwner(display, clipboard),
+                   "Copy did not reach the X11 clipboard")
+    finally:
+        XLIB.XCloseDisplay(display)
+
+
 def compatibility(binary, directory, base):
     """Native media, clipboard and WebSocket checks on the private X display."""
     browser = Browser(binary, directory, None)
@@ -2626,10 +2642,17 @@ def compatibility(binary, directory, base):
         browser.enter(f"{base}/compatibility")
         expect("compat-ready", "ready")
         expect("echo", "loopback")
-        browser.click(270, 180)
-        browser.key("ctrl+a", "ctrl+c")
-        browser.click(270, 230)
-        browser.key("ctrl+v")
+        # Synchronize on the actual WebKit events across process boundaries.
+        browser.click(330, 180)
+        expect("focus", "source")
+        browser.plain_key(ord("a"), CONTROL_L)
+        expect("selection", "all")
+        browser.plain_key(ord("c"), CONTROL_L)
+        expect("copy", "source")
+        wait_for_clipboard_owner()
+        browser.click(330, 230)
+        expect("focus", "destination")
+        browser.plain_key(ord("v"), CONTROL_L)
         expect("paste", "clipboard-check")
         browser.click(270, 80)
         # On a fresh profile the first play can scan every GStreamer plugin.

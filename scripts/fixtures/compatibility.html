@@ -24,7 +24,16 @@ function playBoth() {
     }
 }
 document.onfullscreenchange = () => report("media-full", document.fullscreenElement === movie);
-destination.oninput = () => report("paste", destination.value);
+const from = document.getElementById("source");
+const to = document.getElementById("destination");
+from.onfocus = () => report("focus", "source");
+from.onselect = () => {
+    if (from.selectionStart === 0 && from.selectionEnd === from.value.length)
+        report("selection", "all");
+};
+from.oncopy = () => report("copy", "source");
+to.onfocus = () => report("focus", "destination");
+to.oninput = () => report("paste", to.value === from.defaultValue ? to.value : "mismatch");
 window.addEventListener("load", () => {
     const socket = new WebSocket("ws://" + location.host + "/echo");
     socket.onerror = () => report("error", "ws");

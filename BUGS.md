@@ -61,6 +61,17 @@ The smoke test allows 60 seconds for that seek and still requires the
 WebSocket echo, clipboard round trip, both seeks and fullscreen transitions.
 The X11 smoke run passed all five checks.
 
+## UI-07.1 · Clipboard smoke test missed the pasted value
+
+On 2026-12-29 [X11 integration on #266](https://github.com/bernardopg/bitter-browser/actions/runs/52605135402/job/162781217524)
+timed out waiting for the pasted text on WebKitGTK 2.52.6. The harness
+sent the entire sequence without checking focus, selection or copy.
+The log did not distinguish which step failed. The harness now waits for
+each page event and for X11 clipboard ownership before pasting with XTest.
+Only the expected fixture text or a mismatch marker reaches the server.
+Six fresh-profile runs passed on WebKitGTK 2.54.6. Omitting Ctrl+C in a
+negative control stopped at the copy check before the paste shortcut.
+
 ## DEV-04.6 · Hidden Network panel retained cleared requests
 
 On 2026-12-29 [CI on #249](https://github.com/bernardopg/bitter-browser/actions/runs/52602657421/job/162772429830)
