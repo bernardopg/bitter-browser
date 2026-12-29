@@ -7,7 +7,7 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.9.7] - 2026-12-28
+## [0.9.7] - 2026-12-29
 
 ### Added
 

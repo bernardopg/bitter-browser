@@ -110,7 +110,7 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
-    <release version="0.9.7" date="2026-12-28">
+    <release version="0.9.7" date="2026-12-29">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.7</url>
       <description>
         <p>On older x86-64 processors without SSE4.1, the browser prevents a WebKit crash by turning off WebAssembly and the DFG JIT by default. Sites that require WebAssembly may not work.</p>

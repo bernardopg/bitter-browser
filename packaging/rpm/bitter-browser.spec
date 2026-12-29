@@ -108,7 +108,7 @@ if [ "$1" = 0 ]; then rm -f %{_sysconfdir}/zypp/repos.d/bitter-browser.repo; fi
 %{_mandir}/man1/bitter-cli.1*
 
 %changelog
-* Mon Dec 28 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.7-1
+* Tue Dec 29 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.7-1
 - Support older x86-64 CPUs, keep both profile choices visible and inspect offline site data
 
 * Thu Dec 24 2026 Bitter Browser Contributors <bernardopg@users.noreply.github.com> - 0.9.6-1
