@@ -94,3 +94,17 @@ response text when the details pane was closed. The dock now refreshes
 Network immediately on clear, discards hidden response data and rejects
 late callbacks for the previous selection. The two enhanced tests failed
 before their respective fixes and passed on both X11 and Wayland.
+
+## SEC-08.1 · A busy Agent profile lost its retry signal
+
+On 2026-12-29 [X11 integration](https://github.com/bernardopg/bitter-browser/actions/runs/52607320712/job/162788712967)
+failed when a fresh Agent session started immediately after sign-in
+transfer. The previous browser can still hold the profile lock while
+shutting down. Redacting the startup error also removed the signal used
+by the launcher's bounded retry.
+
+Two headless browsers with separate control directories and one disposable
+profile reproduced the missing signal. The second now emits the launcher's
+fixed message for `ProfileError::InUse` without the profile path. Other
+startup errors do not trigger a retry. The daily smoke test checks the
+real failure, and the launcher test covers retry and timeout.

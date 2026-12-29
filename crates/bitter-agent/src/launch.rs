@@ -51,7 +51,7 @@ pub struct Launch<'a> {
 
 /// What a browser says when another one has its profile open
 /// (`bitter_core::paths::ProfileError::InUse`).
-const PROFILE_IN_USE: &str = "This profile is already open.";
+pub const PROFILE_IN_USE: &str = "This profile is already open.";
 
 /// Connects to the running browser, or starts one and connects to it.
 /// Returns the connection and whether a browser was started.

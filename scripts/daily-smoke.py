@@ -1546,6 +1546,16 @@ def agent_automation(binary, directory, base, launcher):
         eventually(ready, "The browser did not open its control socket", timeout=40)
         assert stat.S_IMODE((control / "agent.token").stat().st_mode) == 0o600
         assert stat.S_IMODE(control.stat().st_mode) == 0o700
+        if not FLATPAK and not WAYLAND:
+            # A fresh control directory still points to the same locked profile.
+            # Keep the retry signal independent of locale and the profile path.
+            busy = subprocess.run([*browser.program, "--automation", "--headless"],
+                                  env=env | {"BITTER_AGENT_DIR": str(directory / "other-control")},
+                                  text=True, capture_output=True, timeout=30)
+            assert busy.returncode == 1
+            assert "bitter-ui: This profile is already open." in busy.stderr.splitlines()
+            assert "automation/default" not in busy.stderr + busy.stdout
+            results["profile_lock_reported"] = True
         _, refused = connect("0" * 64)
         assert refused["error"]["data"]["kind"] == "unauthorized", refused
         call, hello = connect((control / "agent.token").read_text())

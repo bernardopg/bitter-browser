@@ -763,6 +763,13 @@ impl Session {
         let paths = match self.roots.open(id) {
             Ok(paths) => paths,
             Err(error) => {
+                // The launcher retries only this failure while the previous
+                // session is closing. The localized detail includes the path.
+                if self.automation.borrow().is_some()
+                    && matches!(error, bitter_core::paths::ProfileError::InUse(_))
+                {
+                    eprintln!("bitter-ui: {}", bitter_agent::launch::PROFILE_IN_USE);
+                }
                 return self.fail(
                     crate::i18n::tr("Browser profile unavailable"),
                     &error.to_string(),
