@@ -1,6 +1,7 @@
 //! The windows shown before a profile is open: asking for its password,
 //! and choosing how a new profile is protected when there is no keyring.
 
+use bitter_core::vault::MIN_PASSWORD_CHARS;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -32,7 +33,7 @@ fn shell(
     icon: &str,
     title: &str,
     description: &str,
-) -> (adw::ApplicationWindow, gtk4::Box) {
+) -> (adw::ApplicationWindow, gtk4::Box, adw::ToolbarView) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Bitter Browser")
@@ -42,7 +43,6 @@ fn shell(
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     let page = adw::StatusPage::builder()
-        .icon_name(icon)
         .title(gtk4::glib::markup_escape_text(title))
         .description(gtk4::glib::markup_escape_text(description))
         .css_classes(["compact"])
@@ -53,6 +53,9 @@ fn shell(
         .halign(gtk4::Align::Center)
         .width_request(320)
         .build();
+    if !icon.is_empty() {
+        page.set_icon_name(Some(icon));
+    }
     page.set_child(Some(&content));
     let scroll = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -60,7 +63,7 @@ fn shell(
         .build();
     view.set_content(Some(&scroll));
     window.set_content(Some(&view));
-    (window, content)
+    (window, content, view)
 }
 
 fn error_label() -> gtk4::Label {
@@ -103,7 +106,7 @@ pub fn ask_password(
     open: impl Fn(&str) -> Result<(), String> + 'static,
     cancel: impl Fn() + 'static,
 ) -> Gate {
-    let (window, content) = shell(
+    let (window, content, _) = shell(
         app,
         "dialog-password-symbolic",
         &crate::i18n::tr("Unlock “{profile}”").replace("{profile}", profile),
@@ -182,9 +185,9 @@ pub fn choose_protection(
     apply: impl Fn(Choice) -> Result<(), String> + 'static,
     cancel: impl Fn() + 'static,
 ) -> Gate {
-    let (window, content) = shell(
+    let (window, content, view) = shell(
         app,
-        "channel-secure-symbolic",
+        "",
         &crate::i18n::tr("Protect “{profile}”").replace("{profile}", profile),
         crate::i18n::tr(
             "No system keyring is available to keep this profile's key. Choose a password: it encrypts the profile's history, bookmarks, settings and tabs, and is asked each time the profile is opened. It cannot be recovered if you forget it.",
@@ -215,9 +218,36 @@ pub fn choose_protection(
         .halign(gtk4::Align::Center)
         .build();
     content.append(&fields);
+    let hint = gtk4::Label::new(Some(crate::i18n::tr("Use at least 8 characters.")));
+    hint.add_css_class("caption");
     content.append(&error);
-    content.append(&submit);
-    content.append(&key_file);
+    // Keep both choices reachable even when an error or a large font
+    // makes the form scroll. The unlock window keeps its original size.
+    window.set_default_height(620);
+    let actions = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    actions.set_margin_top(6);
+    actions.set_margin_bottom(12);
+    actions.append(&hint);
+    actions.append(&submit);
+    actions.append(&key_file);
+    view.add_bottom_bar(&actions);
+    submit.set_sensitive(false);
+    let weak_submit = submit.downgrade();
+    let weak_error = error.downgrade();
+    password.connect_changed(move |entry| {
+        if let Some(button) = weak_submit.upgrade() {
+            button.set_sensitive(entry.text().chars().count() >= MIN_PASSWORD_CHARS);
+        }
+        if let Some(label) = weak_error.upgrade() {
+            label.set_visible(false);
+        }
+    });
+    let weak_error = error.downgrade();
+    repeat.connect_changed(move |_| {
+        if let Some(label) = weak_error.upgrade() {
+            label.set_visible(false);
+        }
+    });
     let answered = Rc::new(Cell::new(false));
     on_cancel(&window, &answered, cancel);
     let apply = Rc::new(apply);
@@ -254,6 +284,11 @@ pub fn choose_protection(
             else {
                 return;
             };
+            // Enter on the repeat row can bypass an insensitive button.
+            if password.text().chars().count() < MIN_PASSWORD_CHARS {
+                show_error(&error, crate::i18n::tr("Use at least 8 characters."));
+                return;
+            }
             if password.text() != repeat.text() {
                 show_error(&error, crate::i18n::tr("The two passwords are different."));
                 return;
@@ -356,6 +391,12 @@ mod tests {
             || panic!("not cancelled"),
         );
         let repeat = gate.repeat.clone().unwrap();
+        crate::test_support::settle();
+        assert!(!gate.submit.is_sensitive());
+        gate.password.set_text("ééééééé");
+        assert!(!gate.submit.is_sensitive());
+        gate.password.set_text("éééééééé");
+        assert!(gate.submit.is_sensitive());
         gate.password.set_text("a long password");
         repeat.set_text("another password");
         gate.submit.emit_clicked();
@@ -364,8 +405,29 @@ mod tests {
 
         gate.password.set_text("short");
         repeat.set_text("short");
-        gate.submit.emit_clicked();
+        assert!(!gate.submit.is_sensitive());
+        repeat.emit_by_name::<()>("entry-activated", &[]);
+        assert!(choices.borrow().is_empty());
         assert_eq!(gate.error.label(), "Use at least 8 characters.");
+        // Wayland can deliver the initial configure after the main context
+        // first goes idle. Require real allocations for both choices together.
+        let buttons = [&gate.submit, gate.key_file.as_ref().unwrap()];
+        let fits = || {
+            buttons.iter().all(|button| {
+                button.is_mapped()
+                    && button.compute_bounds(&gate.window).is_some_and(|bounds| {
+                        bounds.height() > 0.0
+                            && bounds.y() >= 0.0
+                            && bounds.y() + bounds.height() <= gate.window.height() as f32
+                    })
+            })
+        };
+        assert!(
+            crate::test_support::wait_until(std::time::Duration::from_secs(5), fits),
+            "window height {}, protection choices {:?}",
+            gate.window.height(),
+            buttons.map(|button| button.compute_bounds(&gate.window))
+        );
         assert!(gate.window.is_visible());
 
         gate.password.set_text("a long password");
@@ -375,10 +437,7 @@ mod tests {
         assert!(!gate.window.is_visible());
         assert_eq!(
             *choices.borrow(),
-            [
-                Choice::Password("short".into()),
-                Choice::Password("a long password".into())
-            ]
+            [Choice::Password("a long password".into())]
         );
 
         // The key file is the explicit, unprotected alternative.
