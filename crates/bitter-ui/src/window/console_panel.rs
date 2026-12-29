@@ -1094,8 +1094,8 @@ pub(super) fn console_panel(view: &Rc<TabView>, log: &Rc<AgentLog>) -> (gtk4::Bo
                 "console.txt",
                 console.written(),
                 |result| match result {
-                    Ok(path) => tracing::info!("Console saved to {}", path.display()),
-                    Err(error) => tracing::warn!("Could not save the console: {error}"),
+                    Ok(_path) => tracing::info!("Console saved"),
+                    Err(_error) => tracing::warn!("Could not save the console"),
                 },
             );
         }

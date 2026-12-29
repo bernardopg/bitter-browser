@@ -889,9 +889,9 @@ impl Browser {
         let weak = Rc::downgrade(self);
         stack.connect_visible_child_name_notify(move |stack| {
             if let (Some(browser), Some(name)) = (weak.upgrade(), stack.visible_child_name())
-                && let Err(error) = browser.inspector_layout.borrow_mut().set_panel(&name)
+                && let Err(_error) = browser.inspector_layout.borrow_mut().set_panel(&name)
             {
-                tracing::warn!("Could not save the panel shown last: {error}");
+                tracing::warn!("Could not save the panel shown last");
             }
         });
         // Asked for by its command: kept as the panel shown last.

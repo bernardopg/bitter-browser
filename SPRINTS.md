@@ -57,7 +57,7 @@ Wayland and the localization design.**
 
 **Sprint 8 — 2027-02-01 to 2027-02-07 — M5: logs, response, updates.**
 
-- [ ] SEC-08.1 — Log audit.
+- [x] SEC-08.1 —  Log audit. Verified locally 2026-12-28.
 - [ ] SEC-08.2 — Logging policy.
 - [ ] SEC-09.1 — Vulnerability procedure.
 - [ ] SEC-09.3 — Threat-model regression table.
@@ -75,8 +75,8 @@ candidate.**
 - [ ] SEC-09.2 — Drill of the vulnerability procedure.
 - [ ] UI-07.1 — Local compatibility fixtures.
 - [ ] UI-07.2 — Unsupported APIs.
-- [ ] SEC-05.1 and DIST-04.1 — The owner's checklists and the per-desktop
-  test.
+- [ ] SEC-05.1 — Device permission checklist.
+- [ ] DIST-04.1 — Per-desktop test.
 - [ ] PRD-04.1 — Gates up to date.
 - [ ] Release 0.11.0 as the candidate; PRD-04.2 — candidate run. M5
   review.
@@ -145,7 +145,9 @@ candidate.**
 - [x] DEV-12.2 — Color editor. 2026-12-17: `color_editor_samples_visible_page_and_keeps_alpha`.
 - [ ] DEV-12.3, DEV-13, DEV-14 — States, devices and requests.
 - [x] DEV-16.1 — IndexedDB. 2026-12-18, `indexed_pages_are_bounded_and_reset_on_navigation`.
-- [ ] DEV-15, DEV-16.2, DEV-17 and DEV-18 — Changes, cache, workers, performance and traces.
+- [ ] DEV-16.2 — Cache and worker inspection.
+- [ ] DEV-17.2 — Engine capabilities.
+- [ ] DEV-15, DEV-17.1 and DEV-18 — Changes, performance and traces.
 - [ ] DEV-19 and DEV-20 — Test generation and MCP diagnostics.
 
 ## Finished

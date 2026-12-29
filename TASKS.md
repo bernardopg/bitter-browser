@@ -178,19 +178,16 @@ least 5.04:1 in the light and the dark style (#179); tests in
 
 P0 · M5 · Depends: none · Agent
 
-**Status:** In progress. No product telemetry exists.
-`docs/security-logging.md` is a draft grounded in the code. Stored browser
-data is encrypted per profile with SQLCipher; the key is in the Secret
-Service, derived from a password or, by explicit choice, in a key file,
-with the unavailable, locked and lost-key cases tested. Keys never reach
-logs.
+**Status:** In progress. Browser traces use fixed event descriptions, counts and local connection numbers. The policy still needs publication.
 
-- [ ] **SEC-08.1 — Log audit.** Read every log call (`tracing`, standard
+- [x] **SEC-08.1 — Log audit.** Read every log call (`tracing`, standard
   error, the automation audit log) and classify what it can print. Remove
   or redact addresses, titles, cookie values, header values, file paths
   under the home directory and key material. *Done when* a test runs a
   browsing session at the most verbose level and finds none of the
   session's addresses, titles or secrets in the output.
+  *Verified 2026-12-28.* The daily smoke test checks the verbose output and the automation record against private markers. The audit test checks file permissions and refused connections.
+
 - [ ] **SEC-08.2 — Policy.** Finish `docs/security-logging.md`: what is
   logged at each level, where, for how long, and that nothing leaves the
   machine. *Done when* the "(draft)" is gone and the website publishes it.

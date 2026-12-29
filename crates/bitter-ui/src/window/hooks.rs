@@ -33,7 +33,7 @@ impl Browser {
         let done: Box<dyn FnOnce(Result<(), String>)> = Box::new(move |result| {
             match &result {
                 Ok(()) => tracing::info!("Browsing data cleared"),
-                Err(error) => tracing::warn!("Some browsing data could not be cleared: {error}"),
+                Err(_error) => tracing::warn!("Some browsing data could not be cleared"),
             }
             done(result);
         });
@@ -53,7 +53,7 @@ impl Browser {
         };
         if request.history {
             if let Err(failure) = self.history.clear_since(request.since) {
-                tracing::warn!("Could not clear history: {failure}");
+                tracing::warn!("Could not clear history");
                 error.get_or_insert(failure.to_string());
             }
             // The icon database keeps the address of every page with an

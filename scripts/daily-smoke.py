@@ -1441,6 +1441,10 @@ def agent_automation(binary, directory, base, launcher):
     # display: input is made by script and GTK chooses the window's size.
     scripted_input = WAYLAND or bool(FLATPAK)
     page = f"{base}/agent-page"
+    # Exercise verbose profile inspection on native runs as well as Flatpak.
+    # Startup diagnostics must leave stdout usable as JSON.
+    browser.env["RUST_LOG"] = "trace"
+    env["RUST_LOG"] = "trace"
     with browser.log.open("ab") as log:
         display = [] if WAYLAND else ["--headless"]
         process = subprocess.Popen([*browser.program, "--automation", *display, "--automation-timezone", "Asia/Tokyo"],
@@ -1465,7 +1469,7 @@ def agent_automation(binary, directory, base, launcher):
             assert line, f"The browser closed the connection during {method}"
             return json.loads(line)
 
-        hello = call("session.hello", token=token, client="smoke", protocol=1)
+        hello = call("session.hello", token=token, client="ClientSecret8472", protocol=1)
         return call, hello
 
     results = {}
@@ -1483,6 +1487,7 @@ def agent_automation(binary, directory, base, launcher):
             assert "result" in answer, (method, answer)
             return answer["result"]
 
+        session_secret = (control / "agent.token").read_text().strip()
         landed = result("page.navigate", url=page)
         assert (landed["url"], landed["title"]) == (page, "Agent-Page"), landed
         snapshot = result("page.snapshot")["snapshot"]
@@ -1549,6 +1554,11 @@ def agent_automation(binary, directory, base, launcher):
         assert mocked["reach"] == "every request", mocked
         assert result("page.evaluate", script="fetch('/api/thing').then(r => r.json())")["value"] == {"ok": True}
         result("network.mock", clear=True)
+        result("page.evaluate", script="""(() => {
+            document.cookie = 'privacy=CookieMarker382;path=/';
+            return fetch('/privacy-check', {headers: {'X-Check': 'HeaderMarker629'}})
+                .then(() => {document.cookie = 'privacy=;path=/;max-age=0'; return true;});
+        })()""")
         result("cookies.set", url=page, name="smoke", value="1")
         assert result("page.evaluate", script="document.cookie")["value"] == "smoke=1"
         assert result("cookies.clear")["deleted"] == 1
@@ -1783,6 +1793,14 @@ def agent_automation(binary, directory, base, launcher):
         assert "\tpage.navigate\tok\n" in record and "\tbrowser.quit\tok\n" in record, record[-400:]
         assert base not in record and (control / "agent-audit.log").stat().st_mode & 0o777 == 0o600
         assert "panicked" not in browser.log.read_text(), browser.log.read_text()
+        if not FLATPAK:
+            output = browser.log.read_text()
+            assert "Startup:" in output, "Verbose logging was not exercised"
+            for marker in (base, "Agent-Page", "ClientSecret8472", session_secret,
+                           "Local browsing fixture", str(control), "careful",
+                           "CookieMarker382", "HeaderMarker629"):
+                assert marker and marker not in output and marker not in record, "Private log content"
+            results["private_diagnostics"] = True
         results["quit_removes_the_socket"] = True
     finally:
         if FLATPAK:

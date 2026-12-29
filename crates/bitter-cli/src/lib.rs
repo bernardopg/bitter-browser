@@ -178,7 +178,7 @@ where
                         "{}",
                         tr("Could not launch {path}: {error}")
                             .replace("{error}", &error.to_string())
-                            .replace("{path}", &binary.to_string_lossy())
+                            .replace("{path}", "bitter-ui")
                     );
                     1
                 }

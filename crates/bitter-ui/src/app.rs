@@ -117,10 +117,7 @@ impl Roots {
             match std::fs::remove_dir_all(place) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => tracing::warn!(
-                    "Could not remove the temporary profile in {}: {error}",
-                    place.display()
-                ),
+                Err(_error) => tracing::warn!("Could not remove the temporary profile"),
             }
         }
     }
@@ -350,7 +347,7 @@ impl Session {
 
     fn fail(&self, heading: &str, detail: &str) {
         self.failed.set(true);
-        tracing::error!("{heading}: {detail}");
+        tracing::error!("Browser startup failed");
         #[cfg(test)]
         self.failures
             .borrow_mut()
@@ -358,7 +355,7 @@ impl Session {
         if self.automation.borrow().is_some() {
             // Nobody watches this session: say why and end, instead of
             // showing a window that waits for a person.
-            eprintln!("bitter-ui: {heading}: {detail}");
+            eprintln!("bitter-ui: {heading}");
             return;
         }
         startup_error(&self.app, heading, detail);
@@ -370,6 +367,13 @@ impl Session {
         // page: say why instead, before any profile is opened.
         if let Err(reason) = crate::sandbox::preflight() {
             let (heading, text) = crate::sandbox::explanation(&reason);
+            if self.automation.borrow().is_some() {
+                // This is the pre-profile sandbox diagnostic, not a
+                // profile error (which can contain private file names).
+                eprintln!("bitter-ui: {heading}: {text}");
+                self.failed.set(true);
+                return;
+            }
             return self.fail(heading, &text);
         }
         if self.registry.borrow().is_none() {
@@ -397,10 +401,10 @@ impl Session {
             }
         }
         // The caches of profiles that an earlier browser removed.
-        for error in
+        for _error in
             Profile::remove_set_aside_at(&self.roots.config, &self.roots.data, &self.roots.cache)
         {
-            tracing::warn!("Could not finish removing a profile: {error}");
+            tracing::warn!("Could not finish removing a profile");
         }
         let mut requested = self.requested.borrow_mut().take();
         let granted_profile = self
@@ -595,8 +599,8 @@ impl Session {
                 Ok(state) => write_private(&file, &format!("{state:#}\n")),
                 Err(error) => Err(error.message),
             };
-            if let Err(reason) = written {
-                tracing::warn!("The sign-ins could not be shared: {reason}");
+            if let Err(_reason) = written {
+                tracing::warn!("The sign-ins could not be shared");
                 let _ = std::fs::write(&refused, "");
                 if let Some(session) = session.upgrade() {
                     session.notify(crate::i18n::tr("Your sign-ins could not be shared."));
@@ -919,8 +923,8 @@ impl Session {
                 registry.set_protection(&entry.id, protection),
                 registry.set_last_used(&entry.id),
             ] {
-                if let Err(error) = result {
-                    tracing::warn!("Could not update the list of profiles: {error}");
+                if let Err(_error) = result {
+                    tracing::warn!("Could not update the list of profiles");
                 }
             }
         }
@@ -937,8 +941,8 @@ impl Session {
                     flatpak_cache.as_deref(),
                 ),
             )
-            .map_err(|reason| {
-                tracing::warn!("Network rules will reach page scripts only: {reason}");
+            .map_err(|_reason| {
+                tracing::warn!("Network rules will reach page scripts only");
             })
             .ok()
         });
@@ -951,12 +955,12 @@ impl Session {
             .borrow()
             .as_ref()
             .is_some_and(|automation| automation.profile.is_none())
-            && let Err(error) = bitter_core::session::save_to(
+            && let Err(_error) = bitter_core::session::save_to(
                 &unlocked.data.store("session.json"),
                 bitter_core::session::Session::default(),
             )
         {
-            tracing::warn!("The tabs of the last automated run could not be dropped: {error}");
+            tracing::warn!("The tabs of the last automated run could not be dropped");
         }
         let host: Rc<dyn ProfileHost> = Rc::new(Host(Rc::downgrade(self)));
         let window = BitterWindow::new(
@@ -1090,9 +1094,9 @@ impl Session {
                 // The old key must not open anything any more.
                 if was == Some(Protection::Keyring)
                     && protection != Protection::Keyring
-                    && let Err(error) = self.keys.keyring_delete(&entry.id)
+                    && let Err(_error) = self.keys.keyring_delete(&entry.id)
                 {
-                    tracing::warn!("Could not remove the old key from the keyring: {error}");
+                    tracing::warn!("Could not remove the old key from the keyring");
                 }
                 if was == Some(Protection::KeyFile) && protection != Protection::KeyFile {
                     let _ = std::fs::remove_file(paths.key_file());
@@ -1107,8 +1111,8 @@ impl Session {
                 };
                 (new, protection, message.to_owned())
             }
-            Err(error) => {
-                tracing::error!("Could not change the profile key: {error}");
+            Err(_error) => {
+                tracing::error!("Could not change the profile key");
                 if protection == Protection::Keyring {
                     // The new key was stored for nothing.
                     let _ = self.keys.keyring_delete(&entry.id);
@@ -1234,8 +1238,8 @@ impl ProfileHost for Host {
             id,
         )
         .map_err(|error| error.to_string())?;
-        if let Err(error) = session.keys.keyring_delete(id) {
-            tracing::warn!("Could not remove the profile's key from the keyring: {error}");
+        if let Err(_error) = session.keys.keyring_delete(id) {
+            tracing::warn!("Could not remove the profile's key from the keyring");
         }
         session
             .registry
@@ -1258,7 +1262,7 @@ impl ProfileHost for Host {
                 match Profile::remove_data_written_again_at(&session.roots.data, &id) {
                     Ok(true) => tracing::info!("Removed data written after a profile was removed"),
                     Ok(false) => {}
-                    Err(error) => tracing::warn!("Could not remove a profile's data: {error}"),
+                    Err(_error) => tracing::warn!("Could not remove a profile's data"),
                 }
             });
         }
@@ -1489,8 +1493,8 @@ impl BitterApp {
                         );
                         glib::ExitCode::from(3)
                     }
-                    Err(error) => {
-                        eprintln!("bitter-ui: The browser could not be reached: {error}");
+                    Err(_error) => {
+                        eprintln!("bitter-ui: The browser could not be reached");
                         glib::ExitCode::from(3)
                     }
                 });
@@ -1510,8 +1514,8 @@ impl BitterApp {
                         );
                         glib::ExitCode::from(3)
                     }
-                    Err(error) => {
-                        eprintln!("bitter-ui: The browser could not be reached: {error}");
+                    Err(_error) => {
+                        eprintln!("bitter-ui: The browser could not be reached");
                         glib::ExitCode::from(3)
                     }
                 });
@@ -1636,7 +1640,7 @@ impl BitterApp {
                         Ok(roots) => roots,
                         Err(detail) => {
                             failure.set(true);
-                            tracing::error!("Browser profile unavailable: {detail}");
+                            tracing::error!("Browser profile unavailable");
                             return startup_error(
                                 app,
                                 crate::i18n::tr("Browser profile unavailable"),

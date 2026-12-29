@@ -84,7 +84,7 @@ impl Shared {
             let _ = (self.handler)(Call::TabClose { tab: tab.clone() }).await;
         }
         if !context.tabs().is_empty() {
-            self.audit.note(name, "context", "ended: its tabs closed");
+            self.audit.note(0, "context", "ended: its tabs closed");
         }
     }
 
@@ -211,8 +211,8 @@ impl Server {
             });
             let serving = shared.clone();
             let task = glib::spawn_future_local(async move {
-                if let Err(reason) = serve(&connection, &serving, id).await {
-                    tracing::debug!("An automation connection ended: {reason}");
+                if let Err(_reason) = serve(&connection, &serving, id).await {
+                    tracing::debug!("An automation connection ended");
                 }
                 let _ = connection.close(gio::Cancellable::NONE);
                 let context = {
@@ -243,7 +243,7 @@ impl Server {
             true
         });
         service.start();
-        tracing::info!("Automation is on: listening on {}", socket.display());
+        tracing::info!("Automation is listening");
         Ok(Self {
             service,
             directory: directory.to_owned(),
@@ -323,7 +323,7 @@ pub const AUDIT_NAME: &str = "agent-audit.log";
 const AUDIT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The record of what clients did: one line for each connection and each
-/// call, with the time, the client's name, the method and how it ended.
+/// call, with the time, a local connection number, the method and how it ended.
 /// Never parameters or results: they hold addresses, typed text and page
 /// content.
 struct Audit {
@@ -340,7 +340,7 @@ impl Audit {
             .create(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|error| tracing::warn!("The automation record cannot be written: {error}"))
+            .map_err(|_error| tracing::warn!("The automation record cannot be written"))
             .ok();
         Self {
             path,
@@ -348,9 +348,8 @@ impl Audit {
         }
     }
 
-    /// Adds a line. A name is the client's own word: it is kept to what
-    /// cannot break a line or pass for another field.
-    fn note(&self, client: &str, what: &str, outcome: &str) {
+    /// Never persist a client-supplied name, even for refused connections.
+    fn note(&self, id: u64, what: &str, outcome: &str) {
         use std::io::Write;
         let mut slot = self.file.borrow_mut();
         let Some(file) = slot.as_mut() else {
@@ -370,15 +369,10 @@ impl Audit {
         let Some(file) = slot.as_mut() else {
             return;
         };
-        let name: String = client
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
-            .take(64)
-            .collect();
         let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        let _ = writeln!(file, "{seconds}\t{name}\t{what}\t{outcome}");
+        let _ = writeln!(file, "{seconds}\t{id}\t{what}\t{outcome}");
     }
 }
 
@@ -483,7 +477,7 @@ async fn answer_or_leave(
 /// Answers the requests of one connection, one after the other.
 async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> Result<(), String> {
     if !same_user(connection) {
-        shared.audit.note("", "connection", "refused: another user");
+        shared.audit.note(id, "connection", "refused: another user");
         return Err("the client runs as another user".to_owned());
     }
     let (inbox, reader) = Inbox::read(connection.input_stream());
@@ -577,7 +571,7 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                     );
                     shared
                         .audit
-                        .note(&name, "session.hello", "refused: wrong token");
+                        .note(id, "session.hello", "refused: wrong token");
                     send(connection, Some(request.id), &Err(error)).await?;
                     return Err("a client gave a wrong token".to_owned());
                 }
@@ -593,9 +587,9 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
                 } else if let Some(busy) = shared.refusal(id, exclusive) {
                     Err(busy)
                 } else {
-                    tracing::info!("Automation client connected: {name}");
+                    tracing::info!("Automation client connected");
                     shared.audit.note(
-                        &name,
+                        id,
                         "session.hello",
                         if exclusive { "ok, exclusive" } else { "ok" },
                     );
@@ -633,25 +627,20 @@ async fn serve(connection: &gio::SocketConnection, shared: &Shared, id: u64) -> 
             Ok(call) => {
                 // The record of what a client did holds the method only:
                 // never addresses, text or page content.
-                tracing::info!(
-                    "Automation call {} from {}",
-                    request.method,
-                    client.as_deref().unwrap_or("")
-                );
+                tracing::info!("Automation call {} on connection {id}", request.method);
                 let info = matches!(call, Call::Info);
                 let quitting = matches!(call, Call::Quit);
-                let name = client.as_deref().unwrap_or("");
                 let Some(mut outcome) = answer_or_leave(&inbox, (shared.handler)(call)).await
                 else {
                     // Nobody waits for the answer: what the call was
                     // doing stops here.
                     shared
                         .audit
-                        .note(name, &request.method, "given up: the client left");
+                        .note(id, &request.method, "given up: the client left");
                     return Err("the client left during a call".to_owned());
                 };
                 shared.audit.note(
-                    name,
+                    id,
                     &request.method,
                     match &outcome {
                         Ok(_) => "ok",
@@ -1254,7 +1243,7 @@ mod tests {
         );
         let file = directory.join(AUDIT_NAME);
         assert!(wait_until(WAIT, || {
-            std::fs::read_to_string(&file).is_ok_and(|text| text.contains("intruder"))
+            std::fs::read_to_string(&file).is_ok_and(|text| text.contains("refused: wrong token"))
         }));
         let text = std::fs::read_to_string(&file).unwrap();
         let lines: Vec<Vec<&str>> = text
@@ -1264,10 +1253,10 @@ mod tests {
         assert_eq!(
             lines,
             [
-                vec!["myscriptx", "session.hello", "ok"],
-                vec!["myscriptx", "page.navigate", "ok"],
-                vec!["myscriptx", "tabs.close", "no_such_tab"],
-                vec!["intruder", "session.hello", "refused: wrong token"],
+                vec!["1", "session.hello", "ok"],
+                vec!["1", "page.navigate", "ok"],
+                vec!["1", "tabs.close", "no_such_tab"],
+                vec!["2", "session.hello", "refused: wrong token"],
             ]
         );
         // Each line starts with its time, and nothing a client sent is in

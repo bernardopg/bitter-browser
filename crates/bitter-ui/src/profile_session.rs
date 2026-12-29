@@ -366,8 +366,8 @@ pub fn unlock(paths: &Profile, entry: &ProfileEntry, key: Key) -> Result<Unlocke
     } else {
         Report::default()
     };
-    for problem in &migration.problems {
-        tracing::warn!("A file of an earlier version could not be moved: {problem}");
+    for _problem in &migration.problems {
+        tracing::warn!("A file of an earlier version could not be moved");
     }
     let history = History::open_at(&history_db, Some(&key)).map_err(database_error)?;
     let bookmarks = Bookmarks::open_at(&bookmarks_db, Some(&key)).map_err(database_error)?;
@@ -408,8 +408,8 @@ pub fn rekey_profile(paths: &Profile, old: &Key, new: &Key) -> Result<(), String
         }
         if let Err(error) = rekey_database(database, old, new) {
             for changed in done {
-                if let Err(undo) = rekey_database(changed, new, old) {
-                    tracing::error!("Could not restore the key of a database: {undo}");
+                if let Err(_undo) = rekey_database(changed, new, old) {
+                    tracing::error!("Could not restore the key of a database");
                 }
             }
             return Err(format!("{}: {error}", database.display()));
