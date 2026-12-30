@@ -507,6 +507,18 @@ profile ([support contract](support.md#product-scope)).
   expectation to the localized title and reran all seven suggestion tests
   successfully. The regression test also checks that saved data is unchanged.
 
+### UI-08 — Restored window clipping on X11
+
+Completed on 2026-12-29. [Reproduction and results](../BUGS.md#ui-08--restored-windows-clipped-on-nvidia-390)
+cover a GeForce GTX 460 running driver 390.157 on Xfce.
+
+- [x] Select Cairo before GTK starts on affected local X11 displays.
+  The renderer selection test covers explicit overrides, other drivers,
+  secondary GPUs, missing system information, Wayland and forwarded X11.
+- [x] Check the workspace numbers, profile avatar and page edges in full
+  desktop captures after restoring, leaving fullscreen and reopening the
+  installed package with no renderer override.
+
 ## M5 — Operations
 
 ### OPS-06 — Faster checks

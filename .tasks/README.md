@@ -5,6 +5,13 @@ See [open tasks](../TASKS.md) for acceptance and current status,
 for closed work, [regressions](../BUGS.md) for causes and checks, and
 [the backlog](../BACKLOG.md) for unscheduled work.
 
+## Display regression on 2026-12-29
+
+UI-08 · [Restored windows on NVIDIA 390](../BUGS.md#ui-08--restored-windows-clipped-on-nvidia-390).
+Compare full desktop captures before and after restoring the browser.
+The driver and session selection test is in
+[`renderer.rs`](../crates/bitter-ui/src/renderer.rs).
+
 ## Release regression on 2026-12-29
 
 DEV-04.6 · [Hidden Network panel](../BUGS.md#dev-046--hidden-network-panel-retained-cleared-requests).

@@ -1,5 +1,28 @@
 # Browser regressions
 
+## UI-08 · Restored windows clipped on NVIDIA 390
+
+On 2026-12-29 a GeForce GTX 460 with driver 390.157, GTK 4.24.2
+and Xfce on X11 cut the top of the workspace numbers and the bottom
+of the page in Bitter 0.9.7. The profile avatar lost its background.
+The bands persisted in a smaller window clear of the desktop panels,
+without the custom theme and with GTK GPU optimizations disabled.
+Maximizing removed the edge bands. Square corners alone left the
+avatar incomplete. Cairo drew all three areas correctly.
+
+To reproduce on this hardware, run `GSK_RENDERER=gl bitter-ui` on a
+1366×768 display. Compare a restored 1060×608 content area before
+and after maximizing. Close the browser and repeat with the renderer
+unset. Check all five workspace numbers, the avatar and the page
+down to its bottom edge. See [renderer selection](docs/diagnostics-incident.md#clipped-controls-on-x11).
+
+On 2026-12-29 the original package showed 0 of 600 light pixels in a
+100×6 sample near the bottom of the new tab page. With the patched
+package the same area showed 600 of 600 after restoring, exiting
+fullscreen and reopening. All five numbers and the blue avatar were
+visible again. The final run left both `GDK_BACKEND` and `GSK_RENDERER`
+unset at launch. The WebKit process still reported seccomp mode 2.
+
 ## [#247](https://github.com/bernardopg/bitter-browser/issues/247) · SIGILL on older x86-64
 
 WebKitGTK 2.54.6 can run SSE4.1 rounding instructions in optimized

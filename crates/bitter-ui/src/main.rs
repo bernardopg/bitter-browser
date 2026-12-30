@@ -24,6 +24,7 @@ mod preferences;
 mod profile_gate;
 mod profile_session;
 mod profiles_dialog;
+mod renderer;
 mod sandbox;
 mod session_writer;
 mod shortcut_editor;
@@ -60,6 +61,12 @@ fn main() -> gtk4::glib::ExitCode {
     let dropped = unsafe { sandbox::prepare_environment() };
     // SAFETY: no threads have started or read the WebKit options.
     unsafe { legacy_cpu::prepare() };
+    if let Some(renderer) =
+        renderer::default_for(std::path::Path::new("/sys"), |key| std::env::var_os(key))
+    {
+        // SAFETY: still single-threaded, before GTK chooses a renderer.
+        unsafe { std::env::set_var("GSK_RENDERER", renderer) };
+    }
     i18n::start();
     // SAFETY: still single threaded, before WebKit initializes.
     let _inspector_resources = unsafe { local_inspector::prepare() };

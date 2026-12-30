@@ -7,6 +7,12 @@ All notable changes to Bitter Browser are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On local X11 displays with NVIDIA's 390 driver on the primary GPU,
+  Bitter uses Cairo for GTK so workspace numbers, sidebar controls and the
+  bottom of the page stay visible in restored windows.
+
 ## [0.9.7] - 2026-12-29
 
 ### Added

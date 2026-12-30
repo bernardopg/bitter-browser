@@ -39,6 +39,11 @@ See the [verification record](.tasks/README.md).
 - [x] DIST-09 — Certificate bundle on minimal Debian installations.
 - [x] DIST-10 — Fetch locked crates before native builds.
 
+Additional display regression reported on 2026-12-29.
+
+- [x] UI-08 — Restore GTK window edges and sidebar controls on NVIDIA 390
+  under X11. Verified on a GTX 460 with full desktop captures.
+
 ## Planned
 
 **Sprint 6 — 2027-01-18 to 2027-01-24 — M4: strings.**

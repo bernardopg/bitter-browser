@@ -18,6 +18,9 @@ Nothing here has a sprint. The scheduled work is in [TASKS.md](TASKS.md).
 
 ## Browser
 
+- Investigate intermittent GDK `gdk_frame_timings_submitted()` warnings
+  during UI-08 testing on GTK 4.24.2, Cairo and X11. Two runs logged a
+  duplicate frame submission on 2026-12-29. The clipping stayed fixed.
 - A second window for a profile (moving a tab to a new window). Left out
   of UI-02 on 2026-12-12: the product has one window per profile.
 - Private windows. The support contract excludes them; private tabs cover
