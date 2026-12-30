@@ -46,6 +46,20 @@ log. Delete the report directory after use. See the [logging policy](security-lo
 - If future automated diagnostics are added, they must have explicit scope,
   redaction, retention, and user consent/documentation.
 
+### Clipped controls on X11
+
+If the workspace numbers or bottom of the page disappear, compare a
+restored window with a maximized one. Close Bitter between runs and
+compare `GSK_RENDERER=cairo bitter-ui` with `GSK_RENDERER=gl bitter-ui`
+at the same size. Record the GTK version, display backend, GPU and driver.
+
+For local X11 on NVIDIA 390, Bitter defaults to Cairo when Linux reports
+the NVIDIA card as the boot display. An explicit `GSK_RENDERER` takes
+precedence. The check skips Wayland sessions and leaves GTK's default
+in place if the driver or boot display is unavailable, including in
+restricted sandboxes. This setting affects GTK drawing. WebKit keeps its
+own graphics settings and sandbox.
+
 ## Crash and failure handling
 
 - The browser has recovery pages for some navigation/certificate/process
