@@ -110,6 +110,13 @@
     <category>WebBrowser</category>
   </categories>
   <releases>
+    <release version="0.9.8" date="2026-12-30">
+      <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.8</url>
+      <description>
+        <p>On X11 with NVIDIA driver 390, restored windows now show all workspace numbers, sidebar controls and the bottom of the page.</p>
+        <p xml:lang="pt-BR">No X11 com o driver NVIDIA 390, a janela restaurada agora exibe todos os números dos espaços de trabalho, os controles da barra lateral e a parte inferior da página.</p>
+      </description>
+    </release>
     <release version="0.9.7" date="2026-12-29">
       <url type="details">https://github.com/bernardopg/bitter-browser/releases/tag/v0.9.7</url>
       <description>
